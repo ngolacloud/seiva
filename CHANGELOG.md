@@ -50,6 +50,13 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Changed
 
+- The excluded DORM-coupled crates pin one DORM revision, `eb7fcfb` (was `f43d873`):
+  `seiva-rag-worker` (`dorm-rag`, `dorm-core`, `dorm-derive`, `dorm-migrations`) and
+  `seiva-mcp` (`dorm-mcp`). It carries the fix for dorm#50 — DORM's own semantic search
+  now compiles its primary-key pre-filter through the scope seam, so it has the ambient
+  tenant and soft delete — and DORM's dependency bumps (`dorm-core` 0.6.1). `DormRagIndex`
+  is unchanged: it still compiles its own pre-filter and reads access from the model's
+  rows, because DORM's shadow copies go stale on metadata-only changes.
 - `seiva_llm::Embeddings` carries the `upstream` that answered (stamped by the router).
   `seiva_ai_gateway::GatewayError` gains `WrongRouteKind` and `http_status()`;
   `seiva_llm::LlmError` gains `WrongRouteKind`.

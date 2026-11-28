@@ -366,7 +366,11 @@ companheira para agentes que planeiam e usam ferramentas.
   pré-filtro do próprio DORM — uma subconsulta de chaves primárias compilada pelo
   `dorm_core::scope` sob `db::with_tenant` (o tenant de quem lê, a falhar fechado sem ele;
   soft delete; o campo de permissão) — dentro do `WHERE`, antes do
-  `ORDER BY embedding <=> $q LIMIT k`, com a pesquisa iterativa do HNSW ligada. Um modelo
+  `ORDER BY embedding <=> $q LIMIT k`, com a pesquisa iterativa do HNSW ligada. (A pesquisa
+  semântica do próprio DORM compilava a sua subconsulta de chaves primárias sem o scope,
+  sem o tenant nem o soft delete — dorm#50; corrigido no DORM desde `eb7fcfb`, a revisão
+  que o Seiva fixa. As cópias da tabela-sombra continuam a ficar velhas, por isso o
+  adaptador continua a ler o acesso das linhas.) Um modelo
   que não é tenant-scoped é partilhado, como no DORM; a permissão é nenhuma, uma por
   modelo, ou um campo da linha; a proveniência é `dorm://<Modelo>/<pk>` e um autor fixo ou
   um campo de autor (uma linha sem ele não é devolvida). Os pedaços de uma linha apagada

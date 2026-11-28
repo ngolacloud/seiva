@@ -24,7 +24,7 @@ description = "Serve DORM's MCP server over HTTP behind Seiva's authentication a
 [dependencies]
 # DORM owns the MCP protocol core. We use ONLY the public request handler plus
 # its config/token value types — never dorm-mcp's own HTTP transport or OAuth.
-dorm-mcp = { git = "https://github.com/ngolacloud/dorm", rev = "f43d8738e37e054669a9a6ac8971c0af57717191" }
+dorm-mcp = { git = "https://github.com/ngolacloud/dorm", rev = "eb7fcfbd646b6b579b71864a5edc5d46599097f8" }
 # The HTTP transport Seiva owns.
 axum = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal"] }

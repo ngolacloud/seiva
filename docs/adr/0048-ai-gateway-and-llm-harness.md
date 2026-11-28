@@ -349,8 +349,11 @@ the companion list for agents that plan and use tools.
   subquery of primary keys compiled through `dorm_core::scope` under `db::with_tenant`
   (the reader's tenant, fail-closed without one; soft delete; the permission field) —
   inside the `WHERE`, before `ORDER BY embedding <=> $q LIMIT k`, with the iterative HNSW
-  scan turned on. A model that is not tenant-scoped is shared, as it is in DORM; the
-  permission is none, one per model, or a field of the row; provenance is
+  scan turned on. (DORM's own semantic search compiled its primary-key subquery without
+  the scope seam, missing the tenant and soft delete — dorm#50; fixed in DORM as of
+  `eb7fcfb`, the revision Seiva pins. The shadow copies still go stale, so the adapter
+  keeps reading access from the rows.) A model that is not tenant-scoped is shared, as it
+  is in DORM; the permission is none, one per model, or a field of the row; provenance is
   `dorm://<Model>/<pk>` and a fixed writer or a writer field (a row without one is not
   returned). A deleted row's chunks disappear for readers at once (the join). **Writes
   belong to DORM's worker**: `replace_document` is refused (`RagError::Index`), because a

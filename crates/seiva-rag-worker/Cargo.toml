@@ -22,11 +22,12 @@ publish = false
 seiva = { path = "../seiva", default-features = false }
 seiva-ports = { path = "../seiva-ports" }
 # DORM's RAG indexing library — the one-pass `run_once` and the `Embedder` trait.
-# Pinned to the same git revision as seiva-outbox-relay.
-dorm-rag = { git = "https://github.com/ngolacloud/dorm", rev = "f43d8738e37e054669a9a6ac8971c0af57717191" }
+# Pinned to the same git revision as seiva-mcp's dorm-mcp (one DORM revision in
+# Seiva); `eb7fcfb` carries the scope-seam fix for DORM's own search (dorm#50).
+dorm-rag = { git = "https://github.com/ngolacloud/dorm", rev = "eb7fcfbd646b6b579b71864a5edc5d46599097f8" }
 # DORM's error type (what DORM's `Embedder` returns), the model registry and the
 # `db` session the index adapter queries through — the same revision as dorm-rag.
-dorm-core = { git = "https://github.com/ngolacloud/dorm", rev = "f43d8738e37e054669a9a6ac8971c0af57717191" }
+dorm-core = { git = "https://github.com/ngolacloud/dorm", rev = "eb7fcfbd646b6b579b71864a5edc5d46599097f8" }
 # G8 (ADR 0048): the bridge from seiva-llm's `Embedder` (the gateway's, in-process
 # or over HTTP) to DORM's, and the `seiva_rag::VectorIndex` over DORM's shadow
 # tables. Without `agent`: an index needs no agent tool.
@@ -39,8 +40,8 @@ tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros"] }
 # The live end-to-end: a `#[derive(Model, Rag)]` model, its table DDL, a real
 # in-process gateway (budget, masking, audit) over seiva-testing's HashEmbedder,
 # and the reader's principal.
-dorm-derive = { git = "https://github.com/ngolacloud/dorm", rev = "f43d8738e37e054669a9a6ac8971c0af57717191" }
-dorm-migrations = { git = "https://github.com/ngolacloud/dorm", rev = "f43d8738e37e054669a9a6ac8971c0af57717191" }
+dorm-derive = { git = "https://github.com/ngolacloud/dorm", rev = "eb7fcfbd646b6b579b71864a5edc5d46599097f8" }
+dorm-migrations = { git = "https://github.com/ngolacloud/dorm", rev = "eb7fcfbd646b6b579b71864a5edc5d46599097f8" }
 seiva-ai-gateway = { path = "../seiva-ai-gateway" }
 seiva-identity = { path = "../seiva-identity" }
 seiva-testing = { path = "../seiva-testing", features = ["llm"] }
