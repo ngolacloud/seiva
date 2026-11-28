@@ -289,8 +289,9 @@ companheira para agentes que planeiam e usam ferramentas.
   in-process; G3 a forma servidor (compatível com OpenAI e Anthropic); G4 `#[tool]`,
   `seiva-mcp-server`, identidade em nome da pessoa e aprovação das escritas;
   G5 `seiva-agent` e o cliente MCP; G6 recuperação com permissões e citações; G7
-  embeddings pelo gateway e o índice pgvector. Até à G4, um agente só usa ferramentas
-  locais.
+  embeddings pelo gateway e o índice pgvector; G8 o worker DORM a fazer os embeddings
+  pelo gateway e as suas tabelas-sombra atrás do mesmo port de índice. Até à G4, um
+  agente só usa ferramentas locais.
 - **Imposição.** Cada linha da tabela OWASP é um teste no crate que fecha o risco; uma
   fitness function que verifica que cada adaptador do `seiva-llm` liga pelo cliente de
   egress; uma verificação de que uma facade com `#[tool]` declara o `effect`; a ordem
@@ -341,6 +342,38 @@ companheira para agentes que planeiam e usam ferramentas.
   do índice em memória — e o `replace_document` é uma só transacção sob um advisory lock
   no documento. O worker DORM (`seiva-rag-worker`) pode implementar o mesmo port mais
   tarde.
+- **G8 (2026-11-28).** O worker DORM faz os embeddings pelo gateway e o índice do DORM
+  pesquisa-se pelo port. O `seiva_rag_worker::LlmEmbedder` é o `Embedder` do DORM sobre
+  uma rota de um embedder do `seiva-llm` — o `Gateway::embedder(caller)` in-process, ou o
+  embedder compatível com OpenAI apontado ao `POST /v1/embeddings` — por isso os textos de
+  um modelo `#[derive(Rag)]` são mascarados, orçamentados e auditados como qualquer chamada
+  de embeddings. **A rota é a identidade do embedder:** o DORM guarda o `model_id()` em
+  cada pedaço (com a dimensão) e refaz o embedding de um pedaço cujo hash do conteúdo ou
+  cujo embedder mudou; o id da ponte é o nome da rota, o mesmo nome que o `seiva-rag`
+  guarda em `Chunk::model` e pelo qual pesquisa, por isso mudar o worker para outra rota
+  refaz cada registo na sua próxima alteração e cada rota só encontra os seus pedaços. Uma
+  rota cujos upstreams são modelos diferentes misturaria espaços vectoriais sob um id; o
+  `pin_upstream` recusa a resposta de qualquer upstream que não o nomeado. A resposta é
+  verificada antes de o DORM a ver (um vector por texto, a dimensão declarada, finito, não
+  nulo): o worker do DORM indexa os vectores pela posição. Um erro do `seiva-llm` passa a
+  `Config` do DORM quando nenhuma repetição o resolve (configuração, rota desconhecida,
+  tipo errado) e a `Db` no resto — a variante dos próprios embedders HTTP do DORM — com a
+  rota na mensagem. O `seiva_rag_worker::DormRagIndex` implementa o `VectorIndex` sobre a
+  tabela-sombra de um modelo pela camada `db` do DORM. **A decisão de acesso lê as linhas
+  do modelo, não as cópias da tabela-sombra:** o DORM só actualiza as suas cópias do
+  tenant e dos metadados quando refaz o embedding de um pedaço, por isso uma mudança só da
+  permissão ou do tenant de uma linha não lhes chegaria. O filtro de quem lê é então o
+  pré-filtro do próprio DORM — uma subconsulta de chaves primárias compilada pelo
+  `dorm_core::scope` sob `db::with_tenant` (o tenant de quem lê, a falhar fechado sem ele;
+  soft delete; o campo de permissão) — dentro do `WHERE`, antes do
+  `ORDER BY embedding <=> $q LIMIT k`, com a pesquisa iterativa do HNSW ligada. Um modelo
+  que não é tenant-scoped é partilhado, como no DORM; a permissão é nenhuma, uma por
+  modelo, ou um campo da linha; a proveniência é `dorm://<Modelo>/<pk>` e um autor fixo ou
+  um campo de autor (uma linha sem ele não é devolvida). Os pedaços de uma linha apagada
+  desaparecem logo para quem lê (o join). **As escritas são do worker do DORM**: o
+  `replace_document` é recusado (`RagError::Index`), porque um pedaço escrito ao lado da
+  outbox seria reescrito na próxima alteração da linha e levaria cópias que já não batem
+  com ela. Provado contra `pgvector/pgvector:pg16` num job de CI com token (`rag-worker`).
 
 ## Relacionadas
 
