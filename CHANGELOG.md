@@ -30,6 +30,24 @@ While the project is pre-1.0, the public API may change in a minor release.
   dimension checks, `migrate` (extension, table, HNSW or IVFFlat index), and the same
   cosine scores as `InMemoryIndex`; its own CI job runs against `pgvector/pgvector:pg16`.
 
+- **The DORM RAG worker through the gateway, and searchable through `seiva-rag`** (ADR
+  0048, phase G8). The excluded `seiva-rag-worker` crate adds `LlmEmbedder` — DORM's
+  `Embedder` over one route of a `seiva-llm` embedder (`Gateway::embedder(caller)`
+  in-process, or the OpenAI-compatible embedder pointed at the gateway), so a
+  `#[derive(Rag)]` model is indexed with masked, budgeted, audited embeddings. The route
+  is the embedder id DORM records per chunk (another route re-embeds; each route finds
+  its own chunks); counts, dimensions, finiteness and an optional pinned upstream are
+  checked before DORM sees the vectors; `seiva-llm` errors map to DORM's `Config`
+  (unfixable by retry) or `Db`. `DormRagIndex` implements `seiva_rag::VectorIndex` over a
+  model's shadow table through DORM's `db` layer: the reader's tenant (fail-closed),
+  soft delete and a permission (none, per model, or a row field) are DORM's own
+  pre-filter compiled through `dorm_core::scope`, read from the model's rows (DORM's
+  shadow copies go stale on metadata-only changes), inside the `WHERE` before the
+  nearest-neighbour `ORDER BY … LIMIT k` with iterative HNSW scans; provenance is
+  `dorm://<Model>/<pk>` with a fixed or per-row writer; scores are `seiva_rag::cosine`.
+  `replace_document` is refused — DORM's outbox worker owns the writes. A new token-gated
+  CI job (`rag-worker`) runs the live tests against `pgvector/pgvector:pg16`.
+
 ### Changed
 
 - `seiva_llm::Embeddings` carries the `upstream` that answered (stamped by the router).

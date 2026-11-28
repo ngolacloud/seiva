@@ -4,6 +4,27 @@
 > este ficheiro. O lado DORM da campanha tem o seu tracker em
 > `../DORM/docs/progress-dorm-seiva.md`.
 
+## Estado (2026-11-28) — ADR 0048 G8: o worker DORM pelo gateway e pesquisável pelo `seiva-rag`
+
+`seiva-rag-worker` ganha a ponte `LlmEmbedder` (o `Embedder` do DORM sobre uma rota de um
+`Embedder` do `seiva-llm`: `Gateway::embedder(caller)` in-process ou o `OpenAiCompatible`
+apontado ao gateway — mascaramento, orçamento e auditoria como qualquer embedding). A rota é o
+id do embedder que o DORM grava por pedaço (outra rota refaz o embedding; cada rota só encontra
+os seus pedaços); contagem, dimensão, finitude e um upstream fixado (`pin_upstream`) são
+verificados antes de o DORM ver os vectores; erros do `seiva-llm` → `Config` (sem retry que
+resolva) ou `Db`. E o `DormRagIndex`, um `seiva_rag::VectorIndex` sobre a tabela-sombra pela
+camada `db` do DORM: o tenant de quem lê (falha fechada), o soft delete e a permissão (nenhuma,
+por modelo ou um campo da linha) são o pré-filtro do próprio DORM compilado pelo
+`dorm_core::scope`, lido das **linhas do modelo** (as cópias da tabela-sombra ficam velhas numa
+mudança só de metadados — provado), no `WHERE` antes do `ORDER BY … LIMIT k` com a pesquisa
+iterativa do HNSW; proveniência `dorm://<Modelo>/<pk>`; pontuações = `seiva_rag::cosine`. O
+`replace_document` é recusado: as escritas são do worker do DORM. Testes reais contra pgvector
+(150 pedaços de outro tenant mais próximos não roubam os `k`; permissão, partilhado, apagado,
+mudança de rota, dimensão errada na outbox) num job novo `rag-worker` (com o `DORM_TOKEN`).
+**Falta:** nada do ADR 0048 do lado do worker; o DORM tem duas limitações registadas (as cópias
+da tabela-sombra só se actualizam com novo embedding; o `pk_subquery` da pesquisa semântica do
+próprio DORM compila sem o `scope`, logo sem o tenant ambiente nem o soft delete).
+
 ## Estado (2026-11-04) — transportes · CQRS · server · módulos · docs
 
 **Framework ligado ponta-a-ponta e verde no CI. 14 crates por agentes, 54 grupos de testes.**

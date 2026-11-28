@@ -358,7 +358,8 @@ jobs:
           CARGO_NET_GIT_FETCH_WITH_CLI: "true"
         run: |
           set -euo pipefail
-          for crate in seiva-data-dorm seiva-outbox-relay seiva-rag-worker seiva-mcp; do
+          # seiva-rag-worker has its own job (`rag-worker`), with a pgvector service.
+          for crate in seiva-data-dorm seiva-outbox-relay seiva-mcp; do
             echo "::group::$crate"
             cargo fmt --manifest-path "crates/$crate/Cargo.toml" --all --check
             cargo clippy --manifest-path "crates/$crate/Cargo.toml" --all-targets --all-features -- -D warnings
@@ -384,6 +385,71 @@ jobs:
               --config deny.excluded.toml check advisories
             echo "::endgroup::"
           done
+
+  # The DORM RAG worker (ADR 0048, G8): DORM's `run_once` embedding through a real
+  # in-process AI gateway (`LlmEmbedder`), and DORM's shadow tables searched through
+  # `seiva_rag::VectorIndex` (`DormRagIndex`) with the reader's tenant and permission in
+  # the SQL WHERE — proven against a real `pgvector/pgvector:pg16` service. Token-gated
+  # like `dorm-gateway` (a green no-op without `DORM_TOKEN`). The live test reads
+  # `SEIVA_RAG_WORKER_TEST_DSN` and skips without it.
+  rag-worker:
+    name: rag-worker
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: seiva_rag
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      MANIFEST: crates/seiva-rag-worker/Cargo.toml
+    steps:
+      - uses: actions/checkout@v7
+      - name: Detect the DORM access token
+        id: gate
+        env:
+          DORM_TOKEN: ${{ secrets.DORM_TOKEN }}
+        run: |
+          if [ -n "$DORM_TOKEN" ]; then
+            echo "DORM_TOKEN present — building seiva-rag-worker."
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "DORM_TOKEN absent — skipping. Add the secret to build seiva-rag-worker."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install the toolchain
+        if: steps.gate.outputs.present == 'true'
+        run: rustup toolchain install stable --component rustfmt --component clippy
+      - uses: Swatinem/rust-cache@v2
+        if: steps.gate.outputs.present == 'true'
+        with:
+          workspaces: crates/seiva-rag-worker
+      - name: Authenticate cargo to the private DORM repo
+        if: steps.gate.outputs.present == 'true'
+        env:
+          DORM_TOKEN: ${{ secrets.DORM_TOKEN }}
+        run: |
+          git config --global \
+            url."https://x-access-token:${DORM_TOKEN}@github.com/".insteadOf \
+            "https://github.com/"
+      - name: Format, lint and test (live indexing and search against pgvector)
+        if: steps.gate.outputs.present == 'true'
+        env:
+          CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+          SEIVA_RAG_WORKER_TEST_DSN: "host=localhost port=5432 user=postgres password=postgres dbname=seiva_rag sslmode=disable"
+        run: |
+          set -euo pipefail
+          cargo fmt --manifest-path "$MANIFEST" --all --check
+          cargo clippy --manifest-path "$MANIFEST" --all-targets --all-features --locked -- -D warnings
+          cargo test --manifest-path "$MANIFEST" --all-features --locked
+          RUSTDOCFLAGS="-D warnings" cargo doc --manifest-path "$MANIFEST" --no-deps --locked
 
   # The DORM end-to-end proof (`apps/dorm-e2e`): the real "main" composing the
   # gateway, the transactional-outbox relay and the HTTP server over real DORM
