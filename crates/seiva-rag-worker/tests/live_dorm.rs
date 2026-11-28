@@ -459,10 +459,13 @@ async fn a_dorm_model_indexed_through_the_gateway_is_searched_with_the_readers_f
     );
 
     // ---- Another route is another embedder: DORM re-embeds the record even
-    // though its text did not change, and each route finds its own chunks. ----
+    // though its text did not change, and each route finds its own chunks. A
+    // metadata change enqueues the record (DORM's trigger fires only when a
+    // watched column is DISTINCT FROM its old value, so a no-op UPDATE would
+    // not); the row stays visible to ana with no permission required. ----
     let v2 = LlmEmbedder::new(gw_embedder.clone(), "docs-embed-v2", DIM).unwrap();
     db::run(
-        "UPDATE g8_tickets SET needs = 'docs.hr' WHERE id = $1",
+        "UPDATE g8_tickets SET needs = NULL WHERE id = $1",
         &[Value::I64(hr)],
     )
     .await
