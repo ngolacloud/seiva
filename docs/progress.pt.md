@@ -21,9 +21,12 @@ iterativa do HNSW; proveniência `dorm://<Modelo>/<pk>`; pontuações = `seiva_r
 `replace_document` é recusado: as escritas são do worker do DORM. Testes reais contra pgvector
 (150 pedaços de outro tenant mais próximos não roubam os `k`; permissão, partilhado, apagado,
 mudança de rota, dimensão errada na outbox) num job novo `rag-worker` (com o `DORM_TOKEN`).
-**Falta:** nada do ADR 0048 do lado do worker; o DORM tem duas limitações registadas (as cópias
-da tabela-sombra só se actualizam com novo embedding; o `pk_subquery` da pesquisa semântica do
-próprio DORM compila sem o `scope`, logo sem o tenant ambiente nem o soft delete).
+**Falta:** nada do ADR 0048 do lado do worker; o DORM tem uma limitação registada (as cópias
+da tabela-sombra só se actualizam com novo embedding — por isso o adaptador lê o acesso das
+linhas do modelo). A outra (o `pk_subquery` da pesquisa semântica do próprio DORM compilava sem
+o `scope`, logo sem o tenant ambiente nem o soft delete; dorm#50) está corrigida no DORM desde
+`eb7fcfb` (dorm#51: compila pelo `scope::compile_select`), a revisão que o `seiva-rag-worker` e
+o `seiva-mcp` passam a fixar.
 
 ## Estado (2026-11-04) — transportes · CQRS · server · módulos · docs
 

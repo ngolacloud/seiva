@@ -108,6 +108,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
 
 [[package]]
+name = "base64"
+version = "0.23.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
+
+[[package]]
 name = "base64ct"
 version = "1.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -386,10 +392,10 @@ dependencies = [
 
 [[package]]
 name = "dorm-core"
-version = "0.6.0"
-source = "git+https://github.com/ngolacloud/dorm?rev=f43d8738e37e054669a9a6ac8971c0af57717191#f43d8738e37e054669a9a6ac8971c0af57717191"
+version = "0.6.1"
+source = "git+https://github.com/ngolacloud/dorm?rev=eb7fcfbd646b6b579b71864a5edc5d46599097f8#eb7fcfbd646b6b579b71864a5edc5d46599097f8"
 dependencies = [
- "base64",
+ "base64 0.23.1",
  "chrono",
  "cidr",
  "deadpool-postgres",
@@ -406,6 +412,7 @@ dependencies = [
  "tokio",
  "tokio-postgres",
  "tokio-postgres-rustls",
+ "tokio-stream",
  "tracing",
  "uuid",
  "webpki-roots 0.26.11",
@@ -414,7 +421,7 @@ dependencies = [
 [[package]]
 name = "dorm-derive"
 version = "0.3.0"
-source = "git+https://github.com/ngolacloud/dorm?rev=f43d8738e37e054669a9a6ac8971c0af57717191#f43d8738e37e054669a9a6ac8971c0af57717191"
+source = "git+https://github.com/ngolacloud/dorm?rev=eb7fcfbd646b6b579b71864a5edc5d46599097f8#eb7fcfbd646b6b579b71864a5edc5d46599097f8"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -424,7 +431,7 @@ dependencies = [
 [[package]]
 name = "dorm-mcp"
 version = "0.1.0"
-source = "git+https://github.com/ngolacloud/dorm?rev=f43d8738e37e054669a9a6ac8971c0af57717191#f43d8738e37e054669a9a6ac8971c0af57717191"
+source = "git+https://github.com/ngolacloud/dorm?rev=eb7fcfbd646b6b579b71864a5edc5d46599097f8#eb7fcfbd646b6b579b71864a5edc5d46599097f8"
 dependencies = [
  "dorm-core",
  "dorm-rag",
@@ -437,7 +444,7 @@ dependencies = [
 [[package]]
 name = "dorm-migrations"
 version = "0.7.1"
-source = "git+https://github.com/ngolacloud/dorm?rev=f43d8738e37e054669a9a6ac8971c0af57717191#f43d8738e37e054669a9a6ac8971c0af57717191"
+source = "git+https://github.com/ngolacloud/dorm?rev=eb7fcfbd646b6b579b71864a5edc5d46599097f8#eb7fcfbd646b6b579b71864a5edc5d46599097f8"
 dependencies = [
  "dorm-core",
  "serde",
@@ -450,7 +457,7 @@ dependencies = [
 [[package]]
 name = "dorm-rag"
 version = "0.1.0"
-source = "git+https://github.com/ngolacloud/dorm?rev=f43d8738e37e054669a9a6ac8971c0af57717191#f43d8738e37e054669a9a6ac8971c0af57717191"
+source = "git+https://github.com/ngolacloud/dorm?rev=eb7fcfbd646b6b579b71864a5edc5d46599097f8#eb7fcfbd646b6b579b71864a5edc5d46599097f8"
 dependencies = [
  "dorm-core",
  "dorm-derive",
@@ -774,7 +781,7 @@ version = "9.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5a87cc7a48537badeae96744432de36f4be2b4a34a05a5ef32e9dd8a1c169dde"
 dependencies = [
- "base64",
+ "base64 0.22.1",
  "js-sys",
  "pem",
  "ring",
@@ -939,7 +946,7 @@ version = "3.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1d30c53c26bc5b31a98cd02d20f25a7c8567146caf63ed593a9d87b2775291be"
 dependencies = [
- "base64",
+ "base64 0.22.1",
  "serde_core",
 ]
 
@@ -980,7 +987,7 @@ version = "0.6.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "08808e3c483c46e999108051c78334f473d5adb59d78bb80a1268c7e6aa6c514"
 dependencies = [
- "base64",
+ "base64 0.22.1",
  "byteorder",
  "bytes",
  "fallible-iterator",
@@ -1278,7 +1285,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "seiva-identity"
-version = "0.1.0"
+version = "0.2.3"
 dependencies = [
  "jsonwebtoken",
  "serde",
@@ -1288,7 +1295,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-mcp"
-version = "0.1.0"
+version = "0.2.3"
 dependencies = [
  "axum",
  "dorm-mcp",
@@ -1301,7 +1308,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-ports"
-version = "0.1.0"
+version = "0.2.3"
 dependencies = [
  "async-trait",
 ]
@@ -1637,13 +1644,12 @@ dependencies = [
 
 [[package]]
 name = "tokio-postgres-rustls"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "27d684bad428a0f2481f42241f821db42c54e2dc81d8c00db8536c506b0a0144"
+checksum = "4c2ad44aa0ae96db89c4742212ed41645b2f597311ff6e1945542a4d9fadc2fb"
 dependencies = [
- "const-oid 0.9.6",
- "ring",
  "rustls",
+ "sha2 0.11.1",
  "tokio",
  "tokio-postgres",
  "tokio-rustls",
@@ -1657,6 +1663,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c9cc2678c2cdd569ef8215e2afd7954ada2ae20b4fdd2c5fe6139a3b02d105db"
 dependencies = [
  "rustls",
+ "tokio",
+]
+
+[[package]]
+name = "tokio-stream"
+version = "0.1.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a3d06f0b082ba57c26b79407372e57cf2a1e28124f78e9479fe80322cf53420b"
+dependencies = [
+ "futures-core",
+ "pin-project-lite",
  "tokio",
 ]
 

@@ -64,6 +64,13 @@ let hits = retriever.search(&caller, "email recusa a palavra-passe", 5).await?;
   the writer field — inside the `WHERE`, before `ORDER BY embedding <=> $q LIMIT k`. The
   top `k` are counted among the visible chunks; pgvector's iterative HNSW scan (≥ 0.8) is
   turned on for the search's transaction.
+- **DORM's own semantic search.** Up to DORM `f43d873` its `pk_subquery` was compiled
+  without the scope seam, so it missed the ambient tenant and soft delete
+  ([dorm#50](https://github.com/ngolacloud/dorm/issues/50)). That is fixed in DORM as of
+  `eb7fcfb` (dorm#51: compiled through `scope::compile_select`), the revision this crate
+  pins. The adapter still compiles its own pre-filter through the same seam — it adds the
+  permission and writer conditions — and still reads access from the model's rows,
+  because the shadow copies go stale on metadata-only changes (unchanged in DORM).
 - **Mapping.** A model that is not tenant-scoped is shared (`Access::tenant = None`), as
   it is in DORM. The permission is none, `requires("perm")` for the whole model, or
   `permission_field("field")` per row. Document `<Model>/<pk>`, chunk id
