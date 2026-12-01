@@ -309,9 +309,10 @@ pub fn authenticate_password(
     stored_phc: &str,
     now: SystemTime,
 ) -> Result<Authenticated, LoginError> {
-    if let Err(remaining) = throttle.check(key, now) {
-        return Err(LoginError::LockedOut(remaining));
-    }
+    // Reserve the attempt under the throttle's lock *before* the slow verify: a
+    // separate check-then-record let every concurrent guess pass the check while
+    // the first ones were still hashing (40 parallel guesses, 0 lockouts).
+    let reservation = throttle.reserve(key, now).map_err(LoginError::LockedOut)?;
     match hashers.verify(password, stored_phc) {
         Ok(true) => {
             throttle.record_success(key);
@@ -320,10 +321,13 @@ pub fn authenticate_password(
             })
         }
         Ok(false) => {
-            throttle.record_failure(key, now);
+            throttle.record_failure_inner(key, now, reservation);
             Err(LoginError::BadCredentials)
         }
-        Err(e) => Err(LoginError::Auth(e)),
+        Err(e) => {
+            throttle.release(key, reservation);
+            Err(LoginError::Auth(e))
+        }
     }
 }
 
@@ -456,6 +460,21 @@ struct Attempts {
     failures: u32,
     window_start: SystemTime,
     locked_until: Option<SystemTime>,
+    /// Verifications reserved by [`LoginThrottle::reserve`] and not yet settled:
+    /// each counts as a possible failure, so concurrent guesses cannot outrun
+    /// the lockout.
+    in_flight: u32,
+}
+
+/// Whether [`LoginThrottle::reserve`] took a slot that must be settled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use]
+pub(crate) enum Reservation {
+    /// A slot was counted under the key.
+    Held,
+    /// The table was saturated with live keys, so nothing was tracked (the
+    /// pre-existing "treat as not yet locked" behaviour).
+    Untracked,
 }
 
 /// The ceiling on distinct keys the throttle tracks at once. Reaching it sweeps
@@ -532,19 +551,24 @@ impl LoginThrottle {
         }
     }
 
-    /// Records a failed attempt for `key`, returning `true` when this failure
-    /// tripped the lockout. Failures outside the rolling window start a fresh
-    /// count rather than accumulating forever.
-    pub fn record_failure(&self, key: &str, now: SystemTime) -> bool {
-        let mut keys = self.keys.lock().unwrap_or_else(|e| e.into_inner());
-
+    /// The tracked state of `key`, created if new; `None` when the table is
+    /// saturated with live keys and `key` is not among them. A key whose window
+    /// elapsed starts a fresh count.
+    fn slot<'a>(
+        &self,
+        keys: &'a mut HashMap<String, Attempts>,
+        key: &str,
+        now: SystemTime,
+    ) -> Option<&'a mut Attempts> {
         // Bound the table before inserting a new key: a flood of distinct
         // usernames must not grow it without end.
         if keys.len() >= MAX_TRACKED_KEYS && !keys.contains_key(key) {
-            // Keep only keys that still matter — locked out, or mid-window. A key
-            // under active attack is mid-window, so it survives and still locks.
+            // Keep only keys that still matter — locked out, mid-window, or with a
+            // verification in flight. A key under active attack is mid-window, so
+            // it survives and still locks.
             keys.retain(|_, a| {
-                a.locked_until.is_some_and(|until| until > now)
+                a.in_flight > 0
+                    || a.locked_until.is_some_and(|until| until > now)
                     || now.duration_since(a.window_start).unwrap_or(Duration::ZERO)
                         < self.policy.window
             });
@@ -552,7 +576,7 @@ impl LoginThrottle {
             // not-yet-locked). Targeting a specific account still works — that
             // account's key is live and tracked.
             if keys.len() >= MAX_TRACKED_KEYS && !keys.contains_key(key) {
-                return false;
+                return None;
             }
         }
 
@@ -560,6 +584,7 @@ impl LoginThrottle {
             failures: 0,
             window_start: now,
             locked_until: None,
+            in_flight: 0,
         });
 
         // A new window (the previous one elapsed) resets the count.
@@ -569,6 +594,66 @@ impl LoginThrottle {
         if elapsed >= self.policy.window {
             attempts.window_start = now;
             attempts.failures = 0;
+        }
+        Some(attempts)
+    }
+
+    /// Like [`check`](Self::check), but also takes a slot for one verification
+    /// under the same lock. Failures already counted plus verifications in flight
+    /// never exceed [`max_failures`](ThrottlePolicy::max_failures): once they
+    /// would, further attempts wait (`Err` of one second) until one settles.
+    pub(crate) fn reserve(&self, key: &str, now: SystemTime) -> Result<Reservation, Duration> {
+        self.check(key, now)?;
+        let mut keys = self.keys.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(attempts) = self.slot(&mut keys, key, now) else {
+            return Ok(Reservation::Untracked);
+        };
+        // Re-checked under this lock: a lockout may have landed since `check`.
+        if let Some(remaining) = attempts
+            .locked_until
+            .and_then(|until| until.duration_since(now).ok())
+            .filter(|r| !r.is_zero())
+        {
+            return Err(remaining);
+        }
+        if attempts.failures.saturating_add(attempts.in_flight) >= self.policy.max_failures {
+            return Err(Duration::from_secs(1));
+        }
+        attempts.in_flight += 1;
+        Ok(Reservation::Held)
+    }
+
+    /// Gives back a slot from [`reserve`](Self::reserve) without counting a
+    /// failure (the verification could not run).
+    pub(crate) fn release(&self, key: &str, reservation: Reservation) {
+        if reservation == Reservation::Held {
+            let mut keys = self.keys.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(a) = keys.get_mut(key) {
+                a.in_flight = a.in_flight.saturating_sub(1);
+            }
+        }
+    }
+
+    /// Records a failed attempt for `key`, returning `true` when this failure
+    /// tripped the lockout. Failures outside the rolling window start a fresh
+    /// count rather than accumulating forever.
+    pub fn record_failure(&self, key: &str, now: SystemTime) -> bool {
+        self.record_failure_inner(key, now, Reservation::Untracked)
+    }
+
+    /// [`record_failure`](Self::record_failure), settling a reserved slot.
+    pub(crate) fn record_failure_inner(
+        &self,
+        key: &str,
+        now: SystemTime,
+        reservation: Reservation,
+    ) -> bool {
+        let mut keys = self.keys.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(attempts) = self.slot(&mut keys, key, now) else {
+            return false;
+        };
+        if reservation == Reservation::Held {
+            attempts.in_flight = attempts.in_flight.saturating_sub(1);
         }
 
         attempts.failures += 1;
@@ -706,6 +791,51 @@ mod tests {
         // A legacy hash: authenticates and asks for an upgrade-on-login.
         let up = authenticate_password(&throttle, &hashers, "bob", "pw", "$plain$pw", t0).unwrap();
         assert!(up.needs_rehash);
+    }
+
+    #[test]
+    fn concurrent_guesses_cannot_outrun_the_lockout() {
+        // HTTP-2: with a check, then a slow verify, then a record, every parallel
+        // guess passed the check before the first failure landed (40 verifies,
+        // 0 lockouts). A slot is now reserved under the lock, so at most
+        // `max_failures` passwords are ever compared before the key locks.
+        use std::sync::{Arc, Barrier};
+        let throttle = Arc::new(LoginThrottle::new(policy())); // 3 failures → lockout
+        let hashers = Arc::new(PasswordHashers::default());
+        let phc = Arc::new(hashers.hash("right").unwrap());
+        let start = Arc::new(Barrier::new(40));
+        let t0 = SystemTime::UNIX_EPOCH;
+        let outcomes: Vec<_> = (0..40)
+            .map(|_| {
+                let (throttle, hashers, phc, start) = (
+                    Arc::clone(&throttle),
+                    Arc::clone(&hashers),
+                    Arc::clone(&phc),
+                    Arc::clone(&start),
+                );
+                std::thread::spawn(move || {
+                    start.wait();
+                    authenticate_password(&throttle, &hashers, "alice", "wrong", &phc, t0)
+                })
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|h| h.join().unwrap())
+            .collect();
+        let compared = outcomes
+            .iter()
+            .filter(|o| matches!(o, Err(LoginError::BadCredentials)))
+            .count();
+        assert!(
+            compared <= 3,
+            "{compared} passwords compared, expected at most 3"
+        );
+        assert!(outcomes.iter().all(|o| matches!(
+            o,
+            Err(LoginError::BadCredentials | LoginError::LockedOut(_))
+        )));
+        // The three failures landed, so the key is locked now.
+        assert!(throttle.check("alice", t0).is_err());
     }
 
     #[test]
