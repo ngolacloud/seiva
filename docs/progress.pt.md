@@ -4,6 +4,27 @@
 > este ficheiro. O lado DORM da campanha tem o seu tracker em
 > `../DORM/docs/progress-dorm-seiva.md`.
 
+## Estado (2026-12-01) — ADR 0049 V2: os KMS de nuvem no `seiva-kms`
+
+Três adaptadores novos atrás do porto `KeyWrapper`, cada um numa feature opcional (o build
+por omissão não muda), portados do dxstorage: `GcpKms` (`gcp`: Cloud KMS com dados
+associados; ficheiro de token, chave de conta de serviço com JWT RS256 ou servidor de
+metadados), `AzureKms` (`azure`: Key Vault / Managed HSM com a versão mais recente da chave;
+ficheiro de token, workload identity, segredo de cliente ou identidade gerida) e `AwsKms`
+(`aws`: SDK oficial e a sua cadeia de credenciais, rustls + ring, preso a um contexto de
+cifra). Formas embrulhadas iguais às do dxstorage (`gcp:v<n>:`, `azure:<alg>:<versão>:`,
+`aws:`): os anéis dele abrem com os seus dados associados/contexto (provado no GCP com um anel
+lido por `from_dxstorage_json`). Duas correcções face ao dxstorage: o `rewrap` deixa em paz
+uma entrada de outra KEK, e o token do Azure só vai para a URL da chave configurada (provado:
+uma entrada adulterada não chega a fazer pedido nenhum). Módulo `http` partilhado com o Vault
+(cliente sem redireccionamentos, CA própria, leitura de segredos). Testes ponta-a-ponta contra
+simulações no processo (GCP 3, Azure 3, AWS 4 pelo SDK real); o job `kms-vault` passa a
+`--all-features`. **Falta:** testar contra as nuvens reais; a adopção pelo dxstorage (a F15
+dele já está feita) e pelo Sentinel. **Bloqueio fora do KMS:** o `cargo deny --all-features`
+falha na `main` desde o RUSTSEC-2026-0620 (`curve25519-dalek` 4.1.3 via `async-nats` →
+`nkeys`; só o backend AVX-512, que na 4.x exige nightly — o Seiva compila em stable); decisão
+do dono pendente (excepção datada no `deny.toml` ou subir o `async-nats`).
+
 ## Estado (2026-11-28) — ADR 0048 G8: o worker DORM pelo gateway e pesquisável pelo `seiva-rag`
 
 `seiva-rag-worker` ganha a ponte `LlmEmbedder` (o `Embedder` do DORM sobre uma rota de um

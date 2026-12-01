@@ -32,6 +32,16 @@ default = ["local"]
 local = []
 # HashiCorp Vault / OpenBao transit (token, AppRole or Kubernetes auth).
 vault = ["dep:reqwest"]
+# Google Cloud KMS (token file, service-account key or the metadata server).
+# `ring` signs the service-account JWT (RS256); rustls already links it.
+gcp = ["dep:reqwest", "dep:ring"]
+# Azure Key Vault / Managed HSM (token file, workload identity, client secret
+# or managed identity).
+azure = ["dep:reqwest"]
+# AWS KMS over the official SDK (its credential chain: env, IRSA, Pod Identity,
+# ECS, IMDS, profiles), with rustls + ring. The SDK sets its own MSRV, newer
+# than the workspace's.
+aws = ["dep:aws-config", "dep:aws-sdk-kms", "dep:aws-smithy-http-client"]
 
 [dependencies]
 async-trait = { workspace = true }
@@ -52,10 +62,32 @@ tokio = { workspace = true, features = ["time"] }
 # `default-features = false` + `rustls-tls` keeps it off native-tls/OpenSSL (the
 # same choice as seiva-llm-reqwest); `json` for Vault's request/response bodies.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"], optional = true }
+ring = { version = "0.17", optional = true }
+# The same choice as dxstorage: no default features (no aws-lc, no native-tls),
+# the tokio runtime, and our own rustls + ring HTTP client.
+aws-config = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest"], optional = true }
+aws-sdk-kms = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest"], optional = true }
+aws-smithy-http-client = { version = "1", default-features = false, features = ["rustls-ring"], optional = true }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["rt", "macros", "time"] }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time", "net"] }
+# In-process fakes of the cloud KMS APIs and token endpoints (tests/cloud_*.rs).
+axum = { version = "0.8", default-features = false, features = ["json", "query", "form", "tokio", "http1"] }
+ring = "0.17"
+aws-smithy-http-client = { version = "1", default-features = false, features = ["rustls-ring"] }
 
 [[test]]
 name = "vault_live"
 required-features = ["vault"]
+
+[[test]]
+name = "cloud_gcp"
+required-features = ["gcp"]
+
+[[test]]
+name = "cloud_azure"
+required-features = ["azure"]
+
+[[test]]
+name = "cloud_aws"
+required-features = ["aws"]

@@ -20,7 +20,7 @@
 //! Redirects are never followed (a token header must not travel to another
 //! host), and the token header is marked sensitive.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -30,6 +30,7 @@ use reqwest::header::HeaderValue;
 use serde_json::{json, Value};
 use zeroize::Zeroizing;
 
+use crate::http::{client, read_secret_file};
 use crate::keeper::retry_until;
 use crate::{DataKey, GeneratedKey, KeyWrapper, KmsError};
 
@@ -214,21 +215,6 @@ impl std::fmt::Debug for VaultTransit {
     }
 }
 
-fn read_secret_file(path: &Path, what: &str) -> Result<Zeroizing<String>, KmsError> {
-    let t =
-        Zeroizing::new(std::fs::read_to_string(path).map_err(|e| {
-            KmsError::Config(format!("reading the {what} {}: {e}", path.display()))
-        })?);
-    let trimmed = t.trim();
-    if trimmed.is_empty() {
-        return Err(KmsError::Config(format!(
-            "the {what} {} is empty",
-            path.display()
-        )));
-    }
-    Ok(Zeroizing::new(trimmed.to_string()))
-}
-
 impl VaultTransit {
     /// Checks the settings and builds the HTTPS client (no call to Vault yet:
     /// see [`Self::wait_ready`]).
@@ -266,29 +252,7 @@ impl VaultTransit {
             }
             _ => {}
         }
-        let mut b = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(5))
-            .timeout(cfg.request_timeout)
-            .redirect(reqwest::redirect::Policy::none());
-        if let Some(p) = &cfg.ca_file {
-            let pem = std::fs::read(p).map_err(|e| {
-                KmsError::Config(format!("reading the Vault CA {}: {e}", p.display()))
-            })?;
-            let certs = reqwest::Certificate::from_pem_bundle(&pem)
-                .map_err(|e| KmsError::Config(format!("the Vault CA {}: {e}", p.display())))?;
-            if certs.is_empty() {
-                return Err(KmsError::Config(format!(
-                    "the Vault CA {} holds no certificate",
-                    p.display()
-                )));
-            }
-            for c in certs {
-                b = b.add_root_certificate(c);
-            }
-        }
-        let http = b
-            .build()
-            .map_err(|e| KmsError::Config(format!("Vault HTTP client: {e}")))?;
+        let http = client(cfg.ca_file.as_deref(), cfg.request_timeout, "Vault")?;
         Ok(Self {
             base: cfg.address.trim_end_matches('/').to_string(),
             cfg,
@@ -568,6 +532,7 @@ impl KeyWrapper for VaultTransit {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
 
     #[test]
     fn versions() {
