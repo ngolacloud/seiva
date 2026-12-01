@@ -48,12 +48,27 @@ async fn main() -> ExitCode {
         }
     }
 
-    // Serve and the worker host run concurrently, each with its own shutdown
-    // future over the same OS signals.
-    let (served, reports) = tokio::join!(
-        server.serve(shutdown_signal()),
-        run_workers(shutdown_signal())
-    );
+    // Serve and the worker host run concurrently. The workers stop on the OS
+    // signal *or* when serve ends: a serve that fails at once (port in use, a
+    // missing JWKS file) must end the process, not leave it running without a
+    // listener until someone sends SIGTERM.
+    let (serve_ended, mut serve_ended_rx) = tokio::sync::watch::channel(false);
+    let serving = async move {
+        let served = server.serve(shutdown_signal()).await;
+        if let Err(error) = &served {
+            // Logged now, not after the workers drain.
+            tracing::error!(%error, "serve failed");
+        }
+        let _ = serve_ended.send(true);
+        served
+    };
+    let workers = run_workers(async move {
+        tokio::select! {
+            () = shutdown_signal() => {}
+            _ = serve_ended_rx.wait_for(|ended| *ended) => {}
+        }
+    });
+    let (served, reports) = tokio::join!(serving, workers);
 
     for report in &reports {
         tracing::info!(
@@ -69,9 +84,7 @@ async fn main() -> ExitCode {
             tracing::info!("stopped cleanly");
             ExitCode::SUCCESS
         }
-        Err(error) => {
-            tracing::error!(%error, "serve failed");
-            ExitCode::FAILURE
-        }
+        // Already logged when serve returned.
+        Err(_) => ExitCode::FAILURE,
     }
 }
