@@ -328,3 +328,45 @@ async fn symlink_escape_is_blocked() {
         other => panic!("expected InvalidKey, got {:?}", other.err()),
     }
 }
+
+#[tokio::test]
+async fn a_tenant_id_cannot_reach_another_tenants_objects() {
+    // DATA-1: the tenant id is a path segment of the prefix. `..` would resolve
+    // `tenant/../tenant/victim/…` to the victim's object; `victim/sub` would write
+    // inside the victim's prefix and show up in its listing.
+    let store = LocalFsObjectStore::new(temp_root()).await.unwrap();
+    store
+        .put(
+            Some(&tenant("victim")),
+            "secret.txt",
+            reader(b"victim data"),
+            ObjectMeta::new("text/plain", 11),
+        )
+        .await
+        .unwrap();
+
+    let dotdot = tenant("..");
+    assert!(matches!(
+        store.get(Some(&dotdot), "tenant/victim/secret.txt").await,
+        Err(StorageError::InvalidKey { .. })
+    ));
+    assert!(matches!(
+        store.list(Some(&dotdot), "").await,
+        Err(StorageError::InvalidKey { .. })
+    ));
+
+    let nested = tenant("victim/sub");
+    assert!(matches!(
+        store
+            .put(
+                Some(&nested),
+                "planted.txt",
+                reader(b"x"),
+                ObjectMeta::new("text/plain", 1),
+            )
+            .await,
+        Err(StorageError::InvalidKey { .. })
+    ));
+    let listed = store.list(Some(&tenant("victim")), "").await.unwrap();
+    assert_eq!(listed.len(), 1, "{listed:?}");
+}

@@ -62,7 +62,7 @@ use std::sync::Arc;
 
 use seiva_config::{EnvReader, FromEnv};
 use seiva_http::{
-    router_with_auth, Authenticator, Health, HttpSecurity, JwtAuthenticator, RateLimit,
+    router_with_auth, AuthConfig, Authenticator, Health, HttpSecurity, JwtAuthenticator, RateLimit,
 };
 use tokio::net::TcpListener;
 
@@ -432,6 +432,24 @@ fn build_authenticator(
         auth = auth.with_permission_claim(claim);
     }
     Ok(Some(Arc::new(auth)))
+}
+
+/// The [`AuthConfig`] a composition root hands to
+/// [`router_with_modules`](seiva_http::router_with_modules), built from
+/// [`ServerConfig::oidc`] exactly as [`serve`] builds its own: with the
+/// `SEIVA_OIDC_*` variables set, bearer JWTs are verified against the JWKS file;
+/// unset, no caller is authenticated (guarded routes `403`, public routes serve).
+///
+/// A generated `main` calls this instead of hard-coding
+/// [`AuthConfig::none`], so configuring OIDC in the environment actually turns
+/// authentication on. Chain [`AuthConfig::with_api_key`] to admit API keys too.
+///
+/// # Errors
+///
+/// [`ServeError::Identity`] if the JWKS file cannot be read or parsed — the boot
+/// fails rather than serving unauthenticated.
+pub fn auth_from_config(config: &ServerConfig) -> Result<AuthConfig, ServeError> {
+    Ok(build_authenticator(config)?.into())
 }
 
 /// Serves the framework HTTP surface until `shutdown` resolves, then drains.

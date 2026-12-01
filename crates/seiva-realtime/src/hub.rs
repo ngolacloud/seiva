@@ -10,6 +10,17 @@
 //! Backpressure is per connection: each socket owns a **bounded** queue, and a
 //! consumer that fills it is **shed** (closed), never buffered without bound —
 //! one stalled client cannot grow the process's memory (ADR 0031).
+//!
+//! # Tenant-scoped topics
+//!
+//! A hub built with [`Hub::tenant_scoped`] files every topic under the tenant of
+//! the connection that subscribes to it: a connection of tenant `acme` that asks
+//! for `changes:globex` is put on *acme's* `changes:globex`, never on globex's.
+//! A tenant therefore cannot read another tenant's frames by naming its topic.
+//! Publish with [`publish_to`](Hub::publish_to), naming the tenant. The default
+//! hubs ([`Hub::new`], [`Hub::with_config`], [`Hub::with_bridge`]) keep topics
+//! shared across tenants, as before; with them, the product must check that a
+//! caller may subscribe to the topics it asks for.
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -102,6 +113,8 @@ struct Inner {
     bridge: Arc<dyn BroadcastBackend>,
     permits: Arc<Semaphore>,
     next_id: AtomicU64,
+    /// Topics are filed per tenant ([`Hub::tenant_scoped`]).
+    tenant_scoped: bool,
 }
 
 /// The connection registry and topic fan-out core (ADR 0031). Cheap to clone —
@@ -127,16 +140,55 @@ impl Hub {
     /// A local-only hub with explicit limits.
     #[must_use]
     pub fn with_config(config: HubConfig) -> Self {
-        Self::build(config, Arc::new(NoBridge))
+        Self::build(config, Arc::new(NoBridge), false)
     }
 
     /// A multi-pod hub: `bridge` fans a published frame out to the other pods.
     #[must_use]
     pub fn with_bridge(config: HubConfig, bridge: Arc<dyn BroadcastBackend>) -> Self {
-        Self::build(config, bridge)
+        Self::build(config, bridge, false)
     }
 
-    fn build(config: HubConfig, bridge: Arc<dyn BroadcastBackend>) -> Self {
+    /// A hub whose topics are filed **per tenant**: a connection only ever joins
+    /// its own tenant's copy of a topic, whatever topic name it asks for, so one
+    /// tenant cannot subscribe to another's frames. Publish with
+    /// [`publish_to`](Hub::publish_to). Pass [`NoBridge`] as `bridge` for a
+    /// local-only hub; with a bridge, every pod must run a tenant-scoped hub.
+    #[must_use]
+    pub fn tenant_scoped(config: HubConfig, bridge: Arc<dyn BroadcastBackend>) -> Self {
+        Self::build(config, bridge, true)
+    }
+
+    /// Whether topics are filed per tenant ([`Hub::tenant_scoped`]).
+    #[must_use]
+    pub fn is_tenant_scoped(&self) -> bool {
+        self.inner.tenant_scoped
+    }
+
+    /// The key the hub files `topic` under for `scope`: `topic` itself on a
+    /// shared hub, the tenant's own copy of it on a [tenant-scoped](Hub::tenant_scoped)
+    /// one. Use it with [`subscriber_count`](Hub::subscriber_count) and
+    /// [`deliver_local`](Hub::deliver_local) on a tenant-scoped hub.
+    #[must_use]
+    pub fn scoped_topic(&self, scope: &seiva_ports::Scope, topic: impl Into<Topic>) -> Topic {
+        self.file_under(&tenant_key(scope), topic.into())
+    }
+
+    fn file_under(&self, tenant_key: &str, topic: Topic) -> Topic {
+        if !self.inner.tenant_scoped {
+            return topic;
+        }
+        // Length-prefixed, so no tenant id or topic name can spell another
+        // tenant's key: `4#acme#x` is acme's `x`, whatever `x` contains.
+        Topic::from(format!(
+            "{}#{}#{}",
+            tenant_key.len(),
+            tenant_key,
+            topic.as_str()
+        ))
+    }
+
+    fn build(config: HubConfig, bridge: Arc<dyn BroadcastBackend>, tenant_scoped: bool) -> Self {
         let permits = Arc::new(Semaphore::new(config.max_connections));
         Self {
             inner: Arc::new(Inner {
@@ -147,6 +199,7 @@ impl Hub {
                 bridge,
                 permits,
                 next_id: AtomicU64::new(1),
+                tenant_scoped,
             }),
         }
     }
@@ -241,35 +294,39 @@ impl Hub {
 
     /// Subscribe a registered connection to `topic`. Returns `false` if the id is
     /// unknown (e.g. already deregistered). Idempotent per (connection, topic).
+    /// On a [tenant-scoped](Hub::tenant_scoped) hub the connection joins its own
+    /// tenant's copy of `topic`.
     pub fn subscribe(&self, id: ConnectionId, topic: impl Into<Topic>) -> bool {
-        let topic = topic.into();
-        {
+        let topic = {
             let Some(entry) = self.inner.connections.get(&id) else {
                 return false;
             };
+            let topic = self.file_under(&entry.tenant_key, topic.into());
             entry
                 .topics
                 .lock()
                 .expect("topics mutex poisoned")
                 .insert(topic.clone());
-        }
+            topic
+        };
         self.inner.topics.entry(topic).or_default().insert(id);
         true
     }
 
     /// Unsubscribe a connection from `topic`. Returns `false` if the id is unknown.
     pub fn unsubscribe(&self, id: ConnectionId, topic: impl Into<Topic>) -> bool {
-        let topic = topic.into();
-        {
+        let topic = {
             let Some(entry) = self.inner.connections.get(&id) else {
                 return false;
             };
+            let topic = self.file_under(&entry.tenant_key, topic.into());
             entry
                 .topics
                 .lock()
                 .expect("topics mutex poisoned")
                 .remove(&topic);
-        }
+            topic
+        };
         let now_empty = match self.inner.topics.get_mut(&topic) {
             Some(mut set) => {
                 set.remove(&id);
@@ -291,6 +348,11 @@ impl Hub {
     /// counted in the returned [`Delivery`]. A bridge error is logged, not raised:
     /// local subscribers keep their frame.
     ///
+    /// On a [tenant-scoped](Hub::tenant_scoped) hub this publishes as
+    /// [`Scope::Global`](seiva_ports::Scope::Global), reaching only connections
+    /// registered with the global scope; publish to a tenant with
+    /// [`publish_to`](Hub::publish_to).
+    ///
     /// # Errors
     ///
     /// [`RealtimeError::FrameTooLarge`] if the frame exceeds `max_frame_size`.
@@ -299,7 +361,29 @@ impl Hub {
         topic: impl Into<Topic>,
         frame: Frame,
     ) -> Result<Delivery, RealtimeError> {
-        let topic = topic.into();
+        let topic = self.file_under(GLOBAL_TENANT_KEY, topic.into());
+        self.publish_filed(topic, frame).await
+    }
+
+    /// Publish `frame` on `scope`'s `topic`: on a [tenant-scoped](Hub::tenant_scoped)
+    /// hub only that tenant's subscribers (here and, through the bridge, on the
+    /// other pods) receive it. On a shared hub it is the same as
+    /// [`publish`](Hub::publish).
+    ///
+    /// # Errors
+    ///
+    /// [`RealtimeError::FrameTooLarge`] if the frame exceeds `max_frame_size`.
+    pub async fn publish_to(
+        &self,
+        scope: &seiva_ports::Scope,
+        topic: impl Into<Topic>,
+        frame: Frame,
+    ) -> Result<Delivery, RealtimeError> {
+        let topic = self.scoped_topic(scope, topic);
+        self.publish_filed(topic, frame).await
+    }
+
+    async fn publish_filed(&self, topic: Topic, frame: Frame) -> Result<Delivery, RealtimeError> {
         if frame.len() > self.inner.config.max_frame_size {
             return Err(RealtimeError::FrameTooLarge {
                 size: frame.len(),
@@ -316,7 +400,9 @@ impl Hub {
     /// Deliver `frame` to the **local** subscribers of `topic` only, without
     /// touching the bridge. This is the entry point a bridge's receive loop uses
     /// for a frame arriving from another pod, so a remote frame is not echoed back
-    /// onto the bridge (no cross-pod loop).
+    /// onto the bridge (no cross-pod loop). `topic` is the filed key, as the bridge
+    /// carries it; on a tenant-scoped hub build it with
+    /// [`scoped_topic`](Hub::scoped_topic).
     #[must_use]
     pub fn deliver_local(&self, topic: &Topic, frame: &Frame) -> Delivery {
         // Snapshot the member ids and drop the topic shard guard before sending,
@@ -362,7 +448,8 @@ impl Hub {
         self.inner.connections.len()
     }
 
-    /// The number of connections subscribed to `topic`.
+    /// The number of connections subscribed to `topic` (the filed key: see
+    /// [`scoped_topic`](Hub::scoped_topic) on a tenant-scoped hub).
     #[must_use]
     pub fn subscriber_count(&self, topic: &Topic) -> usize {
         self.inner.topics.get(topic).map_or(0, |set| set.len())

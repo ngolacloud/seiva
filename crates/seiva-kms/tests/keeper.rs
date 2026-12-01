@@ -351,6 +351,31 @@ async fn a_corrupted_or_foreign_ring_fails_closed() {
     ));
 }
 
+#[tokio::test]
+async fn a_previous_key_naming_another_kek_is_refused() {
+    // Whoever can write the ring row must not be able to slip in a data key
+    // they know by naming a KEK of theirs on a *previous* entry: every entry is
+    // checked, not only the current one.
+    let store = Arc::new(MemoryRingStore::new());
+    let keeper = RingKeeper::new(kek(&[1]), store.clone());
+    keeper.load("org").await.unwrap();
+    keeper.rotate("org", &[]).await.unwrap();
+    let mut ring: serde_json::Value = serde_json::from_str(&store.raw("org").unwrap()).unwrap();
+    let previous = &mut ring["previous"][0]["kek"];
+    assert!(
+        previous.is_string(),
+        "the rotated ring has a previous entry: {ring}"
+    );
+    *previous = "attacker".into();
+    store.put_raw("org", &ring.to_string());
+
+    let err = keeper.load("org").await.unwrap_err();
+    assert!(
+        matches!(&err, KmsError::Config(m) if m.contains("attacker")),
+        "{err:?}"
+    );
+}
+
 /// A guardian that is down for the first `n` calls.
 struct Flaky {
     inner: Arc<LocalKek>,

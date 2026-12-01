@@ -31,6 +31,7 @@
 //! handle guards a dependency across every task that calls it.
 
 use std::future::Future;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -97,9 +98,20 @@ impl BreakerState {
 /// The internal state machine, carrying the counters [`BreakerState`] hides.
 #[derive(Debug, Clone, Copy)]
 enum Inner {
-    Closed { consecutive_failures: u32 },
-    Open { opened_at_millis: u64 },
-    HalfOpen { in_flight: u32, successes: u32 },
+    Closed {
+        consecutive_failures: u32,
+    },
+    Open {
+        opened_at_millis: u64,
+    },
+    /// `epoch` names this stay in half-open (a fresh one each time the breaker
+    /// leaves Open), so a probe from an earlier stay cannot release a slot that
+    /// belongs to a later one.
+    HalfOpen {
+        in_flight: u32,
+        successes: u32,
+        epoch: u64,
+    },
 }
 
 impl Inner {
@@ -153,13 +165,41 @@ struct Shared {
     config: BreakerConfig,
     state: Mutex<Inner>,
     clock: Arc<dyn TimeSource>,
+    /// The source of [`Inner::HalfOpen`] epochs; only bumped under `state`'s lock.
+    epochs: AtomicU64,
 }
 
 /// The decision [`admit`](CircuitBreaker::admit) reaches under the lock: either a
-/// call is permitted, or it is rejected because the breaker is open.
+/// call is permitted, or it is rejected because the breaker is open. A call
+/// admitted as a half-open probe carries the epoch whose slot it holds.
 enum Admission {
-    Permit,
+    Permit { probe: Option<u64> },
     Reject,
+}
+
+/// The half-open slot a probe holds while its operation runs. If the call never
+/// reaches an outcome — the future is dropped by an outer timeout, a `select!`,
+/// a client that went away, or it panics — dropping the guard gives the slot
+/// back. Without it the slot leaked and, with the probe budget spent, the
+/// breaker rejected every later call forever.
+struct ProbeSlot<'a> {
+    breaker: &'a CircuitBreaker,
+    epoch: Option<u64>,
+}
+
+impl ProbeSlot<'_> {
+    /// The call reached an outcome; `on_success` / `on_failure` account for it.
+    fn settle(mut self) {
+        self.epoch = None;
+    }
+}
+
+impl Drop for ProbeSlot<'_> {
+    fn drop(&mut self) {
+        if let Some(epoch) = self.epoch {
+            self.breaker.release_probe(epoch);
+        }
+    }
 }
 
 /// A circuit breaker guarding one dependency. Clone it freely — every clone shares
@@ -188,6 +228,7 @@ impl CircuitBreaker {
                     consecutive_failures: 0,
                 }),
                 clock,
+                epochs: AtomicU64::new(0),
             }),
         }
     }
@@ -214,18 +255,45 @@ impl CircuitBreaker {
     where
         F: Future<Output = Result<T, E>>,
     {
-        match self.admit() {
-            Admission::Reject => Err(BreakerError::Open),
-            Admission::Permit => match op.await {
-                Ok(value) => {
-                    self.on_success();
-                    Ok(value)
-                }
-                Err(error) => {
-                    self.on_failure();
-                    Err(BreakerError::Inner(error))
-                }
+        let slot = match self.admit() {
+            Admission::Reject => return Err(BreakerError::Open),
+            Admission::Permit { probe } => ProbeSlot {
+                breaker: self,
+                epoch: probe,
             },
+        };
+        let outcome = op.await;
+        slot.settle();
+        match outcome {
+            Ok(value) => {
+                self.on_success();
+                Ok(value)
+            }
+            Err(error) => {
+                self.on_failure();
+                Err(BreakerError::Inner(error))
+            }
+        }
+    }
+
+    /// Give back a half-open slot whose probe was cancelled. A cancellation says
+    /// nothing about the dependency, so it counts as neither success nor failure.
+    /// A slot from an earlier half-open stay is ignored: that stay is over.
+    fn release_probe(&self, epoch: u64) {
+        let mut state = self.lock();
+        if let Inner::HalfOpen {
+            in_flight,
+            successes,
+            epoch: current,
+        } = *state
+        {
+            if current == epoch {
+                *state = Inner::HalfOpen {
+                    in_flight: in_flight.saturating_sub(1),
+                    successes,
+                    epoch,
+                };
+            }
         }
     }
 
@@ -235,7 +303,7 @@ impl CircuitBreaker {
     fn admit(&self) -> Admission {
         let mut state = self.lock();
         match *state {
-            Inner::Closed { .. } => Admission::Permit,
+            Inner::Closed { .. } => Admission::Permit { probe: None },
             Inner::Open { opened_at_millis } => {
                 let elapsed = self
                     .shared
@@ -244,12 +312,14 @@ impl CircuitBreaker {
                     .saturating_sub(opened_at_millis);
                 if elapsed >= self.shared.config.open_cooldown.as_millis() as u64 {
                     // Cooldown spent: admit this caller as the first probe.
+                    let epoch = self.shared.epochs.fetch_add(1, Ordering::Relaxed) + 1;
                     *state = Inner::HalfOpen {
                         in_flight: 1,
                         successes: 0,
+                        epoch,
                     };
                     tracing::info!(state = "half_open", "circuit breaker probing recovery");
-                    Admission::Permit
+                    Admission::Permit { probe: Some(epoch) }
                 } else {
                     Admission::Reject
                 }
@@ -257,13 +327,15 @@ impl CircuitBreaker {
             Inner::HalfOpen {
                 in_flight,
                 successes,
+                epoch,
             } => {
                 if in_flight < self.shared.config.half_open_max {
                     *state = Inner::HalfOpen {
                         in_flight: in_flight + 1,
                         successes,
+                        epoch,
                     };
-                    Admission::Permit
+                    Admission::Permit { probe: Some(epoch) }
                 } else {
                     // Probe budget spent; keep shielding the dependency.
                     Admission::Reject
@@ -285,6 +357,7 @@ impl CircuitBreaker {
             Inner::HalfOpen {
                 in_flight,
                 successes,
+                epoch,
             } => {
                 let successes = successes + 1;
                 if successes >= self.shared.config.success_threshold {
@@ -296,6 +369,7 @@ impl CircuitBreaker {
                     *state = Inner::HalfOpen {
                         in_flight: in_flight.saturating_sub(1),
                         successes,
+                        epoch,
                     };
                 }
             }
@@ -510,5 +584,80 @@ mod tests {
         assert_eq!(b.state(), BreakerState::HalfOpen);
         assert!(ok(&b).await.is_ok());
         assert_eq!(b.state(), BreakerState::Closed);
+    }
+
+    /// Start a probe that never finishes on its own, and let it be admitted.
+    async fn parked_probe(b: &CircuitBreaker) -> tokio::task::JoinHandle<()> {
+        let b = b.clone();
+        let task = tokio::spawn(async move {
+            let _ = b
+                .call(std::future::pending::<Result<(), &'static str>>())
+                .await;
+        });
+        for _ in 0..4 {
+            tokio::task::yield_now().await;
+        }
+        task
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_probe_gives_its_slot_back() {
+        let (b, clock) = breaker(BreakerConfig {
+            failure_threshold: 1,
+            open_cooldown: Duration::from_secs(5),
+            half_open_max: 1,
+            success_threshold: 1,
+        });
+        fail(&b).await.ok();
+        clock.advance_millis(5_000);
+
+        // The probe is admitted, then dropped mid-flight (an outer timeout, a
+        // client that went away).
+        let probe = parked_probe(&b).await;
+        assert_eq!(b.state(), BreakerState::HalfOpen);
+        assert!(matches!(ok(&b).await, Err(BreakerError::Open)));
+        probe.abort();
+        assert!(probe.await.unwrap_err().is_cancelled());
+
+        // The slot came back: the next call probes, succeeds and closes it.
+        // Before the fix this was rejected forever.
+        assert!(ok(&b).await.is_ok());
+        assert_eq!(b.state(), BreakerState::Closed);
+    }
+
+    #[tokio::test]
+    async fn a_probe_from_an_earlier_half_open_cannot_free_a_later_slot() {
+        let (b, clock) = breaker(BreakerConfig {
+            failure_threshold: 1,
+            open_cooldown: Duration::from_secs(5),
+            half_open_max: 2,
+            success_threshold: 1,
+        });
+        fail(&b).await.ok();
+        clock.advance_millis(5_000);
+
+        // First stay in half-open: one probe parks, a second one fails → Open.
+        let stale = parked_probe(&b).await;
+        assert!(matches!(fail(&b).await, Err(BreakerError::Inner("boom"))));
+        assert_eq!(b.state(), BreakerState::Open);
+
+        // Second stay: two fresh probes take the whole budget.
+        clock.advance_millis(5_000);
+        let first = parked_probe(&b).await;
+        let second = parked_probe(&b).await;
+        assert_eq!(b.state(), BreakerState::HalfOpen);
+        assert!(matches!(ok(&b).await, Err(BreakerError::Open)));
+
+        // Cancelling the stale probe must not hand out a third slot.
+        stale.abort();
+        assert!(stale.await.unwrap_err().is_cancelled());
+        assert!(matches!(ok(&b).await, Err(BreakerError::Open)));
+
+        // Cancelling a current one does.
+        first.abort();
+        assert!(first.await.unwrap_err().is_cancelled());
+        assert!(ok(&b).await.is_ok());
+        assert_eq!(b.state(), BreakerState::Closed);
+        second.abort();
     }
 }

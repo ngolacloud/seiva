@@ -64,6 +64,10 @@ impl JwtAuthenticator {
         validation.algorithms = ALLOWED_ALGORITHMS.to_vec();
         validation.set_issuer(&[issuer.into()]);
         validation.set_audience(&[audience.into()]);
+        // jsonwebtoken checks `iss`/`aud` only when the token carries them: a token
+        // the same IdP signed for another purpose without them would pass. Require
+        // them (and `sub`, which becomes the principal) to be present.
+        validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
         validation.validate_nbf = true;
         Self {
             jwks,
@@ -245,6 +249,22 @@ mod tests {
             authenticator().authenticate(&token),
             Err(AuthError::InvalidToken)
         );
+    }
+
+    #[test]
+    fn a_token_without_iss_aud_or_sub_is_rejected() {
+        // jsonwebtoken skips `iss`/`aud` when the claim is absent; a token the same
+        // IdP signed for another purpose must not pass for lacking them.
+        for missing in ["iss", "aud", "sub"] {
+            let mut claims = valid_claims();
+            claims.as_object_mut().unwrap().remove(missing);
+            let token = sign(Algorithm::RS256, Some("test-key-1"), &claims);
+            assert_eq!(
+                authenticator().authenticate(&token),
+                Err(AuthError::InvalidToken),
+                "a token without `{missing}` was accepted"
+            );
+        }
     }
 
     #[test]

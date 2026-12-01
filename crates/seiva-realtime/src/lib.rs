@@ -39,6 +39,10 @@
 //!   buffered without bound ([`Hub::publish`] reports it in [`Delivery::shed`]).
 //! - **Per-process and per-tenant caps** — a persistent connection is a different
 //!   resource than a request and is bounded over its whole life ([`HubConfig`]).
+//! - **Tenant-scoped topics** ([`Hub::tenant_scoped`]) — opt-in in 0.2.x: each
+//!   connection only joins its own tenant's copy of a topic, so naming another
+//!   tenant's topic reads nothing. On a shared hub, check the topics a caller asks
+//!   for before subscribing it.
 
 #![forbid(unsafe_code)]
 

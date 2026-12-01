@@ -315,11 +315,19 @@ path "transit/rewrap/{key}" {{ capabilities = ["update"] }}"#
     assert_eq!(t.unwrap(&key, &g.wrapped).await.unwrap(), g.plain);
     assert_eq!(t.unwrap(&key, &g.wrapped).await.unwrap(), g.plain);
 
-    // The policy is scoped to this key: another transit key is refused.
+    // Another transit key never reaches Vault: the wrapper only unwraps for the
+    // KEK it is configured with (KMS-1).
     let other = v.transit_key("approle-other").await;
     let o = v.root(&other).generate().await.unwrap();
     assert!(matches!(
         t.unwrap(&other, &o.wrapped).await,
+        Err(KmsError::Config(_))
+    ));
+    // And the AppRole policy is scoped to this key: a wrapper configured for the
+    // other key, logging in with this role, is refused by Vault itself.
+    let stray = v.wrapper(&other, VaultAuth::approle(&role_id, &secret_file));
+    assert!(matches!(
+        stray.unwrap(&other, &o.wrapped).await,
         Err(KmsError::Refused(_))
     ));
 

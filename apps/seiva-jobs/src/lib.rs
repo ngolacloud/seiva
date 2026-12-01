@@ -35,7 +35,8 @@ use seiva::worker::{WorkerConfig, WorkerReport};
 use seiva_data_dorm::{connect, delivery_migrations, DormConfig, DormDeliveryLedger};
 use seiva_webhook_delivery::run_delivery_worker;
 use seiva_webhooks::delivery::{
-    DeliveryConfig, DeliveryEngine, HttpRequest, HttpResponse, HttpSender, SendError, SigningSecrets,
+    DeliveryConfig, DeliveryEngine, HttpRequest, HttpResponse, HttpSender, SendError,
+    SigningSecrets,
 };
 use seiva_webhooks::{Webhook, ID_HEADER, SIGNATURE_HEADER, TIMESTAMP_HEADER};
 
@@ -61,6 +62,11 @@ pub struct ReqwestSender {
 
 impl ReqwestSender {
     /// Build an adapter over a configured [`reqwest::Client`].
+    ///
+    /// Build the client with `redirect(reqwest::redirect::Policy::none())`: the
+    /// engine's egress guard only vets the registered URL, so a client that
+    /// follows a `302` lets a tenant's endpoint bounce the POST to an internal or
+    /// metadata address (and the reply lands in the delivery ledger).
     #[must_use]
     pub fn new(client: reqwest::Client) -> Self {
         Self { client }
@@ -120,8 +126,13 @@ impl StaticSecrets {
 
     /// Register the signing `secret` (a `whsec_…` string) for `subscription`.
     #[must_use]
-    pub fn with_secret(mut self, subscription: impl Into<String>, secret: impl Into<String>) -> Self {
-        self.by_subscription.insert(subscription.into(), secret.into());
+    pub fn with_secret(
+        mut self,
+        subscription: impl Into<String>,
+        secret: impl Into<String>,
+    ) -> Self {
+        self.by_subscription
+            .insert(subscription.into(), secret.into());
         self
     }
 
@@ -295,7 +306,11 @@ where
     ensure_schema(Arc::clone(&db)).await?;
     let ledger = DormDeliveryLedger::from_shared(db);
 
+    // No redirects: the egress guard checked the registered URL, not wherever a
+    // `302` would send the signed POST (e.g. `http://169.254.169.254/`). A 3xx is
+    // recorded as the endpoint's answer instead.
     let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| RunError::Http(Box::new(e)))?;
     let sender = ReqwestSender::new(client);
@@ -375,7 +390,9 @@ pub fn dorm_config_from_env() -> Result<DormConfig, EnvError> {
                 .collect()
         })
         .unwrap_or_default();
-    let schema = std::env::var(DORM_SCHEMA_VAR).ok().filter(|s| !s.is_empty());
+    let schema = std::env::var(DORM_SCHEMA_VAR)
+        .ok()
+        .filter(|s| !s.is_empty());
     let pool_max = match std::env::var(DORM_POOL_MAX_VAR) {
         Ok(v) => v
             .parse()
@@ -518,8 +535,12 @@ mod tests {
         let ledger = DormDeliveryLedger::from_shared(Arc::new(db));
         let client = reqwest::Client::builder().build().expect("client builds");
         let secrets = StaticSecrets::new().with_secret("sub_1", "whsec_abc");
-        let _engine =
-            DeliveryEngine::new(ledger, ReqwestSender::new(client), secrets, DeliveryConfig::default());
+        let _engine = DeliveryEngine::new(
+            ledger,
+            ReqwestSender::new(client),
+            secrets,
+            DeliveryConfig::default(),
+        );
     }
 
     #[test]
@@ -527,7 +548,10 @@ mod tests {
         let secrets =
             StaticSecrets::new().with_secret("sub_1", "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw");
         assert!(secrets.signer("sub_1").is_some(), "a known signer resolves");
-        assert!(secrets.signer("nope").is_none(), "an unknown signer is None");
+        assert!(
+            secrets.signer("nope").is_none(),
+            "an unknown signer is None"
+        );
         assert_eq!(secrets.len(), 1);
         assert!(!secrets.is_empty());
     }

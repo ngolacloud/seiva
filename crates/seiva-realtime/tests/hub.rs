@@ -170,3 +170,120 @@ async fn publish_forwards_to_the_bridge_but_deliver_local_does_not() {
         "deliver_local does not re-publish to the bridge"
     );
 }
+
+// --- tenant-scoped topics (DATA-2) ---
+
+fn scope(tenant: &str) -> Scope {
+    Scope::tenant(tenant).expect("non-empty tenant")
+}
+
+fn global_identity(subject: &str) -> Authenticated {
+    Authenticated::new(
+        Principal::in_tenant(subject, "ops", ["realtime.connect"]),
+        Scope::Global,
+    )
+}
+
+#[tokio::test]
+async fn a_shared_hub_lets_any_tenant_join_any_topic() {
+    // The default stays as it was: topics are shared, and the product must
+    // check which topics a caller may ask for.
+    let hub = Hub::new();
+    assert!(!hub.is_tenant_scoped());
+    let mut spy = hub.register(identity("spy", "acme")).expect("register");
+    hub.subscribe(spy.id, "changes:globex");
+    hub.publish_to(
+        &scope("globex"),
+        "changes:globex",
+        Frame::text("globex data"),
+    )
+    .await
+    .expect("publish");
+    assert!(spy.rx.try_recv().is_ok());
+}
+
+#[tokio::test]
+async fn a_tenant_scoped_hub_keeps_each_tenant_on_its_own_topics() {
+    let hub = Hub::tenant_scoped(HubConfig::default(), Arc::new(seiva_realtime::NoBridge));
+    assert!(hub.is_tenant_scoped());
+
+    let mut owner = hub.register(identity("o", "globex")).expect("register");
+    let mut spy = hub.register(identity("spy", "acme")).expect("register");
+    hub.subscribe(owner.id, "changes:globex");
+    // The spy names globex's topic, and even the key the hub files it under.
+    hub.subscribe(spy.id, "changes:globex");
+    let filed = hub.scoped_topic(&scope("globex"), "changes:globex");
+    hub.subscribe(spy.id, filed.clone());
+
+    let delivery = hub
+        .publish_to(
+            &scope("globex"),
+            "changes:globex",
+            Frame::text("globex data"),
+        )
+        .await
+        .expect("publish");
+    assert_eq!(delivery.delivered, 1);
+    assert_eq!(hub.subscriber_count(&filed), 1);
+    assert_eq!(owner.rx.try_recv().unwrap(), Frame::text("globex data"));
+    assert!(
+        spy.rx.try_recv().is_err(),
+        "acme must not see globex's frames"
+    );
+
+    // The spy's own subscription is acme's copy of the topic.
+    hub.publish_to(&scope("acme"), "changes:globex", Frame::text("acme data"))
+        .await
+        .expect("publish");
+    assert_eq!(spy.rx.try_recv().unwrap(), Frame::text("acme data"));
+    assert!(owner.rx.try_recv().is_err());
+
+    // Unsubscribe finds the same filed key, and the topic is reaped.
+    assert!(hub.unsubscribe(owner.id, "changes:globex"));
+    assert_eq!(hub.subscriber_count(&filed), 0);
+}
+
+#[tokio::test]
+async fn an_unscoped_publish_on_a_scoped_hub_reaches_only_global_connections() {
+    let hub = Hub::tenant_scoped(HubConfig::default(), Arc::new(seiva_realtime::NoBridge));
+    let mut tenant = hub.register(identity("t", "acme")).expect("register");
+    let mut admin = hub.register(global_identity("admin")).expect("register");
+    hub.subscribe(tenant.id, "announcements");
+    hub.subscribe(admin.id, "announcements");
+
+    let delivery = hub
+        .publish("announcements", Frame::text("ops"))
+        .await
+        .expect("publish");
+    assert_eq!(delivery.delivered, 1);
+    assert!(admin.rx.try_recv().is_ok());
+    assert!(tenant.rx.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn the_bridge_carries_the_tenant_so_other_pods_keep_it() {
+    let bridge = RecordingBridge::default();
+    let pod_a = Hub::tenant_scoped(HubConfig::default(), Arc::new(bridge.clone()));
+    let pod_b = Hub::tenant_scoped(HubConfig::default(), Arc::new(seiva_realtime::NoBridge));
+
+    let mut owner = pod_b.register(identity("o", "globex")).expect("register");
+    let mut spy = pod_b.register(identity("spy", "acme")).expect("register");
+    pod_b.subscribe(owner.id, "changes");
+    pod_b.subscribe(spy.id, "changes");
+
+    pod_a
+        .publish_to(&scope("globex"), "changes", Frame::text("globex data"))
+        .await
+        .expect("publish");
+    let (topic, frame) = bridge.seen.lock().unwrap().pop().expect("bridged");
+    assert_eq!(
+        topic,
+        pod_a.scoped_topic(&scope("globex"), "changes").as_str()
+    );
+
+    // Pod B's receive loop hands the bridged key to deliver_local.
+    let delivery = pod_b.deliver_local(&Topic::new(topic), &frame);
+    assert_eq!(delivery.delivered, 1);
+    assert!(owner.rx.try_recv().is_ok());
+    assert!(spy.rx.try_recv().is_err());
+}
