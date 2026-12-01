@@ -44,7 +44,8 @@ excluídos do workspace.
 `seiva-grpc`; o `interface` gerado só gera o documento OpenAPI (`seiva-openapi`).
 A geração proto fica como ferramenta de CLI (`seiva proto`), a partir do mesmo
 descritor. `seiva-grpc` continua `publish = false` sem bloquear o projeto gerado,
-cujo grafo é agora inteiramente publicável.
+cujo grafo é agora inteiramente publicável. (Desde 2026-12-01 é publicável:
+ver abaixo.)
 
 **`seiva-cli` — marcado `publish = false` (decisão b):** depende dos exemplos
 pelos comandos-demo; instala-se via `cargo install --git …/seiva seiva-cli` até
@@ -98,6 +99,29 @@ publicação de 2026-11-05). É preciso **cortar uma nova versão e republicar**
 `delonix-seiva` (e `seiva-openapi`/`seiva-auth` se mudaram) **antes** de publicar
 o `seiva-cli`. Segue a ordem topológica abaixo.
 
+## `seiva-grpc`, `seiva-sql-ambient-tx` e `seiva-data-sqlx` publicáveis (2026-12-01)
+
+Os três deixaram de ter `publish = false`. O projecto gerado não precisa deles,
+mas um projecto real que usa o adaptador sqlx (`seiva module new --data sqlx`)
+ou gera o seu `.proto` dentro da app depende de `seiva-data-sqlx` e de
+`seiva-grpc`. Sem eles no crates.io, esse projecto tinha de fixar **todos** os
+crates seiva por `git`+`tag` num `[patch.crates-io]`: uma mistura (crates.io
+para os publicados, git só para estes) não compila, porque o `seiva-data-sqlx`
+vindo do git traz as suas próprias cópias de `seiva-ports`, `seiva` e
+`seiva-worker`, e um trait de uma cópia não é o da outra.
+
+O que mudou: metadados de pacote (descrição, keywords, repositório, autores) e
+`version` em todas as dependências internas por `path`. O `seiva-data-sqlx`
+continua **fora** do workspace (ADR 0030), por isso publica-se com
+`cargo publish --manifest-path crates/seiva-data-sqlx/Cargo.toml`, depois do
+`seiva-ports` e do `seiva-sql-ambient-tx` da mesma versão estarem no índice.
+
+**Prova:** com o `seiva-grpc` e o `seiva-sql-ambient-tx` empacotados junto dos
+crates internos de que dependem, o `cargo package` (com verificação) passa; o
+`seiva-data-sqlx` empacota e verifica contra o `seiva-ports` e o
+`seiva-sql-ambient-tx` locais. Publicar exige que a mesma versão dos crates de
+que dependem já esteja no crates.io.
+
 ## Lockfiles a actualizar numa release
 
 Os crates excluídos do workspace têm o seu próprio `Cargo.lock`, e os jobs de CI
@@ -125,6 +149,11 @@ seguinte:
 `delonix-seiva` → `seiva-openapi` → `seiva-auth` → `seiva-config` →
 `seiva-webhooks` → `seiva-cqrs` → `seiva-http` → `seiva-server`
 (→ `seiva-cli`, uma vez destravado acima).
+
+Os três publicáveis desde 2026-12-01 entram depois das suas dependências:
+`seiva-sql-ambient-tx` depois do `seiva-ports`, `seiva-grpc` depois do `seiva`
+e do `seiva-contract`, e o `seiva-data-sqlx` (fora do workspace, por
+`--manifest-path`) depois do `seiva-sql-ambient-tx`.
 
 ## Nota
 
