@@ -709,8 +709,10 @@ fn service_main_rs(module: &str) -> String {
          //! `{module}` module; the same module still runs inside the monolith\n\
          //! (`apps/<project>-api`). Keep business logic out of here.\n\n\
          use axum::Router;\n\
-         use seiva_http::{{router_with_modules, AuthConfig, Health, HttpSecurity}};\n\
-         use seiva_server::{{observability, serve_router, shutdown_signal, ServerConfig}};\n\
+         use seiva_http::{{router_with_modules, Health}};\n\
+         use seiva_server::{{\n\
+         \x20   auth_from_config, observability, serve_router, shutdown_signal, ServerConfig,\n\
+         }};\n\
          use std::process::ExitCode;\n\n\
          #[tokio::main(flavor = \"multi_thread\")]\n\
          async fn main() -> ExitCode {{\n\
@@ -728,8 +730,16 @@ fn service_main_rs(module: &str) -> String {
          \x20       }}\n\
          \x20   }};\n\n\
          \x20   let health = Health::starting();\n\
-         \x20   let security = HttpSecurity::default();\n\
-         \x20   let auth = AuthConfig::none();\n\
+         \x20   // Transport security (CORS, trusted proxy, docs, rate limit) from SEIVA_*,\n\
+         \x20   // and bearer JWTs from SEIVA_OIDC_* when set (a bad JWKS file fails the boot).\n\
+         \x20   let security = config.security.clone();\n\
+         \x20   let auth = match auth_from_config(&config) {{\n\
+         \x20       Ok(auth) => auth,\n\
+         \x20       Err(error) => {{\n\
+         \x20           tracing::error!(%error, \"invalid authentication configuration\");\n\
+         \x20           return ExitCode::FAILURE;\n\
+         \x20       }}\n\
+         \x20   }};\n\
          \x20   // Seed + demo (ADR 0022): load `{module}`'s seed (idempotent upsert)\n\
          \x20   // on every boot, and its demo through the facade only in dev.\n\
          \x20   let load_demo = config.env.is_development() || std::env::var(\"SEIVA_LOAD_DEMO\").is_ok();\n\
@@ -1143,8 +1153,10 @@ fn app_main_rs(name: &str) -> String {
          //! wires each module's router in at the managed anchor below; keep business\n\
          //! logic out.\n\n\
          use axum::Router;\n\
-         use seiva_http::{{router_with_modules, AuthConfig, Health, HttpSecurity}};\n\
-         use seiva_server::{{observability, serve_router, shutdown_signal, ServerConfig}};\n\
+         use seiva_http::{{router_with_modules, Health}};\n\
+         use seiva_server::{{\n\
+         \x20   auth_from_config, observability, serve_router, shutdown_signal, ServerConfig,\n\
+         }};\n\
          use std::process::ExitCode;\n\n\
          #[tokio::main(flavor = \"multi_thread\")]\n\
          async fn main() -> ExitCode {{\n\
@@ -1165,13 +1177,21 @@ fn app_main_rs(name: &str) -> String {
          \x20       }}\n\
          \x20   }};\n\n\
          \x20   let health = Health::starting();\n\
-         \x20   // Transport security posture: secure response headers on, same-origin\n\
-         \x20   // only (no CORS) until you add allowed origins.\n\
-         \x20   let security = HttpSecurity::default();\n\
-         \x20   // No authenticator wired yet, so guarded routes answer 403; supply\n\
-         \x20   // `AuthConfig::bearer(..)` (optionally `.with_api_key(..)`, see\n\
-         \x20   // `seiva-identity`) to admit callers. `none()` leaves public routes serving.\n\
-         \x20   let auth = AuthConfig::none();\n\
+         \x20   // Transport security posture from the environment: secure response\n\
+         \x20   // headers on, same-origin only (no CORS) until SEIVA_CORS_ALLOWED_ORIGINS\n\
+         \x20   // lists origins; rate limit, trusted proxy and docs from their SEIVA_* vars.\n\
+         \x20   let security = config.security.clone();\n\
+         \x20   // Bearer JWTs are verified when SEIVA_OIDC_JWKS_FILE / _ISSUER / _AUDIENCE\n\
+         \x20   // are set (a missing or malformed key set fails the boot). Unset, no caller\n\
+         \x20   // is authenticated: guarded routes answer 403, public routes still serve.\n\
+         \x20   // Chain `.with_api_key(..)` (see `seiva-identity`) to admit API keys too.\n\
+         \x20   let auth = match auth_from_config(&config) {{\n\
+         \x20       Ok(auth) => auth,\n\
+         \x20       Err(error) => {{\n\
+         \x20           tracing::error!(%error, \"invalid authentication configuration\");\n\
+         \x20           return ExitCode::FAILURE;\n\
+         \x20       }}\n\
+         \x20   }};\n\
          \x20   // Module routers are merged here, BEFORE the framework layers wrap them —\n\
          \x20   // `router_with_modules` merges then layers, so authn, security headers\n\
          \x20   // and the rate limit apply to module routes too. `seiva module new`\n\
@@ -1298,8 +1318,10 @@ fn gateway_main_rs(name: &str) -> String {
          //! where marked (bring an HTTP client such as reqwest/hyper). Keep business\n\
          //! logic in the services behind the gateway, not here.\n\n\
          use axum::Router;\n\
-         use seiva_http::{{router_with_modules, AuthConfig, Health, HttpSecurity}};\n\
-         use seiva_server::{{observability, serve_router, shutdown_signal, ServerConfig}};\n\
+         use seiva_http::{{router_with_modules, Health}};\n\
+         use seiva_server::{{\n\
+         \x20   auth_from_config, observability, serve_router, shutdown_signal, ServerConfig,\n\
+         }};\n\
          use std::process::ExitCode;\n\n\
          #[tokio::main(flavor = \"multi_thread\")]\n\
          async fn main() -> ExitCode {{\n\
@@ -1312,8 +1334,16 @@ fn gateway_main_rs(name: &str) -> String {
          \x20       }}\n\
          \x20   }};\n\
          \x20   let health = Health::starting();\n\
-         \x20   let security = HttpSecurity::default();\n\
-         \x20   let auth = AuthConfig::none();\n\
+         \x20   // Transport security (CORS, trusted proxy, docs, rate limit) from SEIVA_*,\n\
+         \x20   // and bearer JWTs from SEIVA_OIDC_* when set (a bad JWKS file fails the boot).\n\
+         \x20   let security = config.security.clone();\n\
+         \x20   let auth = match auth_from_config(&config) {{\n\
+         \x20       Ok(auth) => auth,\n\
+         \x20       Err(error) => {{\n\
+         \x20           tracing::error!(%error, \"invalid authentication configuration\");\n\
+         \x20           return ExitCode::FAILURE;\n\
+         \x20       }}\n\
+         \x20   }};\n\
          \x20   // A gateway hosts NO modules of its own. Build your upstream-aggregation\n\
          \x20   // routes here and merge them into `routes` BEFORE `router_with_modules`\n\
          \x20   // layers authn, security headers and the rate limit over them.\n\
@@ -2103,6 +2133,50 @@ mod tests {
         assert!(paths.contains(&"Delonixfile"));
         assert!(paths.contains(&"compose.yaml"));
         assert!(paths.contains(&".dockerignore"));
+    }
+
+    /// Every generated HTTP `main` (api, gateway, split service) takes its
+    /// transport security and its authenticator from `ServerConfig`. Hard-coded
+    /// defaults silently ignored SEIVA_CORS_ALLOWED_ORIGINS, the rate-limit and
+    /// docs switches, and SEIVA_OIDC_*: OIDC configured, yet nobody authenticated.
+    #[test]
+    fn generated_http_mains_honour_the_security_and_oidc_config() {
+        let main_of = |files: Vec<GeneratedFile>| {
+            files
+                .into_iter()
+                .find(|f| f.path.ends_with("src/main.rs"))
+                .expect("a main.rs")
+                .contents
+        };
+        let mains = [
+            (
+                "api",
+                main_of(project_files("shop", ProjectKind::Api).unwrap()),
+            ),
+            (
+                "gateway",
+                main_of(project_files("edge", ProjectKind::Gateway).unwrap()),
+            ),
+            ("service", main_of(service_files("orders").unwrap())),
+        ];
+        for (kind, main) in mains {
+            assert!(
+                main.contains("let security = config.security.clone();"),
+                "{kind}: security must come from the config"
+            );
+            assert!(
+                main.contains("auth_from_config(&config)"),
+                "{kind}: auth must come from the OIDC config"
+            );
+            assert!(
+                !main.contains("HttpSecurity::default()") && !main.contains("AuthConfig::none()"),
+                "{kind}: no hard-coded security or auth"
+            );
+            assert!(
+                main.contains("return ExitCode::FAILURE"),
+                "{kind}: a bad JWKS file must fail the boot"
+            );
+        }
     }
 
     /// The generated project is cloud-native-ready: the composition root is a
