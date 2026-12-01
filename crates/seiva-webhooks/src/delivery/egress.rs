@@ -10,10 +10,17 @@
 //!
 //! It is deliberately conservative and **does not resolve DNS** — a hostname that
 //! resolves to a private address slips past the literal-IP check here; the DNS-time
-//! guard is ADR 0045's job. What it does catch is the direct-IP and obvious-name
-//! cases without pulling a URL/DNS dependency into a signing crate.
+//! guard is ADR 0045's job. What it does catch is every spelling of an IP literal
+//! and the obvious names. The URL is parsed with the WHATWG parser (`url`, the one
+//! reqwest uses), never by hand: a guard that reads the host differently from the
+//! client is itself the bypass (`https://2130706433/`, `https://0x7f.0.0.1/`,
+//! `https://127.1/` and `https://127.0.0.1\@example.com/` all reach 127.0.0.1).
+//! The sender must also not follow redirects, or a public URL answering
+//! `302 http://169.254.169.254/` walks around this check.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+use url::{Host, Url};
 
 /// Why a destination URL was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -40,62 +47,29 @@ pub enum EgressError {
 ///   literal in a loopback, link-local (incl. `169.254.169.254`), private
 ///   (RFC 1918 / unique-local), unspecified or otherwise non-global range.
 pub fn validate_egress(url: &str) -> Result<(), EgressError> {
-    // TLS only. Case-insensitive on the scheme, as URLs allow.
-    let rest = url
-        .strip_prefix("https://")
-        .or_else(|| strip_prefix_ci(url, "https://"))
-        .ok_or(EgressError::NotHttps)?;
-
-    let host = host_of(rest).ok_or(EgressError::NoHost)?;
-    if host.is_empty() {
-        return Err(EgressError::NoHost);
+    // Unparseable is refused as "no host": nothing can be checked, so nothing is sent.
+    let parsed = Url::parse(url).map_err(|_| EgressError::NoHost)?;
+    // TLS only (the parser lower-cases the scheme).
+    if parsed.scheme() != "https" {
+        return Err(EgressError::NotHttps);
     }
-
-    let lower = host.to_ascii_lowercase();
-    if lower == "localhost" || lower.ends_with(".localhost") {
-        return Err(EgressError::Blocked);
-    }
-
-    // Only an IP *literal* is range-checked here; a name is left to ADR 0045's
-    // DNS-time guard (documented limitation).
-    if let Ok(ip) = host.parse::<IpAddr>() {
-        if is_blocked_ip(ip) {
-            return Err(EgressError::Blocked);
+    match parsed.host().ok_or(EgressError::NoHost)? {
+        Host::Domain(name) => {
+            // `localhost.` (trailing dot) is the same name to a resolver.
+            let name = name.trim_end_matches('.').to_ascii_lowercase();
+            if name.is_empty() {
+                return Err(EgressError::NoHost);
+            }
+            if name == "localhost" || name.ends_with(".localhost") {
+                return Err(EgressError::Blocked);
+            }
+            // Any other name is left to ADR 0045's DNS-time guard (documented
+            // limitation).
+            Ok(())
         }
-    }
-
-    Ok(())
-}
-
-/// Extract the host from the part of the URL after the scheme: strip any
-/// `userinfo@`, take up to the first `/`, `?` or `#`, then drop the `:port`
-/// (handling a bracketed `[::1]` IPv6 literal).
-fn host_of(after_scheme: &str) -> Option<&str> {
-    let authority = after_scheme
-        .split(['/', '?', '#'])
-        .next()
-        .unwrap_or(after_scheme);
-    // Strip userinfo (`user:pass@host`); the host is after the last '@'.
-    let authority = authority.rsplit('@').next().unwrap_or(authority);
-    if authority.is_empty() {
-        return None;
-    }
-    if let Some(after_bracket) = authority.strip_prefix('[') {
-        // `[ipv6]` or `[ipv6]:port` — the host is up to the closing bracket.
-        after_bracket.split(']').next()
-    } else {
-        // `host` or `host:port`.
-        authority.split(':').next()
-    }
-}
-
-/// A case-insensitive `strip_prefix` for the scheme (the common path above is the
-/// exact-case fast path; this handles `HTTPS://` etc.).
-fn strip_prefix_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
-    if s.len() >= prefix.len() && s[..prefix.len()].eq_ignore_ascii_case(prefix) {
-        Some(&s[prefix.len()..])
-    } else {
-        None
+        Host::Ipv4(v4) if is_blocked_ip(IpAddr::V4(v4)) => Err(EgressError::Blocked),
+        Host::Ipv6(v6) if is_blocked_ip(IpAddr::V6(v6)) => Err(EgressError::Blocked),
+        Host::Ipv4(_) | Host::Ipv6(_) => Ok(()),
     }
 }
 
@@ -193,6 +167,31 @@ mod tests {
             validate_egress("https://[::ffff:127.0.0.1]/x"),
             Err(EgressError::Blocked)
         );
+    }
+
+    #[test]
+    fn every_spelling_of_a_blocked_ip_is_blocked() {
+        // Each of these is the host reqwest connects to (WHATWG parsing).
+        for url in [
+            "https://2130706433/",                 // 127.0.0.1 as one number
+            "https://127.1/",                      // short form
+            "https://0x7f.0.0.1/",                 // hex octet
+            "https://0177.0.0.1/",                 // octal octet
+            "https://2852039166/latest/meta-data", // 169.254.169.254
+            "https://0xa9fea9fe/latest/meta-data", // 169.254.169.254 in hex
+            "https://127.0.0.1\\@example.com/",    // `\` ends the host
+            "https://localhost./",                 // trailing dot
+            "HTTPS://LOCALHOST/",                  // case
+            "https://[0:0:0:0:0:ffff:7f00:1]/",    // v4-mapped, long form
+        ] {
+            assert_eq!(validate_egress(url), Err(EgressError::Blocked), "{url}");
+        }
+    }
+
+    #[test]
+    fn a_url_that_does_not_parse_is_refused() {
+        assert_eq!(validate_egress("https://"), Err(EgressError::NoHost));
+        assert_eq!(validate_egress("not a url"), Err(EgressError::NoHost));
     }
 
     #[test]

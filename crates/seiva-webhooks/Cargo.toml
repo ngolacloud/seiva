@@ -51,6 +51,11 @@ seiva-resilience = { version = "0.2.4", path = "../seiva-resilience", optional =
 # isolation model every Seiva capability resolves a tenant from (ADR 0019). A
 # core, data-layer-free crate: no runtime rides in through it.
 seiva-ports = { version = "0.2.4", path = "../seiva-ports", optional = true }
+# The egress guard parses a destination with the same WHATWG parser reqwest
+# uses, so the host it checks is the host the POST goes to (`2130706433`,
+# `0x7f.0.0.1` and `127.0.0.1\@x` are all 127.0.0.1 to reqwest). Already in the
+# tree of any HTTP sender.
+url = { version = "2.5", optional = true }
 
 [features]
 # `delivery` is on by default so the crate's own tests and lints exercise the
@@ -58,7 +63,7 @@ seiva-ports = { version = "0.2.4", path = "../seiva-ports", optional = true }
 # `seiva-webhooks = { default-features = false }` and links none of the above.
 default = ["delivery"]
 # The durable, retrying outbound-delivery engine of ADR 0033.
-delivery = ["dep:async-trait", "dep:tracing", "dep:seiva-resilience", "dep:seiva-ports"]
+delivery = ["dep:async-trait", "dep:tracing", "dep:seiva-resilience", "dep:seiva-ports", "dep:url"]
 
 [dev-dependencies]
 # The delivery tests drive the async engine on a current-thread runtime with a
