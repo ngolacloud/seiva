@@ -75,7 +75,7 @@ variant (unreachable, 5xx, 429, sealed) is the only one worth retrying;
   `auth/token/lookup-self`.
 
 AWS KMS, Google Cloud KMS and Azure Key Vault are ported from dxstorage later,
-behind the same port.
+behind the same port (done in V2: see the implementation notes).
 
 **The ring.** `WrappedRing` is the stored form: a format version, the current
 `WrappedKey` and the previous ones (id, provider, KEK name, wrapped form,
@@ -172,9 +172,56 @@ cross-replica locks belong to the caller.
 - Not covered yet: the Kubernetes auth method and an HTTPS Vault with a private
   CA are implemented but tested only up to their configuration (no cluster or
   TLS Vault in CI); signing in the guardian (Vault transit Ed25519) for keys that
-  should never leave it; the cloud KMSs.
+  should never leave it. The cloud KMSs are tested against in-process fakes of
+  their APIs, not against the real clouds.
 - dxstorage keeps its `kms.rs` until its own slice adopts the crate (after its
   F15); its rings and `kms1:` blobs are readable as they are.
+
+## Implementation notes
+
+- **V2 (2026-12-01): the cloud KMSs**, ported from dxstorage (`kms/aws.rs`,
+  `kms/gcp.rs`, `kms/azure.rs`) behind the same `KeyWrapper` port, each behind
+  an opt-in feature so the default build is unchanged:
+  - **`gcp`** — `GcpKms`: Cloud KMS `:encrypt`/`:decrypt` of a data key made
+    here, with associated data (`seiva-kms-data-key` unless configured); a token
+    file, a service-account key (RS256 JWT, signed with `ring`) or the metadata
+    server. Wrapped form `gcp:v<n>:<ciphertext>`; a new primary version
+    re-wraps at the next load.
+  - **`azure`** — `AzureKms`: Key Vault or Managed HSM `wrapkey`/`unwrapkey`
+    with the newest key version (`RSA-OAEP-256` by default; the algorithm is
+    checked against a list); a token file, AKS workload identity, a client
+    secret or a managed identity. Wrapped form
+    `azure:<alg>:<version>:<value>`; a new key version re-wraps at the next
+    load.
+  - **`aws`** — `AwsKms`: `GenerateDataKey`/`Decrypt` over the official SDK and
+    its credential chain (rustls + ring, no aws-lc), bound to an encryption
+    context (`{"service": "seiva-kms"}` unless configured); never re-wraps (KMS
+    keeps every backing key). Also `AwsKms::from_client` for a client the
+    caller built. The SDK has its own MSRV, newer than the workspace's.
+
+  The wrapped forms are dxstorage's, so a dxstorage ring opens as it is once the
+  adapter is given dxstorage's associated data (`dxstorage-data-key`) or
+  context (`{"service": "dxstorage"}`). Two changes over dxstorage, both found
+  porting it: **`rewrap` leaves an entry wrapped by another key alone** (the
+  ring records the KEK per entry; re-wrapping it with the configured key would
+  have left the entry naming the wrong KEK); and **the Azure bearer token goes
+  only to the configured key URL** (an entry naming another URL is refused
+  before any request, so whoever can write the ring's row cannot send the token
+  to their own host). The cloud endpoints and token URIs must be `https` (plain
+  `http` only on loopback, for emulators and tests; the metadata server and IMDS
+  excepted), no redirect is followed, and the bearer header is marked
+  sensitive. A 401 on a cached token gets one new token and one retry.
+  `health` is a real call: an encrypt of a probe on Cloud KMS and a
+  `GenerateDataKey` on AWS (the minimal roles cannot read key metadata), a
+  `GET` of the key on Azure.
+
+  Tests: each adapter runs the keeper's life cycle (create, load in a second
+  process, re-wrap after a new KEK version where the cloud needs it, rotate,
+  retire) against an in-process fake of its API and token endpoints, plus the
+  binding (the fakes refuse a data key under other associated data or context),
+  refusals failing `boot` at once, outages waited out and a revoked token
+  replaced. The AWS fake is driven by the real SDK (SigV4 checked). The
+  `kms-vault` CI job runs them with `--all-features`.
 
 ## Related
 

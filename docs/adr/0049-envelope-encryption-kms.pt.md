@@ -79,7 +79,7 @@ repetir; `Refused` (autenticação, permissão, chave desconhecida) é final.
   `auth/token/lookup-self`.
 
 O AWS KMS, o Google Cloud KMS e o Azure Key Vault são portados do dxstorage mais
-tarde, atrás do mesmo porto.
+tarde, atrás do mesmo porto (feito na V2: ver as notas de implementação).
 
 **O anel.** O `WrappedRing` é a forma guardada: uma versão do formato, a
 `WrappedKey` actual e as anteriores (id, guardião, nome da KEK, forma embrulhada,
@@ -183,9 +183,60 @@ bloqueios entre réplicas ficam com quem usa.
 - Ainda por cobrir: a autenticação Kubernetes e um Vault em HTTPS com CA privada
   estão implementados mas testados só até à configuração (não há cluster nem Vault
   TLS no CI); assinar no guardião (Ed25519 no Vault transit) para chaves que nunca
-  devem sair dele; os KMS de nuvem.
+  devem sair dele. Os KMS de nuvem são testados contra simulações das suas APIs
+  no próprio processo, não contra as nuvens reais.
 - O dxstorage mantém o seu `kms.rs` até uma fatia sua adoptar o crate (depois da
   F15); os seus anéis e blobs `kms1:` lêem-se tal como estão.
+
+## Notas de implementação
+
+- **V2 (2026-12-01): os KMS de nuvem**, portados do dxstorage (`kms/aws.rs`,
+  `kms/gcp.rs`, `kms/azure.rs`) atrás do mesmo porto `KeyWrapper`, cada um numa
+  feature opcional, para que o build por omissão não mude:
+  - **`gcp`** — `GcpKms`: `:encrypt`/`:decrypt` do Cloud KMS sobre uma chave de
+    dados feita aqui, com dados associados (`seiva-kms-data-key`, salvo
+    configuração); ficheiro de token, chave de conta de serviço (JWT RS256,
+    assinado com o `ring`) ou o servidor de metadados. Forma embrulhada
+    `gcp:v<n>:<cifra>`; uma nova versão primária volta a embrulhar no
+    carregamento seguinte.
+  - **`azure`** — `AzureKms`: `wrapkey`/`unwrapkey` do Key Vault ou do Managed
+    HSM com a versão mais recente da chave (`RSA-OAEP-256` por omissão; o
+    algoritmo é verificado contra uma lista); ficheiro de token, workload
+    identity do AKS, segredo de cliente ou identidade gerida. Forma embrulhada
+    `azure:<alg>:<versão>:<valor>`; uma nova versão da chave volta a embrulhar
+    no carregamento seguinte.
+  - **`aws`** — `AwsKms`: `GenerateDataKey`/`Decrypt` sobre o SDK oficial e a sua
+    cadeia de credenciais (rustls + ring, sem aws-lc), presos a um contexto de
+    cifra (`{"service": "seiva-kms"}`, salvo configuração); nunca volta a
+    embrulhar (o KMS guarda todas as chaves de suporte). Também
+    `AwsKms::from_client`, para um cliente construído por quem chama. O SDK tem o
+    seu próprio MSRV, mais recente do que o do workspace.
+
+  As formas embrulhadas são as do dxstorage, por isso um anel do dxstorage abre
+  tal como está, desde que o adaptador receba os dados associados
+  (`dxstorage-data-key`) ou o contexto (`{"service": "dxstorage"}`) do
+  dxstorage. Duas mudanças face ao dxstorage, ambas encontradas ao portá-lo: **o
+  `rewrap` deixa em paz uma entrada embrulhada por outra chave** (o anel regista
+  a KEK de cada entrada; voltar a embrulhá-la com a chave configurada deixaria a
+  entrada a nomear a KEK errada); e **o token do Azure só vai para a URL da chave
+  configurada** (uma entrada que nomeie outra URL é recusada antes de qualquer
+  pedido, para que quem consiga escrever na linha do anel não consiga mandar o
+  token para um host seu). Os endpoints e as URIs de token têm de ser `https`
+  (`http` simples só em loopback, para emuladores e testes; excepto o servidor de
+  metadados e o IMDS), nenhum redireccionamento é seguido e o cabeçalho do token
+  é marcado como sensível. Um 401 sobre um token em cache leva a um token novo e
+  a uma nova tentativa. O `health` é uma chamada real: cifrar uma sonda no Cloud
+  KMS e um `GenerateDataKey` na AWS (os papéis mínimos não lêem os metadados da
+  chave), um `GET` da chave no Azure.
+
+  Testes: cada adaptador corre o ciclo de vida do keeper (criar, carregar num
+  segundo processo, voltar a embrulhar após uma nova versão da KEK onde a nuvem o
+  pede, rodar, retirar) contra uma simulação da sua API e dos endpoints de token
+  no próprio processo, mais o vínculo (as simulações recusam uma chave de dados
+  com outros dados associados ou outro contexto), recusas que fazem o `boot`
+  falhar de imediato, indisponibilidades esperadas e um token revogado
+  substituído. A simulação da AWS é conduzida pelo SDK real (SigV4 verificado). O
+  job de CI `kms-vault` corre-os com `--all-features`.
 
 ## Relacionados
 

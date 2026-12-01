@@ -10,6 +10,23 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Added
 
+- **Cloud KMSs for `seiva-kms`** (ADR 0049, V2): three opt-in adapters behind the same
+  `KeyWrapper` port, ported from dxstorage. `GcpKms` (feature `gcp`): Cloud KMS
+  encrypt/decrypt with associated data; token file, service-account key or the metadata
+  server. `AzureKms` (feature `azure`): Key Vault / Managed HSM wrap/unwrap with the newest
+  key version; token file, workload identity (`AzureAuth::workload_identity_from_env`),
+  client secret or managed identity. `AwsKms` (feature `aws`): `GenerateDataKey`/`Decrypt`
+  over the official SDK and its credential chain (rustls + ring), bound to an encryption
+  context; `AwsKms::from_client` for a caller-built client, and `seiva_kms::aws_sdk_kms` /
+  `aws_config` re-exported. Wrapped forms are dxstorage's, so its rings open as they are with
+  its associated data or context. A new primary/key version re-wraps the ring at the next
+  load (GCP, Azure); `rewrap` leaves an entry wrapped by another key alone, and the Azure
+  token is sent only to the configured key URL. Endpoints must be `https` (plain `http`
+  only on loopback, or for the metadata server/IMDS), redirects are not followed, and a 401
+  on a cached token gets one new token and one retry. Tested against in-process fakes of
+  each API (the AWS one through the real SDK); the `kms-vault` CI job now runs
+  `--all-features`. The `aws` feature inherits the AWS SDK's MSRV.
+
 - **Embeddings through the gateway and RAG on Postgres** (ADR 0048, phase G7). Routes
   have a kind (`seiva_llm::RouteKind`: chat by default, embedding, or both only when
   declared); `RouterBuilder::embedder` registers an embedding provider and

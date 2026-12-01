@@ -6,7 +6,7 @@
 //!                              ▲
 //!          data keys ── wrapped by the KEK ──▶ WrappedRing (stored by RingStore)
 //!                              ▲
-//!                   KeyWrapper: LocalKek (file) · VaultTransit (Vault transit)
+//!   KeyWrapper: LocalKek (file) · VaultTransit · GcpKms · AzureKms · AwsKms
 //! ```
 //!
 //! - **Envelope.** The key-encryption key (KEK) never leaves its guardian: in
@@ -33,16 +33,35 @@
 //! its secrets are re-sealed ([`Reseal`]). [`MemoryRingStore`] is the in-memory
 //! store for tests.
 //!
-//! Features: `local` (default) — [`LocalKek`]; `vault` — `VaultTransit` over
-//! reqwest + rustls (token, AppRole or Kubernetes auth, an extra CA, a start-up
-//! deadline). AWS KMS, Google Cloud KMS and Azure Key Vault come later behind the
-//! same [`KeyWrapper`] port.
+//! Features, one adapter each behind the same [`KeyWrapper`] port:
+//!
+//! - `local` (default) — [`LocalKek`]: the KEK in a mounted file.
+//! - `vault` — `VaultTransit`: Vault/OpenBao transit (token, AppRole or
+//!   Kubernetes auth, an extra CA, a start-up deadline).
+//! - `gcp` — `GcpKms`: Google Cloud KMS (token file, service-account key or the
+//!   metadata server), the data key encrypted with associated data.
+//! - `azure` — `AzureKms`: Azure Key Vault or Managed HSM (token file,
+//!   workload identity, client secret or managed identity).
+//! - `aws` — `AwsKms`: AWS KMS over the official SDK and its credential chain,
+//!   the data key bound to an encryption context.
+//!
+//! Every adapter but `local` is opt-in, so the default build links no HTTP
+//! client. The cloud adapters write dxstorage's wrapped forms (`gcp:v<n>:…`,
+//! `azure:<alg>:<version>:…`, `aws:…`), so its rings open as they are.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+#[cfg(feature = "aws")]
+mod aws;
+#[cfg(feature = "azure")]
+mod azure;
 mod error;
 mod format;
+#[cfg(feature = "gcp")]
+mod gcp;
+#[cfg(any(feature = "vault", feature = "gcp", feature = "azure"))]
+mod http;
 mod keeper;
 mod key;
 #[cfg(feature = "local")]
@@ -53,8 +72,14 @@ mod store;
 mod vault;
 mod wrapper;
 
+#[cfg(feature = "aws")]
+pub use aws::{AwsKms, AwsKmsConfig, AWS_DEFAULT_CONTEXT};
+#[cfg(feature = "azure")]
+pub use azure::{AzureAuth, AzureConfig, AzureKms, AZURE_ALGORITHMS, AZURE_AUTHORITY, AZURE_IMDS};
 pub use error::KmsError;
 pub use format::{valid_key_id, Aad, SealedFormat, KMS1_PREFIX, SV1_PREFIX};
+#[cfg(feature = "gcp")]
+pub use gcp::{GcpAuth, GcpConfig, GcpKms, GCE_METADATA_HOST, GCP_DATA_KEY_AAD, GCP_KMS_ENDPOINT};
 pub use keeper::{retry_until, Retirement, RingKeeper, Rotation};
 pub use key::DataKey;
 #[cfg(feature = "local")]
@@ -64,6 +89,11 @@ pub use store::{MemoryRingStore, Reseal, RingStore, StoredRing};
 #[cfg(feature = "vault")]
 pub use vault::{wrap_version, VaultAuth, VaultConfig, VaultTransit, K8S_TOKEN_FILE};
 pub use wrapper::{GeneratedKey, KeyWrapper};
+
+/// The AWS SDK crates `AwsKms` is built on (feature `aws`), at the versions it
+/// uses: to build an `aws_sdk_kms::Client` for [`AwsKms::from_client`].
+#[cfg(feature = "aws")]
+pub use {aws_config, aws_sdk_kms};
 
 /// The plaintext an open returns: wiped from memory when dropped.
 pub use zeroize::Zeroizing;

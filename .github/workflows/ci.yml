@@ -73,8 +73,10 @@ jobs:
       - name: Install the toolchain
         run: rustup toolchain install stable
       - uses: Swatinem/rust-cache@v2
-      - name: Test seiva-kms (feature vault, live Vault)
-        run: cargo test -p seiva-kms --features vault
+      # Every adapter: live Vault, and the cloud KMSs against in-process fakes
+      # (the GCP test makes its service-account key with openssl).
+      - name: Test seiva-kms (all adapters, live Vault)
+        run: cargo test -p seiva-kms --all-features
 
   # The CVE/KEV and supply-chain gate: cargo-deny's `advisories` check IS the
   # RUSTSEC scan (a superset of cargo-audit) and is feature-aware, so it gates on

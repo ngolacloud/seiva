@@ -23,6 +23,12 @@ let plain = ring.open(&aad, &sealed)?;                    // wiped on drop
   one base64 32-byte key per line, the first wraps, the rest only unwrap.
   `VaultTransit` (feature `vault`): Vault/OpenBao transit with token, token file,
   AppRole or Kubernetes auth, an extra CA and `wait_ready(timeout)`.
+  `GcpKms` (feature `gcp`): Google Cloud KMS with a token file, a
+  service-account key or the metadata server. `AzureKms` (feature `azure`):
+  Azure Key Vault / Managed HSM with a token file, workload identity, a client
+  secret or a managed identity. `AwsKms` (feature `aws`): AWS KMS over the
+  official SDK and its credential chain (the SDK sets its own MSRV). Every
+  adapter but `local` is opt-in; the cloud ones write dxstorage's wrapped forms.
 - **`KeyRing`** — pure: `seal(aad, plain)` → `sv1:<id>:<base64>`
   (XChaCha20-Poly1305 with associated data), `open(aad, sealed)`, and
   `open_kms1` for dxstorage's `kms1:` blobs (read only).
@@ -32,6 +38,9 @@ let plain = ring.open(&aad, &sealed)?;                    // wiped on drop
   rotation), `rotate`, `rotate_if_older`, `retire`.
 
 The live Vault tests run with `SEIVA_KMS_TEST_VAULT_ADDR` and
-`SEIVA_KMS_TEST_VAULT_TOKEN` set (see `tests/vault_live.rs`).
+`SEIVA_KMS_TEST_VAULT_TOKEN` set (see `tests/vault_live.rs`). The cloud adapters
+are tested against in-process fakes of their APIs (`tests/cloud_*.rs`;
+`cargo test -p seiva-kms --all-features`, `openssl` on the path for the GCP
+service-account key).
 
 License: MIT OR Apache-2.0.
