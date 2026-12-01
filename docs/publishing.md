@@ -98,6 +98,23 @@ publicação de 2026-11-05). É preciso **cortar uma nova versão e republicar**
 `delonix-seiva` (e `seiva-openapi`/`seiva-auth` se mudaram) **antes** de publicar
 o `seiva-cli`. Segue a ordem topológica abaixo.
 
+## Lockfiles a actualizar numa release
+
+Os crates excluídos do workspace têm o seu próprio `Cargo.lock`, e os jobs de CI
+que os compilam correm com `--locked` (exceptuam-se `llm-reqwest`, `ai-gateway` e
+`rag-pgvector`, que ainda não o usam). Um bump de versão tem de actualizar, além do da raiz, estes
+catorze lockfiles: `apps/ai-gateway`, `apps/admin-data-e2e`, `apps/dorm-e2e`,
+`apps/seiva-jobs`, `apps/webhook-delivery-e2e`, `benchmarks/hot-path`,
+`crates/seiva-data-dorm`, `crates/seiva-data-seaorm`, `crates/seiva-data-sqlx`,
+`crates/seiva-llm-reqwest`, `crates/seiva-mcp`, `crates/seiva-outbox-relay`,
+`crates/seiva-rag-pgvector` e `crates/seiva-rag-worker` (o `benchmarks/notesbench`
+usa as versões do crates.io). Muda-se só a versão dos pacotes seiva locais (sem
+`source`); depois, cada um tem de passar com
+`cargo metadata --manifest-path <dir>/Cargo.toml --locked`. Uma dependência nova
+num crate seiva também entra nestes lockfiles: deixar o cargo reconciliá-los
+(`cargo metadata --manifest-path <dir>/Cargo.toml`), confirmar que nenhuma versão
+de terceiros muda, e correr o `cargo deny` do job `dorm-gateway`.
+
 ## Ordem topológica para (re)publicar
 
 Para cortar uma nova versão da biblioteca, publica de baixo para cima

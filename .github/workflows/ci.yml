@@ -170,10 +170,10 @@ jobs:
       - name: Format
         run: cargo fmt --manifest-path "${{ matrix.manifest }}" --all --check
       - name: Lint
-        run: cargo clippy --manifest-path "${{ matrix.manifest }}" --all-targets --all-features -- -D warnings
+        run: cargo clippy --manifest-path "${{ matrix.manifest }}" --all-targets --all-features --locked -- -D warnings
       - name: Test (live round-trips via the Postgres service)
         # Serialize: the live tests each create/drop shared tables on one Postgres.
-        run: cargo test --manifest-path "${{ matrix.manifest }}" --all-features -- --test-threads=1
+        run: cargo test --manifest-path "${{ matrix.manifest }}" --all-features --locked -- --test-threads=1
 
   # The ADR 0033 delivery end-to-end proof: the REAL reqwest/TLS `HttpSender`
   # adapter + an e2e that enqueues via the subscriber and delivers over a LOCAL
@@ -196,9 +196,9 @@ jobs:
       - name: Format
         run: cargo fmt --manifest-path "$MANIFEST" --all --check
       - name: Lint
-        run: cargo clippy --manifest-path "$MANIFEST" --all-targets --all-features -- -D warnings
+        run: cargo clippy --manifest-path "$MANIFEST" --all-targets --all-features --locked -- -D warnings
       - name: Test (sign + POST over a local HTTPS server → Delivered)
-        run: cargo test --manifest-path "$MANIFEST" --all-features
+        run: cargo test --manifest-path "$MANIFEST" --all-features --locked
 
   # The real reqwest/rustls `HttpTransport` for `seiva-llm` (ADR 0048, G1) and its
   # end-to-end proof: the codecs and the router over real HTTP against a local
@@ -367,8 +367,8 @@ jobs:
                      apps/seiva-jobs; do
             echo "::group::$dir"
             cargo fmt --manifest-path "$dir/Cargo.toml" --all --check
-            cargo clippy --manifest-path "$dir/Cargo.toml" --all-targets --all-features -- -D warnings
-            cargo test --manifest-path "$dir/Cargo.toml" --all-features
+            cargo clippy --manifest-path "$dir/Cargo.toml" --all-targets --all-features --locked -- -D warnings
+            cargo test --manifest-path "$dir/Cargo.toml" --all-features --locked
             echo "::endgroup::"
           done
       # The RustSec advisory gate for the DORM-coupled lockfiles (§9): the
@@ -519,10 +519,10 @@ jobs:
         run: |
           set -euo pipefail
           cargo fmt --manifest-path apps/dorm-e2e/Cargo.toml --all --check
-          cargo clippy --manifest-path apps/dorm-e2e/Cargo.toml --all-targets --all-features -- -D warnings
+          cargo clippy --manifest-path apps/dorm-e2e/Cargo.toml --all-targets --all-features --locked -- -D warnings
           # Serialize: the live tests each create tables, and concurrent
           # CREATE TABLE IF NOT EXISTS on one Postgres races.
-          cargo test --manifest-path apps/dorm-e2e/Cargo.toml --all-features -- --test-threads=1
+          cargo test --manifest-path apps/dorm-e2e/Cargo.toml --all-features --locked -- --test-threads=1
       - name: Build, lint and test the data-layer admin app (Catalog CRUD)
         if: steps.gate.outputs.present == 'true'
         env:
@@ -533,5 +533,5 @@ jobs:
         run: |
           set -euo pipefail
           cargo fmt --manifest-path apps/admin-data-e2e/Cargo.toml --all --check
-          cargo clippy --manifest-path apps/admin-data-e2e/Cargo.toml --all-targets --all-features -- -D warnings
-          cargo test --manifest-path apps/admin-data-e2e/Cargo.toml --all-features -- --test-threads=1
+          cargo clippy --manifest-path apps/admin-data-e2e/Cargo.toml --all-targets --all-features --locked -- -D warnings
+          cargo test --manifest-path apps/admin-data-e2e/Cargo.toml --all-features --locked -- --test-threads=1
