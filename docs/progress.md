@@ -4,6 +4,21 @@
 > este ficheiro. O lado DORM da campanha tem o seu tracker em
 > `../DORM/docs/progress-dorm-seiva.md`.
 
+## Estado (2026-12-01) — release 0.2.5 (segurança)
+
+Todos os crates do framework sobem para 0.2.5 (os mesmos 32 publicáveis). Correcções da
+revisão da 0.2.4 e dos projectos que a usam, cada uma com teste de regressão: KMS-1 e KMS-3
+(`seiva-kms`), HTTP-6 (`seiva-identity`), DATA-1 (`seiva-storage`), HTTP-1/DATA-4 (guarda de
+saída dos webhooks com o parser WHATWG; o `seiva-jobs` deixa de seguir redirects), HTTP-2
+(lockout do login sob concorrência), RT-1 (o `seiva-server` termina quando o serve falha),
+RT-2 (os mains gerados lêem `config.security` e o OIDC, com o novo `auth_from_config`), RT-3
+(o circuit breaker já não fica preso com uma prova cancelada) e DATA-2 (tópicos de realtime
+com âmbito de tenant, por opção: `Hub::tenant_scoped`; passa a omissão na 0.3). A API pública
+só cresce. Lockfiles actualizados como na 0.2.4: o da raiz e os cinco que acompanham a
+versão. Por fazer: o `seiva-jobs` não é compilado no CI, e quatro lockfiles de crates
+excluídos ainda fixam versões 0.1.0. **Depois do merge (dono):** tag anotada `v0.2.5`,
+release no GitHub e `cargo publish --workspace`.
+
 ## Estado (2026-12-01) — release 0.2.4
 
 Todos os crates do framework sobem para 0.2.4 (os mesmos 32 publicáveis da 0.2.3; nenhum
