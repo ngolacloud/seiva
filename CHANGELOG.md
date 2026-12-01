@@ -8,6 +8,15 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-01
+
+Published on crates.io — every framework crate at 0.2.4 (the same 32 as 0.2.3; no crate
+is new on crates.io). Additions only: the public types that grew (`GatewayError`,
+`LlmError`, `Embeddings`) were already `#[non_exhaustive]`, `Route` has private fields, and
+the new `Guardrail::check_embedding_input` has a default. Projects with `"0.2"`
+requirements pick it up with `cargo update`. The new `aws` feature of `seiva-kms` needs the
+AWS SDK's MSRV, newer than the workspace's 1.75; the other features do not.
+
 ### Added
 
 - **Cloud KMSs for `seiva-kms`** (ADR 0049, V2): three opt-in adapters behind the same
@@ -74,6 +83,13 @@ While the project is pre-1.0, the public API may change in a minor release.
   tenant and soft delete — and DORM's dependency bumps (`dorm-core` 0.6.1). `DormRagIndex`
   is unchanged: it still compiles its own pre-filter and reads access from the model's
   rows, because DORM's shadow copies go stale on metadata-only changes.
+- The supply-chain gate records a dated exception for RUSTSEC-2026-0620
+  (`curve25519-dalek` 4.1.3, AVX-512 backend only), reached only through the optional
+  `nats` backend of `seiva-messaging` (`async-nats` → `nkeys` → `ed25519-dalek` 2). In 4.x
+  that backend is selected only on a nightly compiler and Seiva builds on stable; the fix,
+  5.1.0, is not reachable from `ed25519-dalek` 2. A project building the `nats` feature on
+  nightly is the one case the exception does not cover.
+- `seiva-kms`'s crates.io description names the cloud KMSs.
 - `seiva_llm::Embeddings` carries the `upstream` that answered (stamped by the router).
   `seiva_ai_gateway::GatewayError` gains `WrongRouteKind` and `http_status()`;
   `seiva_llm::LlmError` gains `WrongRouteKind`.
@@ -297,7 +313,8 @@ dual MIT/Apache licence.
   store, in-process event choreography.
 - Two reference five-layer modules (`notes`, `accounts`) and a shop tutorial.
 
-[Unreleased]: https://github.com/ngolacloud/seiva/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/ngolacloud/seiva/compare/v0.2.4...HEAD
+[0.2.4]: https://github.com/ngolacloud/seiva/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/ngolacloud/seiva/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/ngolacloud/seiva/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/ngolacloud/seiva/compare/v0.2.0...v0.2.1

@@ -4,6 +4,19 @@
 > este ficheiro. O lado DORM da campanha tem o seu tracker em
 > `../DORM/docs/progress-dorm-seiva.md`.
 
+## Estado (2026-12-01) — release 0.2.4
+
+Todos os crates do framework sobem para 0.2.4 (os mesmos 32 publicáveis da 0.2.3; nenhum
+novo no crates.io). Entram: G7 (embeddings pelo gateway; o `seiva-rag-pgvector` fica
+excluído e não é publicado), G8 (crates excluídos, não publicados) e a V2 do ADR 0049 (os
+KMS de nuvem no `seiva-kms`). Só acréscimos: os tipos públicos que cresceram já eram
+`#[non_exhaustive]`, o `Route` tem campos privados e o `Guardrail::check_embedding_input`
+tem corpo por omissão; os requisitos `"0.2"` do scaffold ficam iguais. A feature `aws` do
+`seiva-kms` herda o MSRV do SDK da AWS. Lockfiles actualizados: o da raiz e os cinco dos
+crates excluídos que acompanham a versão (`ai-gateway`, `seiva-llm-reqwest`, `seiva-mcp`,
+`seiva-rag-pgvector`, `seiva-rag-worker`). **Depois do merge (dono):** tag anotada `v0.2.4`,
+release no GitHub e `cargo publish --workspace`.
+
 ## Estado (2026-12-01) — ADR 0049 V2: os KMS de nuvem no `seiva-kms`
 
 Três adaptadores novos atrás do porto `KeyWrapper`, cada um numa feature opcional (o build
