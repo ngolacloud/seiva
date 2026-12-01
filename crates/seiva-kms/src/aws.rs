@@ -280,6 +280,7 @@ impl KeyWrapper for AwsKms {
     }
 
     async fn unwrap(&self, kek_id: &str, wrapped: &str) -> Result<DataKey, KmsError> {
+        crate::wrapper::require_configured_kek("AWS KMS", &self.key_id, kek_id)?;
         let blob = parse_wrapped(wrapped)?;
         let out = self
             .client

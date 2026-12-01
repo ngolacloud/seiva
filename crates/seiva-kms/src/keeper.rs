@@ -230,11 +230,16 @@ impl RingKeeper {
                 self.wrapper.provider()
             )));
         }
-        if ring.current.kek != self.wrapper.kek_id() {
+        // Every entry, not only the current one: an entry naming another KEK would
+        // be unwrapped by that KEK, so whoever can write the ring row could plant a
+        // data key they know (wrapped by a KEK of theirs this process can still
+        // reach) and forge sealed values under any `Aad`.
+        if let Some(k) = ring.keys().find(|k| k.kek != self.wrapper.kek_id()) {
             return Err(KmsError::Config(format!(
-                "the key ring is wrapped by {} KEK '{}', but the configured KEK is '{}'",
+                "data key {} is wrapped by {} KEK '{}', but the configured KEK is '{}'",
+                k.id,
                 self.wrapper.provider(),
-                ring.current.kek,
+                k.kek,
                 self.wrapper.kek_id()
             )));
         }

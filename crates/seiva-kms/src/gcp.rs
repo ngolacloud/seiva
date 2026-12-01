@@ -427,6 +427,7 @@ impl KeyWrapper for GcpKms {
     }
 
     async fn unwrap(&self, kek_id: &str, wrapped: &str) -> Result<DataKey, KmsError> {
+        crate::wrapper::require_configured_kek("Google Cloud KMS", &self.cfg.key, kek_id)?;
         if !key_name_ok(kek_id) {
             return Err(KmsError::Config(format!(
                 "invalid Google Cloud KMS key {kek_id:?}"

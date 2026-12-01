@@ -50,3 +50,22 @@ pub trait KeyWrapper: Send + Sync {
     /// The guardian is reachable and this process is allowed to use it.
     async fn health(&self) -> Result<(), KmsError>;
 }
+
+/// Refuses a `kek_id` other than the configured one. Adapters call it before any
+/// request that names the KEK, so a tampered ring entry can never make this
+/// process ask its guardian (with its own credentials) to open a data key under
+/// somebody else's key.
+#[cfg(any(feature = "vault", feature = "aws", feature = "gcp"))]
+pub(crate) fn require_configured_kek(
+    provider: &str,
+    configured: &str,
+    kek_id: &str,
+) -> Result<(), KmsError> {
+    if kek_id == configured {
+        Ok(())
+    } else {
+        Err(KmsError::Config(format!(
+            "data key wrapped by {provider} KEK {kek_id:?}, but the configured KEK is {configured:?}: only the configured KEK is used"
+        )))
+    }
+}

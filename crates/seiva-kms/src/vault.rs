@@ -464,6 +464,7 @@ impl KeyWrapper for VaultTransit {
     }
 
     async fn unwrap(&self, kek_id: &str, wrapped: &str) -> Result<DataKey, KmsError> {
+        crate::wrapper::require_configured_kek("Vault transit", &self.cfg.transit_key, kek_id)?;
         let v = self
             .transit("decrypt", kek_id, json!({ "ciphertext": wrapped }))
             .await?;
@@ -476,6 +477,7 @@ impl KeyWrapper for VaultTransit {
         wrapped: &str,
         _plain: &DataKey,
     ) -> Result<Option<String>, KmsError> {
+        crate::wrapper::require_configured_kek("Vault transit", &self.cfg.transit_key, kek_id)?;
         let v = self
             .transit("rewrap", kek_id, json!({ "ciphertext": wrapped }))
             .await?;
