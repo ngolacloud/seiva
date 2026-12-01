@@ -17,13 +17,19 @@
 # workspace member and is covered by the core `check` job.
 [package]
 name = "seiva-sql-ambient-tx"
-version = "0.2.5"
-edition = "2021"
-license = "MIT OR Apache-2.0"
-publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+description = "Delonix Seiva — the ambient-transaction seam (task-local transaction holder) shared by the handle-based SQL adapters (seiva-data-sqlx, seiva-data-seaorm)."
+keywords = ["seiva", "transaction", "sql", "unit-of-work"]
+categories = ["database", "rust-patterns"]
 
 [dependencies]
-seiva-ports = { path = "../seiva-ports" }
+seiva-ports = { version = "0.2.5", path = "../seiva-ports" }
 # task-local lookup + an async Mutex to hold the handle across the repository awaits
 # (a std Mutex guard held across `.await` would make the future non-Send).
 tokio = { version = "1", features = ["sync", "rt", "macros"] }

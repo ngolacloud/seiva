@@ -18,7 +18,13 @@ name = "seiva-data-sqlx"
 version = "0.2.5"
 edition = "2021"
 license = "MIT OR Apache-2.0"
-publish = false
+authors = ["NgolaCloud <angolar.devops@gmail.com>"]
+repository = "https://github.com/ngolacloud/seiva"
+homepage = "https://github.com/ngolacloud/seiva"
+rust-version = "1.75"
+description = "Delonix Seiva — the sqlx reference data-layer adapter (ADR 0030): UnitOfWork, ambient transaction and outbox over sqlx/Postgres."
+keywords = ["seiva", "sqlx", "postgres", "unit-of-work", "outbox"]
+categories = ["database"]
 
 [features]
 default = ["sqlx"]
@@ -27,11 +33,11 @@ default = ["sqlx"]
 sqlx = ["dep:sqlx", "dep:seiva-sql-ambient-tx"]
 
 [dependencies]
-seiva-ports = { path = "../seiva-ports" }
+seiva-ports = { version = "0.2.5", path = "../seiva-ports" }
 # The ambient-transaction read-seam shared with the SeaORM adapter (ADR 0030): the
 # generic `TxState<T>`, the task-local lookup and `current_scope`. Gated with the
 # adapter so a feature-off build links neither it nor sqlx.
-seiva-sql-ambient-tx = { path = "../seiva-sql-ambient-tx", optional = true }
+seiva-sql-ambient-tx = { version = "0.2.5", path = "../seiva-sql-ambient-tx", optional = true }
 async-trait = "0.1"
 # task_local! for the ambient transaction (the key stays per adapter; a `static`
 # cannot be generic).

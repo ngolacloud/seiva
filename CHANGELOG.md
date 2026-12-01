@@ -8,6 +8,16 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ## [Unreleased]
 
+### Changed
+
+- **`seiva-grpc`, `seiva-sql-ambient-tx` and `seiva-data-sqlx` are publishable.** They
+  were `publish = false`, so a project using the sqlx adapter or generating its proto
+  had to pin every seiva crate by git tag: mixing crates.io with a git `seiva-data-sqlx`
+  does not compile, because the git crate brings its own `seiva-ports`. The manifests
+  gain package metadata and a `version` on every internal `path` dependency;
+  `seiva-data-sqlx` stays outside the workspace (ADR 0030) and is published with
+  `--manifest-path`. See `docs/publishing.md`.
+
 ## [0.2.5] - 2026-12-01
 
 A security release. Every framework crate moves to 0.2.5 (the same 32 as 0.2.4). The fixes
