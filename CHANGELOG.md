@@ -10,7 +10,8 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ## [0.2.5] - 2026-12-01
 
-A security release. Every framework crate moves to 0.2.5 (the same 32 as 0.2.4). The fixes
+A security release, which also carries 0.2.4 to crates.io (0.2.4 was not published on its
+own). Every framework crate moves to 0.2.5 (the same 32 as 0.2.4). The fixes
 come from a review of 0.2.4 and of the projects built on it; each has a regression test
 that fails without it. The public API only grows (`auth_from_config`, `Hub::tenant_scoped`,
 `Hub::publish_to`, `Hub::scoped_topic`); some inputs that were accepted are now refused,
@@ -63,8 +64,9 @@ listed under **Security**. Projects with `"0.2"` requirements pick it up with
 
 ## [0.2.4] - 2026-12-01
 
-Published on crates.io — every framework crate at 0.2.4 (the same 32 as 0.2.3; no crate
-is new on crates.io). Additions only: the public types that grew (`GatewayError`,
+Tagged `v0.2.4` but not published on crates.io on its own: these changes reach crates.io
+with 0.2.5. Every framework crate at 0.2.4 (the same 32 as 0.2.3; no crate is new on
+crates.io). Additions only: the public types that grew (`GatewayError`,
 `LlmError`, `Embeddings`) were already `#[non_exhaustive]`, `Route` has private fields, and
 the new `Guardrail::check_embedding_input` has a default. Projects with `"0.2"`
 requirements pick it up with `cargo update`. The new `aws` feature of `seiva-kms` needs the
