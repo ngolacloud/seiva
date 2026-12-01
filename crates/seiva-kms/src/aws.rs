@@ -188,6 +188,8 @@ impl AwsKms {
             loader = loader.region(aws_config::Region::new(r.clone()));
         }
         if let Some(e) = &cfg.endpoint {
+            // Session credentials and plaintext data keys cross it.
+            crate::wrapper::require_https_or_loopback(e, "AWS KMS endpoint")?;
             loader = loader.endpoint_url(e);
         }
         let conf = loader.load().await;

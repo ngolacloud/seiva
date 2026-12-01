@@ -232,6 +232,9 @@ impl VaultTransit {
                 cfg.address
             )));
         }
+        // The token, the login secret and every plaintext data key cross this
+        // connection: plain http only to this machine.
+        crate::wrapper::require_https_or_loopback(&cfg.address, "Vault address")?;
         if !segment_ok(&cfg.transit_key, false) {
             return Err(KmsError::Config(format!(
                 "invalid transit key name {:?}",

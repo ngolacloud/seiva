@@ -51,6 +51,60 @@ pub trait KeyWrapper: Send + Sync {
     async fn health(&self) -> Result<(), KmsError>;
 }
 
+/// Refuses an endpoint that would carry tokens and plaintext data keys in the
+/// clear: `https` is required, plain `http` only to this machine (`localhost`
+/// or a loopback IP literal — never a name that merely starts with `127.`).
+/// ADR 0049: "the cloud endpoints and token URIs must be `https`".
+#[cfg(any(feature = "vault", feature = "aws"))]
+pub(crate) fn require_https_or_loopback(url: &str, what: &str) -> Result<(), KmsError> {
+    let refuse = || {
+        KmsError::Config(format!(
+            "{what} {url:?} must be https (plain http only to localhost or a loopback IP)"
+        ))
+    };
+    let lower = url.to_ascii_lowercase();
+    if lower.starts_with("https://") {
+        return Ok(());
+    }
+    let rest = lower.strip_prefix("http://").ok_or_else(refuse)?;
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.contains('@') {
+        return Err(refuse());
+    }
+    let host = match authority.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or(""),
+        None => authority.split(':').next().unwrap_or(""),
+    };
+    let loopback = host == "localhost"
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback());
+    if loopback {
+        Ok(())
+    } else {
+        Err(refuse())
+    }
+}
+
+#[cfg(all(test, any(feature = "vault", feature = "aws")))]
+mod tests {
+    use super::require_https_or_loopback as check;
+
+    #[test]
+    fn plain_http_only_to_this_machine() {
+        assert!(check("https://vault.prod.internal:8200", "x").is_ok());
+        assert!(check("HTTPS://kms.eu-west-1.amazonaws.com", "x").is_ok());
+        assert!(check("http://127.0.0.1:8200", "x").is_ok());
+        assert!(check("http://localhost:4566", "x").is_ok());
+        assert!(check("http://[::1]:8200", "x").is_ok());
+        assert!(check("http://vault.prod.internal:8200", "x").is_err());
+        assert!(check("http://127.attacker.example:8200", "x").is_err());
+        assert!(check("http://localhost.attacker.example", "x").is_err());
+        assert!(check("http://127.0.0.1@evil.example", "x").is_err());
+        assert!(check("ftp://127.0.0.1", "x").is_err());
+    }
+}
+
 /// Refuses a `kek_id` other than the configured one. Adapters call it before any
 /// request that names the KEK, so a tampered ring entry can never make this
 /// process ask its guardian (with its own credentials) to open a data key under
