@@ -184,7 +184,10 @@ async fn the_worker_drains_a_backlog_on_its_own() {
 
     // --- schema + a clean slate for this run.
     uow.transaction(Scope::Global, || async {
-        for stmt in idempotency_migrations().iter().chain(&delivery_migrations()) {
+        for stmt in idempotency_migrations()
+            .iter()
+            .chain(&delivery_migrations())
+        {
             dorm_core::db::run(stmt, &[])
                 .await
                 .map_err(|e| Box::new(e) as BoxError)?;

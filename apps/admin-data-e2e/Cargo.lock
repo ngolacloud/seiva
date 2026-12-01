@@ -1574,7 +1574,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "seiva"
-version = "0.1.0"
+version = "0.2.5"
 dependencies = [
  "inventory",
  "seiva-macros",
@@ -1588,11 +1588,11 @@ dependencies = [
 
 [[package]]
 name = "seiva-config"
-version = "0.1.0"
+version = "0.2.5"
 
 [[package]]
 name = "seiva-console-admin"
-version = "0.1.0"
+version = "0.2.5"
 dependencies = [
  "axum",
  "base64",
@@ -1607,7 +1607,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-contract"
-version = "0.1.0"
+version = "0.2.5"
 dependencies = [
  "http",
  "seiva-ports",
@@ -1617,14 +1617,14 @@ dependencies = [
 
 [[package]]
 name = "seiva-cqrs"
-version = "0.1.0"
+version = "0.2.5"
 dependencies = [
  "seiva-ports",
 ]
 
 [[package]]
 name = "seiva-data-dorm"
-version = "0.1.0"
+version = "0.2.5"
 dependencies = [
  "async-trait",
  "chrono",
@@ -1640,7 +1640,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-http"
-version = "0.1.0"
+version = "0.2.5"
 dependencies = [
  "axum",
  "metrics",
@@ -1661,7 +1661,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-identity"
-version = "0.1.0"
+version = "0.2.5"
 dependencies = [
  "jsonwebtoken",
  "serde",
@@ -1671,7 +1671,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-macros"
-version = "0.1.0"
+version = "0.2.5"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1680,7 +1680,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-messaging"
-version = "0.1.0"
+version = "0.2.5"
 dependencies = [
  "serde_json",
  "tracing",
@@ -1688,11 +1688,11 @@ dependencies = [
 
 [[package]]
 name = "seiva-observability"
-version = "0.1.0"
+version = "0.2.5"
 
 [[package]]
 name = "seiva-openapi"
-version = "0.1.0"
+version = "0.2.5"
 dependencies = [
  "seiva",
  "serde",
@@ -1701,14 +1701,14 @@ dependencies = [
 
 [[package]]
 name = "seiva-ports"
-version = "0.1.0"
+version = "0.2.5"
 dependencies = [
  "async-trait",
 ]
 
 [[package]]
 name = "seiva-ratelimit-redis"
-version = "0.1.0"
+version = "0.2.5"
 dependencies = [
  "async-trait",
  "redis",
@@ -1717,7 +1717,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-resilience"
-version = "0.1.0"
+version = "0.2.5"
 dependencies = [
  "thiserror",
  "tokio",
@@ -1726,7 +1726,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-server"
-version = "0.1.0"
+version = "0.2.5"
 dependencies = [
  "axum",
  "seiva",
@@ -1739,7 +1739,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-webhooks"
-version = "0.1.0"
+version = "0.2.5"
 dependencies = [
  "async-trait",
  "base64",
@@ -1749,11 +1749,12 @@ dependencies = [
  "sha2 0.10.9",
  "thiserror",
  "tracing",
+ "url",
 ]
 
 [[package]]
 name = "seiva-worker"
-version = "0.1.0"
+version = "0.2.5"
 dependencies = [
  "seiva-ports",
  "tokio",

@@ -361,11 +361,14 @@ jobs:
         run: |
           set -euo pipefail
           # seiva-rag-worker has its own job (`rag-worker`), with a pgvector service.
-          for crate in seiva-data-dorm seiva-outbox-relay seiva-mcp; do
-            echo "::group::$crate"
-            cargo fmt --manifest-path "crates/$crate/Cargo.toml" --all --check
-            cargo clippy --manifest-path "crates/$crate/Cargo.toml" --all-targets --all-features -- -D warnings
-            cargo test --manifest-path "crates/$crate/Cargo.toml" --all-features
+          # apps/seiva-jobs is the webhook-delivery worker binary (over seiva-data-dorm);
+          # its live drain test skips without SEIVA_DORM_TEST_DSN.
+          for dir in crates/seiva-data-dorm crates/seiva-outbox-relay crates/seiva-mcp \
+                     apps/seiva-jobs; do
+            echo "::group::$dir"
+            cargo fmt --manifest-path "$dir/Cargo.toml" --all --check
+            cargo clippy --manifest-path "$dir/Cargo.toml" --all-targets --all-features -- -D warnings
+            cargo test --manifest-path "$dir/Cargo.toml" --all-features
             echo "::endgroup::"
           done
       # The RustSec advisory gate for the DORM-coupled lockfiles (§9): the
@@ -381,7 +384,7 @@ jobs:
           set -euo pipefail
           for crate in crates/seiva-data-dorm crates/seiva-outbox-relay \
                        crates/seiva-rag-worker crates/seiva-mcp apps/dorm-e2e \
-                       apps/admin-data-e2e; do
+                       apps/admin-data-e2e apps/seiva-jobs; do
             echo "::group::deny $crate"
             cargo deny --manifest-path "$crate/Cargo.toml" \
               --config deny.excluded.toml check advisories
