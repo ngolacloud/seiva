@@ -101,6 +101,23 @@ pub fn validate_key(key: &str) -> StorageResult<()> {
     Ok(())
 }
 
+/// The tenant id becomes one path segment of the prefix, so it gets the same
+/// treatment as a key segment. `TenantId` only refuses an empty id, and a tenant
+/// can come from a claim or an org slug a person chose: `..` would resolve to the
+/// parent of `tenant/` (another tenant's objects), and `victim/sub` would write
+/// inside `victim`'s prefix.
+pub(crate) fn validate_tenant_segment(tenant: &str) -> StorageResult<()> {
+    let unsafe_segment = matches!(tenant, "" | "." | "..")
+        || tenant.contains(['/', '\\'])
+        || tenant.bytes().any(|b| b.is_ascii_control());
+    if unsafe_segment {
+        return Err(StorageError::InvalidKey {
+            reason: "unsafe tenant id for a storage prefix",
+        });
+    }
+    Ok(())
+}
+
 /// Resolve a caller key into its fully-qualified, tenant-prefixed storage key.
 ///
 /// - [`Some(Scope::Tenant(t))`](Scope::Tenant) → `tenant/{t}/{key}`, isolating
@@ -120,7 +137,11 @@ pub fn validate_key(key: &str) -> StorageResult<()> {
 pub fn resolve_key(scope: Option<&Scope>, key: &str) -> StorageResult<String> {
     validate_key(key)?;
     match scope {
-        Some(Scope::Tenant(tenant)) => Ok(format!("tenant/{}/{}", tenant.as_str(), key)),
+        Some(Scope::Tenant(tenant)) => {
+            let tenant = tenant.as_str();
+            validate_tenant_segment(tenant)?;
+            Ok(format!("tenant/{tenant}/{key}"))
+        }
         Some(Scope::Global) => {
             // The deliberate, audited cross-tenant escape — a visible choice on
             // the record, exactly like the data layer's `Scope::Global`.
@@ -188,6 +209,21 @@ mod tests {
     fn rejects_reserved_metadata_suffix() {
         let err = resolve_key(Some(&tenant("t")), "a.seivameta").unwrap_err();
         assert!(matches!(err, StorageError::InvalidKey { .. }));
+    }
+
+    #[test]
+    fn a_tenant_id_cannot_escape_or_nest_into_another_prefix() {
+        for bad in ["..", ".", "victim/sub", "../victim", "a\\b", "t\u{7}"] {
+            let err = resolve_key(Some(&tenant(bad)), "secret.txt").unwrap_err();
+            assert!(
+                matches!(err, StorageError::InvalidKey { .. }),
+                "expected InvalidKey for tenant {bad:?}, got {err:?}"
+            );
+        }
+        // Ordinary ids (slugs, UUIDs, dotted names) still resolve.
+        for good in ["acme", "org_7", "3f2a9c1e-5b7d", "acme.eu"] {
+            assert!(resolve_key(Some(&tenant(good)), "a.txt").is_ok(), "{good}");
+        }
     }
 
     #[test]

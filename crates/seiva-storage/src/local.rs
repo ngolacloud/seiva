@@ -108,7 +108,10 @@ impl LocalFsObjectStore {
     /// The tenant/global prefix a scope resolves to, independent of any key.
     fn scope_prefix(scope: Option<&Scope>) -> StorageResult<String> {
         match scope {
-            Some(Scope::Tenant(t)) => Ok(format!("tenant/{}", t.as_str())),
+            Some(Scope::Tenant(t)) => {
+                crate::key::validate_tenant_segment(t.as_str())?;
+                Ok(format!("tenant/{}", t.as_str()))
+            }
             Some(Scope::Global) => Ok("shared".to_string()),
             // `None` and any future, unresolvable scope kind: fail closed.
             _ => Err(StorageError::MissingScope),
