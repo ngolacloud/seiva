@@ -4,6 +4,18 @@
 > este ficheiro. O lado DORM da campanha tem o seu tracker em
 > `../DORM/docs/progress-dorm-seiva.md`.
 
+## Estado (2026-12-01) — `seiva-jobs` no CI e lockfiles dos crates excluídos
+
+O `apps/seiva-jobs` (o worker de entrega de webhooks, sobre o `seiva-data-dorm`) passa a
+ser compilado, testado e auditado (`cargo deny`) no job `dorm-gateway`, ao lado dos outros
+crates acoplados ao DORM; o `tests/drain.rs` foi formatado para passar no `fmt --check`.
+Os nove lockfiles de crates excluídos que ainda fixavam os crates seiva em 0.1.0
+(`admin-data-e2e`, `dorm-e2e`, `seiva-jobs`, `webhook-delivery-e2e`, `hot-path`,
+`seiva-data-dorm`, `seiva-data-seaorm`, `seiva-data-sqlx`, `seiva-outbox-relay`) passam a
+0.2.5: só entram os pacotes seiva e as dependências novas deles; nenhuma versão de
+terceiros muda. Todos passam com `--locked`. Por decidir: esses jobs correm sem `--locked`
+(só o `rag-worker` o usa), por isso os lockfiles podem voltar a ficar para trás.
+
 ## Estado (2026-12-01) — release 0.2.5 (segurança)
 
 Todos os crates do framework sobem para 0.2.5 (os mesmos 32 publicáveis). Correcções da
