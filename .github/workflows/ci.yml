@@ -85,8 +85,8 @@ jobs:
   # Two HARD passes (both must be clean):
   #   1. DEFAULT features — what a Seiva service ships.
   #   2. ALL features — everything, including seiva-messaging's OPTIONAL broker
-  #      backends (nats/amqp/kafka). Clean since their clients were bumped, so
-  #      this is a hard gate too (no exceptions on file).
+  #      backends (nats/amqp/kafka). A hard gate too; the only exceptions are the
+  #      dated, justified entries in deny.toml's `advisories.ignore`.
   audit:
     runs-on: ubuntu-latest
     steps:
