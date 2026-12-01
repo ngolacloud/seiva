@@ -1285,7 +1285,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "seiva-identity"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "jsonwebtoken",
  "serde",
@@ -1295,7 +1295,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-mcp"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "axum",
  "dorm-mcp",
@@ -1308,7 +1308,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-ports"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "async-trait",
 ]

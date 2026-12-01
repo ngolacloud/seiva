@@ -1,17 +1,19 @@
 # seiva-kms — envelope encryption with a key-encryption key held by a guardian
 # (ADR 0049).
 #
-# A `KeyWrapper` port (the guardian of the KEK: a local key file, or HashiCorp
-# Vault's transit engine), a pure `KeyRing` that seals with AAD (`sv1:`,
+# A `KeyWrapper` port (the guardian of the KEK: a local key file, HashiCorp
+# Vault's transit engine, Google Cloud KMS, Azure Key Vault or AWS KMS), a pure `KeyRing` that seals with AAD (`sv1:`,
 # XChaCha20-Poly1305) and still opens dxstorage's `kms1:` (AES-256-GCM), the
 # `RingStore` / `Reseal` ports through which the caller keeps the wrapped ring and
 # re-seals its secrets, and a `RingKeeper` that loads, rotates and retires a ring.
 # Extracted from dxstorage (F8 `4e23bc7`, F11 `fb98cf6`). DORM-free.
 #
 # The `local` adapter needs nothing beyond the cipher crates, so it is a default
-# feature. The `vault` adapter links reqwest + rustls (ring), so it is opt-in: the
-# default `cargo test --workspace` stays http-client-free, and the `kms-vault` CI
-# job runs its tests against a real `vault server -dev`.
+# feature. The others link an HTTP client (reqwest + rustls/ring; the AWS SDK for
+# `aws`), so they are opt-in: the default `cargo test --workspace` stays
+# http-client-free, and the `kms-vault` CI job runs every adapter's tests
+# (`--all-features`) against a real `vault server -dev` and in-process fakes of
+# the cloud KMS APIs. Extracted from dxstorage also: `kms/{aws,gcp,azure}.rs`.
 [package]
 name = "seiva-kms"
 version.workspace = true
@@ -21,7 +23,7 @@ authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
 rust-version.workspace = true
-description = "Envelope encryption for Delonix Seiva: data keys wrapped by a guardian (local key file or Vault transit), a key ring that seals with associated data, rotation and re-sealing."
+description = "Envelope encryption for Delonix Seiva: data keys wrapped by a guardian (local key file, Vault transit, Google Cloud KMS, Azure Key Vault or AWS KMS), a key ring that seals with associated data, rotation and re-sealing."
 readme = "README.md"
 keywords = ["kms", "envelope-encryption", "vault", "secrets", "seiva"]
 categories = ["cryptography"]
