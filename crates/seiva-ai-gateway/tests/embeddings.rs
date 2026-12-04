@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use seiva_ai_gateway::{
-    AuditMode, BudgetKey, BudgetScope, Caller, Gateway, GatewayBuilder, GatewayError, GuardContext,
-    Guardrail, InMemoryBudget, SizeLimit, Stage, Verdict,
+    AuditMode, BudgetKey, BudgetScope, BudgetStore, Caller, Gateway, GatewayBuilder, GatewayError,
+    GuardContext, Guardrail, InMemoryBudget, SizeLimit, Stage, Verdict,
 };
 use seiva_identity::Principal;
 use seiva_llm::{
@@ -27,6 +27,10 @@ struct Recording {
     seen: Arc<Mutex<Vec<Vec<String>>>>,
     usage_per_text: u64,
     broken: bool,
+    /// Fail every call with a timeout.
+    times_out: bool,
+    /// Never answer.
+    hangs: bool,
 }
 
 impl Recording {
@@ -39,6 +43,12 @@ impl Recording {
 impl Embedder for Recording {
     async fn embed(&self, model: &str, inputs: &[String]) -> Result<Embeddings, LlmError> {
         self.seen.lock().unwrap().push(inputs.to_vec());
+        if self.hangs {
+            futures_util::future::pending::<()>().await;
+        }
+        if self.times_out {
+            return Err(LlmError::Timeout);
+        }
         let mut e = HashEmbedder::new(8).embed(model, inputs).await?;
         if self.broken {
             e.vectors[0] = vec![f32::NAN; 8];
@@ -489,4 +499,64 @@ async fn the_gateway_is_an_embedder_for_one_caller() {
     assert!(matches!(err, LlmError::Status { status: 403, .. }));
     let err = embedder.embed("chat", &["a".into()]).await.unwrap_err();
     assert!(matches!(err, LlmError::Status { status: 400, .. }));
+}
+
+/// The hold of embedding `["olá mundo"]`: 9 characters ÷ 4 + 1.
+const HOLD_OLA_MUNDO: u64 = 3;
+
+fn detail(entry: &AuditEntry, key: &str) -> Option<String> {
+    entry
+        .details
+        .iter()
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v.clone())
+}
+
+/// AI-2 — an embedding call that fails after the texts went out (a timeout) is
+/// charged its hold, like a chat call: provoking failures is no way around the
+/// budget.
+#[tokio::test]
+async fn a_failed_embedding_is_charged_its_hold() {
+    let (f, b) = fixture_with(Recording {
+        times_out: true,
+        ..Recording::default()
+    });
+    let gw = b.build().unwrap();
+    let err = gw
+        .embed(&indexer(), "docs-embed", vec!["olá mundo".into()])
+        .await
+        .unwrap_err();
+    assert!(matches!(err, GatewayError::Model(_)), "{err:?}");
+    assert_eq!(f.cloud.seen().len(), 1);
+    assert_eq!(used(&f, "indexer"), HOLD_OLA_MUNDO);
+    let entries = f.audit.entries();
+    assert_eq!(entries[0].outcome, "model_error");
+    assert_eq!(detail(&entries[0], "charged").as_deref(), Some("3"));
+}
+
+/// AI-7 — an embedding call whose caller goes away while the provider works is
+/// settled — charged its hold, no longer held — and audited as `cancelled`.
+#[tokio::test]
+async fn an_embedding_call_the_caller_drops_is_settled_and_audited() {
+    use futures_util::FutureExt;
+    let (f, b) = fixture_with(Recording {
+        hangs: true,
+        ..Recording::default()
+    });
+    let gw = b.build().unwrap();
+    let caller = indexer();
+    let call = gw.embed(&caller, "docs-embed", vec!["olá mundo".into()]);
+    assert!(call.now_or_never().is_none());
+    tokio::task::yield_now().await;
+    assert_eq!(used(&f, "indexer"), HOLD_OLA_MUNDO);
+    let key = BudgetKey::new(BudgetScope::Principal, "indexer");
+    let r = f.budget.reserve(&[key], 1_000 - HOLD_OLA_MUNDO).await;
+    assert!(r.is_ok(), "a hold is still held: {r:?}");
+    let entries = f.audit.entries();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(
+        (entries[0].operation.as_str(), entries[0].outcome.as_str()),
+        ("llm.embed", "cancelled")
+    );
+    assert_eq!(detail(&entries[0], "charged").as_deref(), Some("3"));
 }

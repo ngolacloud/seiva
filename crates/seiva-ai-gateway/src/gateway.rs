@@ -409,7 +409,8 @@ impl GatewayBuilder {
 struct Prepared {
     masked: ChatRequest,
     vault: Vault,
-    reservation: Reservation,
+    /// The reservation, armed: settles if the caller drops the call.
+    guard: DropGuard,
     hold: Hold,
 }
 
@@ -449,15 +450,20 @@ impl Hold {
         input + output
     }
 
-    /// What a failed model call is charged: nothing when the router refused it
-    /// before anything went out (its own configuration), else the whole hold —
-    /// a provider may bill a call that failed or timed out, and a caller must not
-    /// spend for free by provoking one.
+    /// What a failed model call is charged: see [`failure_charge`].
     fn failure(self, error: &LlmError) -> u64 {
-        match error {
-            LlmError::Config(_) | LlmError::UnknownRoute(_) | LlmError::WrongRouteKind { .. } => 0,
-            _ => self.units(),
-        }
+        failure_charge(error, self.units())
+    }
+}
+
+/// What a failed model call is charged, chat or embedding: nothing when the
+/// router refused it before anything went out (its own configuration), else the
+/// whole `hold` — a provider may bill a call that failed or timed out, and a
+/// caller must not spend for free by provoking one.
+fn failure_charge(error: &LlmError, hold: u64) -> u64 {
+    match error {
+        LlmError::Config(_) | LlmError::UnknownRoute(_) | LlmError::WrongRouteKind { .. } => 0,
+        _ => hold,
     }
 }
 
@@ -614,7 +620,7 @@ impl Gateway {
         &self,
         caller: &Caller,
         route: &str,
-        request: &ChatRequest,
+        request: &Arc<ChatRequest>,
         report: &mut CallReport,
     ) -> Result<Prepared, GatewayError> {
         let inner = &self.inner;
@@ -647,6 +653,19 @@ impl Gateway {
             .map_err(budget_refusal)?;
         report.reserved = estimate;
         report.stages.push(Stage::BudgetReserve);
+        // Held from here: a caller that drops the call — while a slow input
+        // guardrail runs, say — releases the hold and is audited as cancelled.
+        let guard = DropGuard::new(Settlement {
+            gateway: self.clone(),
+            caller: caller.clone(),
+            route: route.to_owned(),
+            call: Call::Chat {
+                request: request.clone(),
+                masked: None,
+            },
+            report: report.clone(),
+            reservation,
+        });
 
         // Mask, then label untrusted content.
         let refuse = inner.credentials == CredentialPolicy::Refuse;
@@ -654,13 +673,13 @@ impl Gateway {
         let masked = if abroad || inner.mask_in_country {
             match inner.masker.mask_request(request, &mut vault, refuse) {
                 Ok(m) => m,
-                Err(_) => return Err(self.release(&reservation, credential_blocked()).await),
+                Err(_) => return Err(self.release(guard, credential_blocked()).await),
             }
         } else {
             if refuse && carries_credential(&inner.masker, request) {
-                return Err(self.release(&reservation, credential_blocked()).await);
+                return Err(self.release(guard, credential_blocked()).await);
             }
-            request.clone()
+            (**request).clone()
         };
         let mut masked = masked;
         report.untrusted_labelled = label_untrusted(&mut masked);
@@ -675,7 +694,7 @@ impl Gateway {
                 Ok(Verdict::Block(reason)) => {
                     return Err(self
                         .release(
-                            &reservation,
+                            guard,
                             GatewayError::Blocked {
                                 stage: g.name().to_owned(),
                                 reason,
@@ -686,7 +705,7 @@ impl Gateway {
                 Err(reason) => {
                     return Err(self
                         .release(
-                            &reservation,
+                            guard,
                             GatewayError::GuardFailed {
                                 guard: g.name().to_owned(),
                                 reason,
@@ -700,7 +719,7 @@ impl Gateway {
         Ok(Prepared {
             masked,
             vault,
-            reservation,
+            guard,
             hold,
         })
     }
@@ -757,9 +776,9 @@ impl Gateway {
         Ok(info)
     }
 
-    /// Give the held units back and pass `error` on.
-    async fn release(&self, reservation: &Reservation, error: GatewayError) -> GatewayError {
-        let _ = self.inner.budget.settle(reservation, 0).await;
+    /// The call did not go out: give the held units back and pass `error` on.
+    async fn release(&self, guard: DropGuard, error: GatewayError) -> GatewayError {
+        let _ = self.settle_once(guard.disarm(), 0).await;
         error
     }
 
@@ -821,7 +840,7 @@ impl Gateway {
         let Prepared {
             masked,
             vault,
-            reservation,
+            mut guard,
             hold,
         } = self
             .prepare(caller, route, request, report)
@@ -831,15 +850,7 @@ impl Gateway {
         let masked = Arc::new(masked);
         // From here the call is spent: a caller that drops this future (a client
         // gone mid-call) leaves the guard to settle the hold and audit the call.
-        let guard = DropGuard::new(Settlement {
-            gateway: self.clone(),
-            caller: caller.clone(),
-            route: route.to_owned(),
-            request: request.clone(),
-            masked: masked.clone(),
-            report: report.clone(),
-            reservation,
-        });
+        guard.going_out(hold.units(), Some(masked.clone()), report);
 
         // The model. A failure is charged the hold: it may have been billed.
         let answer = match inner.router.complete(route, &masked).await {
@@ -895,13 +906,8 @@ impl Gateway {
         report: &CallReport,
         outcome: Outcome<'_>,
     ) -> Result<(), String> {
-        let code = match outcome {
-            Outcome::Ok => "ok",
-            Outcome::Refused(e) => e.code(),
-            Outcome::Cancelled => "cancelled",
-        };
         let p = &caller.principal;
-        let mut entry = AuditEntry::new(p.subject.clone(), "llm.call", code)
+        let mut entry = AuditEntry::new(p.subject.clone(), "llm.call", outcome.code())
             .in_tenant(p.tenant.clone())
             .on_object(Some(route.to_owned()))
             .with_request_id(caller.request_id.clone());
@@ -944,12 +950,8 @@ impl Gateway {
                 entry = entry.with_detail("tools_called", called.join(","));
             }
         }
-        match outcome {
-            Outcome::Ok => {}
-            Outcome::Refused(e) => entry = entry.with_detail("reason", e.to_string()),
-            Outcome::Cancelled => {
-                entry = entry.with_detail("reason", "the caller went away before the call ended")
-            }
+        if let Some(reason) = outcome.reason() {
+            entry = entry.with_detail("reason", reason);
         }
         if self.inner.store_masked_text {
             if let Some(last) = masked_request.and_then(|r| r.messages.last()) {
@@ -1019,7 +1021,14 @@ impl Gateway {
             Err(e) => {
                 // A refusal is audited too; its error stands whatever the audit does.
                 let _ = self
-                    .record_embed(caller, route, inputs.len(), None, &report, Err(&e))
+                    .record_embed(
+                        caller,
+                        route,
+                        inputs.len(),
+                        None,
+                        &report,
+                        Outcome::Refused(&e),
+                    )
                     .await;
                 return Err(e);
             }
@@ -1037,7 +1046,7 @@ impl Gateway {
                 inputs.len(),
                 Some(dimensions),
                 &report,
-                Ok(()),
+                Outcome::Ok,
             )
             .await
         {
@@ -1082,6 +1091,18 @@ impl Gateway {
             .map_err(budget_refusal)?;
         report.reserved = estimate;
         report.stages.push(Stage::BudgetReserve);
+        // Held from here: a caller that drops the call releases the hold, or —
+        // once the texts went out — is charged it; either way it is audited.
+        let mut guard = DropGuard::new(Settlement {
+            gateway: self.clone(),
+            caller: caller.clone(),
+            route: route.to_owned(),
+            call: Call::Embed {
+                inputs: inputs.len(),
+            },
+            report: report.clone(),
+            reservation,
+        });
 
         // Mask: one vault for the call, so a value repeated across inputs gets one
         // placeholder.
@@ -1098,7 +1119,7 @@ impl Gateway {
             };
             match m {
                 Ok(m) => masked.push(m),
-                Err(_) => return Err(self.release(&reservation, credential_blocked()).await),
+                Err(_) => return Err(self.release(guard, credential_blocked()).await),
             }
         }
         report.masked = vault.counts().clone();
@@ -1118,14 +1139,20 @@ impl Gateway {
                     reason,
                 },
             };
-            return Err(self.release(&reservation, refusal).await);
+            return Err(self.release(guard, refusal).await);
         }
         report.stages.push(Stage::GuardInput);
 
-        // The model.
+        // The model: from here a dropped call is charged the hold.
+        guard.going_out(estimate, None, report);
         let embeddings = match inner.router.embed(route, &masked).await {
             Ok(e) => e,
-            Err(e) => return Err(self.release(&reservation, GatewayError::Model(e)).await),
+            Err(e) => {
+                // It may have been billed: charged the hold, like a chat call.
+                report.charged = failure_charge(&e, estimate);
+                let _ = self.settle_once(guard.disarm(), report.charged).await;
+                return Err(GatewayError::Model(e));
+            }
         };
         report.upstream = embeddings.upstream.clone();
         report.usage = embeddings.usage;
@@ -1133,14 +1160,15 @@ impl Gateway {
         // Unmetered spend is spend nobody approved: without the provider's count,
         // the estimate is what was spent.
         let spent = if reported > 0 { reported } else { estimate };
+        report.charged = spent;
         if let Err(reason) = vector_shape(&embeddings, inputs.len()) {
-            let _ = inner.budget.settle(&reservation, spent).await;
+            let _ = self.settle_once(guard.disarm(), spent).await;
             return Err(GatewayError::Model(LlmError::Decode(reason)));
         }
         report.stages.push(Stage::Model);
 
         // Settle.
-        if let Err(e) = inner.budget.settle(&reservation, spent).await {
+        if let Err(e) = self.settle_once(guard.disarm(), spent).await {
             return Err(settle_failure(e));
         }
         report.stages.push(Stage::BudgetSettle);
@@ -1156,14 +1184,10 @@ impl Gateway {
         inputs: usize,
         dimensions: Option<usize>,
         report: &CallReport,
-        outcome: Result<(), &GatewayError>,
+        outcome: Outcome<'_>,
     ) -> Result<(), String> {
-        let code = match outcome {
-            Ok(()) => "ok",
-            Err(e) => e.code(),
-        };
         let p = &caller.principal;
-        let mut entry = AuditEntry::new(p.subject.clone(), "llm.embed", code)
+        let mut entry = AuditEntry::new(p.subject.clone(), "llm.embed", outcome.code())
             .in_tenant(p.tenant.clone())
             .on_object(Some(route.to_owned()))
             .with_request_id(caller.request_id.clone())
@@ -1174,7 +1198,9 @@ impl Gateway {
         if let Some(up) = &report.upstream {
             entry = entry.with_detail("upstream", up.clone());
         }
-        entry = entry.with_detail("usage_in", report.usage.input_tokens.to_string());
+        entry = entry
+            .with_detail("usage_in", report.usage.input_tokens.to_string())
+            .with_detail("charged", report.charged.to_string());
         if let Some(d) = dimensions {
             entry = entry.with_detail("dimensions", d.to_string());
         }
@@ -1187,8 +1213,8 @@ impl Gateway {
                 .join(",");
             entry = entry.with_detail("masked", masked);
         }
-        if let Err(e) = outcome {
-            entry = entry.with_detail("reason", e.to_string());
+        if let Some(reason) = outcome.reason() {
+            entry = entry.with_detail("reason", reason);
         }
         self.inner
             .audit
@@ -1202,18 +1228,23 @@ impl Gateway {
     /// - **Text is held back** by up to 256 characters, and never released in
     ///   the middle of a placeholder, so a credential is caught before any of it
     ///   reaches the caller.
-    /// - **The output guardrails guard the stream too.** A guardrail with
-    ///   [`StreamCheck::Prefix`] (the default) judges the masked text received so
-    ///   far before any new text is released — at most once per 256 new
-    ///   characters, and once more on the whole answer — so a refused answer ends
-    ///   the stream before the text the guardrail refused leaves: what it judges
-    ///   runs 256 characters ahead of what the caller has. When a guardrail is
-    ///   [`StreamCheck::WholeAnswer`] (like [`JsonOutput`](crate::JsonOutput)),
-    ///   nothing is released until the whole answer passed every output stage;
-    ///   then it goes out at once, as the events of the answer that passed.
-    /// - Tool calls stream masked as they arrive (unless the answer is held
-    ///   whole); their arguments arrive unmasked in [`StreamEvent::Completed`],
-    ///   after the output guards ran on the whole answer.
+    /// - **The output guardrails guard the stream too.** By default a guardrail
+    ///   is [`StreamCheck::WholeAnswer`]: while one is installed nothing is
+    ///   released — text or tool calls — until the whole answer passed every
+    ///   output stage, exactly as [`complete`](Self::complete) judges it; then it
+    ///   goes out at once, as the events of the answer that passed. A guardrail
+    ///   that opts into [`StreamCheck::Prefix`] (the built-in
+    ///   [`SizeLimit`](crate::SizeLimit) does) lets the stream flow: it judges
+    ///   the masked text received so far before any new text is released — at
+    ///   most once per 256 new characters, and on the whole answer at the end —
+    ///   so a refused answer ends the stream before the text it refused leaves:
+    ///   what it judges runs 256 characters ahead of what the caller has.
+    /// - Without a whole-answer guardrail, **tool calls stream unjudged**:
+    ///   their starts and argument fragments pass through masked as they
+    ///   arrive, and only the whole answer at the end is judged (the tool policy,
+    ///   the credential check, the guardrails). Their arguments arrive unmasked
+    ///   in [`StreamEvent::Completed`]. Only [`StreamCheck::WholeAnswer`] keeps a
+    ///   refused tool call's arguments from the caller.
     /// - **An error ends the stream.** The last item is the error
     ///   [`complete`](Self::complete) returns for the same answer, as
     ///   [`GatewayError::into_llm_error`] gives it: a block is
@@ -1234,6 +1265,7 @@ impl Gateway {
         route: &str,
         request: ChatRequest,
     ) -> Result<EventStream, GatewayError> {
+        let request = Arc::new(request);
         let mut report = CallReport::default();
         let prepared = match self.prepare(caller, route, &request, &mut report).await {
             Ok(p) => p,
@@ -1255,21 +1287,12 @@ impl Gateway {
         let Prepared {
             masked,
             vault,
-            reservation,
+            mut guard,
             hold,
         } = prepared;
-        let request = Arc::new(request);
         let masked = Arc::new(masked);
-        // The request goes out now: from here a dropped call still settles.
-        let guard = DropGuard::new(Settlement {
-            gateway: self.clone(),
-            caller: caller.clone(),
-            route: route.to_owned(),
-            request: request.clone(),
-            masked: masked.clone(),
-            report: report.clone(),
-            reservation,
-        });
+        // The request goes out now: from here a dropped call is charged the hold.
+        guard.going_out(hold.units(), Some(masked.clone()), &report);
         let upstream = match self.inner.router.stream(route, &masked).await {
             Ok(s) => s,
             Err(e) => {
@@ -1354,16 +1377,44 @@ enum Outcome<'a> {
     Cancelled,
 }
 
-/// Everything that settles and audits a call that went out, owned, so it can run
-/// as its own task after the caller is gone.
+impl Outcome<'_> {
+    fn code(self) -> &'static str {
+        match self {
+            Self::Ok => "ok",
+            Self::Refused(e) => e.code(),
+            Self::Cancelled => "cancelled",
+        }
+    }
+
+    fn reason(self) -> Option<String> {
+        match self {
+            Self::Ok => None,
+            Self::Refused(e) => Some(e.to_string()),
+            Self::Cancelled => Some("the caller went away before the call ended".into()),
+        }
+    }
+}
+
+/// Everything that settles and audits a call, owned, so it can run as its own
+/// task after the caller is gone.
 struct Settlement {
     gateway: Gateway,
     caller: Caller,
     route: String,
-    request: Arc<ChatRequest>,
-    masked: Arc<ChatRequest>,
+    call: Call,
     report: CallReport,
     reservation: Reservation,
+}
+
+/// What the audit record of a settled call describes.
+enum Call {
+    /// A chat call: the request, and the masked one once it exists.
+    Chat {
+        request: Arc<ChatRequest>,
+        masked: Option<Arc<ChatRequest>>,
+    },
+    /// An embedding call of this many texts.
+    Embed { inputs: usize },
 }
 
 /// How a stream ended, for its settlement.
@@ -1380,66 +1431,75 @@ impl Settlement {
     /// Settle `charge`, then audit. An answer whose settlement or audit fails is
     /// withheld, as in [`Gateway::complete`].
     async fn run(mut self, charge: u64, ending: Ending) -> Result<(), GatewayError> {
-        let gw = self.gateway.clone();
         self.report.charged = charge;
-        let settled = gw.inner.budget.settle(&self.reservation, charge).await;
-        let (caller, route) = (&self.caller, self.route.as_str());
-        let (request, masked) = (&*self.request, Some(&*self.masked));
+        let settled = self
+            .gateway
+            .inner
+            .budget
+            .settle(&self.reservation, charge)
+            .await;
         match ending {
             Ending::Answered(answer) => {
                 if let Err(e) = settled {
                     let e = settle_failure(e);
-                    let _ = gw
-                        .record(
-                            caller,
-                            route,
-                            request,
-                            masked,
-                            None,
-                            &self.report,
-                            Outcome::Refused(&e),
-                        )
-                        .await;
+                    let _ = self.audit(Outcome::Refused(&e), None).await;
                     return Err(e);
                 }
                 self.report.stages.push(Stage::BudgetSettle);
-                gw.finish_audit(
-                    caller,
-                    route,
-                    request,
-                    masked,
-                    Some(&answer),
-                    &mut self.report,
-                )
-                .await
+                self.report.stages.push(Stage::Audit);
+                match self.audit(Outcome::Ok, Some(&answer)).await {
+                    Ok(()) => Ok(()),
+                    Err(e) if self.gateway.inner.audit_mode == AuditMode::Required => {
+                        Err(GatewayError::AuditFailed(e))
+                    }
+                    Err(e) => {
+                        tracing::error!(route = %self.route, error = %e, "the audit record could not be written");
+                        Ok(())
+                    }
+                }
             }
             Ending::Refused(e) => {
-                let _ = gw
-                    .record(
-                        caller,
-                        route,
-                        request,
-                        masked,
-                        None,
-                        &self.report,
-                        Outcome::Refused(&e),
-                    )
-                    .await;
+                let _ = self.audit(Outcome::Refused(&e), None).await;
                 Err(e)
             }
             Ending::Dropped => {
-                let _ = gw
+                let _ = self.audit(Outcome::Cancelled, None).await;
+                Ok(())
+            }
+        }
+    }
+
+    /// The call's audit record, as its kind writes it.
+    async fn audit(
+        &self,
+        outcome: Outcome<'_>,
+        answer: Option<&ChatResponse>,
+    ) -> Result<(), String> {
+        match &self.call {
+            Call::Chat { request, masked } => {
+                self.gateway
                     .record(
-                        caller,
-                        route,
+                        &self.caller,
+                        &self.route,
                         request,
-                        masked,
+                        masked.as_deref(),
+                        answer,
+                        &self.report,
+                        outcome,
+                    )
+                    .await
+            }
+            Call::Embed { inputs } => {
+                self.gateway
+                    .record_embed(
+                        &self.caller,
+                        &self.route,
+                        *inputs,
                         None,
                         &self.report,
-                        Outcome::Cancelled,
+                        outcome,
                     )
-                    .await;
-                Ok(())
+                    .await
             }
         }
     }
@@ -1474,18 +1534,39 @@ impl Settlement {
     }
 }
 
-/// Holds a call's settlement while the call is out: dropped armed — the caller
-/// went away — it settles the whole hold and audits the call as cancelled.
-struct DropGuard(Option<Settlement>);
+/// Holds a call's settlement from the reservation on. Dropped armed — the caller
+/// went away — it settles the hold (nothing while the call has not gone out,
+/// the whole hold once it has) and audits the call as cancelled.
+struct DropGuard {
+    settlement: Option<Settlement>,
+    /// What a drop is charged.
+    charge: u64,
+}
 
 impl DropGuard {
+    /// Armed before the call goes out: a drop releases the hold.
     fn new(settlement: Settlement) -> Self {
-        Self(Some(settlement))
+        Self {
+            settlement: Some(settlement),
+            charge: 0,
+        }
+    }
+
+    /// The call goes out now: a drop from here is charged `charge`, and audited
+    /// with `report` (and the masked request).
+    fn going_out(&mut self, charge: u64, masked: Option<Arc<ChatRequest>>, report: &CallReport) {
+        self.charge = charge;
+        if let Some(s) = &mut self.settlement {
+            s.report = report.clone();
+            if let (Call::Chat { masked: slot, .. }, Some(m)) = (&mut s.call, masked) {
+                *slot = Some(m);
+            }
+        }
     }
 
     /// The caller settles it: hand the reservation over.
     fn disarm(mut self) -> Reservation {
-        match self.0.take() {
+        match self.settlement.take() {
             Some(s) => s.reservation,
             None => unreachable!("a guard is disarmed once"),
         }
@@ -1494,9 +1575,8 @@ impl DropGuard {
 
 impl Drop for DropGuard {
     fn drop(&mut self) {
-        if let Some(s) = self.0.take() {
-            let charge = s.reservation.units;
-            s.run_after_drop(charge);
+        if let Some(s) = self.settlement.take() {
+            s.run_after_drop(self.charge);
         }
     }
 }
@@ -1582,8 +1662,10 @@ impl StreamState {
             gateway: self.gateway.clone(),
             caller: self.caller.clone(),
             route: self.route.clone(),
-            request: self.request.clone(),
-            masked: self.masked.clone(),
+            call: Call::Chat {
+                request: self.request.clone(),
+                masked: Some(self.masked.clone()),
+            },
             report: self.report.clone(),
             reservation,
         })
@@ -1698,9 +1780,13 @@ impl StreamState {
         self.report.upstream = answer.upstream.clone();
         self.report.usage = answer.usage;
         self.report.stages.push(Stage::Model);
-        // The text still held back is what the deltas said, which the prefix
-        // guardrails judge before it goes.
-        if self.pending.values().any(|p| p.released < p.received.len()) {
+        // The text still held back is what the deltas said. When it is not the
+        // answer's own text, the prefix guardrails judge it before it goes (when
+        // it is, the whole-answer check below covers it, without a second run).
+        let deltas_are_the_answer = self.pending.iter().all(|(i, p)| {
+            matches!(answer.content.get(*i), Some(Content::Text { text }) if *text == p.received)
+        });
+        if !deltas_are_the_answer && self.pending.values().any(|p| p.released < p.received.len()) {
             if let Err(e) = self.check_prefix().await {
                 self.fail(e, charge).await;
                 return;

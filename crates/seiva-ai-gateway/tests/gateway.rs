@@ -9,7 +9,7 @@ use futures_util::StreamExt;
 use seiva_ai_gateway::{
     AuditMode, BudgetError, BudgetKey, BudgetScope, BudgetStore, Caller, Gateway, GatewayBuilder,
     GatewayError, GuardContext, Guardrail, InMemoryBudget, JsonOutput, Reservation, RevealPolicy,
-    Stage, Verdict, UNTRUSTED_NOTICE,
+    SizeLimit, Stage, StreamCheck, Verdict, UNTRUSTED_NOTICE,
 };
 use seiva_identity::Principal;
 use seiva_llm::{
@@ -786,13 +786,17 @@ async fn any_tool_admits_client_side_tools_but_not_registered_ones() {
     );
 }
 
-/// A product guardrail that refuses any answer naming the project's secret word.
+/// A product guardrail that refuses any answer naming the project's secret word
+/// — a verdict a part of the answer settles, so it judges streams as they flow.
 struct NoSecret;
 
 #[async_trait]
 impl Guardrail for NoSecret {
     fn name(&self) -> &str {
         "no_secret"
+    }
+    fn stream_check(&self) -> StreamCheck {
+        StreamCheck::Prefix
     }
     async fn check_output(
         &self,
@@ -1114,4 +1118,118 @@ async fn a_call_the_caller_drops_is_settled_and_audited() {
     );
     assert_eq!(audit.entries().len(), 1);
     assert_eq!(audit.entries()[0].outcome, "cancelled");
+}
+
+/// A guardrail written for whole answers, with no word about streams: the answer
+/// must end with its citation.
+struct EndsWithCitation;
+
+#[async_trait]
+impl Guardrail for EndsWithCitation {
+    fn name(&self) -> &str {
+        "citation"
+    }
+    async fn check_output(
+        &self,
+        _: &GuardContext<'_>,
+        answer: &ChatResponse,
+    ) -> Result<Verdict, String> {
+        Ok(if answer.text().trim_end().ends_with("[1]") {
+            Verdict::Allow
+        } else {
+            Verdict::Block("the answer does not cite its source".into())
+        })
+    }
+}
+
+fn cited_deltas() -> Vec<String> {
+    let mut deltas: Vec<String> = (0..20).map(|_| "c".repeat(50)).collect();
+    deltas.push(" [1]".into());
+    deltas
+}
+
+/// A guardrail that says nothing about streams keeps the meaning it has in
+/// `complete`: it judges the whole answer, so a stream it would pass whole is not
+/// refused part-way — the stream is held back until it passed.
+#[tokio::test]
+async fn a_guardrail_written_for_whole_answers_keeps_its_meaning_on_a_stream() {
+    assert_eq!(EndsWithCitation.stream_check(), StreamCheck::WholeAnswer);
+    let (gw, audit, _) = stream_gateway_with(cited_deltas(), STREAM_USAGE, |b| {
+        b.guard(Arc::new(EndsWithCitation))
+    });
+    let events: Vec<_> = gw
+        .stream(&ana(), "chat", ChatRequest::new(64).user("fonte?"))
+        .await
+        .unwrap()
+        .collect()
+        .await;
+    assert!(
+        matches!(events.last(), Some(Ok(StreamEvent::Completed(_)))),
+        "{:?}",
+        events.last()
+    );
+    assert_eq!(released(&events), cited_deltas().concat());
+    assert_eq!(audit.entries()[0].outcome, "ok");
+}
+
+/// A guardrail that checks only the input (the built-in `SizeLimit`) opts into
+/// `Prefix`, so it does not hold streams back: text flows before the end.
+#[tokio::test]
+async fn an_input_only_guardrail_does_not_hold_a_stream_back() {
+    let (gw, _, _) = stream_gateway_with(cited_deltas(), STREAM_USAGE, |b| {
+        b.guard(Arc::new(SizeLimit { max_chars: 10_000 }))
+    });
+    let events: Vec<_> = gw
+        .stream(&ana(), "chat", ChatRequest::new(64).user("fonte?"))
+        .await
+        .unwrap()
+        .collect()
+        .await;
+    let deltas = events
+        .iter()
+        .filter(|e| matches!(e, Ok(StreamEvent::TextDelta { .. })))
+        .count();
+    assert!(
+        deltas > 1,
+        "the stream was held back whole: {deltas} delta(s)"
+    );
+    assert_eq!(released(&events), cited_deltas().concat());
+}
+
+/// An input guardrail that never answers (a remote classifier that hangs).
+struct Hangs;
+
+#[async_trait]
+impl Guardrail for Hangs {
+    fn name(&self) -> &str {
+        "slow_classifier"
+    }
+    async fn check_input(&self, _: &GuardContext<'_>, _: &ChatRequest) -> Result<Verdict, String> {
+        futures_util::future::pending().await
+    }
+}
+
+/// AI-7 — a call dropped while an input guardrail still runs (before anything
+/// went out) gives its hold back — charged nothing — and is audited as
+/// `cancelled`, whole or streamed.
+#[tokio::test]
+async fn a_call_dropped_while_an_input_guardrail_runs_gives_its_hold_back() {
+    use futures_util::FutureExt;
+    let (f, b) = fixture(ScriptedModel::new("cloud"));
+    let gw = b.guard(Arc::new(Hangs)).build().unwrap();
+    let ana = ana();
+    let whole = gw.complete(&ana, "chat", ChatRequest::new(100).user("olá"));
+    assert!(whole.now_or_never().is_none());
+    let streamed = gw.stream(&ana, "chat", ChatRequest::new(100).user("olá"));
+    assert!(streamed.now_or_never().is_none());
+    tokio::task::yield_now().await;
+    assert!(f.model.calls().is_empty());
+    assert_eq!(ana_used(&f), 0);
+    let ana_key = BudgetKey::new(BudgetScope::Principal, "ana");
+    let r = f.budget.reserve(&[ana_key], 10_000).await;
+    assert!(r.is_ok(), "a hold is still held: {r:?}");
+    let entries = f.audit.entries();
+    let outcomes: Vec<&str> = entries.iter().map(|e| e.outcome.as_str()).collect();
+    assert_eq!(outcomes, vec!["cancelled", "cancelled"]);
+    assert_eq!(charged(&f.audit, 0).as_deref(), Some("0"));
 }
