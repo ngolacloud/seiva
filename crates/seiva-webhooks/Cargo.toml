@@ -57,6 +57,11 @@ seiva-ports = { version = "0.2.5", path = "../seiva-ports", optional = true }
 # `0x7f.0.0.1` and `127.0.0.1\@x` are all 127.0.0.1 to reqwest). Already in the
 # tree of any HTTP sender.
 url = { version = "2.5", optional = true }
+# The tick's monotonic clock (`tokio::time::Instant`): each row is signed at its
+# send time and a POST only starts while it fits inside the lease. The `time`
+# feature only — already in the tree through `seiva-resilience`; tokio's, not
+# std's, `Instant` so a paused test clock moves it with the POST timeout.
+tokio = { version = "1", features = ["time"], optional = true }
 
 [features]
 # `delivery` is on by default so the crate's own tests and lints exercise the
@@ -64,7 +69,7 @@ url = { version = "2.5", optional = true }
 # `seiva-webhooks = { default-features = false }` and links none of the above.
 default = ["delivery"]
 # The durable, retrying outbound-delivery engine of ADR 0033.
-delivery = ["dep:async-trait", "dep:tracing", "dep:seiva-resilience", "dep:seiva-ports", "dep:url"]
+delivery = ["dep:async-trait", "dep:tracing", "dep:seiva-resilience", "dep:seiva-ports", "dep:url", "dep:tokio"]
 
 [dev-dependencies]
 # The delivery tests drive the async engine on a current-thread runtime with a

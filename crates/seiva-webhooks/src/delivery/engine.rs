@@ -1,8 +1,9 @@
 //! The [`DeliveryEngine`]: assemble the primitives into one reliable send.
 //!
 //! A worker host calls [`tick`](DeliveryEngine::tick) on a cadence. Each tick
-//! claims a batch of due deliveries under a lease and, for each, decides an
-//! outcome and records it:
+//! claims a batch of due deliveries under a lease, delivers the rows of each
+//! endpoint in order — different endpoints concurrently, so a slow receiver only
+//! delays its own rows — and, for each row, decides an outcome and records it:
 //!
 //! 1. Resolve the subscription's signer ([`SigningSecrets`]) — unknown ⇒ a
 //!    permanent [`Failed`](super::DeliveryStatus::Failed).
@@ -19,15 +20,27 @@
 //!    [`Dead`](super::DeliveryStatus::Dead) once the attempt cap is spent; a
 //!    non-retryable `4xx` ⇒ permanent `Failed`; an **open breaker** ⇒ *deferred*
 //!    without spending an attempt.
+//!
+//! A tick never works past its lease: a POST only starts while it can still
+//! finish (timeout included) inside the first three quarters of the lease, and
+//! a row that cannot is *released* back to `Pending` untouched for the next
+//! tick. So no other replica can reclaim a row this one is still sending, and
+//! each row is signed at the moment it is sent, not when the batch was claimed.
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
+use std::future::Future;
 use std::hash::{Hash, Hasher};
+use std::pin::Pin;
 use std::sync::Mutex;
+use std::task::Poll;
 use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
 use seiva_resilience::{BreakerConfig, BreakerError, CircuitBreaker, RetryPolicy};
+// tokio's `Instant` (not std's) so a paused test clock moves the tick's elapsed
+// time together with the per-POST timeout.
+use tokio::time::Instant;
 
 use super::ledger::{Delivery, DeliveryLedger, DeliveryStatus, DeliveryUpdate, LedgerError};
 use super::validate_egress;
@@ -253,14 +266,19 @@ pub struct DeliveryConfig {
     /// [`RetryPolicy`] converts with `.into()`.
     pub retry: RetrySchedule,
     /// The per-POST timeout budget. A receiver slower than this is a transient
-    /// failure, cancelled and retried.
+    /// failure, cancelled and retried. Capped at three eighths of the
+    /// [`lease`](Self::lease) (half of the tick's sending window), so a POST can
+    /// never outlive the lease of the row it sends.
     pub post_timeout: Duration,
     /// The per-endpoint circuit breaker configuration.
     pub breaker: BreakerConfig,
     /// How long a claimed row is leased to one worker before another may reclaim
-    /// it (crash recovery).
+    /// it (crash recovery). A tick starts POSTs only during the first three
+    /// quarters of it (the rest is headroom to record the outcomes); a row whose
+    /// POST would not finish in that window is released for the next tick.
     pub lease: Duration,
-    /// How many due rows one [`tick`](DeliveryEngine::tick) claims.
+    /// How many due rows one [`tick`](DeliveryEngine::tick) claims. Rows for
+    /// different endpoints are sent concurrently; rows for one endpoint, in order.
     pub batch: usize,
     /// The `Content-Type` of the POSTed body.
     pub content_type: String,
@@ -301,6 +319,10 @@ pub struct TickReport {
     /// The outcome was decided but the ledger write failed; the row stays
     /// `in_flight` for lease recovery. Counted so a tick never silently drops one.
     pub record_errors: usize,
+    /// Not attempted: the tick's sending window (inside the lease) ran out first,
+    /// so the row went back to `Pending` untouched — same attempt count, same
+    /// due time — for the next tick.
+    pub released: usize,
 }
 
 /// Everything the engine surfaces to its caller.
@@ -319,6 +341,22 @@ enum Outcome {
     Failed,
     Deferred,
     RecordError,
+    Released,
+}
+
+/// A tick's clock: the injected `now` the batch was claimed at, advanced by the
+/// monotonic time the tick has spent since — so a row is signed and scheduled at
+/// the moment it is actually sent, while tests stay deterministic.
+#[derive(Clone, Copy)]
+struct TickClock {
+    claimed_at: SystemTime,
+    started: Instant,
+}
+
+impl TickClock {
+    fn now(&self) -> SystemTime {
+        self.claimed_at + self.started.elapsed()
+    }
 }
 
 /// A transport-level attempt failure, as seen inside the breaker-guarded call.
@@ -354,6 +392,15 @@ where
 {
     /// Assemble an engine from its ports and configuration.
     pub fn new(ledger: L, sender: S, secrets: K, config: DeliveryConfig) -> Self {
+        let window = sending_window(config.lease);
+        if config.post_timeout > window / 2 {
+            tracing::warn!(
+                post_timeout = ?config.post_timeout,
+                lease = ?config.lease,
+                capped = ?(window / 2),
+                "webhook post_timeout too long for the lease; capped so a POST cannot outlive its lease"
+            );
+        }
         Self {
             ledger,
             sender,
@@ -372,7 +419,16 @@ where
     ///
     /// `now` is injected (like [`Webhook::verify`](crate::Webhook::verify)) so the
     /// due-window, the backoff schedule and the signature timestamp are all
-    /// deterministic under test; pass `SystemTime::now()` in production.
+    /// deterministic under test; pass `SystemTime::now()` in production. It is
+    /// the claim time: each row is signed and scheduled at `now` plus the time
+    /// the tick has spent so far (measured on the runtime's monotonic clock).
+    ///
+    /// The rows of one endpoint are sent in order, and different endpoints
+    /// concurrently, so one slow receiver delays only its own rows. A POST starts
+    /// only if it can finish within the tick's sending window (three quarters of
+    /// the lease); the rows left when it closes are
+    /// [released](TickReport::released) for the next tick instead of being sent
+    /// after another replica may have reclaimed them.
     ///
     /// # Errors
     ///
@@ -380,31 +436,113 @@ where
     /// record failure is tallied in [`TickReport::record_errors`], never aborting
     /// the rest of the batch.
     pub async fn tick(&self, now: SystemTime) -> Result<TickReport, DeliveryError> {
+        // Started before the claim: the lease runs from `now`, so the tick's
+        // elapsed time must count the claim too.
+        let clock = TickClock {
+            claimed_at: now,
+            started: Instant::now(),
+        };
         let due = self
             .ledger
             .claim_due(now, self.config.batch, self.config.lease)
             .await?;
 
+        // One group per endpoint, in claim order.
+        let mut groups: Vec<Vec<&Delivery>> = Vec::new();
+        let mut by_endpoint: HashMap<&str, usize> = HashMap::new();
+        for delivery in &due {
+            let index = *by_endpoint
+                .entry(delivery.endpoint.as_str())
+                .or_insert_with(|| {
+                    groups.push(Vec::new());
+                    groups.len() - 1
+                });
+            groups[index].push(delivery);
+        }
+        drop(by_endpoint);
+
+        let outcomes = join_all(
+            groups
+                .into_iter()
+                .map(|rows| self.deliver_endpoint(rows, clock)),
+        )
+        .await;
+
         let mut report = TickReport {
             claimed: due.len(),
             ..TickReport::default()
         };
-        for delivery in &due {
-            match self.deliver_one(delivery, now).await {
+        for outcome in outcomes.into_iter().flatten() {
+            match outcome {
                 Outcome::Delivered => report.delivered += 1,
                 Outcome::Retried => report.retried += 1,
                 Outcome::Dead => report.dead += 1,
                 Outcome::Failed => report.failed += 1,
                 Outcome::Deferred => report.deferred += 1,
                 Outcome::RecordError => report.record_errors += 1,
+                Outcome::Released => report.released += 1,
             }
         }
         Ok(report)
     }
 
+    /// Deliver one endpoint's rows in order, releasing the ones the tick's
+    /// sending window has no room left for.
+    async fn deliver_endpoint(&self, rows: Vec<&Delivery>, clock: TickClock) -> Vec<Outcome> {
+        let window = sending_window(self.config.lease);
+        let post_timeout = self.post_timeout();
+        let mut outcomes = Vec::with_capacity(rows.len());
+        for delivery in rows {
+            let outcome = if clock.started.elapsed() + post_timeout <= window {
+                self.deliver_one(delivery, clock).await
+            } else {
+                self.release(delivery).await
+            };
+            outcomes.push(outcome);
+        }
+        outcomes
+    }
+
+    /// The per-POST timeout: the configured one, capped at half the sending
+    /// window so a POST cannot outlive the lease.
+    fn post_timeout(&self) -> Duration {
+        self.config
+            .post_timeout
+            .min(sending_window(self.config.lease) / 2)
+    }
+
+    /// Hand an unattempted row back: `Pending` again with everything as it was
+    /// claimed (attempt count, due time, last response), so the next tick — on
+    /// this replica or another — picks it up first.
+    async fn release(&self, delivery: &Delivery) -> Outcome {
+        tracing::debug!(
+            delivery = %delivery.id,
+            "tick sending window spent; delivery released for the next tick"
+        );
+        let update = DeliveryUpdate {
+            status: DeliveryStatus::Pending,
+            attempt: delivery.attempt,
+            next_attempt_at: delivery.next_attempt_at,
+            last_http_status: delivery.last_http_status,
+            last_response_excerpt: delivery.last_response_excerpt.clone(),
+        };
+        self.persist(delivery, update, Outcome::Released).await
+    }
+
     /// Decide and persist the outcome of one delivery.
-    async fn deliver_one(&self, delivery: &Delivery, now: SystemTime) -> Outcome {
-        let (update, outcome) = self.decide(delivery, now).await;
+    async fn deliver_one(&self, delivery: &Delivery, clock: TickClock) -> Outcome {
+        let (update, outcome) = self.decide(delivery, clock).await;
+        self.persist(delivery, update, outcome).await
+    }
+
+    /// Write `update` for `delivery`, returning `outcome` — or
+    /// [`Outcome::RecordError`] if the ledger refused it.
+    async fn persist(
+        &self,
+        delivery: &Delivery,
+        update: DeliveryUpdate,
+        outcome: Outcome,
+    ) -> Outcome {
         match self.ledger.record(&delivery.id, update).await {
             Ok(()) => outcome,
             Err(error) => {
@@ -421,7 +559,10 @@ where
     /// Resolve → validate → sign → POST, returning the ledger mutation and the
     /// tally outcome without touching the ledger (so [`deliver_one`](Self::deliver_one)
     /// owns the single `record`).
-    async fn decide(&self, delivery: &Delivery, now: SystemTime) -> (DeliveryUpdate, Outcome) {
+    async fn decide(&self, delivery: &Delivery, clock: TickClock) -> (DeliveryUpdate, Outcome) {
+        // Read the clock now, right before signing: the signature timestamp is
+        // the send time, not the time the batch was claimed.
+        let now = clock.now();
         // 1. Signer. An unknown subscription is a permanent misconfiguration.
         let Some(signer) = self.secrets.signer(&delivery.subscription) else {
             tracing::warn!(
@@ -468,7 +609,7 @@ where
             content_type: &self.config.content_type,
             body: &delivery.payload,
         };
-        let post_timeout = self.config.post_timeout;
+        let post_timeout = self.post_timeout();
         let sender = &self.sender;
         let outcome = breaker
             .call(async move {
@@ -491,8 +632,10 @@ where
             })
             .await;
 
-        // The attempt number just made (attempts already made + this one).
+        // The attempt number just made (attempts already made + this one), and
+        // when it ended: the retry is scheduled from here.
         let n = delivery.attempt + 1;
+        let now = clock.now();
         match outcome {
             Ok(response) if response.is_success() => {
                 tracing::debug!(delivery = %delivery.id, status = response.status, "delivered");
@@ -661,6 +804,39 @@ where
         truncated.push('…');
         truncated
     }
+}
+
+/// The part of a `lease` a tick may spend sending: three quarters. The last
+/// quarter is headroom for recording the outcomes before the lease lapses and
+/// another replica may reclaim the rows.
+fn sending_window(lease: Duration) -> Duration {
+    lease / 4 * 3
+}
+
+/// Poll every future in `futures` concurrently on the current task and collect
+/// their outputs in order. A minimal `join_all` (the batch is small, so polling
+/// every pending future on each wake is fine) to avoid a `futures` dependency.
+async fn join_all<F: Future>(futures: impl IntoIterator<Item = F>) -> Vec<F::Output> {
+    let mut futures: Vec<Pin<Box<F>>> = futures.into_iter().map(Box::pin).collect();
+    let mut outputs: Vec<Option<F::Output>> = futures.iter().map(|_| None).collect();
+    std::future::poll_fn(|cx| {
+        let mut pending = false;
+        for (future, output) in futures.iter_mut().zip(outputs.iter_mut()) {
+            if output.is_none() {
+                match future.as_mut().poll(cx) {
+                    Poll::Ready(value) => *output = Some(value),
+                    Poll::Pending => pending = true,
+                }
+            }
+        }
+        if pending {
+            Poll::Pending
+        } else {
+            Poll::Ready(())
+        }
+    })
+    .await;
+    outputs.into_iter().flatten().collect()
 }
 
 /// Whether a status says the *endpoint* is unhealthy — a server error, or a

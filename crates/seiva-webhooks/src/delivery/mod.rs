@@ -38,6 +38,12 @@
 //!   open, and a crash loses nothing the ledger committed.
 //! - **Per-endpoint isolation.** One tenant's dead endpoint trips its own breaker
 //!   and its rows are *deferred*, so it cannot starve delivery to everyone else.
+//!   Within a tick, different endpoints are sent concurrently, so a slow one
+//!   delays only its own rows.
+//! - **One sender per row at a time.** A tick starts a POST only while it can
+//!   finish inside the row's lease, and releases the rest for the next tick, so
+//!   another replica never reclaims a row that is still being sent. Each row is
+//!   signed at its send time.
 //! - **Egress-safe.** Every destination is [validated](validate_egress) against
 //!   loopback / link-local / RFC 1918 / cloud-metadata ranges before the POST — a
 //!   conservative in-engine SSRF guard until ADR 0045 makes it a shared primitive.
@@ -48,7 +54,8 @@
 //! (the job queue of ADR 0034, or `seiva-worker`) calls [`DeliveryEngine::tick`]
 //! on a cadence; the timing of the retry is the stored `next_attempt_at`, not an
 //! in-process sleep. The only timer is the per-POST [`seiva_resilience::timeout`],
-//! driven by the caller's runtime.
+//! driven by the caller's runtime (whose monotonic clock also measures how much
+//! of the lease a tick has spent).
 
 mod egress;
 mod engine;
