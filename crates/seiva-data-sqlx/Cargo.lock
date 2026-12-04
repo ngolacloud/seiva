@@ -856,7 +856,7 @@ dependencies = [
 
 [[package]]
 name = "notes-application"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "notes-domain",
  "notes-facade",
@@ -866,11 +866,11 @@ dependencies = [
 
 [[package]]
 name = "notes-domain"
-version = "0.2.5"
+version = "0.2.6"
 
 [[package]]
 name = "notes-facade"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "seiva",
  "seiva-http",
@@ -963,9 +963,9 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pkg-config"
@@ -1087,7 +1087,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "seiva"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "inventory",
  "seiva-macros",
@@ -1101,7 +1101,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-contract"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "http",
  "seiva-ports",
@@ -1111,14 +1111,14 @@ dependencies = [
 
 [[package]]
 name = "seiva-cqrs"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "seiva-ports",
 ]
 
 [[package]]
 name = "seiva-data-sqlx"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "async-trait",
  "notes-application",
@@ -1134,7 +1134,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-http"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "axum",
  "metrics",
@@ -1155,7 +1155,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-identity"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "jsonwebtoken",
  "serde",
@@ -1165,7 +1165,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-macros"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1174,7 +1174,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-openapi"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "seiva",
  "serde",
@@ -1183,14 +1183,14 @@ dependencies = [
 
 [[package]]
 name = "seiva-ports"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "async-trait",
 ]
 
 [[package]]
 name = "seiva-sql-ambient-tx"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "seiva-ports",
  "tokio",
@@ -1198,7 +1198,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-testing"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "async-trait",
  "seiva-ports",
@@ -1206,7 +1206,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-worker"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "seiva-ports",
  "tokio",

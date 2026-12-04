@@ -1120,9 +1120,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "portable-atomic"
@@ -1463,7 +1463,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "seiva"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "inventory",
  "seiva-macros",
@@ -1477,7 +1477,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-data-dorm"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "async-trait",
  "chrono",
@@ -1493,7 +1493,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-events"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "async-trait",
  "seiva",
@@ -1507,7 +1507,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-macros"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1516,7 +1516,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-messaging"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "serde_json",
  "tracing",
@@ -1524,7 +1524,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-observability"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "opentelemetry",
  "opentelemetry-otlp",
@@ -1537,7 +1537,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-outbox-relay"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "async-trait",
  "dorm-core",
@@ -1560,14 +1560,14 @@ dependencies = [
 
 [[package]]
 name = "seiva-ports"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "async-trait",
 ]
 
 [[package]]
 name = "seiva-resilience"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "thiserror",
  "tokio",
@@ -1576,7 +1576,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-testing"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "async-trait",
  "seiva-ports",
@@ -1584,7 +1584,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-webhooks"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "async-trait",
  "base64",
@@ -1600,7 +1600,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-worker"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "seiva-ports",
  "tokio",

@@ -778,9 +778,9 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.18"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pkg-config"
@@ -1041,7 +1041,7 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "seiva"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "inventory",
  "seiva-macros",
@@ -1055,7 +1055,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-events"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "async-trait",
  "seiva",
@@ -1070,7 +1070,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-macros"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1079,7 +1079,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-messaging"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "serde_json",
  "tracing",
@@ -1087,18 +1087,18 @@ dependencies = [
 
 [[package]]
 name = "seiva-observability"
-version = "0.2.5"
+version = "0.2.6"
 
 [[package]]
 name = "seiva-ports"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "async-trait",
 ]
 
 [[package]]
 name = "seiva-resilience"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "thiserror",
  "tokio",
@@ -1107,7 +1107,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-testing"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "async-trait",
  "seiva-ports",
@@ -1115,7 +1115,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-webhook-delivery"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "async-trait",
  "seiva",
@@ -1129,7 +1129,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-webhooks"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1145,7 +1145,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-worker"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "seiva-ports",
  "tokio",

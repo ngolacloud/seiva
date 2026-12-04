@@ -23,7 +23,7 @@ keywords = ["seiva", "grpc", "proto3", "tonic", "codegen"]
 categories = ["development-tools", "network-programming"]
 
 [dependencies]
-seiva = { version = "0.2.5", path = "../seiva", default-features = false }
+seiva = { version = "0.2.6", path = "../seiva", default-features = false }
 # Optional and deliberately light: with default features off, tonic contributes
 # only its `Status`/`Code` core — no hyper/h2/tower/prost. Used solely to map a
 # facade error into a gRPC `Status` under the `tonic` feature.
@@ -32,7 +32,7 @@ tonic = { version = "0.12", default-features = false, optional = true }
 # gRPC `Status` mapping opaques an internal error exactly like HTTP's
 # `From<BoxError> for Problem` (ADR 0019, V2). Both are optional and only pulled
 # with the `tonic` feature, keeping the default proto generation std-only.
-seiva-contract = { version = "0.2.5", path = "../seiva-contract", optional = true }
+seiva-contract = { version = "0.2.6", path = "../seiva-contract", optional = true }
 tracing = { version = "0.1", optional = true }
 
 [dev-dependencies]
