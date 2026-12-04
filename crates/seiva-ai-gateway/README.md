@@ -19,7 +19,7 @@ Identify → Authorize → Budget.reserve → Mask → Guard.input
 | Mask | personal data → `‹TAX_ID_1›`; a credential refuses the request; tool output labelled untrusted | LLM01, LLM02, LLM07 |
 | Guard | your guardrails; built in: no credential in the answer, no call to a tool not offered | LLM02, LLM05, LLM06 |
 | Unmask | placeholders restored for a caller entitled to them | LLM02 |
-| Settle, Audit | real usage counted; one record per call, refusals too, never a value | — |
+| Settle, Audit | real usage counted (the hold for a failed call or unreported usage); one record per call, refusals and dropped streams too, never a value | — |
 
 The order is fixed (a correctness invariant, asserted by a test); what each stage does is
 pluggable: `Detector`, `Guardrail`, `BudgetStore`, and the `AuditSink` of `seiva-ports`.

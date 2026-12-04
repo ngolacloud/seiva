@@ -141,7 +141,7 @@ let gated = gateway.complete(&caller, "support-chat", request).await?;
 | Mask | personal data becomes `‹TAX_ID_1›`, `‹EMAIL_1›`…; a credential refuses the request; tool output is wrapped in `<untrusted_data>` and the model told it is data |
 | Guard (in/out) | your `Guardrail`s; built in: no credential in the answer, no call to a tool the model was not offered; `JsonOutput` and `SizeLimit` ship ready |
 | Unmask | the placeholders come back for a caller entitled to them (`RevealPolicy`) |
-| Settle, Audit | the real usage is counted; one record per call with counts and names, never values |
+| Settle, Audit | the real usage is counted — and the hold, for a call that failed after it went out or for usage the provider did not report; one record per call with counts and names, never values |
 
 The built-in detectors cover the Angolan identity card, the NIF (after the word NIF),
 IBANs (mod-97), payment cards (Luhn), e-mail, phone numbers and credentials; add your own
@@ -149,7 +149,25 @@ identifiers with `PatternDetector`. Masking is pattern-based: it reduces what a 
 it does not make a prompt anonymous. On an `abroad` route it always runs.
 
 `stream(..)` holds text back by up to 256 characters so a credential is caught before it
-reaches the caller, and never releases half a placeholder.
+reaches the caller, and never releases half a placeholder. Your output guardrails guard
+the stream too:
+
+- A guardrail is `StreamCheck::Prefix` by default: before new text is released (at most
+  once per 256 characters) it judges the masked text received so far, and once more the
+  whole answer. What it judges runs 256 characters ahead of what the caller has, so a
+  refused answer ends the stream before the refused text leaves.
+- A guardrail that can only judge a whole answer returns `StreamCheck::WholeAnswer` from
+  `stream_check()` (`JsonOutput` does). Then nothing is released until the whole answer
+  passed every output stage; it goes out at once.
+- A refused stream ends with the error `complete(..)` returns for the same answer, as
+  `GatewayError::into_llm_error()` gives it (a block is `LlmError::Status` 400).
+
+The budget is never left unsettled. A call that fails after it went out (a timeout, an
+upstream error) is charged its hold, and so is the part of the usage a provider does not
+report, so provoking failures is no way around a budget. A stream the client drops, or a
+call whose caller goes away mid-request, is settled all the same and audited with the
+outcome `cancelled`, exactly once; the settlement runs as its own tokio task so the
+dropped caller cannot cut it short.
 
 ### Embeddings through the gateway
 

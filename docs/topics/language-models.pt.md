@@ -141,7 +141,7 @@ let gated = gateway.complete(&caller, "support-chat", request).await?;
 | Mask | os dados pessoais passam a `‹TAX_ID_1›`, `‹EMAIL_1›`…; uma credencial recusa o pedido; o resultado das ferramentas vai dentro de `<untrusted_data>` e o modelo é avisado de que é dado |
 | Guard (entrada/saída) | os teus `Guardrail`; embutidos: nenhuma credencial na resposta, nenhuma chamada a uma ferramenta que não foi oferecida; o `JsonOutput` e o `SizeLimit` vêm prontos |
 | Unmask | os marcadores voltam ao valor original para um chamador com direito a eles (`RevealPolicy`) |
-| Settle, Audit | o uso real é contado; um registo por chamada com contagens e nomes, nunca valores |
+| Settle, Audit | o uso real é contado — e a reserva, para uma chamada que falhou depois de sair ou para o uso que o fornecedor não declarou; um registo por chamada com contagens e nomes, nunca valores |
 
 Os detectores embutidos cobrem o bilhete de identidade angolano, o NIF (depois da palavra
 NIF), os IBAN (mod-97), os cartões de pagamento (Luhn), o e-mail, os números de telefone e as
@@ -150,7 +150,25 @@ mascaramento assenta em padrões: reduz o que um modelo vê, não torna um pedid
 rota `abroad` corre sempre.
 
 O `stream(..)` retém o texto até 256 caracteres para apanhar uma credencial antes de ela
-chegar ao chamador, e nunca liberta meio marcador.
+chegar ao chamador, e nunca liberta meio marcador. Os teus guardrails de saída também
+protegem o stream:
+
+- Por omissão um guardrail é `StreamCheck::Prefix`: antes de libertar texto novo (no máximo
+  uma vez por cada 256 caracteres) julga o texto mascarado recebido até ali, e julga mais uma
+  vez a resposta inteira. O que julga vai 256 caracteres à frente do que o chamador já tem,
+  por isso uma resposta recusada acaba o stream antes de o texto recusado sair.
+- Um guardrail que só sabe julgar a resposta inteira devolve `StreamCheck::WholeAnswer` em
+  `stream_check()` (o `JsonOutput` faz isso). Nesse caso nada sai até a resposta inteira
+  passar todas as etapas de saída; depois sai de uma vez.
+- Um stream recusado acaba com o erro que o `complete(..)` devolve para a mesma resposta,
+  tal como o `GatewayError::into_llm_error()` o dá (um bloqueio é `LlmError::Status` 400).
+
+O orçamento nunca fica por acertar. Uma chamada que falha depois de sair (um timeout, um erro
+do upstream) conta a sua reserva, e o mesmo vale para a parte do uso que o fornecedor não
+declara; provocar falhas não é maneira de contornar um orçamento. Um stream que o cliente
+larga, ou uma chamada cujo chamador desaparece a meio, é acertado na mesma e auditado com o
+resultado `cancelled`, uma única vez; o acerto corre como tarefa tokio própria, para que o
+chamador que desapareceu não o possa interromper.
 
 ### Embeddings pelo gateway
 
