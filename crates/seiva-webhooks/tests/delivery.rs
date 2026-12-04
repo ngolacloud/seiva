@@ -18,7 +18,8 @@ use seiva_ports::Scope;
 use seiva_resilience::{BreakerConfig, RetryPolicy};
 use seiva_webhooks::delivery::{
     Delivery, DeliveryConfig, DeliveryEngine, DeliveryId, DeliveryLedger, DeliveryStatus,
-    HttpRequest, HttpResponse, InMemoryLedger, NewDelivery, SendError, SigningSecrets,
+    HttpRequest, HttpResponse, InMemoryLedger, NewDelivery, RetrySchedule, SendError,
+    SigningSecrets,
 };
 use seiva_webhooks::{SignedHeaders, Webhook, DEFAULT_TOLERANCE};
 
@@ -58,6 +59,8 @@ struct ScriptedSender {
 #[derive(Clone)]
 enum Reply {
     Respond(u16, String),
+    /// A status with a `Retry-After` delay.
+    RetryAfter(u16, Duration),
     Transport(String),
     /// Sleep longer than any sane POST timeout, so `timeout` cancels it.
     Hang,
@@ -108,6 +111,9 @@ impl seiva_webhooks::delivery::HttpSender for ScriptedSender {
             .unwrap_or(Reply::Respond(200, "ok".to_string()));
         match reply {
             Reply::Respond(status, body) => Ok(HttpResponse::new(status, body)),
+            Reply::RetryAfter(status, delay) => {
+                Ok(HttpResponse::new(status, "slow down").with_retry_after(delay))
+            }
             Reply::Transport(msg) => Err(SendError::new(msg)),
             Reply::Hang => {
                 tokio::time::sleep(Duration::from_secs(3600)).await;
@@ -153,10 +159,13 @@ async fn row(ledger: &InMemoryLedger, id: &str) -> Delivery {
 // A config with a fast, bounded schedule for the tests.
 fn config(max_attempts: u32) -> DeliveryConfig {
     DeliveryConfig {
+        // The exponential RetryPolicy schedule, jitter-free, so the backoff
+        // assertions below are exact.
         retry: RetryPolicy {
             max_attempts,
             backoff_base_ms: 1000,
-        },
+        }
+        .into(),
         post_timeout: Duration::from_millis(100),
         breaker: BreakerConfig {
             failure_threshold: 1,
@@ -456,4 +465,230 @@ async fn a_dead_endpoints_breaker_opens_and_its_rows_are_deferred() {
     assert_eq!(deferred.status, DeliveryStatus::Pending);
     assert_eq!(deferred.attempt, 0, "a deferral spends no attempt");
     assert_eq!(deferred.next_attempt_at, t0 + Duration::from_secs(30));
+}
+
+// ---------- HTTP-3: a webhook retry schedule, and 5xx/429 count as unhealth ----------
+
+/// A receiver that is down (`503`) for every request signed before `back_at`
+/// (Unix seconds) and healthy after — a deploy or a restart.
+#[derive(Clone)]
+struct OutageSender {
+    back_at: i64,
+    calls: Arc<AtomicUsize>,
+}
+
+#[async_trait]
+impl seiva_webhooks::delivery::HttpSender for OutageSender {
+    async fn post(&self, request: HttpRequest<'_>) -> Result<HttpResponse, SendError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        if request.timestamp < self.back_at {
+            Ok(HttpResponse::new(503, "deploying"))
+        } else {
+            Ok(HttpResponse::new(200, "ok"))
+        }
+    }
+}
+
+/// Tick at the row's own `next_attempt_at` until it reaches a terminal state,
+/// returning the instants the attempts were made at.
+async fn drive_to_terminal<S>(
+    engine: &DeliveryEngine<InMemoryLedger, S, OneSecret>,
+    ledger: &InMemoryLedger,
+    id: &str,
+    start: SystemTime,
+) -> Vec<SystemTime>
+where
+    S: seiva_webhooks::delivery::HttpSender,
+{
+    let mut attempts = Vec::new();
+    let mut at = start;
+    for _ in 0..50 {
+        let report = engine.tick(at).await.unwrap();
+        assert_eq!(report.claimed, 1, "the row is due at its next_attempt_at");
+        attempts.push(at);
+        let d = row(ledger, id).await;
+        if d.status.is_terminal() {
+            return attempts;
+        }
+        at = d.next_attempt_at;
+    }
+    panic!("the delivery never reached a terminal state");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_default_schedule_rides_out_a_two_second_receiver_outage() {
+    // The audit's case: a receiver answers 503 for two seconds during a deploy.
+    // With the old 5 × 50 ms schedule every pending webhook was dead-lettered
+    // after ~1.5 s; the default schedule must wait the outage out.
+    let ledger = InMemoryLedger::new();
+    ledger.enqueue(enqueued("msg_1")).await.unwrap();
+    let t0 = at(UNIX_EPOCH, 1_700_000_000);
+    let sender = OutageSender {
+        back_at: 1_700_000_002,
+        calls: Arc::new(AtomicUsize::new(0)),
+    };
+    let engine = DeliveryEngine::new(
+        ledger.clone(),
+        sender.clone(),
+        secrets(),
+        DeliveryConfig::default(),
+    );
+
+    let attempts = drive_to_terminal(&engine, &ledger, "msg_1", t0).await;
+
+    let d = row(&ledger, "msg_1").await;
+    assert_eq!(
+        d.status,
+        DeliveryStatus::Delivered,
+        "a two-second outage must not dead-letter the webhook"
+    );
+    assert_eq!(attempts.len(), 2, "one 503, then delivered on the retry");
+    assert_eq!(sender.calls.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_persistently_failing_receiver_is_retried_for_about_a_day_before_dead_letter() {
+    let ledger = InMemoryLedger::new();
+    ledger.enqueue(enqueued("msg_1")).await.unwrap();
+    // Always down. A tolerant breaker: this proves the schedule, not the breaker.
+    let sender =
+        ScriptedSender::new(std::iter::repeat(Reply::Respond(503, "down".to_string())).take(50));
+    let mut cfg = DeliveryConfig::default();
+    cfg.breaker.failure_threshold = 1_000;
+    let engine = DeliveryEngine::new(ledger.clone(), sender.clone(), secrets(), cfg);
+
+    let t0 = at(UNIX_EPOCH, 1_700_000_000);
+    let attempts = drive_to_terminal(&engine, &ledger, "msg_1", t0).await;
+
+    let d = row(&ledger, "msg_1").await;
+    assert_eq!(d.status, DeliveryStatus::Dead);
+    assert!(
+        attempts.len() >= 8,
+        "at least eight attempts, got {}",
+        attempts.len()
+    );
+    assert_eq!(d.attempt as usize, attempts.len());
+    // The first retry waits seconds (5 s ± 20 %), not milliseconds.
+    let first_wait = attempts[1].duration_since(attempts[0]).unwrap();
+    assert!(
+        first_wait >= Duration::from_secs(4),
+        "first retry after {first_wait:?}"
+    );
+    // And the whole budget spans hours (27.6 h ± 20 % jitter).
+    let span = attempts.last().unwrap().duration_since(t0).unwrap();
+    assert!(
+        span >= Duration::from_secs(20 * 3600),
+        "dead-lettered after only {span:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_5xx_or_429_trips_the_endpoint_breaker_and_defers_the_rest() {
+    for status in [500, 503, 429] {
+        let ledger = InMemoryLedger::new();
+        ledger.enqueue(enqueued("msg_1")).await.unwrap();
+        ledger.enqueue(enqueued("msg_2")).await.unwrap();
+        // The breaker trips after one failure (config); both rows hit the same
+        // endpoint, which answers `status` to everything.
+        let sender = ScriptedSender::new([
+            Reply::Respond(status, "unhealthy".to_string()),
+            Reply::Respond(status, "unhealthy".to_string()),
+        ]);
+        let engine = DeliveryEngine::new(ledger.clone(), sender.clone(), secrets(), config(5));
+
+        let report = engine.tick(at(UNIX_EPOCH, 1_000)).await.unwrap();
+        assert_eq!(report.retried, 1, "{status}: the first attempt is retried");
+        assert_eq!(
+            report.deferred, 1,
+            "{status}: the failing endpoint's breaker opened and deferred the second row"
+        );
+        assert_eq!(
+            sender.call_count(),
+            1,
+            "{status}: an open breaker spares the endpoint a second POST"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_4xx_rejection_leaves_the_endpoint_breaker_closed() {
+    let ledger = InMemoryLedger::new();
+    ledger.enqueue(enqueued("msg_1")).await.unwrap();
+    ledger.enqueue(enqueued("msg_2")).await.unwrap();
+    let sender = ScriptedSender::new([
+        Reply::Respond(404, "no such hook".to_string()),
+        Reply::Respond(200, "ok".to_string()),
+    ]);
+    // Even a threshold of one does not trip on a 404: the endpoint is up.
+    let engine = DeliveryEngine::new(ledger.clone(), sender.clone(), secrets(), config(5));
+
+    let report = engine.tick(at(UNIX_EPOCH, 1_000)).await.unwrap();
+    assert_eq!(
+        (report.failed, report.delivered, report.deferred),
+        (1, 1, 0)
+    );
+    assert_eq!(sender.call_count(), 2);
+}
+
+#[tokio::test]
+async fn a_retry_after_on_429_or_503_postpones_the_next_attempt() {
+    for status in [429, 503] {
+        let ledger = InMemoryLedger::new();
+        ledger.enqueue(enqueued("msg_1")).await.unwrap();
+        let sender = ScriptedSender::new([Reply::RetryAfter(status, Duration::from_secs(600))]);
+        let mut cfg = config(5);
+        cfg.breaker.failure_threshold = 100;
+        // The default schedule without jitter: 5 s first, 10 h at most.
+        cfg.retry = RetrySchedule {
+            jitter_percent: 0,
+            ..RetrySchedule::default()
+        };
+        let engine = DeliveryEngine::new(ledger.clone(), sender.clone(), secrets(), cfg);
+
+        let t0 = at(UNIX_EPOCH, 1_000);
+        engine.tick(t0).await.unwrap();
+        let d = row(&ledger, "msg_1").await;
+        // The schedule says 5 s; the receiver asked for ten minutes.
+        assert_eq!(d.status, DeliveryStatus::Pending);
+        assert_eq!(
+            d.next_attempt_at,
+            t0 + Duration::from_secs(600),
+            "{status}: Retry-After is honoured"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_retry_after_on_another_status_is_ignored() {
+    let ledger = InMemoryLedger::new();
+    ledger.enqueue(enqueued("msg_1")).await.unwrap();
+    // HTTP defines Retry-After for 429/503; a 500 carrying one keeps the schedule.
+    let sender = ScriptedSender::new([Reply::RetryAfter(500, Duration::from_secs(600))]);
+    let mut cfg = config(5);
+    cfg.breaker.failure_threshold = 100;
+    let engine = DeliveryEngine::new(ledger.clone(), sender.clone(), secrets(), cfg);
+
+    let t0 = at(UNIX_EPOCH, 1_000);
+    engine.tick(t0).await.unwrap();
+    assert_eq!(
+        row(&ledger, "msg_1").await.next_attempt_at,
+        t0 + Duration::from_secs(2)
+    );
+}
+
+#[tokio::test]
+async fn a_retry_after_is_capped_at_the_schedules_longest_delay() {
+    let ledger = InMemoryLedger::new();
+    ledger.enqueue(enqueued("msg_1")).await.unwrap();
+    // A receiver asking for a year cannot park the delivery that long.
+    let sender =
+        ScriptedSender::new([Reply::RetryAfter(503, Duration::from_secs(365 * 24 * 3600))]);
+    let mut cfg = config(5);
+    cfg.breaker.failure_threshold = 100;
+    let longest = cfg.retry.max_delay();
+    let engine = DeliveryEngine::new(ledger.clone(), sender.clone(), secrets(), cfg);
+
+    let t0 = at(UNIX_EPOCH, 1_000);
+    engine.tick(t0).await.unwrap();
+    assert_eq!(row(&ledger, "msg_1").await.next_attempt_at, t0 + longest);
 }

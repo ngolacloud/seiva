@@ -43,8 +43,9 @@ async-trait = { version = "0.1", optional = true }
 # Each state transition (retry scheduled, dead-letter, breaker deferral) is a
 # near-free `tracing` event; a secret or a signature is NEVER a field.
 tracing = { version = "0.1", optional = true }
-# The retry backoff schedule, the per-POST timeout and the per-endpoint circuit
-# breaker — reused, not reinvented (ADR 0033). It brings tokio's `time` driver
+# The per-POST timeout and the per-endpoint circuit breaker — reused, not
+# reinvented (ADR 0033). The retry schedule is the engine's own (webhook
+# receivers are down for seconds to hours, not milliseconds). It brings tokio's `time` driver
 # only; the delivery engine starts no runtime of its own (the worker host's).
 seiva-resilience = { version = "0.2.5", path = "../seiva-resilience", optional = true }
 # The ambient tenant `Scope` a delivery is keyed under — the same fail-closed

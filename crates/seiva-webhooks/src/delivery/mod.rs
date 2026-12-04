@@ -24,8 +24,8 @@
 //! - The [`DeliveryEngine`] — claims due rows under a lease, signs with
 //!   `seiva-webhooks`, validates egress, POSTs under a bounded timeout and a
 //!   **per-endpoint circuit breaker**, and records the outcome: a transient
-//!   failure reschedules with exponential backoff (reusing
-//!   [`seiva_resilience::RetryPolicy`]'s schedule) until a cap, past which the row
+//!   failure reschedules on a webhook [`RetrySchedule`] (seconds to hours, with
+//!   jitter, honouring a receiver's `Retry-After`) until a cap, past which the row
 //!   is **dead-lettered**.
 //!
 //! # Guarantees
@@ -58,7 +58,7 @@ mod memory;
 pub use egress::{validate_egress, EgressError};
 pub use engine::{
     DeliveryConfig, DeliveryEngine, DeliveryError, HttpRequest, HttpResponse, HttpSender,
-    SendError, SigningSecrets, TickReport,
+    RetrySchedule, SendError, SigningSecrets, TickReport,
 };
 pub use ledger::{
     Delivery, DeliveryId, DeliveryLedger, DeliveryStatus, DeliveryUpdate, LedgerError,
