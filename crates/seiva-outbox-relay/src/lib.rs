@@ -252,7 +252,10 @@ where
 /// cursor past it. A malformed row *behind* decodable ones ends the batch there,
 /// so the cursor never skips an event that has not been dispatched; the next read
 /// finds it at the head. Nothing is dropped silently: a parked row stays in the
-/// dead-letter table for inspection and replay.
+/// dead-letter table for inspection and replay. Parking and advancing commit in
+/// **one transaction** that first locks the consumer's cursor row, so a failure
+/// between them parks nothing, and two replicas draining the same consumer park a
+/// row once: the second waits on the lock, then finds the cursor already past it.
 ///
 /// Like every `dorm_core::db` call, [`read_batch`](OutboxReader::read_batch) and
 /// [`advance`](OutboxReader::advance) run in the caller's ambient DORM session
@@ -297,8 +300,16 @@ trait OutboxTable {
     /// Up to `max` rows of the topic after `position`, oldest first, as
     /// `(id, payload text)`.
     async fn rows_after(&self, position: i64, max: usize) -> PortResult<Vec<(i64, String)>>;
-    /// Park a row that cannot be decoded in the dead-letter table, with its error.
-    async fn park(&self, id: i64, payload: serde_json::Value, error: &str) -> PortResult<()>;
+    /// Park a row that cannot be decoded in the dead-letter table, with its error,
+    /// **and** advance the cursor past it — both or neither. Returns `false`, and
+    /// changes nothing, when the cursor is already at or past `id` (another replica
+    /// parked it first).
+    async fn park_and_advance(
+        &self,
+        id: i64,
+        payload: serde_json::Value,
+        error: &str,
+    ) -> PortResult<bool>;
     /// Move the cursor forward to `id` (never backwards).
     async fn advance_to(&self, id: i64) -> PortResult<()>;
     /// Who reads, for the log line: `(consumer, topic)`.
@@ -332,10 +343,12 @@ where
                 // that event, so stop here; it heads the next read.
                 Err(_) if !batch.is_empty() => break,
                 Err((payload, error)) => {
-                    // Park first: if parking fails the cursor stays and the row is
-                    // retried, never dropped.
-                    table.park(id, payload, &error).await?;
-                    table.advance_to(id).await?;
+                    // One transaction: if it fails the cursor stays and the row is
+                    // retried, never dropped and never parked without the advance.
+                    if !table.park_and_advance(id, payload, &error).await? {
+                        // Another replica parked it and moved the cursor first.
+                        continue;
+                    }
                     let (consumer, topic) = table.names();
                     tracing::error!(
                         target: "seiva::outbox",
@@ -408,25 +421,61 @@ impl OutboxTable for DormOutboxReader {
             .collect()
     }
 
-    async fn park(&self, id: i64, payload: serde_json::Value, error: &str) -> PortResult<()> {
-        // The columns `dorm_outbox::relay` dead-letters with: consumer, the outbox
-        // row id, the outbox topic, the payload, the error.
-        db::run(
-            &format!(
-                "INSERT INTO {DEAD} (consumer, outbox_id, topic, payload, error) \
-                 VALUES ($1, $2, $3, $4, $5)"
-            ),
-            &[
-                Value::Text(self.consumer.clone()),
-                Value::I64(id),
-                Value::Text(self.topic.clone()),
-                Value::Json(payload),
-                Value::Text(error.to_owned()),
-            ],
-        )
+    async fn park_and_advance(
+        &self,
+        id: i64,
+        payload: serde_json::Value,
+        error: &str,
+    ) -> PortResult<bool> {
+        let consumer = self.consumer.clone();
+        let topic = self.topic.clone();
+        let error = error.to_owned();
+        db::atomic(move |_tx| async move {
+            // Lock the cursor row for the transaction: a replica parking the same
+            // row blocks here until this one commits, then reads the advanced
+            // cursor and backs off — one dead-letter row, not two.
+            let rows = db::sql(
+                &format!(
+                    "SELECT position FROM {CURSOR} WHERE consumer = $1 AND topic = $2 FOR UPDATE"
+                ),
+                &[Value::Text(consumer.clone()), Value::Text(topic.clone())],
+            )
+            .await?;
+            let position = rows
+                .first()
+                .ok_or_else(|| Error::Db("the outbox cursor row vanished".into()))?
+                .try_get::<i64>(0)?;
+            if position >= id {
+                return Ok(false);
+            }
+            // The columns `dorm_outbox::relay` dead-letters with: consumer, the
+            // outbox row id, the outbox topic, the payload, the error.
+            db::run(
+                &format!(
+                    "INSERT INTO {DEAD} (consumer, outbox_id, topic, payload, error) \
+                     VALUES ($1, $2, $3, $4, $5)"
+                ),
+                &[
+                    Value::Text(consumer.clone()),
+                    Value::I64(id),
+                    Value::Text(topic.clone()),
+                    Value::Json(payload),
+                    Value::Text(error),
+                ],
+            )
+            .await?;
+            db::run(
+                &format!(
+                    "UPDATE {CURSOR} SET position = $3, updated_at = now() \
+                     WHERE consumer = $1 AND topic = $2 AND position < $3"
+                ),
+                &[Value::Text(consumer), Value::Text(topic), Value::I64(id)],
+            )
+            .await?;
+            Ok(true)
+        })
         .await
-        .map_err(boxed)?;
-        Ok(())
+        .map_err(boxed)
     }
 
     async fn advance_to(&self, id: i64) -> PortResult<()> {
@@ -530,7 +579,18 @@ mod tests {
                 .cloned()
                 .collect())
         }
-        async fn park(&self, id: i64, payload: serde_json::Value, error: &str) -> PortResult<()> {
+        async fn park_and_advance(
+            &self,
+            id: i64,
+            payload: serde_json::Value,
+            error: &str,
+        ) -> PortResult<bool> {
+            // Mirrors the DORM transaction: all or nothing, and a no-op once the
+            // cursor is past the row.
+            let mut cursor = self.cursor.lock().unwrap();
+            if *cursor >= id {
+                return Ok(false);
+            }
             if self.fail_park {
                 return Err(BoxError::from("dead-letter table unavailable"));
             }
@@ -538,7 +598,8 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push((id, payload, error.to_owned()));
-            Ok(())
+            *cursor = id;
+            Ok(true)
         }
         async fn advance_to(&self, id: i64) -> PortResult<()> {
             let mut cursor = self.cursor.lock().unwrap();
@@ -734,6 +795,98 @@ mod tests {
                 .await
                 .expect("the next pass succeeds");
             assert_eq!(n, 0, "drained");
+        })
+        .await;
+    }
+
+    /// Live proof that parking is one transaction guarded by the cursor lock: a
+    /// replica that read the malformed row before another parked it does not park
+    /// it again — neither sequentially (a stale read) nor when two replicas drain
+    /// the same consumer at once. Gated on `SEIVA_DORM_TEST_DSN`.
+    #[tokio::test]
+    async fn live_a_malformed_row_is_parked_once_across_replicas() {
+        let Ok(dsn) = std::env::var("SEIVA_DORM_TEST_DSN") else {
+            eprintln!("skipping: set SEIVA_DORM_TEST_DSN to run the live park-once proof");
+            return;
+        };
+        let db = Arc::new(
+            dorm_core::db::Database::connect(&dsn, None, false)
+                .expect("connect to the test database"),
+        );
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let consumer = "inventory-replicas";
+        let stale_topic = format!("orders.replicas.stale.{nanos}");
+        let racing_topic = format!("orders.replicas.racing.{nanos}");
+
+        /// Publish one malformed row on `topic`; its outbox id.
+        async fn publish_broken(topic: &str) -> i64 {
+            let topic = topic.to_owned();
+            db::atomic(move |_tx| async move {
+                dorm_outbox::publish(&topic, &serde_json::json!({ "id": "broken" })).await
+            })
+            .await
+            .expect("publish into the outbox")
+        }
+
+        /// The dead-letter rows `consumer` holds for `topic`.
+        async fn parked(consumer: &str, topic: &str) -> usize {
+            db::sql(
+                &format!("SELECT 1 FROM {DEAD} WHERE consumer = $1 AND topic = $2"),
+                &[Value::Text(consumer.into()), Value::Text(topic.into())],
+            )
+            .await
+            .expect("read the dead-letter table")
+            .len()
+        }
+
+        let (stale_id, racing_id) = dorm_core::db::with_session(db.clone(), async {
+            for ddl in dorm_outbox::migrations() {
+                dorm_core::db::run_ddl(&ddl)
+                    .await
+                    .expect("outbox migrations apply");
+            }
+            (
+                publish_broken(&stale_topic).await,
+                publish_broken(&racing_topic).await,
+            )
+        })
+        .await;
+
+        // A stale replica: it read the row before the first replica parked it.
+        let stale = DormOutboxReader::new(consumer, stale_topic.as_str());
+        dorm_core::db::with_session(db.clone(), async {
+            stale.position().await.expect("the cursor row exists");
+            let payload = serde_json::json!({ "id": "broken" });
+            assert!(stale
+                .park_and_advance(stale_id, payload.clone(), "first")
+                .await
+                .expect("the first park commits"));
+            assert!(!stale
+                .park_and_advance(stale_id, payload, "second")
+                .await
+                .expect("the second park is a no-op"));
+            assert_eq!(parked(consumer, &stale_topic).await, 1, "parked once");
+            assert_eq!(stale.position().await.unwrap(), stale_id, "cursor past it");
+        })
+        .await;
+
+        // Two replicas draining the same consumer at once, each on its own session.
+        let (a, b) = (
+            DormOutboxReader::new(consumer, racing_topic.as_str()),
+            DormOutboxReader::new(consumer, racing_topic.as_str()),
+        );
+        let (ra, rb) = tokio::join!(
+            dorm_core::db::with_session(db.clone(), a.read_batch(10)),
+            dorm_core::db::with_session(db.clone(), b.read_batch(10)),
+        );
+        assert!(ra.expect("replica a").is_empty());
+        assert!(rb.expect("replica b").is_empty());
+        dorm_core::db::with_session(db, async {
+            assert_eq!(parked(consumer, &racing_topic).await, 1, "parked once");
+            assert_eq!(a.position().await.unwrap(), racing_id, "cursor past it");
         })
         .await;
     }
