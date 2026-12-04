@@ -117,7 +117,8 @@ listed under **Upgrading**; none of the known projects built on Seiva uses them.
   `seiva-data-sqlx` stays outside the workspace (ADR 0030) and is published with
   `--manifest-path`. See `docs/publishing.md`.
 - `pin-project-lite` was yanked up to 0.2.18; every lockfile moves to 0.2.19, so the
-  `cargo deny` advisories gate passes again.
+  `cargo deny` advisories gate passes again. `sha2` 0.11.2 was yanked too; the
+  `seiva-rag-pgvector` lockfile moves to 0.11.3.
 
 ## [0.2.5] - 2026-12-01
 

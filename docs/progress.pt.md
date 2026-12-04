@@ -17,7 +17,7 @@ persistente), DATA-6 (NATS at-least-once por JetStream, opcional: `connect_jetst
 cursor, e o relay segue) e
 HTTP-3/HTTP-4/DATA-8 (`seiva-webhooks`: calendário de retentativas de horas com jitter,
 5xx/429 contam para o breaker, `Retry-After`, assinatura no envio e nunca para lá do lease).
-O `pin-project-lite` foi retirado do crates.io até à 0.2.18: todos os lockfiles passam a 0.2.19.
+O `pin-project-lite` foi retirado do crates.io até à 0.2.18: todos os lockfiles passam a 0.2.19 (e o `sha2` 0.11.2, também retirado, passa a 0.11.3 no do `seiva-rag-pgvector`).
 Os quinze lockfiles passam com `--locked`. Mudanças de forma (todas no CHANGELOG, em
 **Upgrading**): `ServerConfig::shutdown_drain`, `DeliveryConfig::retry: RetrySchedule`, e
 campos novos em `HttpResponse` e `TickReport` dos webhooks. Nenhum dos projectos conhecidos as
