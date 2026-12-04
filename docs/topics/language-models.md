@@ -152,21 +152,29 @@ it does not make a prompt anonymous. On an `abroad` route it always runs.
 reaches the caller, and never releases half a placeholder. Your output guardrails guard
 the stream too:
 
-- A guardrail is `StreamCheck::Prefix` by default: before new text is released (at most
-  once per 256 characters) it judges the masked text received so far, and once more the
-  whole answer. What it judges runs 256 characters ahead of what the caller has, so a
-  refused answer ends the stream before the refused text leaves.
-- A guardrail that can only judge a whole answer returns `StreamCheck::WholeAnswer` from
-  `stream_check()` (`JsonOutput` does). Then nothing is released until the whole answer
-  passed every output stage; it goes out at once.
+- By default a guardrail is `StreamCheck::WholeAnswer`: while one is installed, nothing is
+  released until the whole answer passed every output stage, exactly as `complete(..)`
+  judges it; then it goes out at once. A guardrail written for whole answers (a minimum
+  length, a closing citation, a schema, a remote classifier) keeps its meaning and its
+  cost, and the stream simply stops streaming.
+- A guardrail that can judge part of an answer opts in with `stream_check()` returning
+  `StreamCheck::Prefix`: before new text is released (at most once per 256 characters)
+  it judges the masked text received so far, and the whole answer at the end. What it
+  judges runs 256 characters ahead of what the caller has, so a refused answer ends the
+  stream before the refused text leaves. A guardrail that checks only the input should
+  opt in too (`SizeLimit` does), or it holds every stream back for nothing.
+- In `Prefix` mode tool calls are **not** judged as they stream: their starts and argument
+  fragments pass through (masked) as they arrive, and only the whole answer is judged at
+  the end. Only `WholeAnswer` keeps a refused tool call's arguments from the caller.
 - A refused stream ends with the error `complete(..)` returns for the same answer, as
   `GatewayError::into_llm_error()` gives it (a block is `LlmError::Status` 400).
 
 The budget is never left unsettled. A call that fails after it went out (a timeout, an
 upstream error) is charged its hold, and so is the part of the usage a provider does not
 report, so provoking failures is no way around a budget. A stream the client drops, or a
-call whose caller goes away mid-request, is settled all the same and audited with the
-outcome `cancelled`, exactly once; the settlement runs as its own tokio task so the
+call or embedding whose caller goes away mid-request (even while an input guardrail is
+still running), is settled all the same — nothing if it had not gone out yet, the hold if
+it had — and audited with the outcome `cancelled`, exactly once; the settlement runs as its own tokio task so the
 dropped caller cannot cut it short.
 
 ### Embeddings through the gateway
