@@ -30,11 +30,49 @@ pub enum Verdict {
     Block(String),
 }
 
+/// How a guardrail's [`check_output`](Guardrail::check_output) judges a
+/// **streamed** answer ([`Gateway::stream`](crate::Gateway::stream)).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum StreamCheck {
+    /// The check also runs on the part of the answer received so far, before any
+    /// new text of it is released to the caller (at most once per 256
+    /// characters), and on the whole answer. Opt in for a check whose verdict on
+    /// a part holds for the whole and that is cheap to repeat: a forbidden word,
+    /// a pattern — or a guardrail that checks only the input, whose
+    /// `check_output` allows everything.
+    ///
+    /// The part is a [`ChatResponse`] with the masked text received so far (one
+    /// text part per content index, **no tool calls**), an empty `model`,
+    /// [`StopReason::Other`]`("streaming")` and no usage. Tool-call fragments
+    /// stream as they arrive, unjudged, and are judged only in the whole answer
+    /// at the end; only [`WholeAnswer`](Self::WholeAnswer) holds them back.
+    Prefix,
+    /// The check judges only the whole answer, exactly as in
+    /// [`Gateway::complete`](crate::Gateway::complete), so the gateway holds the
+    /// **whole** streamed answer back — text and tool calls — until every output
+    /// stage passed, then releases it at once. Nothing of a refused answer
+    /// reaches the caller; the stream stops streaming. The default, so a
+    /// guardrail written for whole answers (a minimum length, a closing
+    /// citation, a schema, one that reads `stop_reason` or `usage`, a remote
+    /// classifier) keeps its meaning and its cost.
+    #[default]
+    WholeAnswer,
+}
+
 /// A check on the request and/or the answer. Both hooks allow by default.
 #[async_trait]
 pub trait Guardrail: Send + Sync {
     /// The guardrail's name in errors and the audit record.
     fn name(&self) -> &str;
+
+    /// How [`check_output`](Self::check_output) judges a streamed answer:
+    /// [`StreamCheck::WholeAnswer`] (the default: the stream is held back whole
+    /// while this guardrail is installed) or [`StreamCheck::Prefix`] (opt in, for
+    /// a check that can judge part of an answer, or one that checks only input).
+    fn stream_check(&self) -> StreamCheck {
+        StreamCheck::WholeAnswer
+    }
 
     /// Check the request, after masking and labelling.
     async fn check_input(
@@ -88,6 +126,11 @@ impl Guardrail for SizeLimit {
         "size_limit"
     }
 
+    /// It checks only the request: it never holds a stream back.
+    fn stream_check(&self) -> StreamCheck {
+        StreamCheck::Prefix
+    }
+
     async fn check_input(
         &self,
         _: &GuardContext<'_>,
@@ -106,7 +149,8 @@ impl Guardrail for SizeLimit {
 }
 
 /// Requires the answer to be a JSON object with the given keys before anyone uses
-/// it (OWASP LLM05). An answer that stopped to call a tool is not checked.
+/// it (OWASP LLM05). An answer that stopped to call a tool is not checked. A
+/// streamed answer is held back whole until it passed ([`StreamCheck::WholeAnswer`]).
 #[derive(Debug, Clone, Default)]
 pub struct JsonOutput {
     /// Keys the object must have.
@@ -117,6 +161,12 @@ pub struct JsonOutput {
 impl Guardrail for JsonOutput {
     fn name(&self) -> &str {
         "json_output"
+    }
+
+    /// A part of a JSON object is not one: the stream is held back whole (the
+    /// default, said here on purpose).
+    fn stream_check(&self) -> StreamCheck {
+        StreamCheck::WholeAnswer
     }
 
     async fn check_output(

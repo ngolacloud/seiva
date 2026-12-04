@@ -94,8 +94,18 @@ probes:
     failureThreshold: 20
 
 # How long Kubernetes waits for the process to drain on SIGTERM. seiva-server
-# flips readiness to Draining and finishes in-flight requests; give it room.
+# flips readiness to Draining, keeps serving for shutdownDrainSeconds, then
+# finishes in-flight requests; give it room (drain + slowest request).
 terminationGracePeriodSeconds: 30
+
+# The drain delay (SEIVA_SHUTDOWN_DRAIN_SECS): after SIGTERM the pod answers
+# /health/ready 503 but keeps accepting for this long, because Kubernetes removes
+# a terminating pod from the Service endpoints asynchronously (kube-proxy and
+# ingress controllers keep routing to it for a few seconds). 5s is the usual
+# preStop-style margin. Must stay below terminationGracePeriodSeconds (the chart
+# refuses to render otherwise); 0 disables it. An env.SEIVA_SHUTDOWN_DRAIN_SECS
+# entry overrides it.
+shutdownDrainSeconds: 5
 
 # Pod- and container-level hardening. The image is distroless and non-root, so
 # these are enforceable without surprises.

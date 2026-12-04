@@ -12,9 +12,9 @@
 //! | Mask | personal data becomes `‹LABEL_N›`; a credential refuses the request; tool output is labelled untrusted | LLM01, LLM02, LLM07 |
 //! | Guard (in) | the product's guardrails on the masked request | LLM01 |
 //! | model | the [`seiva_llm`] route | — |
-//! | Guard (out) | no credential in the answer; no tool the model was not offered; the product's guardrails | LLM02, LLM05, LLM06 |
+//! | Guard (out) | no credential in the answer; no tool the model was not offered; the product's guardrails — on a stream too: the stream is held back whole, or judged as it flows for a guardrail that opts in ([`StreamCheck`]) | LLM02, LLM05, LLM06 |
 //! | Unmask | placeholders restored for a caller entitled to them | LLM02 |
-//! | Settle | the real usage counted | LLM10 |
+//! | Settle | the real usage counted — the hold for a call that failed after it went out, for usage not reported, for a call or stream dropped before its end | LLM10 |
 //! | Audit | one record per call — refusals too — with counts and names, never values | — |
 //!
 //! ```
@@ -82,5 +82,7 @@ pub use gateway::{
     AuditMode, BuildError, CallReport, Caller, CredentialPolicy, Gated, GatedEmbeddings, Gateway,
     GatewayBuilder, GatewayEmbedder, RevealPolicy, Stage,
 };
-pub use guard::{GuardContext, Guardrail, JsonOutput, SizeLimit, Verdict, UNTRUSTED_NOTICE};
+pub use guard::{
+    GuardContext, Guardrail, JsonOutput, SizeLimit, StreamCheck, Verdict, UNTRUSTED_NOTICE,
+};
 pub use mask::{unmask_response, CredentialFound, Masker, Vault};

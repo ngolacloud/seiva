@@ -242,6 +242,21 @@ where
 /// CloudEvents envelope the broker path carries, so a subscriber handler is
 /// byte-identical across the two paths.
 ///
+/// **A malformed row never stalls the consumer.** A row whose payload is not a
+/// CloudEvents envelope cannot be dispatched, and failing the whole read on it
+/// would fail every pass on the same row forever. Instead, when such a row is at
+/// the head of the read (every earlier row for the topic is already behind the
+/// cursor), [`read_batch`](OutboxReader::read_batch) parks it in the
+/// `dorm_outbox_dead` table with the decode error — the same table and columns
+/// `dorm_outbox::relay` dead-letters into — logs it at `error`, and advances the
+/// cursor past it. A malformed row *behind* decodable ones ends the batch there,
+/// so the cursor never skips an event that has not been dispatched; the next read
+/// finds it at the head. Nothing is dropped silently: a parked row stays in the
+/// dead-letter table for inspection and replay. Parking and advancing commit in
+/// **one transaction** that first locks the consumer's cursor row, so a failure
+/// between them parks nothing, and two replicas draining the same consumer park a
+/// row once: the second waits on the lock, then finds the cursor already past it.
+///
 /// Like every `dorm_core::db` call, [`read_batch`](OutboxReader::read_batch) and
 /// [`advance`](OutboxReader::advance) run in the caller's ambient DORM session
 /// (`with_session`); the driver, dispatch and inbox claim share it.
@@ -260,9 +275,101 @@ impl DormOutboxReader {
             topic: topic.into(),
         }
     }
+}
 
-    /// Ensure the cursor row exists and read its position — the same two statements
-    /// `dorm_outbox::relay` runs before a drain pass.
+/// Decode one outbox row's payload text into a [`CloudEvent`]. On failure, the
+/// payload to park (the parsed JSON, or the raw text as a JSON string when it is
+/// not JSON at all) and the decode error.
+fn decode_row(payload_text: &str) -> std::result::Result<CloudEvent, (serde_json::Value, String)> {
+    let payload: serde_json::Value = serde_json::from_str(payload_text).map_err(|e| {
+        (
+            serde_json::Value::String(payload_text.to_owned()),
+            format!("outbox payload is not JSON: {e}"),
+        )
+    })?;
+    CloudEvent::from_json(&payload)
+        .map_err(|e| (payload, format!("outbox payload is not a CloudEvent: {e}")))
+}
+
+/// The outbox-table operations [`DormOutboxReader`] runs — the seam that keeps the
+/// poison-row policy of [`read_settling_poison`] testable without a database.
+#[async_trait]
+trait OutboxTable {
+    /// Ensure the cursor row exists and read its position.
+    async fn position(&self) -> PortResult<i64>;
+    /// Up to `max` rows of the topic after `position`, oldest first, as
+    /// `(id, payload text)`.
+    async fn rows_after(&self, position: i64, max: usize) -> PortResult<Vec<(i64, String)>>;
+    /// Park a row that cannot be decoded in the dead-letter table, with its error,
+    /// **and** advance the cursor past it — both or neither. Returns `false`, and
+    /// changes nothing, when the cursor is already at or past `id` (another replica
+    /// parked it first).
+    async fn park_and_advance(
+        &self,
+        id: i64,
+        payload: serde_json::Value,
+        error: &str,
+    ) -> PortResult<bool>;
+    /// Move the cursor forward to `id` (never backwards).
+    async fn advance_to(&self, id: i64) -> PortResult<()>;
+    /// Who reads, for the log line: `(consumer, topic)`.
+    fn names(&self) -> (&str, &str);
+}
+
+/// Read the next batch, settling malformed rows instead of failing on them (see
+/// [`DormOutboxReader`]): a malformed row at the head of the read is parked and the
+/// cursor advanced past it; one behind decodable rows ends the batch before it. An
+/// all-malformed read is re-read, so an empty batch still means the outbox is
+/// drained up to the cursor.
+async fn read_settling_poison<T>(table: &T, max: usize) -> PortResult<Vec<OutboxRecord>>
+where
+    T: OutboxTable + Sync,
+{
+    loop {
+        let position = table.position().await?;
+        let rows = table.rows_after(position, max).await?;
+        if rows.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut batch = Vec::with_capacity(rows.len());
+        for (id, payload_text) in rows {
+            match decode_row(&payload_text) {
+                Ok(event) => batch.push(OutboxRecord {
+                    // Row ids are positive, so the cursor token fits u64 unchanged.
+                    position: id as u64,
+                    event,
+                }),
+                // Behind an undispatched event: advancing past it now would skip
+                // that event, so stop here; it heads the next read.
+                Err(_) if !batch.is_empty() => break,
+                Err((payload, error)) => {
+                    // One transaction: if it fails the cursor stays and the row is
+                    // retried, never dropped and never parked without the advance.
+                    if !table.park_and_advance(id, payload, &error).await? {
+                        // Another replica parked it and moved the cursor first.
+                        continue;
+                    }
+                    let (consumer, topic) = table.names();
+                    tracing::error!(
+                        target: "seiva::outbox",
+                        consumer,
+                        topic,
+                        outbox_id = id,
+                        error = %error,
+                        "malformed outbox row parked in the dead-letter table; cursor advanced past it"
+                    );
+                }
+            }
+        }
+        if !batch.is_empty() {
+            return Ok(batch);
+        }
+    }
+}
+
+#[async_trait]
+impl OutboxTable for DormOutboxReader {
+    /// The same two statements `dorm_outbox::relay` runs before a drain pass.
     async fn position(&self) -> PortResult<i64> {
         db::run(
             &format!(
@@ -289,12 +396,8 @@ impl DormOutboxReader {
             .try_get::<i64>(0)
             .map_err(boxed)
     }
-}
 
-#[async_trait]
-impl OutboxReader for DormOutboxReader {
-    async fn read_batch(&self, max: usize) -> PortResult<Vec<OutboxRecord>> {
-        let pos = self.position().await?;
+    async fn rows_after(&self, position: i64, max: usize) -> PortResult<Vec<(i64, String)>> {
         let rows = db::sql(
             &format!(
                 "SELECT id, payload::text FROM {OUTBOX} \
@@ -302,29 +405,80 @@ impl OutboxReader for DormOutboxReader {
             ),
             &[
                 Value::Text(self.topic.clone()),
-                Value::I64(pos),
+                Value::I64(position),
                 Value::I64(max as i64),
             ],
         )
         .await
         .map_err(boxed)?;
-
-        let mut batch = Vec::with_capacity(rows.len());
-        for row in &rows {
-            let id = row.try_get::<i64>(0).map_err(boxed)?;
-            let payload_text = row.try_get::<String>(1).map_err(boxed)?;
-            let payload: serde_json::Value = serde_json::from_str(&payload_text).map_err(boxed)?;
-            let event = CloudEvent::from_json(&payload).map_err(boxed)?;
-            batch.push(OutboxRecord {
-                // Row ids are positive, so the cursor token fits u64 unchanged.
-                position: id as u64,
-                event,
-            });
-        }
-        Ok(batch)
+        rows.iter()
+            .map(|row| {
+                Ok((
+                    row.try_get::<i64>(0).map_err(boxed)?,
+                    row.try_get::<String>(1).map_err(boxed)?,
+                ))
+            })
+            .collect()
     }
 
-    async fn advance(&self, position: u64) -> PortResult<()> {
+    async fn park_and_advance(
+        &self,
+        id: i64,
+        payload: serde_json::Value,
+        error: &str,
+    ) -> PortResult<bool> {
+        let consumer = self.consumer.clone();
+        let topic = self.topic.clone();
+        let error = error.to_owned();
+        db::atomic(move |_tx| async move {
+            // Lock the cursor row for the transaction: a replica parking the same
+            // row blocks here until this one commits, then reads the advanced
+            // cursor and backs off — one dead-letter row, not two.
+            let rows = db::sql(
+                &format!(
+                    "SELECT position FROM {CURSOR} WHERE consumer = $1 AND topic = $2 FOR UPDATE"
+                ),
+                &[Value::Text(consumer.clone()), Value::Text(topic.clone())],
+            )
+            .await?;
+            let position = rows
+                .first()
+                .ok_or_else(|| Error::Db("the outbox cursor row vanished".into()))?
+                .try_get::<i64>(0)?;
+            if position >= id {
+                return Ok(false);
+            }
+            // The columns `dorm_outbox::relay` dead-letters with: consumer, the
+            // outbox row id, the outbox topic, the payload, the error.
+            db::run(
+                &format!(
+                    "INSERT INTO {DEAD} (consumer, outbox_id, topic, payload, error) \
+                     VALUES ($1, $2, $3, $4, $5)"
+                ),
+                &[
+                    Value::Text(consumer.clone()),
+                    Value::I64(id),
+                    Value::Text(topic.clone()),
+                    Value::Json(payload),
+                    Value::Text(error),
+                ],
+            )
+            .await?;
+            db::run(
+                &format!(
+                    "UPDATE {CURSOR} SET position = $3, updated_at = now() \
+                     WHERE consumer = $1 AND topic = $2 AND position < $3"
+                ),
+                &[Value::Text(consumer), Value::Text(topic), Value::I64(id)],
+            )
+            .await?;
+            Ok(true)
+        })
+        .await
+        .map_err(boxed)
+    }
+
+    async fn advance_to(&self, id: i64) -> PortResult<()> {
         // Never backwards (`position < $3`), so a slower concurrent pass cannot
         // rewind the cursor — the same guard `dorm_outbox` keeps.
         db::run(
@@ -335,12 +489,27 @@ impl OutboxReader for DormOutboxReader {
             &[
                 Value::Text(self.consumer.clone()),
                 Value::Text(self.topic.clone()),
-                Value::I64(position as i64),
+                Value::I64(id),
             ],
         )
         .await
         .map_err(boxed)?;
         Ok(())
+    }
+
+    fn names(&self) -> (&str, &str) {
+        (&self.consumer, &self.topic)
+    }
+}
+
+#[async_trait]
+impl OutboxReader for DormOutboxReader {
+    async fn read_batch(&self, max: usize) -> PortResult<Vec<OutboxRecord>> {
+        read_settling_poison(self, max).await
+    }
+
+    async fn advance(&self, position: u64) -> PortResult<()> {
+        self.advance_to(position as i64).await
     }
 }
 
@@ -369,6 +538,357 @@ mod tests {
             self.0.fetch_add(1, Ordering::SeqCst);
             Ok(())
         }
+    }
+
+    /// An in-memory [`OutboxTable`]: the outbox rows of one topic, a cursor and the
+    /// dead-letter table, so the poison-row policy runs without a database.
+    #[derive(Default)]
+    struct FakeTable {
+        rows: Vec<(i64, String)>,
+        cursor: std::sync::Mutex<i64>,
+        parked: std::sync::Mutex<Vec<(i64, serde_json::Value, String)>>,
+        fail_park: bool,
+    }
+
+    impl FakeTable {
+        fn with_rows(rows: &[(i64, &str)]) -> Self {
+            Self {
+                rows: rows.iter().map(|(id, p)| (*id, (*p).to_owned())).collect(),
+                ..Self::default()
+            }
+        }
+        fn cursor(&self) -> i64 {
+            *self.cursor.lock().unwrap()
+        }
+        fn parked_ids(&self) -> Vec<i64> {
+            self.parked.lock().unwrap().iter().map(|p| p.0).collect()
+        }
+    }
+
+    #[async_trait]
+    impl OutboxTable for FakeTable {
+        async fn position(&self) -> PortResult<i64> {
+            Ok(self.cursor())
+        }
+        async fn rows_after(&self, position: i64, max: usize) -> PortResult<Vec<(i64, String)>> {
+            Ok(self
+                .rows
+                .iter()
+                .filter(|(id, _)| *id > position)
+                .take(max)
+                .cloned()
+                .collect())
+        }
+        async fn park_and_advance(
+            &self,
+            id: i64,
+            payload: serde_json::Value,
+            error: &str,
+        ) -> PortResult<bool> {
+            // Mirrors the DORM transaction: all or nothing, and a no-op once the
+            // cursor is past the row.
+            let mut cursor = self.cursor.lock().unwrap();
+            if *cursor >= id {
+                return Ok(false);
+            }
+            if self.fail_park {
+                return Err(BoxError::from("dead-letter table unavailable"));
+            }
+            self.parked
+                .lock()
+                .unwrap()
+                .push((id, payload, error.to_owned()));
+            *cursor = id;
+            Ok(true)
+        }
+        async fn advance_to(&self, id: i64) -> PortResult<()> {
+            let mut cursor = self.cursor.lock().unwrap();
+            *cursor = (*cursor).max(id);
+            Ok(())
+        }
+        fn names(&self) -> (&str, &str) {
+            ("inventory", "orders.placed")
+        }
+    }
+
+    /// The fake wired as an [`OutboxReader`] exactly as [`DormOutboxReader`] is.
+    struct FakeReader(FakeTable);
+
+    #[async_trait]
+    impl OutboxReader for FakeReader {
+        async fn read_batch(&self, max: usize) -> PortResult<Vec<OutboxRecord>> {
+            read_settling_poison(&self.0, max).await
+        }
+        async fn advance(&self, position: u64) -> PortResult<()> {
+            self.0.advance_to(position as i64).await
+        }
+    }
+
+    fn good(id: &str) -> String {
+        CloudEvent::new(
+            id,
+            "/shop/orders",
+            "orders.placed",
+            serde_json::json!({ "order_id": id }),
+        )
+        .to_json()
+        .to_string()
+    }
+
+    /// No `source`/`type`: valid JSON, not a CloudEvent.
+    const MALFORMED: &str = r#"{"id":"broken"}"#;
+
+    /// DATA-7: a malformed row at the head of the outbox used to fail every
+    /// `read_batch`, so the driver never advanced and the consumer stalled forever.
+    /// Now the row is parked and the events behind it are delivered.
+    #[tokio::test]
+    async fn a_malformed_row_does_not_stall_the_drain() {
+        let good_2 = good("order-2");
+        let reader = FakeReader(FakeTable::with_rows(&[(1, MALFORMED), (2, &good_2)]));
+        let runs = Arc::new(AtomicUsize::new(0));
+        let mut registry = SubscriberRegistry::new();
+        registry.register("orders.placed", Arc::new(Counting(runs.clone())));
+        let inbox = InMemoryIdempotencyStore::new();
+
+        let n = drain_in_process(&reader, &registry, &inbox)
+            .await
+            .expect("a malformed row must not fail the pass");
+        assert_eq!(n, 1, "the event behind the malformed row is delivered");
+        assert_eq!(runs.load(Ordering::SeqCst), 1);
+        assert_eq!(reader.0.cursor(), 2, "the cursor moved past both rows");
+
+        let parked = reader.0.parked.lock().unwrap().clone();
+        assert_eq!(parked.len(), 1, "the malformed row is kept, not dropped");
+        assert_eq!(parked[0].0, 1);
+        assert_eq!(parked[0].1, serde_json::json!({ "id": "broken" }));
+        assert!(parked[0].2.contains("not a CloudEvent"), "{}", parked[0].2);
+
+        let n = drain_in_process(&reader, &registry, &inbox)
+            .await
+            .expect("the next pass succeeds too");
+        assert_eq!(n, 0, "drained");
+    }
+
+    /// A malformed row behind undispatched events ends the batch before it: the
+    /// cursor must not jump past events that have not been dispatched yet.
+    #[tokio::test]
+    async fn a_malformed_row_behind_good_rows_ends_the_batch_without_skipping_them() {
+        let (good_1, good_3) = (good("order-1"), good("order-3"));
+        let table = FakeTable::with_rows(&[(1, &good_1), (2, MALFORMED), (3, &good_3)]);
+
+        let batch = read_settling_poison(&table, 10).await.unwrap();
+        let ids: Vec<u64> = batch.iter().map(|r| r.position).collect();
+        assert_eq!(ids, vec![1], "the batch stops before the malformed row");
+        assert_eq!(table.cursor(), 0, "nothing undispatched was skipped");
+        assert!(table.parked_ids().is_empty());
+
+        table.advance_to(1).await.unwrap(); // the driver dispatched row 1
+        let batch = read_settling_poison(&table, 10).await.unwrap();
+        let ids: Vec<u64> = batch.iter().map(|r| r.position).collect();
+        assert_eq!(ids, vec![3]);
+        assert_eq!(table.parked_ids(), vec![2]);
+        assert_eq!(table.cursor(), 2);
+    }
+
+    /// A read that is all malformed rows is read again, so an empty batch still
+    /// means "drained", not "the batch happened to be all poison".
+    #[tokio::test]
+    async fn an_all_malformed_read_is_re_read() {
+        let good_3 = good("order-3");
+        let table = FakeTable::with_rows(&[(1, MALFORMED), (2, "not json"), (3, &good_3)]);
+        let batch = read_settling_poison(&table, 2).await.unwrap();
+        let ids: Vec<u64> = batch.iter().map(|r| r.position).collect();
+        assert_eq!(ids, vec![3]);
+        assert_eq!(table.parked_ids(), vec![1, 2]);
+        // A payload that is not JSON at all is parked verbatim, as a JSON string.
+        let parked = table.parked.lock().unwrap().clone();
+        assert_eq!(parked[1].1, serde_json::json!("not json"));
+        assert!(parked[1].2.contains("not JSON"), "{}", parked[1].2);
+    }
+
+    /// If the row cannot be parked, the cursor stays: the row is retried on the
+    /// next pass, never dropped.
+    #[tokio::test]
+    async fn a_row_that_cannot_be_parked_keeps_the_cursor() {
+        let table = FakeTable {
+            fail_park: true,
+            ..FakeTable::with_rows(&[(1, MALFORMED)])
+        };
+        assert!(read_settling_poison(&table, 10).await.is_err());
+        assert_eq!(table.cursor(), 0);
+    }
+
+    /// Live proof of DATA-7 over the **real** outbox: a malformed row published
+    /// ahead of a good event is parked in `dorm_outbox_dead` and the drain delivers
+    /// the good event instead of failing on the same row forever. Gated on
+    /// `SEIVA_DORM_TEST_DSN`; it skips cleanly when unset.
+    #[tokio::test]
+    async fn live_a_malformed_outbox_row_is_parked_and_the_drain_moves_on() {
+        let Ok(dsn) = std::env::var("SEIVA_DORM_TEST_DSN") else {
+            eprintln!("skipping: set SEIVA_DORM_TEST_DSN to run the live poison-row proof");
+            return;
+        };
+        let db = Arc::new(
+            dorm_core::db::Database::connect(&dsn, None, false)
+                .expect("connect to the test database"),
+        );
+        dorm_core::db::with_session(db, async move {
+            for ddl in dorm_outbox::migrations() {
+                dorm_core::db::run_ddl(&ddl)
+                    .await
+                    .expect("outbox migrations apply");
+            }
+            // A topic of its own per run isolates the cursor from the other live
+            // tests and from rows an earlier run left behind on the same database.
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            let topic = format!("orders.poison.{nanos}");
+            let topic = topic.as_str();
+            let consumer = "inventory-poison";
+            let event = CloudEvent::new(
+                "poison-order-ok",
+                "/shop/orders",
+                topic,
+                serde_json::json!({ "order_id": "poison-order-ok" }),
+            );
+            let owned_topic = topic.to_owned();
+            let broken_id = db::atomic(move |_tx| async move {
+                let id = dorm_outbox::publish(&owned_topic, &serde_json::json!({ "id": "broken" }))
+                    .await?;
+                dorm_outbox::publish(&owned_topic, &event.to_json()).await?;
+                Ok(id)
+            })
+            .await
+            .expect("publish into the outbox");
+
+            let reader = DormOutboxReader::new(consumer, topic);
+            let runs = Arc::new(AtomicUsize::new(0));
+            let mut registry = SubscriberRegistry::new();
+            registry.register(topic, Arc::new(Counting(runs.clone())));
+            let inbox = InMemoryIdempotencyStore::new();
+
+            let n = drain_in_process(&reader, &registry, &inbox)
+                .await
+                .expect("a malformed row must not fail the pass");
+            assert_eq!(n, 1, "the good event behind it is delivered");
+            assert_eq!(runs.load(Ordering::SeqCst), 1);
+
+            let rows = db::sql(
+                &format!(
+                    "SELECT error FROM {DEAD} WHERE consumer = $1 AND topic = $2 AND outbox_id = $3"
+                ),
+                &[
+                    Value::Text(consumer.into()),
+                    Value::Text(topic.into()),
+                    Value::I64(broken_id),
+                ],
+            )
+            .await
+            .expect("read the dead-letter table");
+            assert_eq!(rows.len(), 1, "the malformed row is parked, not dropped");
+            let error = rows[0].try_get::<String>(0).unwrap();
+            assert!(error.contains("not a CloudEvent"), "{error}");
+
+            let n = drain_in_process(&reader, &registry, &inbox)
+                .await
+                .expect("the next pass succeeds");
+            assert_eq!(n, 0, "drained");
+        })
+        .await;
+    }
+
+    /// Live proof that parking is one transaction guarded by the cursor lock: a
+    /// replica that read the malformed row before another parked it does not park
+    /// it again — neither sequentially (a stale read) nor when two replicas drain
+    /// the same consumer at once. Gated on `SEIVA_DORM_TEST_DSN`.
+    #[tokio::test]
+    async fn live_a_malformed_row_is_parked_once_across_replicas() {
+        let Ok(dsn) = std::env::var("SEIVA_DORM_TEST_DSN") else {
+            eprintln!("skipping: set SEIVA_DORM_TEST_DSN to run the live park-once proof");
+            return;
+        };
+        let db = Arc::new(
+            dorm_core::db::Database::connect(&dsn, None, false)
+                .expect("connect to the test database"),
+        );
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let consumer = "inventory-replicas";
+        let stale_topic = format!("orders.replicas.stale.{nanos}");
+        let racing_topic = format!("orders.replicas.racing.{nanos}");
+
+        /// Publish one malformed row on `topic`; its outbox id.
+        async fn publish_broken(topic: &str) -> i64 {
+            let topic = topic.to_owned();
+            db::atomic(move |_tx| async move {
+                dorm_outbox::publish(&topic, &serde_json::json!({ "id": "broken" })).await
+            })
+            .await
+            .expect("publish into the outbox")
+        }
+
+        /// The dead-letter rows `consumer` holds for `topic`.
+        async fn parked(consumer: &str, topic: &str) -> usize {
+            db::sql(
+                &format!("SELECT 1 FROM {DEAD} WHERE consumer = $1 AND topic = $2"),
+                &[Value::Text(consumer.into()), Value::Text(topic.into())],
+            )
+            .await
+            .expect("read the dead-letter table")
+            .len()
+        }
+
+        let (stale_id, racing_id) = dorm_core::db::with_session(db.clone(), async {
+            for ddl in dorm_outbox::migrations() {
+                dorm_core::db::run_ddl(&ddl)
+                    .await
+                    .expect("outbox migrations apply");
+            }
+            (
+                publish_broken(&stale_topic).await,
+                publish_broken(&racing_topic).await,
+            )
+        })
+        .await;
+
+        // A stale replica: it read the row before the first replica parked it.
+        let stale = DormOutboxReader::new(consumer, stale_topic.as_str());
+        dorm_core::db::with_session(db.clone(), async {
+            stale.position().await.expect("the cursor row exists");
+            let payload = serde_json::json!({ "id": "broken" });
+            assert!(stale
+                .park_and_advance(stale_id, payload.clone(), "first")
+                .await
+                .expect("the first park commits"));
+            assert!(!stale
+                .park_and_advance(stale_id, payload, "second")
+                .await
+                .expect("the second park is a no-op"));
+            assert_eq!(parked(consumer, &stale_topic).await, 1, "parked once");
+            assert_eq!(stale.position().await.unwrap(), stale_id, "cursor past it");
+        })
+        .await;
+
+        // Two replicas draining the same consumer at once, each on its own session.
+        let (a, b) = (
+            DormOutboxReader::new(consumer, racing_topic.as_str()),
+            DormOutboxReader::new(consumer, racing_topic.as_str()),
+        );
+        let (ra, rb) = tokio::join!(
+            dorm_core::db::with_session(db.clone(), a.read_batch(10)),
+            dorm_core::db::with_session(db.clone(), b.read_batch(10)),
+        );
+        assert!(ra.expect("replica a").is_empty());
+        assert!(rb.expect("replica b").is_empty());
+        dorm_core::db::with_session(db, async {
+            assert_eq!(parked(consumer, &racing_topic).await, 1, "parked once");
+            assert_eq!(a.position().await.unwrap(), racing_id, "cursor past it");
+        })
+        .await;
     }
 
     /// Live proof that [`drain_in_process`] drives the choreography off the **real**

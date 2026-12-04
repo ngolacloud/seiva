@@ -22,6 +22,11 @@ Core variables:
 - **`APP_ENV`** — the environment (`development` / `production`). Drives the
   `AppEnv` production-safety guard: production refuses insecure defaults that are
   fine in development.
+- **`SEIVA_SHUTDOWN_DRAIN_SECS`** — the drain delay on shutdown. On `SIGTERM`
+  `/health/ready` turns `503` at once, but the service keeps serving for this many
+  seconds while Kubernetes removes the pod from the endpoints (which happens
+  asynchronously), and only then stops accepting and finishes in-flight requests.
+  Default `5` outside development, `0` in development; `0` turns it off.
 
 ## Authentication (OIDC/JWT)
 

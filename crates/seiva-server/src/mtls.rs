@@ -1,6 +1,7 @@
 //! Serving mutual TLS from the service itself (ADR 0047) — feature `mtls`.
 //!
-//! [`serve_router_mtls`] is [`serve_router`](crate::serve_router) over a
+//! [`serve_router_mtls`] / [`serve_router_mtls_with_drain`] are
+//! [`serve_router`](crate::serve_router) / [`serve_router_with_drain`](crate::serve_router_with_drain) over a
 //! [`MtlsListener`]: the same Starting → Ready → Draining lifecycle, the same
 //! route-collision check, but TLS 1.3 terminated here and each client
 //! certificate verified against the deployment's CA before a request is read.
@@ -19,6 +20,7 @@
 
 use std::future::Future;
 use std::net::SocketAddr;
+use std::time::Duration;
 
 use axum::Router;
 use seiva_config::{ConfigError, EnvReader, FromEnv};
@@ -142,7 +144,28 @@ impl MtlsFiles {
 }
 
 /// [`serve_router`](crate::serve_router) over mutual TLS: bind `addr` with
-/// `mtls`, flip `health` to Ready once listening, Draining on `shutdown`.
+/// `mtls`, flip `health` to Ready once listening, Draining on `shutdown` — with
+/// **no** drain delay. Prefer [`serve_router_mtls_with_drain`] behind a load
+/// balancer.
+///
+/// # Errors
+///
+/// As [`serve_router_mtls_with_drain`].
+pub async fn serve_router_mtls(
+    addr: SocketAddr,
+    router: Router,
+    health: Health,
+    mtls: &MtlsConfig,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> Result<(), ServeError> {
+    serve_router_mtls_with_drain(addr, router, health, mtls, Duration::ZERO, shutdown).await
+}
+
+/// [`serve_router_with_drain`](crate::serve_router_with_drain) over mutual TLS:
+/// bind `addr` with `mtls`, flip `health` to Ready once listening; on `shutdown`
+/// flip to Draining, keep serving for `drain`
+/// ([`ServerConfig::shutdown_drain`](crate::ServerConfig::shutdown_drain)), then
+/// stop accepting and finish the in-flight requests.
 ///
 /// Each request carries [`ConnectInfo`](axum::extract::ConnectInfo)`<SocketAddr>`
 /// (so the rate limiter keys on the client IP) and, when the client presented
@@ -153,12 +176,13 @@ impl MtlsFiles {
 /// # Errors
 ///
 /// [`ServeError::RouteCollision`], [`ServeError::Bind`] or [`ServeError::Serve`],
-/// as [`serve_router`](crate::serve_router).
-pub async fn serve_router_mtls(
+/// as [`serve_router_with_drain`](crate::serve_router_with_drain).
+pub async fn serve_router_mtls_with_drain(
     addr: SocketAddr,
     router: Router,
     health: Health,
     mtls: &MtlsConfig,
+    drain: Duration,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> Result<(), ServeError> {
     let collisions = seiva_http::route_collisions();
@@ -172,16 +196,8 @@ pub async fn serve_router_mtls(
 
     health.set_ready();
 
-    let draining = {
-        let health = health.clone();
-        async move {
-            shutdown.await;
-            health.set_draining();
-        }
-    };
-
     axum::serve(listener, mtls_make_service(router))
-        .with_graceful_shutdown(draining)
+        .with_graceful_shutdown(crate::drain_then_stop(health, drain, shutdown))
         .await
         .map_err(ServeError::Serve)?;
 

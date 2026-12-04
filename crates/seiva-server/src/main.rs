@@ -26,7 +26,12 @@ async fn main() -> ExitCode {
         }
     };
 
-    tracing::info!(env = %config.env, http = %config.http_addr, "starting");
+    tracing::info!(
+        env = %config.env,
+        http = %config.http_addr,
+        shutdown_drain_secs = config.shutdown_drain.as_secs(),
+        "starting"
+    );
 
     #[cfg_attr(not(feature = "metrics"), allow(unused_mut))]
     let mut server = Server::new(config);

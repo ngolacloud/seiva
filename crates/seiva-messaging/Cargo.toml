@@ -37,3 +37,8 @@ default = []
 nats = ["dep:async-nats"]
 kafka = ["dep:rskafka", "dep:chrono"]
 amqp = ["dep:lapin"]
+
+[dev-dependencies]
+# The broker backends' tests are async (the offline settle checks and the
+# env-gated live proofs against a real NATS/AMQP broker).
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time"] }

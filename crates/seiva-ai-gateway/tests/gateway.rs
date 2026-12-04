@@ -9,7 +9,7 @@ use futures_util::StreamExt;
 use seiva_ai_gateway::{
     AuditMode, BudgetError, BudgetKey, BudgetScope, BudgetStore, Caller, Gateway, GatewayBuilder,
     GatewayError, GuardContext, Guardrail, InMemoryBudget, JsonOutput, Reservation, RevealPolicy,
-    Stage, Verdict, UNTRUSTED_NOTICE,
+    SizeLimit, Stage, StreamCheck, Verdict, UNTRUSTED_NOTICE,
 };
 use seiva_identity::Principal;
 use seiva_llm::{
@@ -578,9 +578,11 @@ fn a_gateway_without_a_budget_or_an_audit_sink_is_not_built() {
         .is_err());
 }
 
-/// A provider that streams fixed text deltas, cut where the test says.
+/// A provider that streams fixed text deltas, cut where the test says, and
+/// reports `usage` (none at all, if the test says so).
 struct Chunked {
-    deltas: Vec<&'static str>,
+    deltas: Vec<String>,
+    usage: Usage,
 }
 
 #[async_trait]
@@ -598,7 +600,7 @@ impl ChatProvider for Chunked {
             .map(|d| {
                 Ok(StreamEvent::TextDelta {
                     index: 0,
-                    text: (*d).to_owned(),
+                    text: d.clone(),
                 })
             })
             .collect();
@@ -613,18 +615,36 @@ impl Chunked {
             model,
             vec![Content::text(self.deltas.concat())],
             StopReason::EndTurn,
-            Usage {
-                input_tokens: 10,
-                output_tokens: 5,
-                ..Usage::default()
-            },
+            self.usage,
         )
     }
 }
 
+const STREAM_USAGE: Usage = Usage {
+    input_tokens: 10,
+    output_tokens: 5,
+    cache_read_tokens: 0,
+    cache_write_tokens: 0,
+};
+
 fn stream_gateway(deltas: Vec<&'static str>) -> (Gateway, RecordingAuditSink) {
+    let (gw, audit, _) = stream_gateway_with(
+        deltas.into_iter().map(str::to_owned).collect(),
+        STREAM_USAGE,
+        |b| b,
+    );
+    (gw, audit)
+}
+
+/// A gateway over [`Chunked`], with a principal budget to read, configured
+/// further by `with`.
+fn stream_gateway_with(
+    deltas: Vec<String>,
+    usage: Usage,
+    with: impl FnOnce(GatewayBuilder) -> GatewayBuilder,
+) -> (Gateway, RecordingAuditSink, Arc<InMemoryBudget>) {
     let r = Router::builder()
-        .provider(Arc::new(Chunked { deltas }), Residency::Abroad)
+        .provider(Arc::new(Chunked { deltas, usage }), Residency::Abroad)
         .route(
             Route::new("chat", Residency::Abroad)
                 .requires("llm.chat")
@@ -633,15 +653,32 @@ fn stream_gateway(deltas: Vec<&'static str>) -> (Gateway, RecordingAuditSink) {
         .build()
         .unwrap();
     let audit = RecordingAuditSink::new();
-    let gw = Gateway::builder(r)
-        .budget(Arc::new(InMemoryBudget::new(
+    let budget = Arc::new(
+        InMemoryBudget::new(
             Arc::new(FixedClock::at_unix_secs(0)),
             Duration::from_secs(60),
-        )))
-        .audit(Arc::new(audit.clone()))
-        .build()
-        .unwrap();
-    (gw, audit)
+        )
+        .per(BudgetScope::Principal, 1_000_000),
+    );
+    let gw = with(
+        Gateway::builder(r)
+            .budget(budget.clone())
+            .audit(Arc::new(audit.clone())),
+    )
+    .build()
+    .unwrap();
+    (gw, audit, budget)
+}
+
+/// The text a stream released.
+fn released(events: &[Result<StreamEvent, LlmError>]) -> String {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            Ok(StreamEvent::TextDelta { text, .. }) => Some(text.as_str()),
+            _ => None,
+        })
+        .collect()
 }
 
 #[tokio::test]
@@ -747,4 +784,452 @@ async fn any_tool_admits_client_side_tools_but_not_registered_ones() {
             .map(|(_, v)| v.as_str()),
         Some("Bash")
     );
+}
+
+/// A product guardrail that refuses any answer naming the project's secret word
+/// — a verdict a part of the answer settles, so it judges streams as they flow.
+struct NoSecret;
+
+#[async_trait]
+impl Guardrail for NoSecret {
+    fn name(&self) -> &str {
+        "no_secret"
+    }
+    fn stream_check(&self) -> StreamCheck {
+        StreamCheck::Prefix
+    }
+    async fn check_output(
+        &self,
+        _: &GuardContext<'_>,
+        answer: &ChatResponse,
+    ) -> Result<Verdict, String> {
+        Ok(if answer.text().contains("SEGREDO") {
+            Verdict::Block("the answer names the secret".into())
+        } else {
+            Verdict::Allow
+        })
+    }
+}
+
+/// 1 000 harmless characters, the secret, then 400 more: an old stream let the
+/// secret out long before the answer was complete.
+fn secret_deltas() -> Vec<String> {
+    let mut deltas: Vec<String> = (0..20).map(|_| "a".repeat(50)).collect();
+    deltas.push("o projecto chama-se SEGREDO ".into());
+    deltas.extend((0..8).map(|_| "b".repeat(50)));
+    deltas
+}
+
+/// AI-1 — the product's output guardrails guard a stream as they guard
+/// `complete`: the stream ends with the error `complete` returns, before the
+/// refused text leaves, and still streams the text before it.
+#[tokio::test]
+async fn an_output_guardrail_stops_a_stream_before_the_refused_text_leaves() {
+    let (gw, audit, _) = stream_gateway_with(secret_deltas(), STREAM_USAGE, |b| {
+        b.guard(Arc::new(NoSecret))
+    });
+    let whole = gw
+        .complete(&ana(), "chat", ChatRequest::new(64).user("o nome?"))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        whole,
+        GatewayError::Blocked {
+            stage: "no_secret".into(),
+            reason: "the answer names the secret".into()
+        }
+    );
+    let events: Vec<_> = gw
+        .stream(&ana(), "chat", ChatRequest::new(64).user("o nome?"))
+        .await
+        .unwrap()
+        .collect()
+        .await;
+    let text = released(&events);
+    assert!(!text.contains('S'), "the refused text leaked: {text}");
+    assert!(
+        text.starts_with(&"a".repeat(256)),
+        "nothing streamed: {text:?}"
+    );
+    assert_eq!(events.last(), Some(&Err(whole.clone().into_llm_error())));
+    assert_eq!(
+        events.last(),
+        Some(&Err(LlmError::status(
+            400,
+            "blocked by no_secret: the answer names the secret"
+        )))
+    );
+    let outcomes: Vec<String> = audit.entries().iter().map(|e| e.outcome.clone()).collect();
+    assert_eq!(outcomes, vec!["blocked", "blocked"]);
+}
+
+/// AI-1 — a guardrail that judges only whole answers holds the stream back whole:
+/// nothing of a refused answer goes out, and an answer that passes goes out at
+/// once, as the answer that passed.
+#[tokio::test]
+async fn a_whole_answer_guardrail_holds_the_stream_back_until_it_passed() {
+    let json_only = |b: GatewayBuilder| {
+        b.guard(Arc::new(JsonOutput {
+            required: vec!["amount".into()],
+        }))
+    };
+    let prose: Vec<String> = (0..20).map(|_| "O valor é três. ".repeat(4)).collect();
+    let (gw, _, _) = stream_gateway_with(prose, STREAM_USAGE, json_only);
+    let whole = gw
+        .complete(&ana(), "chat", ChatRequest::new(64).user("extrai"))
+        .await
+        .unwrap_err();
+    assert!(matches!(&whole, GatewayError::Blocked { stage, .. } if stage == "json_output"));
+    let events: Vec<_> = gw
+        .stream(&ana(), "chat", ChatRequest::new(64).user("extrai"))
+        .await
+        .unwrap()
+        .collect()
+        .await;
+    assert_eq!(released(&events), "", "a refused answer streamed");
+    assert_eq!(events, vec![Err(whole.into_llm_error())]);
+
+    let json = vec![
+        r#"{"amount": "#.to_owned(),
+        format!("{}3}}", " ".repeat(600)),
+    ];
+    let (gw, _, _) = stream_gateway_with(json, STREAM_USAGE, json_only);
+    let events: Vec<_> = gw
+        .stream(&ana(), "chat", ChatRequest::new(64).user("extrai"))
+        .await
+        .unwrap()
+        .collect()
+        .await;
+    assert_eq!(events.len(), 2, "{events:?}");
+    assert_eq!(
+        released(&events),
+        format!(r#"{{"amount": {}3}}"#, " ".repeat(600))
+    );
+    assert!(matches!(events.last(), Some(Ok(StreamEvent::Completed(_)))));
+}
+
+/// The hold of `ChatRequest::new(100).user("olá")`: 3 characters ÷ 4 + 1, plus
+/// `max_tokens`.
+const HOLD_OLA_100: u64 = 101;
+
+fn charged(audit: &RecordingAuditSink, call: usize) -> Option<String> {
+    audit.entries()[call]
+        .details
+        .iter()
+        .find(|(k, _)| k == "charged")
+        .map(|(_, v)| v.clone())
+}
+
+/// AI-2 — a model call that fails after it went out (a timeout, an upstream
+/// error) is charged its hold, whole or streamed: provoking failures is not a
+/// way around the budget.
+#[tokio::test]
+async fn a_model_call_that_fails_is_charged_its_hold() {
+    let model = ScriptedModel::new("cloud")
+        .fail(LlmError::Timeout)
+        .fail(LlmError::status(500, "upstream exploded"));
+    let (f, b) = fixture(model);
+    let gw = b.build().unwrap();
+    let err = gw
+        .complete(&ana(), "chat", ChatRequest::new(100).user("olá"))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, GatewayError::Model(_)), "{err:?}");
+    assert_eq!(ana_used(&f), HOLD_OLA_100);
+    assert!(gw
+        .stream(&ana(), "chat", ChatRequest::new(100).user("olá"))
+        .await
+        .is_err());
+    assert_eq!(ana_used(&f), 2 * HOLD_OLA_100);
+    assert_eq!(charged(&f.audit, 0).as_deref(), Some("101"));
+    assert_eq!(charged(&f.audit, 1).as_deref(), Some("101"));
+}
+
+/// AI-3 — an answer that comes back without usage is charged its hold; one that
+/// reports only part of it is charged the hold for the part it left out. Whole
+/// and streamed alike.
+#[tokio::test]
+async fn an_answer_without_usage_is_charged_its_hold() {
+    let answer = |usage| {
+        ChatResponse::new(
+            "cloud",
+            vec![Content::text("ok")],
+            StopReason::EndTurn,
+            usage,
+        )
+    };
+    let model = ScriptedModel::new("cloud")
+        .reply(answer(Usage::default()))
+        .reply(answer(Usage {
+            input_tokens: 40,
+            ..Usage::default()
+        }));
+    let (f, b) = fixture(model);
+    let gw = b.build().unwrap();
+    let gated = gw
+        .complete(&ana(), "chat", ChatRequest::new(100).user("olá"))
+        .await
+        .unwrap();
+    assert_eq!(gated.report.charged, HOLD_OLA_100);
+    assert_eq!(ana_used(&f), HOLD_OLA_100);
+    // 40 input tokens reported, no output: the output's hold (max_tokens) counts.
+    gw.complete(&ana(), "chat", ChatRequest::new(100).user("olá"))
+        .await
+        .unwrap();
+    assert_eq!(ana_used(&f), HOLD_OLA_100 + 40 + 100);
+
+    let (gw, _, budget) = stream_gateway_with(vec!["sem contagem".into()], Usage::default(), |b| b);
+    let events: Vec<_> = gw
+        .stream(&ana(), "chat", ChatRequest::new(100).user("olá"))
+        .await
+        .unwrap()
+        .collect()
+        .await;
+    assert!(matches!(events.last(), Some(Ok(StreamEvent::Completed(_)))));
+    assert_eq!(
+        budget.used(&BudgetKey::new(BudgetScope::Principal, "ana")),
+        HOLD_OLA_100
+    );
+}
+
+/// A provider that never finishes: `complete` never answers, and a stream sends
+/// `deltas` then waits forever.
+struct Endless {
+    deltas: Vec<String>,
+}
+
+#[async_trait]
+impl ChatProvider for Endless {
+    fn name(&self) -> &str {
+        "cloud"
+    }
+    async fn complete(&self, _: &str, _: &ChatRequest) -> Result<ChatResponse, LlmError> {
+        futures_util::future::pending().await
+    }
+    async fn stream(&self, _: &str, _: &ChatRequest) -> Result<EventStream, LlmError> {
+        let deltas = self
+            .deltas
+            .clone()
+            .into_iter()
+            .map(|text| Ok(StreamEvent::TextDelta { index: 0, text }));
+        Ok(Box::pin(
+            futures_util::stream::iter(deltas).chain(futures_util::stream::pending()),
+        ))
+    }
+}
+
+fn endless_gateway(deltas: Vec<String>) -> (Gateway, RecordingAuditSink, Arc<InMemoryBudget>) {
+    let r = Router::builder()
+        .provider(Arc::new(Endless { deltas }), Residency::Abroad)
+        .route(
+            Route::new("chat", Residency::Abroad)
+                .requires("llm.chat")
+                .upstream("cloud", "m"),
+        )
+        .build()
+        .unwrap();
+    let audit = RecordingAuditSink::new();
+    let budget = Arc::new(
+        InMemoryBudget::new(
+            Arc::new(FixedClock::at_unix_secs(0)),
+            Duration::from_secs(60),
+        )
+        .per(BudgetScope::Principal, 1_000_000),
+    );
+    let gw = Gateway::builder(r)
+        .budget(budget.clone())
+        .audit(Arc::new(audit.clone()))
+        .build()
+        .unwrap();
+    (gw, audit, budget)
+}
+
+/// AI-7 — a stream the caller drops (a client that goes away) is settled — its
+/// hold counted, no longer held — and audited as `cancelled`, exactly once:
+/// before it was read, and part-way through.
+#[tokio::test]
+async fn a_stream_the_caller_drops_is_settled_and_audited_once() {
+    let ana_key = BudgetKey::new(BudgetScope::Principal, "ana");
+    let (gw, audit, budget) = endless_gateway(vec!["x".repeat(700)]);
+    let unread = gw
+        .stream(&ana(), "chat", ChatRequest::new(100).user("olá"))
+        .await
+        .unwrap();
+    drop(unread);
+    tokio::task::yield_now().await;
+    assert_eq!(budget.used(&ana_key), HOLD_OLA_100);
+    let mut part_read = gw
+        .stream(&ana(), "chat", ChatRequest::new(100).user("olá"))
+        .await
+        .unwrap();
+    assert!(matches!(
+        part_read.next().await,
+        Some(Ok(StreamEvent::TextDelta { .. }))
+    ));
+    drop(part_read);
+    tokio::task::yield_now().await;
+    tokio::task::yield_now().await;
+    assert_eq!(budget.used(&ana_key), 2 * HOLD_OLA_100);
+    let entries = audit.entries();
+    let outcomes: Vec<&str> = entries.iter().map(|e| e.outcome.as_str()).collect();
+    assert_eq!(outcomes, vec!["cancelled", "cancelled"]);
+    assert_eq!(charged(&audit, 1).as_deref(), Some("101"));
+    // Nothing is held any more: the whole budget but what was counted is free.
+    let r = budget
+        .reserve(std::slice::from_ref(&ana_key), 1_000_000 - 2 * HOLD_OLA_100)
+        .await;
+    assert!(r.is_ok(), "{r:?}");
+}
+
+/// AI-7 — a stream read to its end settles once (its usage, not twice), audits
+/// once, and dropping it afterwards changes nothing.
+#[tokio::test]
+async fn a_stream_read_to_its_end_settles_once() {
+    let (gw, audit, budget) =
+        stream_gateway_with(vec!["tudo ".into(), "certo".into()], STREAM_USAGE, |b| b);
+    let mut s = gw
+        .stream(&ana(), "chat", ChatRequest::new(100).user("olá"))
+        .await
+        .unwrap();
+    while s.next().await.is_some() {}
+    drop(s);
+    tokio::task::yield_now().await;
+    assert_eq!(
+        budget.used(&BudgetKey::new(BudgetScope::Principal, "ana")),
+        15
+    );
+    assert_eq!(audit.entries().len(), 1);
+    assert_eq!(audit.entries()[0].outcome, "ok");
+}
+
+/// AI-7, the whole-answer side — a call dropped while the model works (a client
+/// gone mid-request) is settled and audited as `cancelled` too.
+#[tokio::test]
+async fn a_call_the_caller_drops_is_settled_and_audited() {
+    use futures_util::FutureExt;
+    let (gw, audit, budget) = endless_gateway(Vec::new());
+    let ana = ana();
+    let call = gw.complete(&ana, "chat", ChatRequest::new(100).user("olá"));
+    assert!(call.now_or_never().is_none());
+    tokio::task::yield_now().await;
+    assert_eq!(
+        budget.used(&BudgetKey::new(BudgetScope::Principal, "ana")),
+        HOLD_OLA_100
+    );
+    assert_eq!(audit.entries().len(), 1);
+    assert_eq!(audit.entries()[0].outcome, "cancelled");
+}
+
+/// A guardrail written for whole answers, with no word about streams: the answer
+/// must end with its citation.
+struct EndsWithCitation;
+
+#[async_trait]
+impl Guardrail for EndsWithCitation {
+    fn name(&self) -> &str {
+        "citation"
+    }
+    async fn check_output(
+        &self,
+        _: &GuardContext<'_>,
+        answer: &ChatResponse,
+    ) -> Result<Verdict, String> {
+        Ok(if answer.text().trim_end().ends_with("[1]") {
+            Verdict::Allow
+        } else {
+            Verdict::Block("the answer does not cite its source".into())
+        })
+    }
+}
+
+fn cited_deltas() -> Vec<String> {
+    let mut deltas: Vec<String> = (0..20).map(|_| "c".repeat(50)).collect();
+    deltas.push(" [1]".into());
+    deltas
+}
+
+/// A guardrail that says nothing about streams keeps the meaning it has in
+/// `complete`: it judges the whole answer, so a stream it would pass whole is not
+/// refused part-way — the stream is held back until it passed.
+#[tokio::test]
+async fn a_guardrail_written_for_whole_answers_keeps_its_meaning_on_a_stream() {
+    assert_eq!(EndsWithCitation.stream_check(), StreamCheck::WholeAnswer);
+    let (gw, audit, _) = stream_gateway_with(cited_deltas(), STREAM_USAGE, |b| {
+        b.guard(Arc::new(EndsWithCitation))
+    });
+    let events: Vec<_> = gw
+        .stream(&ana(), "chat", ChatRequest::new(64).user("fonte?"))
+        .await
+        .unwrap()
+        .collect()
+        .await;
+    assert!(
+        matches!(events.last(), Some(Ok(StreamEvent::Completed(_)))),
+        "{:?}",
+        events.last()
+    );
+    assert_eq!(released(&events), cited_deltas().concat());
+    assert_eq!(audit.entries()[0].outcome, "ok");
+}
+
+/// A guardrail that checks only the input (the built-in `SizeLimit`) opts into
+/// `Prefix`, so it does not hold streams back: text flows before the end.
+#[tokio::test]
+async fn an_input_only_guardrail_does_not_hold_a_stream_back() {
+    let (gw, _, _) = stream_gateway_with(cited_deltas(), STREAM_USAGE, |b| {
+        b.guard(Arc::new(SizeLimit { max_chars: 10_000 }))
+    });
+    let events: Vec<_> = gw
+        .stream(&ana(), "chat", ChatRequest::new(64).user("fonte?"))
+        .await
+        .unwrap()
+        .collect()
+        .await;
+    let deltas = events
+        .iter()
+        .filter(|e| matches!(e, Ok(StreamEvent::TextDelta { .. })))
+        .count();
+    assert!(
+        deltas > 1,
+        "the stream was held back whole: {deltas} delta(s)"
+    );
+    assert_eq!(released(&events), cited_deltas().concat());
+}
+
+/// An input guardrail that never answers (a remote classifier that hangs).
+struct Hangs;
+
+#[async_trait]
+impl Guardrail for Hangs {
+    fn name(&self) -> &str {
+        "slow_classifier"
+    }
+    async fn check_input(&self, _: &GuardContext<'_>, _: &ChatRequest) -> Result<Verdict, String> {
+        futures_util::future::pending().await
+    }
+}
+
+/// AI-7 — a call dropped while an input guardrail still runs (before anything
+/// went out) gives its hold back — charged nothing — and is audited as
+/// `cancelled`, whole or streamed.
+#[tokio::test]
+async fn a_call_dropped_while_an_input_guardrail_runs_gives_its_hold_back() {
+    use futures_util::FutureExt;
+    let (f, b) = fixture(ScriptedModel::new("cloud"));
+    let gw = b.guard(Arc::new(Hangs)).build().unwrap();
+    let ana = ana();
+    let whole = gw.complete(&ana, "chat", ChatRequest::new(100).user("olá"));
+    assert!(whole.now_or_never().is_none());
+    let streamed = gw.stream(&ana, "chat", ChatRequest::new(100).user("olá"));
+    assert!(streamed.now_or_never().is_none());
+    tokio::task::yield_now().await;
+    assert!(f.model.calls().is_empty());
+    assert_eq!(ana_used(&f), 0);
+    let ana_key = BudgetKey::new(BudgetScope::Principal, "ana");
+    let r = f.budget.reserve(&[ana_key], 10_000).await;
+    assert!(r.is_ok(), "a hold is still held: {r:?}");
+    let entries = f.audit.entries();
+    let outcomes: Vec<&str> = entries.iter().map(|e| e.outcome.as_str()).collect();
+    assert_eq!(outcomes, vec!["cancelled", "cancelled"]);
+    assert_eq!(charged(&f.audit, 0).as_deref(), Some("0"));
 }

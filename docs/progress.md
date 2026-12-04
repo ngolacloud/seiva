@@ -4,6 +4,27 @@
 > este ficheiro. O lado DORM da campanha tem o seu tracker em
 > `../DORM/docs/progress-dorm-seiva.md`.
 
+## Estado (2026-12-04) — release 0.2.6 (fiabilidade)
+
+Todos os crates do framework sobem para 0.2.6. Correcções da mesma revisão da 0.2.5, cada uma
+com teste de regressão: RT-4 (o `seiva-server` drena antes de fechar o listener:
+`SEIVA_SHUTDOWN_DRAIN_SECS`, 5 s fora de desenvolvimento, `serve_router_with_drain`; o chart
+ganha `shutdownDrainSeconds`), AI-1/2/3/7 (`seiva-ai-gateway`: guardrails de saída no stream, a segurar a resposta inteira por omissão,
+cobrança da reserva em falhas, timeouts e respostas sem `usage`, também nos embeddings, e
+acerto e auditoria de chamadas largadas), DATA-5 (AMQP: só um `ack` de mensagem encaminhada conta; `mandatory` e
+persistente), DATA-6 (NATS at-least-once por JetStream, opcional: `connect_jetstream`), DATA-7
+(uma linha malformada no outbox vai para `dorm_outbox_dead` numa só transacção com o avanço do
+cursor, e o relay segue) e
+HTTP-3/HTTP-4/DATA-8 (`seiva-webhooks`: calendário de retentativas de horas com jitter,
+5xx/429 contam para o breaker, `Retry-After`, assinatura no envio e nunca para lá do lease).
+O `pin-project-lite` foi retirado do crates.io até à 0.2.18: todos os lockfiles passam a 0.2.19 (e o `sha2` 0.11.2, também retirado, passa a 0.11.3 no do `seiva-rag-pgvector`).
+Os quinze lockfiles passam com `--locked`. Mudanças de forma (todas no CHANGELOG, em
+**Upgrading**): `ServerConfig::shutdown_drain`, `DeliveryConfig::retry: RetrySchedule`, e
+campos novos em `HttpResponse` e `TickReport` dos webhooks. Nenhum dos projectos conhecidos as
+usa; os que chamam `serve_router` só ganham a drenagem ao passar para
+`serve_router_with_drain`. **Depois do merge (dono):** tag anotada `v0.2.6`, release no GitHub
+e `cargo publish`.
+
 ## Estado (2026-12-01) — `seiva-jobs` no CI e lockfiles dos crates excluídos
 
 O `apps/seiva-jobs` (o worker de entrega de webhooks, sobre o `seiva-data-dorm`) passa a

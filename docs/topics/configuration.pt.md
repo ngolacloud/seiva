@@ -22,6 +22,12 @@ Variáveis centrais:
 - **`APP_ENV`** — o ambiente (`development` / `production`). Conduz a guarda de
   segurança de produção `AppEnv`: a produção recusa predefinições inseguras que são
   aceitáveis em desenvolvimento.
+- **`SEIVA_SHUTDOWN_DRAIN_SECS`** — o atraso de drenagem no encerramento. Com
+  `SIGTERM`, `/health/ready` passa logo a `503`, mas o serviço continua a servir
+  durante estes segundos enquanto o Kubernetes retira o pod dos endpoints (o que
+  acontece de forma assíncrona), e só depois deixa de aceitar ligações e termina os
+  pedidos em curso. Por omissão `5` fora de desenvolvimento, `0` em
+  desenvolvimento; `0` desactiva-o.
 
 ## Autenticação (OIDC/JWT)
 

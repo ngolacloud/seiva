@@ -15,7 +15,7 @@
 # client. CI builds it in the dedicated `adapters` matrix job.
 [package]
 name = "seiva-data-sqlx"
-version = "0.2.5"
+version = "0.2.6"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 authors = ["NgolaCloud <angolar.devops@gmail.com>"]
@@ -33,11 +33,11 @@ default = ["sqlx"]
 sqlx = ["dep:sqlx", "dep:seiva-sql-ambient-tx"]
 
 [dependencies]
-seiva-ports = { version = "0.2.5", path = "../seiva-ports" }
+seiva-ports = { version = "0.2.6", path = "../seiva-ports" }
 # The ambient-transaction read-seam shared with the SeaORM adapter (ADR 0030): the
 # generic `TxState<T>`, the task-local lookup and `current_scope`. Gated with the
 # adapter so a feature-off build links neither it nor sqlx.
-seiva-sql-ambient-tx = { version = "0.2.5", path = "../seiva-sql-ambient-tx", optional = true }
+seiva-sql-ambient-tx = { version = "0.2.6", path = "../seiva-sql-ambient-tx", optional = true }
 async-trait = "0.1"
 # task_local! for the ambient transaction (the key stays per adapter; a `static`
 # cannot be generic).

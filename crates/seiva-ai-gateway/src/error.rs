@@ -116,4 +116,17 @@ impl GatewayError {
             Self::AuditFailed(_) => 500,
         }
     }
+
+    /// This error where only an [`LlmError`] fits — the error item that ends a
+    /// [`Gateway::stream`](crate::Gateway::stream), the error of a
+    /// [`GatewayEmbedder`](crate::GatewayEmbedder): a model failure is passed on
+    /// as it is; a refusal becomes [`LlmError::Status`] with
+    /// [`http_status`](Self::http_status) and this error's message — what a
+    /// client of the server shape receives for the same refusal.
+    pub fn into_llm_error(self) -> LlmError {
+        match self {
+            Self::Model(e) => e,
+            e => LlmError::status(e.http_status(), e.to_string()),
+        }
+    }
 }

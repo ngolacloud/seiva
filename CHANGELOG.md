@@ -8,6 +8,105 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-04
+
+A reliability release. Every framework crate moves to 0.2.6. The fixes come from the same
+review as 0.2.5 (the findings that lose events, drop webhooks, mis-charge an AI budget or
+refuse traffic during a rollout); each has a regression test that fails without it.
+Projects with `"0.2"` requirements pick it up with `cargo update`. A few shapes change, all
+listed under **Upgrading**; none of the known projects built on Seiva uses them.
+
+### Upgrading
+
+- **Rollouts:** `serve_router` keeps its zero-drain behaviour. A composition root that
+  calls it (every project generated before 0.2.6) must switch to
+  `serve_router_with_drain(.., config.shutdown_drain, ..)` (or
+  `serve_router_mtls_with_drain`) to get the drain period (RT-4).
+- `ServerConfig` gains the public field `shutdown_drain`, so a `ServerConfig` built with a
+  struct literal needs it; `ServerConfig::from_process_env()` sets it.
+- `seiva_webhooks::delivery::DeliveryConfig::retry` is now a `RetrySchedule`; a
+  `RetryPolicy` converts with `.into()`. `HttpResponse` (webhooks) gains `retry_after` and
+  `TickReport` gains `released`, which affects struct literals only.
+- `seiva-ai-gateway`: on a stream, every guardrail now holds the answer back until it
+  passes (the default of the new `Guardrail::stream_check()`), so a custom guardrail,
+  input-only ones included, delays the first token unless it opts into
+  `StreamCheck::Prefix`. A blocked or failed stream now ends with `LlmError::Status` (the
+  error `complete()` returns) instead of `LlmError::Decode`.
+- `seiva-messaging`: publishing over AMQP to a routing key no queue is bound to is now an
+  error instead of a silent success; declare the queues the outbox relay feeds as
+  durable. `NatsPublisher::connect` is unchanged (and now documented as at-most-once);
+  use `connect_jetstream` for at-least-once.
+
+### Fixed
+
+- **Server: a drain period on shutdown, so rollouts no longer refuse connections (RT-4).**
+  On `SIGTERM`/Ctrl-C, `/health/ready` used to turn `503` at the same instant the
+  listener closed; Kubernetes removes endpoints asynchronously, so requests still routed
+  to the pod were refused or reset during every rollout. Now readiness turns `503` first
+  (liveness stays `200`), the service keeps serving for `SEIVA_SHUTDOWN_DRAIN_SECS` (new
+  `ServerConfig::shutdown_drain`; default 5 s in staging and production, 0 in
+  development, `0` disables it), and only then stops accepting and drains in-flight
+  requests. `serve`/`Server::serve` and newly generated composition roots apply it through
+  the new `serve_router_with_drain` (and `serve_router_mtls_with_drain`). The Helm chart
+  gains `shutdownDrainSeconds: 5` and refuses to render unless it is below
+  `terminationGracePeriodSeconds`.
+- **`seiva-ai-gateway`: output guardrails now guard `Gateway::stream`, not only
+  `complete`** (AI-1). By default a guardrail holds the streamed answer back until the
+  whole answer passes (`StreamCheck::WholeAnswer`), so existing guardrails keep their
+  meaning. A guardrail that can judge part of an answer opts into `StreamCheck::Prefix`
+  and judges the text received so far before any new text is released; `SizeLimit` does.
+  A blocked stream ends before the refused text leaves, with the same error `complete`
+  returns (`GatewayError::into_llm_error`). In `Prefix` mode, tool-call fragments still
+  stream as they arrive and are judged only in the whole answer.
+- **`seiva-ai-gateway`: a chat or embedding call that fails or times out after it went out
+  is charged its budget hold instead of 0** (AI-2), so provoking errors no longer bypasses
+  a budget.
+- **`seiva-ai-gateway`: an answer without usage, or with only part of it, is charged the
+  hold for the missing part instead of 0** (AI-3). `CallReport::charged` and the audit's
+  `charged` detail record what was counted.
+- **`seiva-ai-gateway`: a call the caller abandons is settled and audited (outcome
+  `cancelled`) exactly once** (AI-7): a dropped stream, or a `complete`/`embed` whose
+  client goes away, even while an input guardrail is still running. It is charged nothing
+  if it had not gone out yet, and the hold if it had, instead of holding its reservation
+  until the window ends. Settlement runs as its own tokio task so the drop cannot cut it
+  short.
+- **`seiva-messaging`: the AMQP publisher counts only a broker `ack` of a routed message
+  as delivered** (DATA-5). The confirm was awaited but its value ignored, so a `nack`
+  counted as success, and messages were not `mandatory`, so one no queue received was
+  dropped and still acked; the outbox relay then advanced past an event the broker never
+  took. A `nack`, a returned (unroutable) message or a channel without confirms is now an
+  error, so the relay retries and then dead-letters. Messages are published `mandatory`
+  and persistent (`delivery_mode = 2`).
+- **`seiva-messaging`: at-least-once over NATS is real, through JetStream (opt-in)**
+  (DATA-6). `NatsPublisher::connect` publishes on core NATS, which stores nothing, yet it
+  was documented as the at-least-once outbox path; the docs now say what it does. The new
+  `NatsPublisher::connect_jetstream` returns only after the stream's `PubAck` (a stream
+  covering the topic must exist). `NatsDelivery` and `NatsPublisher::delivery()` report
+  which guarantee a publisher gives.
+- **`seiva-outbox-relay`: a malformed outbox row no longer stalls the in-process drain**
+  (DATA-7). `DormOutboxReader::read_batch` failed the whole read on a row that was not a
+  CloudEvent, so every pass failed on the same row forever. That row is now moved to
+  `dorm_outbox_dead` with its decode error (the table `dorm_outbox::relay` dead-letters
+  into), logged, and the cursor moves past it; a bad row behind undispatched events ends
+  the batch first, so no event is skipped.
+- **`seiva-webhooks`: failed deliveries are retried for hours, not milliseconds**
+  (HTTP-3). The engine retried on `RetryPolicy::default()` (5 attempts, 50 ms base), so a
+  receiver answering `503` for two seconds during a deploy had every pending webhook
+  dead-lettered after ~1.5 s. The new `RetrySchedule` defaults to the Standard Webhooks
+  schedule (immediately, then 5 s, 5 min, 30 min, 2 h, 5 h, 10 h, 10 h: eight attempts over
+  ~27 h, ±20 % jitter) and drives the row's `next_attempt_at`. `5xx` and `429` now count
+  against the endpoint's circuit breaker, and a `Retry-After` on `429`/`503`
+  (`HttpResponse::with_retry_after`, read by the `seiva-jobs` sender) postpones the next
+  attempt, capped at the schedule's longest delay.
+- **`seiva-webhooks`: deliveries are signed when sent and never sent past their lease**
+  (HTTP-4, DATA-8). A tick signed every row with the time it claimed the batch and sent
+  the batch serially, so a slow endpoint let other tenants' signatures go stale and let a
+  second replica reclaim, and POST again, rows whose 30 s lease ran out mid-batch. Each
+  row is now signed at send time; a POST starts only if it can finish within three
+  quarters of the lease, and the rows left over are released untouched for the next tick
+  (`TickReport::released`). `post_timeout` is capped at 3/8 of the lease, and different
+  endpoints are sent concurrently, so a slow receiver delays only its own rows.
+
 ### Changed
 
 - **`seiva-grpc`, `seiva-sql-ambient-tx` and `seiva-data-sqlx` are publishable.** They
@@ -17,6 +116,9 @@ While the project is pre-1.0, the public API may change in a minor release.
   gain package metadata and a `version` on every internal `path` dependency;
   `seiva-data-sqlx` stays outside the workspace (ADR 0030) and is published with
   `--manifest-path`. See `docs/publishing.md`.
+- `pin-project-lite` was yanked up to 0.2.18; every lockfile moves to 0.2.19, so the
+  `cargo deny` advisories gate passes again. `sha2` 0.11.2 was yanked too; the
+  `seiva-rag-pgvector` lockfile moves to 0.11.3.
 
 ## [0.2.5] - 2026-12-01
 
@@ -378,7 +480,8 @@ dual MIT/Apache licence.
   store, in-process event choreography.
 - Two reference five-layer modules (`notes`, `accounts`) and a shop tutorial.
 
-[Unreleased]: https://github.com/ngolacloud/seiva/compare/v0.2.5...HEAD
+[Unreleased]: https://github.com/ngolacloud/seiva/compare/v0.2.6...HEAD
+[0.2.6]: https://github.com/ngolacloud/seiva/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/ngolacloud/seiva/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/ngolacloud/seiva/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/ngolacloud/seiva/compare/v0.2.2...v0.2.3

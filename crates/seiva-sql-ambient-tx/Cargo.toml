@@ -29,7 +29,7 @@ keywords = ["seiva", "transaction", "sql", "unit-of-work"]
 categories = ["database", "rust-patterns"]
 
 [dependencies]
-seiva-ports = { version = "0.2.5", path = "../seiva-ports" }
+seiva-ports = { version = "0.2.6", path = "../seiva-ports" }
 # task-local lookup + an async Mutex to hold the handle across the repository awaits
 # (a std Mutex guard held across `.await` would make the future non-Send).
 tokio = { version = "1", features = ["sync", "rt", "macros"] }

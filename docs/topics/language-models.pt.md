@@ -141,7 +141,7 @@ let gated = gateway.complete(&caller, "support-chat", request).await?;
 | Mask | os dados pessoais passam a `‹TAX_ID_1›`, `‹EMAIL_1›`…; uma credencial recusa o pedido; o resultado das ferramentas vai dentro de `<untrusted_data>` e o modelo é avisado de que é dado |
 | Guard (entrada/saída) | os teus `Guardrail`; embutidos: nenhuma credencial na resposta, nenhuma chamada a uma ferramenta que não foi oferecida; o `JsonOutput` e o `SizeLimit` vêm prontos |
 | Unmask | os marcadores voltam ao valor original para um chamador com direito a eles (`RevealPolicy`) |
-| Settle, Audit | o uso real é contado; um registo por chamada com contagens e nomes, nunca valores |
+| Settle, Audit | o uso real é contado — e a reserva, para uma chamada que falhou depois de sair ou para o uso que o fornecedor não declarou; um registo por chamada com contagens e nomes, nunca valores |
 
 Os detectores embutidos cobrem o bilhete de identidade angolano, o NIF (depois da palavra
 NIF), os IBAN (mod-97), os cartões de pagamento (Luhn), o e-mail, os números de telefone e as
@@ -150,7 +150,35 @@ mascaramento assenta em padrões: reduz o que um modelo vê, não torna um pedid
 rota `abroad` corre sempre.
 
 O `stream(..)` retém o texto até 256 caracteres para apanhar uma credencial antes de ela
-chegar ao chamador, e nunca liberta meio marcador.
+chegar ao chamador, e nunca liberta meio marcador. Os teus guardrails de saída também
+protegem o stream:
+
+- Por omissão um guardrail é `StreamCheck::WholeAnswer`: enquanto houver um instalado,
+  nada sai até a resposta inteira passar todas as etapas de saída, tal como o
+  `complete(..)` a julga; depois sai de uma vez. Um guardrail escrito para respostas
+  inteiras (um tamanho mínimo, uma citação no fim, um esquema, um classificador remoto)
+  mantém o seu significado e o seu custo; o stream apenas deixa de fluir.
+- Um guardrail que sabe julgar parte de uma resposta opta por `StreamCheck::Prefix` em
+  `stream_check()`: antes de libertar texto novo (no máximo uma vez por cada 256
+  caracteres) julga o texto mascarado recebido até ali, e a resposta inteira no fim. O que
+  julga vai 256 caracteres à frente do que o chamador já tem, por isso uma resposta
+  recusada acaba o stream antes de o texto recusado sair. Um guardrail que só verifica a
+  entrada também deve optar por ele (o `SizeLimit` fá-lo), senão retém todos os streams
+  sem motivo.
+- No modo `Prefix` as chamadas a ferramentas **não** são julgadas enquanto passam: o início
+  e os fragmentos de argumentos saem (mascarados) à medida que chegam, e só a resposta
+  inteira é julgada no fim. Só o `WholeAnswer` impede que os argumentos de uma chamada
+  recusada cheguem ao chamador.
+- Um stream recusado acaba com o erro que o `complete(..)` devolve para a mesma resposta,
+  tal como o `GatewayError::into_llm_error()` o dá (um bloqueio é `LlmError::Status` 400).
+
+O orçamento nunca fica por acertar. Uma chamada que falha depois de sair (um timeout, um erro
+do upstream) conta a sua reserva, e o mesmo vale para a parte do uso que o fornecedor não
+declara; provocar falhas não é maneira de contornar um orçamento. Um stream que o cliente
+larga, ou uma chamada ou embedding cujo chamador desaparece a meio (mesmo enquanto um
+guardrail de entrada ainda corre), é acertado na mesma — nada se ainda não tinha saído, a
+reserva se já tinha — e auditado com o resultado `cancelled`, uma única vez; o acerto corre como tarefa tokio própria, para que o
+chamador que desapareceu não o possa interromper.
 
 ### Embeddings pelo gateway
 

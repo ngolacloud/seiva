@@ -21,8 +21,11 @@ imagem que ele já tem".
 3. **Sonda a prontidão com httpGet.** O distroless não tem shell para um
    healthcheck por CMD, por isso usa uma sonda de prontidão httpGet do Kubernetes
    em `/health/ready` (e uma sonda de vivacidade em `/health/live`). Em `SIGTERM`
-   o serviço escoa os pedidos em curso, por isso uma actualização rolante é
-   graciosa.
+   o serviço põe a prontidão a `503`, continua a servir durante
+   `SEIVA_SHUTDOWN_DRAIN_SECS` (por omissão `5`) enquanto o Kubernetes o retira
+   dos endpoints, e depois escoa os pedidos em curso, por isso uma actualização
+   rolante é graciosa. Mantém `terminationGracePeriodSeconds` acima do atraso de
+   drenagem mais o teu pedido mais lento.
 
 ## Serviços de apoio por adesão
 

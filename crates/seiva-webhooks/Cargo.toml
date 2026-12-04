@@ -7,7 +7,7 @@
 # a database, broker or the framework runtime.
 [package]
 name = "seiva-webhooks"
-version = "0.2.5"
+version = "0.2.6"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 authors = ["NgolaCloud <angolar.devops@gmail.com>"]
@@ -43,19 +43,25 @@ async-trait = { version = "0.1", optional = true }
 # Each state transition (retry scheduled, dead-letter, breaker deferral) is a
 # near-free `tracing` event; a secret or a signature is NEVER a field.
 tracing = { version = "0.1", optional = true }
-# The retry backoff schedule, the per-POST timeout and the per-endpoint circuit
-# breaker — reused, not reinvented (ADR 0033). It brings tokio's `time` driver
+# The per-POST timeout and the per-endpoint circuit breaker — reused, not
+# reinvented (ADR 0033). The retry schedule is the engine's own (webhook
+# receivers are down for seconds to hours, not milliseconds). It brings tokio's `time` driver
 # only; the delivery engine starts no runtime of its own (the worker host's).
-seiva-resilience = { version = "0.2.5", path = "../seiva-resilience", optional = true }
+seiva-resilience = { version = "0.2.6", path = "../seiva-resilience", optional = true }
 # The ambient tenant `Scope` a delivery is keyed under — the same fail-closed
 # isolation model every Seiva capability resolves a tenant from (ADR 0019). A
 # core, data-layer-free crate: no runtime rides in through it.
-seiva-ports = { version = "0.2.5", path = "../seiva-ports", optional = true }
+seiva-ports = { version = "0.2.6", path = "../seiva-ports", optional = true }
 # The egress guard parses a destination with the same WHATWG parser reqwest
 # uses, so the host it checks is the host the POST goes to (`2130706433`,
 # `0x7f.0.0.1` and `127.0.0.1\@x` are all 127.0.0.1 to reqwest). Already in the
 # tree of any HTTP sender.
 url = { version = "2.5", optional = true }
+# The tick's monotonic clock (`tokio::time::Instant`): each row is signed at its
+# send time and a POST only starts while it fits inside the lease. The `time`
+# feature only — already in the tree through `seiva-resilience`; tokio's, not
+# std's, `Instant` so a paused test clock moves it with the POST timeout.
+tokio = { version = "1", features = ["time"], optional = true }
 
 [features]
 # `delivery` is on by default so the crate's own tests and lints exercise the
@@ -63,7 +69,7 @@ url = { version = "2.5", optional = true }
 # `seiva-webhooks = { default-features = false }` and links none of the above.
 default = ["delivery"]
 # The durable, retrying outbound-delivery engine of ADR 0033.
-delivery = ["dep:async-trait", "dep:tracing", "dep:seiva-resilience", "dep:seiva-ports", "dep:url"]
+delivery = ["dep:async-trait", "dep:tracing", "dep:seiva-resilience", "dep:seiva-ports", "dep:url", "dep:tokio"]
 
 [dev-dependencies]
 # The delivery tests drive the async engine on a current-thread runtime with a
