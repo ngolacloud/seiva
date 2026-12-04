@@ -126,8 +126,11 @@ O runtime que um módulo instala — o "main":
 
 - `serve(config, shutdown)` liga um listener, constrói a app a partir de
   `seiva_http::router` (controllers + `/openapi.json` + `/health`), comuta a saúde
-  `Starting → Ready` uma vez ligado e `→ Draining` no sinal de encerramento, e
-  serve com `axum::serve(..).with_graceful_shutdown(..)`.
+  `Starting → Ready` uma vez ligado e `→ Draining` no sinal de encerramento,
+  continua a servir durante o atraso de drenagem (`SEIVA_SHUTDOWN_DRAIN_SECS`)
+  para o orquestrador o tirar de rotação, e serve com
+  `axum::serve(..).with_graceful_shutdown(..)`. Uma raiz de composição chama
+  `serve_router_with_drain(.., config.shutdown_drain, ..)`.
 - `run_workers(shutdown)` conduz passagens de fundo através do runtime de workers da
   framework; a passagem de relay do outbox DORM é injectada aqui por trás da feature
   `dorm`.

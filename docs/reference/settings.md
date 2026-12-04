@@ -9,6 +9,7 @@ list of variables the framework and the CLI read.
 | --- | --- |
 | `SEIVA_HTTP_ADDR` | The listen address, e.g. `0.0.0.0:8080`. |
 | `APP_ENV` | `development` or `production`; drives the `AppEnv` production-safety guard (production refuses dev-only defaults). |
+| `SEIVA_SHUTDOWN_DRAIN_SECS` | Drain delay, in whole seconds, on `SIGTERM`/Ctrl-C: `/health/ready` turns `503` at once (`/health/live` stays `200`) but the listener keeps serving for this long, so the orchestrator takes the pod out of rotation before connections are refused; then in-flight requests finish. Default `5` (staging/production), `0` in development; `0` disables it. Keep it well below `terminationGracePeriodSeconds`. |
 
 An invalid or incomplete configuration fails the boot (the service logs and exits
 non-zero) rather than starting half-configured. See [Configuration](../topics/configuration.md).

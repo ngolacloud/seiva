@@ -18,7 +18,9 @@
 //!   [`ServerConfig`].
 //! - **Shuts down gracefully**: on a shutdown signal it flips the process to
 //!   [`HealthState::Draining`](seiva_http::HealthState) — so a load balancer takes
-//!   it out of rotation — and drains in-flight requests before exiting.
+//!   it out of rotation — keeps serving for a configurable drain delay
+//!   ([`ServerConfig::shutdown_drain`]) while the orchestrator stops routing to
+//!   it, then stops accepting and drains in-flight requests before exiting.
 //!
 //! It is a LIBRARY (so each piece is testable without a live port or a running
 //! clock) plus a thin binary (`seiva-server`) that wires the pieces together.
@@ -137,6 +139,25 @@ pub const RATE_LIMIT_MAX_REQUESTS_VAR: &str = "SEIVA_RATE_LIMIT_MAX_REQUESTS";
 /// [`RateLimit::DEFAULT_WINDOW`] (60s); a `0` is clamped to 1s.
 pub const RATE_LIMIT_WINDOW_SECS_VAR: &str = "SEIVA_RATE_LIMIT_WINDOW_SECS";
 
+/// How long, in whole seconds, the service keeps serving after a shutdown signal
+/// with `/health/ready` already answering `503`, before it stops accepting
+/// connections and drains in-flight requests. `0` disables the delay. Defaults to
+/// [`DEFAULT_SHUTDOWN_DRAIN`] (5s) outside development and to `0` when
+/// `APP_ENV=development`. See [`ServerConfig::shutdown_drain`].
+pub const SHUTDOWN_DRAIN_SECS_VAR: &str = "SEIVA_SHUTDOWN_DRAIN_SECS";
+
+/// The default drain delay outside development (`APP_ENV` `staging` or
+/// `production`): 5 seconds.
+///
+/// When Kubernetes terminates a pod it removes it from the Service endpoints
+/// *asynchronously*: kube-proxy, ingress controllers and service meshes keep
+/// routing new connections to it for a few seconds after `SIGTERM`. Five seconds
+/// is the usual `preStop` sleep recommended for that propagation and fits well
+/// inside the default 30s `terminationGracePeriodSeconds`, leaving room for
+/// in-flight requests to finish. Raise it if a load balancer only learns of the
+/// drain through `/health/ready` (allow `periodSeconds × failureThreshold`).
+pub const DEFAULT_SHUTDOWN_DRAIN: Duration = Duration::from_secs(5);
+
 /// Path to a JWKS (JSON Web Key Set) file whose keys verify inbound bearer JWTs.
 /// Setting it (with the issuer and audience below) turns on the authentication
 /// layer; leaving all three unset means no authn layer (every caller anonymous).
@@ -193,6 +214,13 @@ pub struct ServerConfig {
     /// `SEIVA_OIDC_*` variables are unset (no authn layer — every caller
     /// anonymous). Built into a `JwtAuthenticator` at [`serve`] time.
     pub oidc: Option<OidcConfig>,
+    /// The drain delay ([`SHUTDOWN_DRAIN_SECS_VAR`]): on a shutdown signal the
+    /// service flips `/health/ready` to `503` but keeps accepting and serving for
+    /// this long, so the orchestrator can take it out of rotation before the
+    /// listener closes. [`DEFAULT_SHUTDOWN_DRAIN`] outside development, zero in
+    /// development (no load balancer, and `Ctrl-C` should stop at once). Applied
+    /// by [`serve`] and [`serve_router_with_drain`].
+    pub shutdown_drain: Duration,
 }
 
 /// The inbound-JWT verification configuration read from the environment. Present
@@ -315,6 +343,20 @@ fn resolve_security(reader: &mut EnvReader) -> Option<HttpSecurity> {
     })
 }
 
+/// Reads the drain delay: [`SHUTDOWN_DRAIN_SECS_VAR`] when set (`0` allowed),
+/// otherwise zero in development and [`DEFAULT_SHUTDOWN_DRAIN`] elsewhere. A
+/// present-but-unparseable value records a problem (and yields `None`).
+fn resolve_shutdown_drain(reader: &mut EnvReader, env: AppEnv) -> Option<Duration> {
+    let default = if env.is_development() {
+        Duration::ZERO
+    } else {
+        DEFAULT_SHUTDOWN_DRAIN
+    };
+    reader
+        .optional_parsed::<u64>(SHUTDOWN_DRAIN_SECS_VAR, default.as_secs())
+        .map(Duration::from_secs)
+}
+
 impl FromEnv for ServerConfig {
     fn from_env(reader: &mut EnvReader) -> Option<Self> {
         // Read every field up front so each problem is collected, not just the
@@ -324,6 +366,7 @@ impl FromEnv for ServerConfig {
         let expose_error_details = reader.optional_bool(EXPOSE_ERROR_DETAILS_VAR, false);
         let security = resolve_security(reader);
         let oidc = resolve_oidc(reader);
+        let shutdown_drain = resolve_shutdown_drain(reader, env);
 
         let config = Self {
             env,
@@ -331,6 +374,7 @@ impl FromEnv for ServerConfig {
             expose_error_details: expose_error_details?,
             security: security?,
             oidc: oidc?,
+            shutdown_drain: shutdown_drain?,
         };
 
         reader.guard(
@@ -472,9 +516,10 @@ pub fn auth_from_config(config: &ServerConfig) -> Result<AuthConfig, ServeError>
 /// 3. Flips `Health` [`Starting -> Ready`](seiva_http::Health::set_ready) once the
 ///    socket is listening.
 /// 4. Serves with a graceful-shutdown future that, once `shutdown` resolves, flips
-///    `Health` to [`Draining`](seiva_http::Health::set_draining) *before* the
-///    server stops accepting, so the process leaves rotation while in-flight
-///    requests finish.
+///    `Health` to [`Draining`](seiva_http::Health::set_draining), keeps serving
+///    for [`ServerConfig::shutdown_drain`] so the orchestrator takes the process
+///    out of rotation, and only then stops accepting and lets in-flight requests
+///    finish (see [`serve_router_with_drain`]).
 ///
 /// # Errors
 ///
@@ -494,14 +539,50 @@ pub async fn serve(
     let health = Health::starting();
     let authenticator = build_authenticator(&config)?;
     let app = router_with_auth(health.clone(), &config.security, authenticator);
-    serve_router(config.http_addr, app, health, shutdown).await
+    serve_router_with_drain(
+        config.http_addr,
+        app,
+        health,
+        config.shutdown_drain,
+        shutdown,
+    )
+    .await
+}
+
+/// [`serve_router_with_drain`] with **no** drain delay: on `shutdown` the
+/// readiness probe turns `503` and the listener closes at the same instant.
+///
+/// Kept for compatibility and for callers that never sit behind a load
+/// balancer. A service deployed behind one (Kubernetes, a cloud LB) should call
+/// [`serve_router_with_drain`] with [`ServerConfig::shutdown_drain`] instead —
+/// otherwise every rollout refuses the requests the orchestrator still routes to
+/// the pod while it removes it from the endpoints.
+///
+/// # Errors
+///
+/// As [`serve_router_with_drain`].
+pub async fn serve_router(
+    addr: SocketAddr,
+    router: Router,
+    health: Health,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> Result<(), ServeError> {
+    serve_router_with_drain(addr, router, health, Duration::ZERO, shutdown).await
 }
 
 /// Serves an arbitrary application `router` on `addr` with the framework's
-/// lifecycle: bind, flip `health` [`Starting -> Ready`](seiva_http::Health::set_ready)
-/// once the socket is live, and on `shutdown` flip to
-/// [`Draining`](seiva_http::Health::set_draining) *before* the server stops
-/// accepting so `/health/ready` goes `503` while in-flight requests finish.
+/// lifecycle:
+///
+/// 1. Bind, and flip `health` [`Starting -> Ready`](seiva_http::Health::set_ready)
+///    once the socket is live.
+/// 2. When `shutdown` resolves, flip to [`Draining`](seiva_http::Health::set_draining):
+///    `/health/ready` answers `503` (`/health/live` stays `200`).
+/// 3. Keep accepting and serving for `drain` — normally
+///    [`ServerConfig::shutdown_drain`] — so the orchestrator removes the process
+///    from rotation while it still answers the requests already routed to it.
+/// 4. Stop accepting and let in-flight requests finish (graceful shutdown).
+///
+/// A zero `drain` skips step 3 (the behaviour of [`serve_router`]).
 ///
 /// This is the loop a generated project's `apps/<name>-api` composition root
 /// calls: it builds its own router (`seiva_http::router(health.clone())` merged
@@ -514,12 +595,14 @@ pub async fn serve(
 ///
 /// # Errors
 ///
-/// Returns [`ServeError::Bind`] if the listener cannot bind, or
+/// Returns [`ServeError::RouteCollision`] if two mounted facades share a route
+/// prefix, [`ServeError::Bind`] if the listener cannot bind, or
 /// [`ServeError::Serve`] if serving fails.
-pub async fn serve_router(
+pub async fn serve_router_with_drain(
     addr: SocketAddr,
     router: Router,
     health: Health,
+    drain: Duration,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> Result<(), ServeError> {
     // Fail fast on a route-prefix collision (two facades pluralising to the same
@@ -535,29 +618,44 @@ pub async fn serve_router(
     // The socket is live: Starting -> Ready, so /health/ready passes.
     health.set_ready();
 
-    let draining = {
-        let health = health.clone();
-        async move {
-            shutdown.await;
-            health.set_draining();
-        }
-    };
-
     axum::serve(
         listener,
         router.into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(draining)
+    .with_graceful_shutdown(drain_then_stop(health, drain, shutdown))
     .await
     .map_err(ServeError::Serve)?;
 
     Ok(())
 }
 
+/// The graceful-shutdown future shared by every serve loop: wait for `shutdown`,
+/// flip `health` to Draining (readiness `503`), then keep serving for `drain`
+/// before resolving — resolving is what makes axum stop accepting and drain the
+/// in-flight connections. Without the wait, readiness and the listener would
+/// close at the same instant and an orchestrator still routing to the process
+/// would see connections refused.
+pub(crate) async fn drain_then_stop(
+    health: Health,
+    drain: Duration,
+    shutdown: impl Future<Output = ()>,
+) {
+    shutdown.await;
+    health.set_draining();
+    if !drain.is_zero() {
+        tracing::info!(
+            drain_ms = u64::try_from(drain.as_millis()).unwrap_or(u64::MAX),
+            "shutdown requested: readiness is 503, still serving for the drain delay"
+        );
+        tokio::time::sleep(drain).await;
+    }
+    tracing::info!("no longer accepting connections; finishing in-flight requests");
+}
+
 #[cfg(feature = "mtls")]
 pub mod mtls;
 #[cfg(feature = "mtls")]
-pub use mtls::{serve_router_mtls, MtlsFiles};
+pub use mtls::{serve_router_mtls, serve_router_mtls_with_drain, MtlsFiles};
 
 /// A Seiva service with **opt-in observability** (ADR 0027).
 ///
@@ -975,6 +1073,40 @@ mod tests {
         assert!(err.problems()[0].contains(RATE_LIMIT_MAX_REQUESTS_VAR));
     }
 
+    #[test]
+    fn shutdown_drain_is_zero_in_development_and_five_seconds_elsewhere() {
+        let dev: ServerConfig = load_from(map(&[])).expect("empty env is a valid dev config");
+        assert_eq!(dev.shutdown_drain, Duration::ZERO);
+
+        for env in ["staging", "production"] {
+            let cfg: ServerConfig = load_from(map(&[("APP_ENV", env)])).expect("valid env");
+            assert_eq!(cfg.shutdown_drain, DEFAULT_SHUTDOWN_DRAIN, "{env}");
+        }
+        assert_eq!(DEFAULT_SHUTDOWN_DRAIN, Duration::from_secs(5));
+    }
+
+    #[test]
+    fn shutdown_drain_is_read_from_env_and_zero_is_allowed_in_production() {
+        let cfg: ServerConfig = load_from(map(&[(SHUTDOWN_DRAIN_SECS_VAR, "12")])).expect("valid");
+        assert_eq!(cfg.shutdown_drain, Duration::from_secs(12));
+
+        let cfg: ServerConfig = load_from(map(&[
+            ("APP_ENV", "production"),
+            (SHUTDOWN_DRAIN_SECS_VAR, "0"),
+        ]))
+        .expect("0 disables the drain, even in production");
+        assert_eq!(cfg.shutdown_drain, Duration::ZERO);
+    }
+
+    #[test]
+    fn config_rejects_unparseable_shutdown_drain() {
+        for bad in ["soon", "-1", "2.5"] {
+            let err =
+                load_from::<ServerConfig>(map(&[(SHUTDOWN_DRAIN_SECS_VAR, bad)])).unwrap_err();
+            assert!(err.problems()[0].contains(SHUTDOWN_DRAIN_SECS_VAR), "{bad}");
+        }
+    }
+
     // --- HTTP surface: driven via the router, no live port -----------------
 
     #[tokio::test]
@@ -1123,12 +1255,36 @@ mod tests {
             expose_error_details: false,
             security: HttpSecurity::default(),
             oidc: None,
+            shutdown_drain: Duration::ZERO,
         };
         // An already-resolved shutdown: serve binds, flips Ready, immediately
         // drains and returns Ok — no fixed port, no running clock.
         serve(config, async {})
             .await
             .expect("serve binds and drains cleanly");
+    }
+
+    #[tokio::test]
+    async fn serve_honours_the_configured_shutdown_drain() {
+        let drain = Duration::from_millis(300);
+        let config = ServerConfig {
+            env: AppEnv::Production,
+            http_addr: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
+            expose_error_details: false,
+            security: HttpSecurity::default(),
+            oidc: None,
+            shutdown_drain: drain,
+        };
+        // Shutdown resolves at once, yet serve keeps the listener for the drain.
+        let started = std::time::Instant::now();
+        serve(config, async {})
+            .await
+            .expect("serve binds and drains cleanly");
+        assert!(
+            started.elapsed() >= drain,
+            "serve returned after {:?}, before the {drain:?} drain",
+            started.elapsed()
+        );
     }
 
     // --- worker host: stops on a resolved shutdown, reports zero processed --

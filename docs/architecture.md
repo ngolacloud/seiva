@@ -121,8 +121,11 @@ The runtime a module installs — the "main":
 
 - `serve(config, shutdown)` binds a listener, builds the app from
   `seiva_http::router` (controllers + `/openapi.json` + `/health`), flips health
-  `Starting → Ready` once bound and `→ Draining` on the shutdown signal, and
-  serves with `axum::serve(..).with_graceful_shutdown(..)`.
+  `Starting → Ready` once bound and `→ Draining` on the shutdown signal, keeps
+  serving for the drain delay (`SEIVA_SHUTDOWN_DRAIN_SECS`) so the orchestrator
+  takes it out of rotation, and serves with
+  `axum::serve(..).with_graceful_shutdown(..)`. A composition root calls
+  `serve_router_with_drain(.., config.shutdown_drain, ..)`.
 - `run_workers(shutdown)` drives background passes through the framework worker
   runtime; the DORM outbox relay pass is injected here behind the `dorm` feature.
 - `ServerConfig` is read 12-factor (`seiva-config`): `SEIVA_HTTP_ADDR` > `PORT` >

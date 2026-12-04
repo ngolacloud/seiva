@@ -44,6 +44,9 @@ Um rollback é seguro de correr com tráfego vivo porque o encerramento é graci
 - Com `SIGTERM` o pod vira a readiness para `Draining` (`/health/ready` → `503`),
   por isso o balanceador deixa de lhe enviar pedidos novos, enquanto `/health/live`
   se mantém `200` para o Kubernetes não o matar a meio da drenagem.
+- Continua a aceitar e a servir durante `SEIVA_SHUTDOWN_DRAIN_SECS` (por omissão
+  `5`; o `shutdownDrainSeconds` do chart), porque o Kubernetes retira um pod em
+  terminação dos endpoints de forma assíncrona; só então o listener fecha.
 - Os pedidos em curso terminam dentro de `terminationGracePeriodSeconds` (por
   omissão `30`).
 - Os workers de fundo observam o mesmo sinal de encerramento e param após a passagem

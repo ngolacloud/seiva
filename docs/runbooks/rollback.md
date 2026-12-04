@@ -44,6 +44,9 @@ A rollback is safe to run mid-traffic because shutdown is graceful:
 - On `SIGTERM` the pod flips readiness to `Draining` (`/health/ready` → `503`), so
   the load balancer stops sending it new requests, while `/health/live` stays
   `200` so Kubernetes does not kill it mid-drain.
+- It keeps accepting and serving for `SEIVA_SHUTDOWN_DRAIN_SECS` (default `5`;
+  the chart's `shutdownDrainSeconds`), because Kubernetes removes a terminating
+  pod from the endpoints asynchronously; only then does the listener close.
 - In-flight requests finish within `terminationGracePeriodSeconds` (default `30`).
 - Background workers observe the same shutdown signal and stop after their current
   pass, so no work is interrupted halfway.
