@@ -42,6 +42,10 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-perl", "unicode-case"] }
 # One span per call with the OpenTelemetry GenAI attribute names (ADR 0027).
 tracing = { version = "0.1" }
+# The runtime handle only: a stream's settlement and audit run as their own task,
+# so a client that drops the stream cannot cut them short. Already in the graph
+# through seiva-llm's timeouts (seiva-resilience).
+tokio = { workspace = true, features = ["rt"] }
 # The server shape, behind the `server` feature: the same axum as seiva-http, and
 # SHA-256 for gateway keys, stored only as digests.
 axum = { version = "0.8", optional = true, default-features = false, features = ["json", "query", "tokio", "http1"] }
