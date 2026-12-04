@@ -12,6 +12,17 @@ this crate carries bytes to a broker and never touches a database.
 - Broker backends behind features: **NATS** (`nats`), **AMQP/RabbitMQ** (`amqp`),
   **Kafka** (`kafka`). A build that uses none pulls no client library.
 
+## Delivery guarantees
+
+A publish returns `Ok` only once the broker has taken the message, so the outbox
+relay never advances its cursor past an event the broker did not accept:
+
+- **AMQP** — publisher confirms, and only an `ack` counts: a `nack` is an error.
+  Messages are published `mandatory` (a message no queue receives comes back and
+  is an error, instead of being discarded) and persistent (`delivery_mode = 2`;
+  declare the queues the relay feeds as durable).
+- **Kafka** — `produce` awaits the broker's ack.
+
 The transactional-outbox → broker relay (the old `OutboxBus`) is **not** here:
 consuming the in-database outbox is DORM's (`dorm-outbox`), and the relay loop
 that drives it and publishes through a `Publisher` is a Seiva worker over that

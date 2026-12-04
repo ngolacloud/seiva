@@ -213,15 +213,27 @@ pub mod nats {
 ///
 /// An [`AmqpPublisher`](amqp::AmqpPublisher) carries [`CloudEvent`]s to an AMQP 0-9-1 broker (RabbitMQ)
 /// as CloudEvents **structured** JSON, on the default exchange with the topic as
-/// the routing key (so a queue of the topic's name receives it). Publisher
-/// **confirms** are on, so [`Publisher::publish`] returns only once the broker has
-/// acked — the relay must not advance its cursor on an unconfirmed publish. Pair
-/// it from the outbox relay worker for the durable, at-least-once path.
+/// the routing key (so a queue of the topic's name receives it). It is
+/// **at-least-once** for the outbox relay: [`Publisher::publish`] returns `Ok`
+/// only when the broker has taken responsibility for the message, so the relay
+/// never advances its cursor past an event the broker did not accept:
+///
+/// - publisher **confirms** are on, and only a broker `ack` is success — a `nack`
+///   is an error;
+/// - every message is published **`mandatory`**, so a message no queue is bound to
+///   receive is returned by the broker and reported as an error instead of being
+///   silently discarded;
+/// - every message is **persistent** (`delivery_mode = 2`), so a durable queue
+///   keeps it across a broker restart (a non-durable queue still loses it — declare
+///   the queues the relay feeds as durable).
 #[cfg(feature = "amqp")]
 pub mod amqp {
     use super::{CloudEvent, Error, Publisher, Result};
-    use lapin::options::BasicPublishOptions;
-    use lapin::{BasicProperties, Channel, Connection, ConnectionProperties};
+    use lapin::options::{BasicPublishOptions, ConfirmSelectOptions};
+    use lapin::{BasicProperties, Channel, Confirmation, Connection, ConnectionProperties};
+
+    /// The AMQP `delivery_mode` of a persistent message.
+    const PERSISTENT: u8 = 2;
 
     /// A [`Publisher`] that publishes to an AMQP 0-9-1 broker. Holds the connection
     /// so the channel stays open for the publisher's lifetime.
@@ -242,7 +254,7 @@ pub mod amqp {
                 .await
                 .map_err(|e| Error::Broker(format!("AMQP channel failed: {e}")))?;
             channel
-                .confirm_select(lapin::options::ConfirmSelectOptions::default())
+                .confirm_select(ConfirmSelectOptions::default())
                 .await
                 .map_err(|e| Error::Broker(format!("AMQP confirm_select failed: {e}")))?;
             Ok(AmqpPublisher {
@@ -258,27 +270,172 @@ pub mod amqp {
         }
     }
 
+    /// The publish options: `mandatory`, so the broker returns a message no queue
+    /// receives instead of discarding it.
+    fn publish_options() -> BasicPublishOptions {
+        BasicPublishOptions {
+            mandatory: true,
+            ..BasicPublishOptions::default()
+        }
+    }
+
+    /// The message properties: persistent (`delivery_mode = 2`), so a durable
+    /// queue keeps the message across a broker restart.
+    fn publish_properties() -> BasicProperties {
+        BasicProperties::default().with_delivery_mode(PERSISTENT)
+    }
+
+    /// Settle a publish on the broker's confirmation: success is an `ack` with no
+    /// returned message, and nothing else. A `nack`, a returned (unroutable)
+    /// message, or a channel not in confirm mode is an error, so the relay keeps
+    /// its cursor and retries rather than losing the event.
+    fn settle(topic: &str, confirmation: Confirmation) -> Result<()> {
+        match confirmation {
+            Confirmation::Ack(None) => Ok(()),
+            Confirmation::Ack(Some(returned)) | Confirmation::Nack(Some(returned)) => {
+                Err(Error::Broker(format!(
+                    "AMQP message to `{topic}` was unroutable and returned by the broker: \
+                     {} {}",
+                    returned.reply_code, returned.reply_text
+                )))
+            }
+            Confirmation::Nack(None) => Err(Error::Broker(format!(
+                "AMQP publish to `{topic}` was nacked by the broker"
+            ))),
+            Confirmation::NotRequested => Err(Error::Broker(format!(
+                "AMQP publish to `{topic}` was not confirmed: the channel is not in \
+                 publisher-confirm mode"
+            ))),
+        }
+    }
+
     impl Publisher for AmqpPublisher {
         /// Publish the CloudEvents-JSON envelope with `topic` as the routing key on
-        /// the default exchange, and **await the broker's confirm**, so a failure
-        /// surfaces here rather than being buffered.
+        /// the default exchange — `mandatory` and persistent — and **await the
+        /// broker's confirm**. `Ok` only on an `ack` of a routed message; a `nack`
+        /// or a returned (unroutable) message is an error.
         async fn publish(&self, topic: &str, event: &CloudEvent) -> Result<()> {
             let bytes = serde_json::to_vec(&event.to_json())
                 .map_err(|e| Error::Broker(format!("CloudEvent serialize failed: {e}")))?;
-            self.channel
+            let confirmation = self
+                .channel
                 .basic_publish(
                     // lapin 4 takes `ShortString` for the exchange and routing key.
                     "".into(),
                     topic.into(),
-                    BasicPublishOptions::default(),
+                    publish_options(),
                     &bytes,
-                    BasicProperties::default(),
+                    publish_properties(),
                 )
                 .await
                 .map_err(|e| Error::Broker(format!("AMQP publish failed: {e}")))?
                 .await
                 .map_err(|e| Error::Broker(format!("AMQP publish not confirmed: {e}")))?;
-            Ok(())
+            settle(topic, confirmation)
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use lapin::message::{BasicReturnMessage, Delivery};
+
+        fn returned() -> BasicReturnMessage {
+            BasicReturnMessage {
+                delivery: Delivery::mock(1, "".into(), "orders.placed".into(), false, vec![]),
+                reply_code: 312,
+                reply_text: "NO_ROUTE".into(),
+            }
+        }
+
+        #[test]
+        fn only_an_ack_of_a_routed_message_settles_the_publish() {
+            assert!(settle("orders.placed", Confirmation::Ack(None)).is_ok());
+        }
+
+        #[test]
+        fn a_nack_is_an_error_so_the_relay_does_not_advance() {
+            let err = settle("orders.placed", Confirmation::Nack(None)).unwrap_err();
+            assert!(err.to_string().contains("nacked"), "{err}");
+        }
+
+        #[test]
+        fn a_returned_unroutable_message_is_an_error_even_when_acked() {
+            // RabbitMQ acks a mandatory message it could not route, after returning
+            // it — the ack alone must not count as delivery.
+            let err = settle("orders.placed", Confirmation::Ack(Some(returned()))).unwrap_err();
+            assert!(err.to_string().contains("unroutable"), "{err}");
+            assert!(err.to_string().contains("NO_ROUTE"), "{err}");
+            assert!(settle("orders.placed", Confirmation::Nack(Some(returned()))).is_err());
+        }
+
+        #[test]
+        fn a_channel_without_confirms_is_an_error() {
+            assert!(settle("orders.placed", Confirmation::NotRequested).is_err());
+        }
+
+        #[test]
+        fn messages_are_published_mandatory_and_persistent() {
+            assert!(
+                publish_options().mandatory,
+                "an unroutable message must come back"
+            );
+            assert_eq!(
+                *publish_properties().delivery_mode(),
+                Some(2),
+                "a durable queue must keep the message across a restart"
+            );
+        }
+
+        /// Live proof against a real AMQP broker: a message no queue receives is an
+        /// error (it was silently "confirmed" before), and a routed one arrives
+        /// persistent. Gated on `SEIVA_AMQP_TEST_URL` (`amqp://guest:guest@host:5672/%2f`);
+        /// it skips cleanly when unset, so the default `cargo test` stays offline.
+        #[tokio::test(flavor = "multi_thread")]
+        async fn live_unroutable_is_an_error_and_routed_is_persistent() {
+            let Ok(url) = std::env::var("SEIVA_AMQP_TEST_URL") else {
+                eprintln!("skipping: set SEIVA_AMQP_TEST_URL to run the live AMQP proof");
+                return;
+            };
+            let publisher = AmqpPublisher::connect(&url).await.expect("connect");
+            let suffix = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            let event = CloudEvent::new("e-1", "/test", "t", serde_json::json!({}));
+
+            let nowhere = format!("seiva.test.nowhere.{suffix}");
+            let err = publisher
+                .publish(&nowhere, &event)
+                .await
+                .expect_err("an unroutable publish must not succeed");
+            assert!(err.to_string().contains("unroutable"), "{err}");
+
+            let queue = format!("seiva.test.routed.{suffix}");
+            publisher
+                .channel()
+                .queue_declare(
+                    queue.as_str().into(),
+                    lapin::options::QueueDeclareOptions {
+                        // Dropped with the connection, so the test leaves nothing behind.
+                        exclusive: true,
+                        ..Default::default()
+                    },
+                    Default::default(),
+                )
+                .await
+                .expect("declare the queue");
+            publisher
+                .publish(&queue, &event)
+                .await
+                .expect("a routed publish is confirmed");
+            let got = publisher
+                .channel()
+                .basic_get(queue.as_str().into(), Default::default())
+                .await
+                .expect("basic_get")
+                .expect("the message is in the queue");
+            assert_eq!(*got.delivery.properties.delivery_mode(), Some(2));
         }
     }
 }
