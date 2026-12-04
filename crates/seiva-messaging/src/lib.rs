@@ -160,26 +160,81 @@ pub trait Publisher {
 /// The NATS broker backend (ADR 0031/0051), behind the `nats` feature.
 ///
 /// A [`NatsPublisher`](nats::NatsPublisher) carries [`CloudEvent`]s to a NATS subject in
-/// CloudEvents **structured** JSON (the whole envelope is the message body).
-/// Drive it from the outbox relay worker for the durable, at-least-once path:
-/// business writes land in the outbox transactionally, and the relay forwards
-/// them here.
+/// CloudEvents **structured** JSON (the whole envelope is the message body). It has
+/// two delivery modes, chosen at construction — see [`NatsDelivery`](nats::NatsDelivery):
+///
+/// - [`NatsPublisher::connect`](nats::NatsPublisher::connect) publishes on **core
+///   NATS**, which is **at-most-once**: the flush proves only that the server
+///   received the bytes. Core NATS stores nothing, so a message with no subscriber
+///   listening at that instant is dropped, and the outbox relay has already advanced
+///   its cursor past it. Use it for fire-and-forget fan-out, not for the outbox path.
+/// - [`NatsPublisher::connect_jetstream`](nats::NatsPublisher::connect_jetstream)
+///   publishes through **JetStream** and waits for the stream's `PubAck`, which is
+///   **at-least-once**: [`Publisher::publish`] returns `Ok` only once a stream has
+///   durably stored the message, so the relay advances its cursor only past a stored
+///   event. A stream whose subjects cover the topic must exist (the publisher does
+///   not create one); with none, the publish is an error and the relay retries, then
+///   dead-letters, rather than losing the event.
 #[cfg(feature = "nats")]
 pub mod nats {
     use super::{CloudEvent, Error, Publisher, Result};
 
-    /// A [`Publisher`] that publishes to a NATS server.
+    /// The delivery guarantee a [`NatsPublisher`] gives.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum NatsDelivery {
+        /// Core NATS publish + flush: **at-most-once**. Nothing is stored, so a
+        /// message no subscriber is listening for is dropped.
+        Core,
+        /// JetStream publish awaiting the stream's `PubAck`: **at-least-once**. A
+        /// publish succeeds only once a stream has stored the message.
+        JetStream,
+    }
+
+    /// A [`Publisher`] that publishes to a NATS server, on core NATS or through
+    /// JetStream (see [`NatsDelivery`]).
     pub struct NatsPublisher {
         client: async_nats::Client,
+        /// The JetStream context when publishing at-least-once; `None` on core NATS.
+        jetstream: Option<async_nats::jetstream::Context>,
     }
 
     impl NatsPublisher {
-        /// Connect to a NATS server (`nats://host:port`).
+        /// Connect to a NATS server (`nats://host:port`) and publish on **core
+        /// NATS** — at-most-once ([`NatsDelivery::Core`]). For the outbox relay's
+        /// at-least-once path use [`connect_jetstream`](Self::connect_jetstream).
         pub async fn connect(url: &str) -> Result<Self> {
             let client = async_nats::connect(url)
                 .await
                 .map_err(|e| Error::Broker(format!("NATS connect failed: {e}")))?;
-            Ok(NatsPublisher { client })
+            Ok(NatsPublisher {
+                client,
+                jetstream: None,
+            })
+        }
+
+        /// Connect to a NATS server (`nats://host:port`) and publish through
+        /// **JetStream**, awaiting each message's `PubAck` — at-least-once
+        /// ([`NatsDelivery::JetStream`]). A JetStream stream whose subjects cover
+        /// the topics published to must already exist; a publish to a subject no
+        /// stream captures fails instead of being dropped.
+        pub async fn connect_jetstream(url: &str) -> Result<Self> {
+            let client = async_nats::connect(url)
+                .await
+                .map_err(|e| Error::Broker(format!("NATS connect failed: {e}")))?;
+            let jetstream = async_nats::jetstream::new(client.clone());
+            Ok(NatsPublisher {
+                client,
+                jetstream: Some(jetstream),
+            })
+        }
+
+        /// The delivery guarantee this publisher gives.
+        pub fn delivery(&self) -> NatsDelivery {
+            if self.jetstream.is_some() {
+                NatsDelivery::JetStream
+            } else {
+                NatsDelivery::Core
+            }
         }
 
         /// The underlying client, for a subscription or JetStream context the
@@ -190,12 +245,34 @@ pub mod nats {
     }
 
     impl Publisher for NatsPublisher {
-        /// Publish the CloudEvents-JSON envelope to `topic` (the NATS subject) and
-        /// flush, so a failure surfaces here rather than being buffered — the
-        /// relay must not advance its cursor on an unacknowledged publish.
+        /// Publish the CloudEvents-JSON envelope to `topic` (the NATS subject).
+        ///
+        /// On JetStream this awaits the stream's `PubAck`, so `Ok` means the
+        /// message is stored. On core NATS it flushes, so a connection failure
+        /// surfaces here, but `Ok` does **not** mean any subscriber received it
+        /// (at-most-once; see [`NatsDelivery::Core`]).
         async fn publish(&self, topic: &str, event: &CloudEvent) -> Result<()> {
             let bytes = serde_json::to_vec(&event.to_json())
                 .map_err(|e| Error::Broker(format!("CloudEvent serialize failed: {e}")))?;
+            if let Some(jetstream) = &self.jetstream {
+                let ack = jetstream
+                    .publish(topic.to_string(), bytes.into())
+                    .await
+                    .map_err(|e| Error::Broker(format!("NATS JetStream publish failed: {e}")))?
+                    .await
+                    .map_err(|e| {
+                        Error::Broker(format!(
+                            "NATS JetStream publish to `{topic}` not acknowledged: {e}"
+                        ))
+                    })?;
+                tracing::trace!(
+                    target: "seiva::messaging",
+                    stream = %ack.stream,
+                    sequence = ack.sequence,
+                    "NATS JetStream publish acknowledged"
+                );
+                return Ok(());
+            }
             self.client
                 .publish(topic.to_string(), bytes.into())
                 .await
@@ -205,6 +282,95 @@ pub mod nats {
                 .await
                 .map_err(|e| Error::Broker(format!("NATS flush failed: {e}")))?;
             Ok(())
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::time::Duration;
+
+        fn event() -> CloudEvent {
+            CloudEvent::new("e-1", "/test", "t", serde_json::json!({}))
+        }
+
+        /// The at-least-once mode must not report success for a message no stream
+        /// acknowledged. Offline: a client pointed at a dead address never gets a
+        /// `PubAck`, so the publish must fail (within the context's ack timeout)
+        /// instead of returning `Ok` the way a core-NATS publish of an unread
+        /// message does.
+        #[tokio::test]
+        async fn a_jetstream_publish_the_server_never_acknowledges_is_an_error() {
+            let client = async_nats::ConnectOptions::new()
+                .retry_on_initial_connect()
+                .connect("nats://127.0.0.1:9")
+                .await
+                .expect("a lazily-connecting client");
+            let jetstream = async_nats::jetstream::ContextBuilder::new()
+                .timeout(Duration::from_millis(200))
+                .build(client.clone());
+            let publisher = NatsPublisher {
+                client,
+                jetstream: Some(jetstream),
+            };
+            assert_eq!(publisher.delivery(), NatsDelivery::JetStream);
+            let outcome = tokio::time::timeout(
+                Duration::from_secs(10),
+                publisher.publish("orders.placed", &event()),
+            )
+            .await
+            .expect("the publish settles instead of hanging");
+            assert!(outcome.is_err(), "no PubAck, no success: {outcome:?}");
+        }
+
+        /// Live proof against a real NATS server with JetStream enabled
+        /// (`nats-server -js`): on core NATS a message nobody stores still
+        /// "succeeds" (at-most-once, as documented), while the JetStream publisher
+        /// refuses it — and once a stream captures the subject, the JetStream
+        /// publish succeeds and the message is stored. Gated on
+        /// `SEIVA_NATS_TEST_URL` (`nats://host:4222`); it skips cleanly when unset,
+        /// so the default `cargo test` stays offline.
+        #[tokio::test(flavor = "multi_thread")]
+        async fn live_jetstream_publish_succeeds_only_once_a_stream_stores_it() {
+            let Ok(url) = std::env::var("SEIVA_NATS_TEST_URL") else {
+                eprintln!("skipping: set SEIVA_NATS_TEST_URL to run the live NATS proof");
+                return;
+            };
+            let suffix = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            let subject = format!("seiva.test.{suffix}");
+
+            let core = NatsPublisher::connect(&url).await.expect("connect core");
+            assert_eq!(core.delivery(), NatsDelivery::Core);
+            core.publish(&subject, &event())
+                .await
+                .expect("core NATS reports success for a message nobody stores");
+
+            let js = NatsPublisher::connect_jetstream(&url)
+                .await
+                .expect("connect jetstream");
+            js.publish(&subject, &event())
+                .await
+                .expect_err("no stream captures the subject, so nothing stored it");
+
+            let ctx = async_nats::jetstream::new(js.client().clone());
+            let name = format!("SEIVA_TEST_{suffix}");
+            let mut stream = ctx
+                .create_stream(async_nats::jetstream::stream::Config {
+                    name: name.clone(),
+                    subjects: vec![subject.clone()],
+                    ..Default::default()
+                })
+                .await
+                .expect("create the stream");
+            js.publish(&subject, &event())
+                .await
+                .expect("a stream stores it, so the publish is acknowledged");
+            let stored = stream.info().await.expect("stream info").state.messages;
+            ctx.delete_stream(&name).await.expect("delete the stream");
+            assert_eq!(stored, 1, "exactly the acknowledged message is stored");
         }
     }
 }

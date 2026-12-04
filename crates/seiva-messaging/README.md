@@ -22,6 +22,11 @@ relay never advances its cursor past an event the broker did not accept:
   is an error, instead of being discarded) and persistent (`delivery_mode = 2`;
   declare the queues the relay feeds as durable).
 - **Kafka** — `produce` awaits the broker's ack.
+- **NATS** — two modes. `NatsPublisher::connect_jetstream` publishes through
+  JetStream and awaits the stream's `PubAck`: **at-least-once**, and a stream
+  whose subjects cover the topic must exist. `NatsPublisher::connect` publishes on
+  core NATS: **at-most-once** — the server stores nothing, so a message no
+  subscriber is listening for is dropped. Use JetStream for the outbox relay.
 
 The transactional-outbox → broker relay (the old `OutboxBus`) is **not** here:
 consuming the in-database outbox is DORM's (`dorm-outbox`), and the relay loop
