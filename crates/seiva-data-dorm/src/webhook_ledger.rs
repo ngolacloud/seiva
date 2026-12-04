@@ -17,7 +17,11 @@
 //!   runs *outside* any business transaction, so each opens its **own** session
 //!   ([`with_session`](dorm_core::db::with_session)). `claim_due` leases a batch
 //!   atomically with a single `UPDATE … FOR UPDATE SKIP LOCKED … RETURNING`, so N
-//!   replicas draining the table never claim the same row twice.
+//!   replicas draining the table never claim the same row twice. Each claim bumps
+//!   the row's `claim_token`, and `record` is a conditional
+//!   `UPDATE … WHERE id = $ AND claim_token = $ AND status = 'in_flight'`: a write
+//!   from a worker whose lease lapsed and whose row was claimed again since
+//!   matches no row and is reported as [`LedgerError::Fenced`] (ADR 0050).
 //!
 //! The table is driven with **raw SQL** (like [`DormAuditSink`](super::DormAuditSink)
 //! and [`DormIdempotencyStore`](super::DormIdempotencyStore)), not as a
@@ -35,7 +39,7 @@ use dorm_core::db::{with_session, Database};
 use dorm_core::value::Value;
 use seiva_ports::Scope;
 use seiva_webhooks::delivery::{
-    Delivery, DeliveryId, DeliveryLedger, DeliveryStatus, DeliveryUpdate, LedgerError,
+    ClaimToken, Delivery, DeliveryId, DeliveryLedger, DeliveryStatus, DeliveryUpdate, LedgerError,
     LedgerResult, NewDelivery,
 };
 
@@ -44,14 +48,19 @@ const TABLE: &str = "seiva_webhook_deliveries";
 
 /// The column list, in the one order both reads and `RETURNING` decode against.
 const COLUMNS: &str = "id, subscription, event_id, endpoint, payload, tenant, \
-     status, attempt, next_attempt_at, last_http_status, last_response_excerpt";
+     status, attempt, next_attempt_at, last_http_status, last_response_excerpt, claim_token";
 
 /// The DDL for the delivery table (and its due-work index), re-exported so a
-/// composition root or migration can create it. `CREATE … IF NOT EXISTS`, so
-/// running it twice is a no-op.
+/// composition root or migration can create it. `CREATE … IF NOT EXISTS` and
+/// `ADD COLUMN IF NOT EXISTS`, so running it twice is a no-op.
 ///
 /// The `(status, next_attempt_at)` index is what makes [`claim_due`](DeliveryLedger::claim_due)'s
 /// due-row scan cheap once the table holds a backlog.
+///
+/// The last statement adds the `claim_token` fencing column (0.3) to a table
+/// created by an earlier version; on a new table it is a no-op. Existing rows
+/// start at token `0`, so a row a pre-0.3 worker holds in flight is simply
+/// re-claimed (with a new token) once its lease lapses.
 #[must_use]
 pub fn delivery_migrations() -> Vec<String> {
     vec![
@@ -68,9 +77,13 @@ pub fn delivery_migrations() -> Vec<String> {
                next_attempt_at TIMESTAMPTZ NOT NULL, \
                lease_until TIMESTAMPTZ NOT NULL, \
                last_http_status INTEGER, \
-               last_response_excerpt TEXT)"
+               last_response_excerpt TEXT, \
+               claim_token BIGINT NOT NULL DEFAULT 0)"
         ),
         format!("CREATE INDEX IF NOT EXISTS {TABLE}_due ON {TABLE} (status, next_attempt_at)"),
+        format!(
+            "ALTER TABLE {TABLE} ADD COLUMN IF NOT EXISTS claim_token BIGINT NOT NULL DEFAULT 0"
+        ),
     ]
 }
 
@@ -119,6 +132,12 @@ fn tenant_bind(scope: &Scope) -> LedgerResult<Value> {
     }
 }
 
+/// The `claim_token` bind for a [`ClaimToken`]. The column is a `BIGINT` that
+/// only ever counts up from `0`, so a token past `i64::MAX` matches no row.
+fn claim_bind(claim: ClaimToken) -> Value {
+    Value::I64(i64::try_from(claim.get()).unwrap_or(-1))
+}
+
 /// Parse a stored status token back into the lifecycle enum.
 fn status_from_str(token: &str) -> LedgerResult<DeliveryStatus> {
     Ok(match token {
@@ -150,6 +169,7 @@ fn row_to_delivery(row: &dorm_core::row::Row) -> LedgerResult<Delivery> {
     let next_attempt_at: DateTime<Utc> = row.try_get(8).map_err(backend)?;
     let last_http_status: Option<i32> = row.try_get(9).map_err(backend)?;
     let last_response_excerpt: Option<String> = row.try_get(10).map_err(backend)?;
+    let claim_token: i64 = row.try_get(11).map_err(backend)?;
 
     // A stored tenant is always non-empty (we only ever write a non-empty id); a
     // NULL tenant is the audited global scope.
@@ -173,6 +193,9 @@ fn row_to_delivery(row: &dorm_core::row::Row) -> LedgerResult<Delivery> {
         next_attempt_at: SystemTime::from(next_attempt_at),
         last_http_status: last_http_status.map(|n| n as u16),
         last_response_excerpt,
+        claim: ClaimToken::new(u64::try_from(claim_token).map_err(|_| {
+            LedgerError::Backend("negative claim_token in a delivery row".to_owned())
+        })?),
     })
 }
 
@@ -230,9 +253,11 @@ impl DeliveryLedger for DormDeliveryLedger {
         // due rows (pending-and-arrived, or in-flight with a lapsed lease — a
         // crashed worker's orphan), locks them with FOR UPDATE SKIP LOCKED so a
         // concurrent worker skips rather than blocks, and the outer UPDATE flips
-        // them to in_flight under a fresh lease, RETURNING the leased rows.
+        // them to in_flight under a fresh lease and a new claim token (the fence
+        // every later `record` must match), RETURNING the leased rows.
         let sql = format!(
-            "UPDATE {TABLE} SET status = 'in_flight', lease_until = $1 \
+            "UPDATE {TABLE} SET status = 'in_flight', lease_until = $1, \
+             claim_token = claim_token + 1 \
              WHERE id IN (\
                SELECT id FROM {TABLE} \
                WHERE (status = 'pending' AND next_attempt_at <= $2) \
@@ -254,14 +279,24 @@ impl DeliveryLedger for DormDeliveryLedger {
         rows.iter().map(row_to_delivery).collect()
     }
 
-    async fn record(&self, id: &DeliveryId, update: DeliveryUpdate) -> LedgerResult<()> {
+    async fn record(
+        &self,
+        id: &DeliveryId,
+        claim: ClaimToken,
+        update: DeliveryUpdate,
+    ) -> LedgerResult<()> {
         // A terminal row holds no lease and a rescheduled one is only claimable at
         // its next_attempt_at, so lease_until tracks next_attempt_at (mirroring the
         // in-memory double).
+        //
+        // The fence is in the WHERE clause, so the check and the write are one
+        // atomic statement: the row is written only while it is still in flight
+        // under this claim. A worker whose lease lapsed and whose row another
+        // worker claimed since (a bumped claim_token) matches nothing.
         let sql = format!(
             "UPDATE {TABLE} SET status = $1, attempt = $2, next_attempt_at = $3, \
              lease_until = $3, last_http_status = $4, last_response_excerpt = $5 \
-             WHERE id = $6"
+             WHERE id = $6 AND claim_token = $7 AND status = 'in_flight'"
         );
         let params = [
             Value::Text(update.status.as_str().to_owned()),
@@ -274,15 +309,31 @@ impl DeliveryLedger for DormDeliveryLedger {
                 .last_response_excerpt
                 .map_or(Value::Null, Value::Text),
             Value::Text(id.as_str().to_owned()),
+            claim_bind(claim),
         ];
         let db = Arc::clone(&self.db);
         let affected = with_session(db, async move { dorm_core::db::run(&sql, &params).await })
             .await
             .map_err(|e| LedgerError::Backend(e.to_string()))?;
-        if affected == 0 {
-            return Err(LedgerError::NotFound);
+        if affected > 0 {
+            return Ok(());
         }
-        Ok(())
+        // Nothing matched: either the row is gone, or the fence held. Only this
+        // (rare) path pays the second round trip to tell them apart.
+        let exists = format!("SELECT 1 FROM {TABLE} WHERE id = $1");
+        let params = [Value::Text(id.as_str().to_owned())];
+        let db = Arc::clone(&self.db);
+        let rows = with_session(
+            db,
+            async move { dorm_core::db::sql(&exists, &params).await },
+        )
+        .await
+        .map_err(|e| LedgerError::Backend(e.to_string()))?;
+        Err(if rows.is_empty() {
+            LedgerError::NotFound
+        } else {
+            LedgerError::Fenced
+        })
     }
 
     async fn get(&self, id: &DeliveryId) -> LedgerResult<Option<Delivery>> {
@@ -329,8 +380,29 @@ mod tests {
     #[test]
     fn migrations_name_the_table_and_index() {
         let ddl = delivery_migrations();
-        assert_eq!(ddl.len(), 2);
+        assert_eq!(ddl.len(), 3);
         assert!(ddl[0].contains("CREATE TABLE IF NOT EXISTS seiva_webhook_deliveries"));
         assert!(ddl[1].contains("CREATE INDEX IF NOT EXISTS seiva_webhook_deliveries_due"));
+    }
+
+    #[test]
+    fn migrations_add_the_claim_token_fence_to_new_and_existing_tables() {
+        let ddl = delivery_migrations();
+        assert!(ddl[0].contains("claim_token BIGINT NOT NULL DEFAULT 0"));
+        assert_eq!(
+            ddl[2],
+            "ALTER TABLE seiva_webhook_deliveries \
+             ADD COLUMN IF NOT EXISTS claim_token BIGINT NOT NULL DEFAULT 0"
+        );
+        assert!(
+            COLUMNS.ends_with("claim_token"),
+            "row_to_delivery reads index 11"
+        );
+    }
+
+    #[test]
+    fn claim_bind_never_matches_an_out_of_range_token() {
+        assert_eq!(claim_bind(ClaimToken::new(7)), Value::I64(7));
+        assert_eq!(claim_bind(ClaimToken::new(u64::MAX)), Value::I64(-1));
     }
 }

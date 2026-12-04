@@ -17,6 +17,10 @@
 //!    signature, and the [`DormDeliveryLedger`] records `Delivered`, read back from
 //!    PostgreSQL.
 //!
+//! A second test proves the ledger's **claim fence** (ADR 0050) in SQL: a write
+//! from a claim whose lease lapsed and whose row was claimed again is refused
+//! (`Fenced`) and leaves the row as the newer claim holds it.
+//!
 //! Gated on `SEIVA_DORM_TEST_DSN` (a libpq DSN); skips cleanly when it is unset so
 //! the default (offline) build stays green. In CI it runs in the `adapters` job's
 //! `dorm` leg, which provides a Postgres service and that env var.
@@ -28,7 +32,7 @@
 
 use std::net::TcpListener;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use axum::body::Bytes;
@@ -46,8 +50,9 @@ use seiva_webhook_delivery::{
     delivery_id, delivery_tick, DeliverySubscriber, InMemorySubscriptions, Subscription,
 };
 use seiva_webhooks::delivery::{
-    DeliveryConfig, DeliveryEngine, DeliveryLedger, DeliveryStatus, HttpRequest, HttpResponse,
-    HttpSender, SendError, SigningSecrets,
+    ClaimToken, Delivery, DeliveryConfig, DeliveryEngine, DeliveryId, DeliveryLedger,
+    DeliveryStatus, DeliveryUpdate, HttpRequest, HttpResponse, HttpSender, LedgerError,
+    NewDelivery, SendError, SigningSecrets,
 };
 use seiva_webhooks::{
     SignedHeaders, Webhook, DEFAULT_TOLERANCE, ID_HEADER, SIGNATURE_HEADER, TIMESTAMP_HEADER,
@@ -360,4 +365,141 @@ async fn dorm_ledger_delivers_and_enqueue_shares_the_inbox_transaction() {
             Ok(())
         })
         .await;
+}
+
+/// The fence test's own subscription, so its rows never mix with the delivery
+/// test's.
+const FENCE_SUBSCRIPTION: &str = "sub_fence";
+
+/// Claim `at` and hand back the token of `id`'s claim. Rows of other tests the
+/// claim swept up are put back exactly as enqueued (`Pending`, due at the epoch),
+/// so a shared database is left as it was found.
+async fn claim_one(ledger: &DormDeliveryLedger, id: &DeliveryId, at: SystemTime) -> ClaimToken {
+    let claimed: Vec<Delivery> = ledger
+        .claim_due(at, 10_000, Duration::from_secs(30))
+        .await
+        .expect("claim_due runs");
+    let mut ours = None;
+    for row in claimed {
+        if &row.id == id {
+            ours = Some(row.claim);
+        } else {
+            let restore = DeliveryUpdate {
+                status: DeliveryStatus::Pending,
+                attempt: row.attempt,
+                next_attempt_at: row.next_attempt_at,
+                last_http_status: row.last_http_status,
+                last_response_excerpt: row.last_response_excerpt,
+            };
+            let _ = ledger.record(&row.id, row.claim, restore).await;
+        }
+    }
+    ours.expect("the claim leased our row")
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dorm_ledger_fences_a_write_from_a_superseded_claim() {
+    let Ok(dsn) = std::env::var("SEIVA_DORM_TEST_DSN") else {
+        eprintln!("skipping: set SEIVA_DORM_TEST_DSN to run the live DORM ledger fence test");
+        return;
+    };
+    let uow = DormUnitOfWork::new(connect(&config(dsn.clone())).expect("connect uow"));
+    let ledger = DormDeliveryLedger::new(connect(&config(dsn)).expect("connect ledger"));
+
+    // Schema (the ALTER brings a pre-0.3 table up to date) + a clean slate.
+    let cleanup = || async {
+        dorm_core::db::run(
+            "DELETE FROM seiva_webhook_deliveries WHERE subscription = $1",
+            &[dorm_core::value::Value::Text(FENCE_SUBSCRIPTION.to_owned())],
+        )
+        .await
+        .map(|_| ())
+        .map_err(|e| Box::new(e) as BoxError)
+    };
+    uow.transaction(Scope::Global, || async {
+        for stmt in delivery_migrations() {
+            dorm_core::db::run(&stmt, &[])
+                .await
+                .map_err(|e| Box::new(e) as BoxError)?;
+        }
+        cleanup().await
+    })
+    .await
+    .expect("setup commits");
+
+    let id = DeliveryId::new("fence-msg-1");
+    uow.transaction(Scope::Global, || async {
+        ledger
+            .enqueue(NewDelivery {
+                id: id.clone(),
+                subscription: FENCE_SUBSCRIPTION.to_string(),
+                event_id: "evt-fence".to_string(),
+                endpoint: "https://webhook.test/ingest".to_string(),
+                payload: b"{}".to_vec(),
+                scope: Scope::tenant("acme"),
+            })
+            .await
+            .map_err(|e| Box::new(e) as BoxError)
+    })
+    .await
+    .expect("enqueue commits");
+    let owed = ledger.get(&id).await.unwrap().expect("the owed row");
+    assert_eq!(owed.claim, ClaimToken::UNCLAIMED);
+
+    // Worker A claims under a 30 s lease; the lease lapses; worker B claims again.
+    // (`now` near the epoch keeps the claims to never-attempted rows.)
+    let t = |secs| UNIX_EPOCH + Duration::from_secs(secs);
+    let stale = claim_one(&ledger, &id, t(1)).await;
+    let current = claim_one(&ledger, &id, t(40)).await;
+    assert!(current > stale, "the reclaim bumped the token");
+
+    // A's late release is fenced and changes nothing.
+    let release = DeliveryUpdate {
+        status: DeliveryStatus::Pending,
+        attempt: 0,
+        next_attempt_at: UNIX_EPOCH,
+        last_http_status: None,
+        last_response_excerpt: None,
+    };
+    assert_eq!(
+        ledger.record(&id, stale, release.clone()).await,
+        Err(LedgerError::Fenced)
+    );
+    let held = ledger.get(&id).await.unwrap().expect("row");
+    assert_eq!(
+        held.status,
+        DeliveryStatus::InFlight,
+        "still B's, in flight"
+    );
+    assert_eq!(held.claim, current);
+
+    // B's write lands; a second write under the same claim is fenced.
+    let delivered = DeliveryUpdate {
+        status: DeliveryStatus::Delivered,
+        attempt: 1,
+        next_attempt_at: t(41),
+        last_http_status: Some(200),
+        last_response_excerpt: Some("ok".to_string()),
+    };
+    ledger
+        .record(&id, current, delivered)
+        .await
+        .expect("the current claim writes");
+    assert_eq!(
+        ledger.record(&id, current, release.clone()).await,
+        Err(LedgerError::Fenced)
+    );
+    let done = ledger.get(&id).await.unwrap().expect("row");
+    assert_eq!(done.status, DeliveryStatus::Delivered);
+    assert_eq!(done.last_http_status, Some(200));
+
+    // An unknown id is still NotFound, not Fenced.
+    assert_eq!(
+        ledger
+            .record(&DeliveryId::new("fence-missing"), current, release)
+            .await,
+        Err(LedgerError::NotFound)
+    );
+
+    let _ = uow.transaction(Scope::Global, cleanup).await;
 }

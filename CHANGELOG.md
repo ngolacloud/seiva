@@ -8,6 +8,39 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ## [Unreleased]
 
+### Upgrading
+
+- **`seiva_webhooks::delivery::DeliveryLedger::record` takes the claim's token:**
+  `record(&id, update)` becomes `record(&id, claim, update)`, where `claim` is the
+  `ClaimToken` that `claim_due` returned in the new field `Delivery::claim` (ADR 0050).
+  A custom `DeliveryLedger` must bump a per-row token on every claim and write only
+  if the row is still `InFlight` under the token it is given, returning the new
+  `LedgerError::Fenced` otherwise. A `Delivery` built with a struct literal needs `claim`
+  (`ClaimToken::UNCLAIMED` for a row never claimed), and an exhaustive `match` on
+  `LedgerError` needs the `Fenced` arm. `TickReport` gains `fenced`, which affects
+  struct literals only. Callers of `DeliveryEngine::tick` change nothing.
+- **`seiva-data-dorm`: run `delivery_migrations()` again before deploying.** It now
+  ends with `ALTER TABLE seiva_webhook_deliveries ADD COLUMN IF NOT EXISTS claim_token
+  BIGINT NOT NULL DEFAULT 0`, which the fenced ledger reads and writes (`apps/seiva-jobs`
+  applies it at start-up). Rows that already exist start at token 0. Workers from before this release do not fence their writes, so
+  replace them all.
+
+### Fixed
+
+- **`seiva-webhooks`: a slow ledger write can no longer overwrite a row another replica
+  has claimed since.** A tick writes each outcome, and releases the rows it did not
+  send, after its POSTs. Those writes had no owner check. If one took longer than the
+  last quarter of the lease, another replica claimed the row, and the late write then
+  overwrote it. A late release put a row the other replica was sending back to
+  `Pending`, so a third claim sent the webhook again. A late retry turned a row the other
+  replica had delivered back into a due retry. Every claim now gives the row a new
+  `ClaimToken`, and a write lands only while the row is still in flight under that token.
+  Otherwise the ledger refuses it (`LedgerError::Fenced`) and leaves the row as it is.
+  The engine logs a refused write at `warn` and counts it in `TickReport::fenced`, never
+  as the outcome it would have recorded. A write that arrives after the lease lapsed
+  still lands if no other claim took the row. The in-memory ledger and the DORM ledger
+  (`claim_token` column, a conditional `UPDATE`) both implement the fence.
+
 ## [0.2.6] - 2026-12-04
 
 A reliability release. Every framework crate moves to 0.2.6. The fixes come from the same

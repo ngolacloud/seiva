@@ -5,6 +5,13 @@
 //! needs on top of enqueue — *claim the due rows* and *record an outcome* — kept
 //! abstract so the same engine runs over the in-memory double or a DORM-backed
 //! table without change.
+//!
+//! Every claim gives the row a new [`ClaimToken`], and a
+//! [`record`](DeliveryLedger::record) carries the token of the claim it reports
+//! on. The write lands only while that claim is still the row's current one, so
+//! a worker whose lease lapsed (and whose row another worker claimed since) can
+//! never overwrite the newer claim's row: the write is
+//! [fenced](LedgerError::Fenced) instead (ADR 0050).
 
 use std::time::{Duration, SystemTime};
 
@@ -92,6 +99,51 @@ impl std::fmt::Display for DeliveryId {
     }
 }
 
+/// The **fencing token** of one claim on a delivery row.
+///
+/// Every [`claim_due`](DeliveryLedger::claim_due) that leases a row gives it a
+/// new token, larger than the last one, and returns it in [`Delivery::claim`].
+/// [`record`](DeliveryLedger::record) takes the token back and applies the write
+/// only if the row is still [`InFlight`](DeliveryStatus::InFlight) under that
+/// same token. A worker whose lease lapsed, and whose row another worker has
+/// claimed since, therefore cannot overwrite the newer claim's row: its late
+/// write fails with [`LedgerError::Fenced`] and changes nothing.
+///
+/// It is a per-row counter, not a clock reading, so two claims can never share a
+/// token whatever the replicas' clocks say. A row that was never claimed carries
+/// [`UNCLAIMED`](Self::UNCLAIMED).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ClaimToken(u64);
+
+impl ClaimToken {
+    /// The token of a row no claim has leased yet. No `record` matches it.
+    pub const UNCLAIMED: Self = Self(0);
+
+    /// Wrap a stored token value (for a ledger adapter decoding its row).
+    #[must_use]
+    pub const fn new(value: u64) -> Self {
+        Self(value)
+    }
+
+    /// The token's value, as a ledger adapter stores it.
+    #[must_use]
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+
+    /// The token the next claim on the row gets.
+    #[must_use]
+    pub const fn next(self) -> Self {
+        Self(self.0.wrapping_add(1))
+    }
+}
+
+impl std::fmt::Display for ClaimToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
 /// A delivery to enqueue: everything needed to make and retry the call, minus the
 /// ledger bookkeeping (status, attempts, timestamps) the ledger assigns.
 ///
@@ -144,6 +196,11 @@ pub struct Delivery {
     /// A short, truncated excerpt of the most recent response or failure reason —
     /// for debugging. A secret or signature is never recorded here.
     pub last_response_excerpt: Option<String>,
+    /// The token of the row's latest claim ([`ClaimToken::UNCLAIMED`] if none).
+    /// A row returned by [`claim_due`](DeliveryLedger::claim_due) carries the
+    /// token of *that* claim, which the engine hands back to
+    /// [`record`](DeliveryLedger::record).
+    pub claim: ClaimToken,
 }
 
 /// The mutation [`DeliveryLedger::record`] applies after an attempt: the new
@@ -176,6 +233,12 @@ pub enum LedgerError {
     /// [`record`](DeliveryLedger::record) named an id the ledger does not hold.
     #[error("no such delivery in the ledger")]
     NotFound,
+    /// [`record`](DeliveryLedger::record) carried a [`ClaimToken`] that is no
+    /// longer the row's current claim (its lease lapsed and another claim took
+    /// the row), or the row is no longer in flight. The write was rejected and
+    /// the row left exactly as it was.
+    #[error("delivery write fenced: the claim it reports on is no longer current")]
+    Fenced,
     /// The backing store failed (a DB error for a real adapter). The message is
     /// safe to log — it carries no payload or secret.
     #[error("delivery ledger backend error: {0}")]
@@ -192,9 +255,11 @@ pub type LedgerResult<T> = Result<T, LedgerError>;
 /// - [`enqueue`](Self::enqueue) records a new owed delivery (idempotent on id, so
 ///   the transactional "one row per matching subscription" write of ADR 0021 can
 ///   be replayed safely).
-/// - [`claim_due`](Self::claim_due) atomically leases the due rows to one worker —
-///   the lease is what makes delivery safe at N replicas.
-/// - [`record`](Self::record) writes an attempt's outcome back.
+/// - [`claim_due`](Self::claim_due) atomically leases the due rows to one worker
+///   under a fresh [`ClaimToken`] — the lease is what makes delivery safe at N
+///   replicas.
+/// - [`record`](Self::record) writes an attempt's outcome back, **fenced** by the
+///   claim's token: a write from a claim that is no longer current is refused.
 ///
 /// `get` is for inspection / replay (and the tests). An adapter backs this with a
 /// row in the data layer; the [`InMemoryLedger`](super::InMemoryLedger) backs it
@@ -212,6 +277,10 @@ pub trait DeliveryLedger: Send + Sync {
     /// (a crashed worker's orphan) — marking each `InFlight` under a lease of
     /// `lease` from `now`. The returned rows are this worker's to deliver; another
     /// worker's concurrent `claim_due` will not see them until the lease lapses.
+    ///
+    /// Each claimed row gets a new [`ClaimToken`] (its previous token's
+    /// [`next`](ClaimToken::next)), returned in [`Delivery::claim`], so a later
+    /// claim always supersedes an earlier one.
     async fn claim_due(
         &self,
         now: SystemTime,
@@ -219,8 +288,27 @@ pub trait DeliveryLedger: Send + Sync {
         lease: Duration,
     ) -> LedgerResult<Vec<Delivery>>;
 
-    /// Apply an attempt's [`DeliveryUpdate`] to the row `id`.
-    async fn record(&self, id: &DeliveryId, update: DeliveryUpdate) -> LedgerResult<()>;
+    /// Apply an attempt's [`DeliveryUpdate`] to the row `id`, **only if** the row
+    /// is still [`InFlight`](DeliveryStatus::InFlight) under `claim` — the token
+    /// [`claim_due`](Self::claim_due) returned with it. The check and the write
+    /// must be one atomic step (a conditional `UPDATE … WHERE id = ? AND
+    /// claim_token = ?`, or the write under the ledger's lock).
+    ///
+    /// A lapsed lease alone does not fence the write: if no other claim has taken
+    /// the row, the outcome still lands. The engine never writes a row twice for
+    /// one claim.
+    ///
+    /// # Errors
+    ///
+    /// [`LedgerError::Fenced`] if the row was claimed again since (or is no longer
+    /// in flight) — nothing is written; [`LedgerError::NotFound`] if no row has
+    /// that id; [`LedgerError::Backend`] if the store failed.
+    async fn record(
+        &self,
+        id: &DeliveryId,
+        claim: ClaimToken,
+        update: DeliveryUpdate,
+    ) -> LedgerResult<()>;
 
     /// Fetch a row by id, for inspection, dead-letter replay or assertions.
     async fn get(&self, id: &DeliveryId) -> LedgerResult<Option<Delivery>>;

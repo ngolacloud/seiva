@@ -26,6 +26,14 @@
 //! a row that cannot is *released* back to `Pending` untouched for the next
 //! tick. So no other replica can reclaim a row this one is still sending, and
 //! each row is signed at the moment it is sent, not when the batch was claimed.
+//!
+//! The last quarter of the lease is headroom for the ledger writes, but a slow
+//! write can still outlast it. So every write carries the claim's
+//! [`ClaimToken`](super::ClaimToken): if another replica has claimed the row
+//! since, the ledger refuses the write ([`LedgerError::Fenced`]) and the row
+//! stays as the newer claim holds it. The tick counts it in
+//! [`TickReport::fenced`]; it is never counted as the outcome it would have
+//! recorded.
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
@@ -319,6 +327,12 @@ pub struct TickReport {
     /// The outcome was decided but the ledger write failed; the row stays
     /// `in_flight` for lease recovery. Counted so a tick never silently drops one.
     pub record_errors: usize,
+    /// The outcome (or release) was decided but its write was
+    /// [fenced](LedgerError::Fenced): the lease lapsed before the write landed and
+    /// another claim has taken the row since, so the write changed nothing and
+    /// the row is that claim's to finish. A row counted here may still have been
+    /// POSTed by this tick; the receiver deduplicates on the `webhook-id`.
+    pub fenced: usize,
     /// Not attempted: the tick's sending window (inside the lease) ran out first,
     /// so the row went back to `Pending` untouched — same attempt count, same
     /// due time — for the next tick.
@@ -341,6 +355,7 @@ enum Outcome {
     Failed,
     Deferred,
     RecordError,
+    Fenced,
     Released,
 }
 
@@ -433,8 +448,9 @@ where
     /// # Errors
     ///
     /// Returns [`DeliveryError::Ledger`] only if the *claim* fails; a per-delivery
-    /// record failure is tallied in [`TickReport::record_errors`], never aborting
-    /// the rest of the batch.
+    /// record failure is tallied in [`TickReport::record_errors`] (or, for a
+    /// write that lost its claim, [`TickReport::fenced`]), never aborting the
+    /// rest of the batch.
     pub async fn tick(&self, now: SystemTime) -> Result<TickReport, DeliveryError> {
         // Started before the claim: the lease runs from `now`, so the tick's
         // elapsed time must count the claim too.
@@ -480,6 +496,7 @@ where
                 Outcome::Failed => report.failed += 1,
                 Outcome::Deferred => report.deferred += 1,
                 Outcome::RecordError => report.record_errors += 1,
+                Outcome::Fenced => report.fenced += 1,
                 Outcome::Released => report.released += 1,
             }
         }
@@ -535,16 +552,29 @@ where
         self.persist(delivery, update, outcome).await
     }
 
-    /// Write `update` for `delivery`, returning `outcome` — or
-    /// [`Outcome::RecordError`] if the ledger refused it.
+    /// Write `update` for `delivery` under the claim it was leased with,
+    /// returning `outcome` — or [`Outcome::Fenced`] if another claim has taken
+    /// the row since, or [`Outcome::RecordError`] if the ledger failed.
     async fn persist(
         &self,
         delivery: &Delivery,
         update: DeliveryUpdate,
         outcome: Outcome,
     ) -> Outcome {
-        match self.ledger.record(&delivery.id, update).await {
+        match self
+            .ledger
+            .record(&delivery.id, delivery.claim, update)
+            .await
+        {
             Ok(()) => outcome,
+            Err(LedgerError::Fenced) => {
+                tracing::warn!(
+                    delivery = %delivery.id,
+                    claim = %delivery.claim,
+                    "delivery write fenced: the lease lapsed and another claim holds the row; write dropped"
+                );
+                Outcome::Fenced
+            }
             Err(error) => {
                 tracing::error!(
                     delivery = %delivery.id,
