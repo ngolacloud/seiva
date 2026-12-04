@@ -92,12 +92,25 @@ impl HttpSender for ReqwestSender {
             .map_err(|error| SendError::new(error.to_string()))?;
 
         let status = response.status().as_u16();
+        let retry_after = retry_after(response.headers());
         // The body is only for the ledger excerpt; the engine truncates it. A
         // body-read error is not itself a delivery failure — the status already
         // decided the outcome.
         let body_excerpt = response.text().await.unwrap_or_default();
-        Ok(HttpResponse::new(status, body_excerpt))
+        let response = HttpResponse::new(status, body_excerpt);
+        Ok(match retry_after {
+            Some(delay) => response.with_retry_after(delay),
+            None => response,
+        })
     }
+}
+
+/// The receiver's `Retry-After` in its delta-seconds form (`Retry-After: 120`).
+/// The engine honours it on a `429`/`503`. The HTTP-date form is not parsed:
+/// the engine's retry schedule applies instead.
+fn retry_after(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
+    let value = headers.get(reqwest::header::RETRY_AFTER)?.to_str().ok()?;
+    value.trim().parse::<u64>().ok().map(Duration::from_secs)
 }
 
 // ---------------------------------------------------------------------------
@@ -511,6 +524,21 @@ pub async fn os_shutdown() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retry_after_reads_delta_seconds_and_ignores_the_rest() {
+        use reqwest::header::{HeaderMap, HeaderValue, RETRY_AFTER};
+        let with = |value: &'static str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(RETRY_AFTER, HeaderValue::from_static(value));
+            retry_after(&headers)
+        };
+        assert_eq!(with("120"), Some(Duration::from_secs(120)));
+        assert_eq!(with(" 7 "), Some(Duration::from_secs(7)));
+        assert_eq!(with("Wed, 21 Oct 2015 07:28:00 GMT"), None);
+        assert_eq!(with("-1"), None);
+        assert_eq!(retry_after(&HeaderMap::new()), None);
+    }
 
     /// A parseable DSN deadpool accepts lazily — the handle builds without a live
     /// Postgres, the technique `seiva-data-dorm`'s own tests use.
