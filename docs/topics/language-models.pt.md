@@ -153,21 +153,31 @@ O `stream(..)` retém o texto até 256 caracteres para apanhar uma credencial an
 chegar ao chamador, e nunca liberta meio marcador. Os teus guardrails de saída também
 protegem o stream:
 
-- Por omissão um guardrail é `StreamCheck::Prefix`: antes de libertar texto novo (no máximo
-  uma vez por cada 256 caracteres) julga o texto mascarado recebido até ali, e julga mais uma
-  vez a resposta inteira. O que julga vai 256 caracteres à frente do que o chamador já tem,
-  por isso uma resposta recusada acaba o stream antes de o texto recusado sair.
-- Um guardrail que só sabe julgar a resposta inteira devolve `StreamCheck::WholeAnswer` em
-  `stream_check()` (o `JsonOutput` faz isso). Nesse caso nada sai até a resposta inteira
-  passar todas as etapas de saída; depois sai de uma vez.
+- Por omissão um guardrail é `StreamCheck::WholeAnswer`: enquanto houver um instalado,
+  nada sai até a resposta inteira passar todas as etapas de saída, tal como o
+  `complete(..)` a julga; depois sai de uma vez. Um guardrail escrito para respostas
+  inteiras (um tamanho mínimo, uma citação no fim, um esquema, um classificador remoto)
+  mantém o seu significado e o seu custo; o stream apenas deixa de fluir.
+- Um guardrail que sabe julgar parte de uma resposta opta por `StreamCheck::Prefix` em
+  `stream_check()`: antes de libertar texto novo (no máximo uma vez por cada 256
+  caracteres) julga o texto mascarado recebido até ali, e a resposta inteira no fim. O que
+  julga vai 256 caracteres à frente do que o chamador já tem, por isso uma resposta
+  recusada acaba o stream antes de o texto recusado sair. Um guardrail que só verifica a
+  entrada também deve optar por ele (o `SizeLimit` fá-lo), senão retém todos os streams
+  sem motivo.
+- No modo `Prefix` as chamadas a ferramentas **não** são julgadas enquanto passam: o início
+  e os fragmentos de argumentos saem (mascarados) à medida que chegam, e só a resposta
+  inteira é julgada no fim. Só o `WholeAnswer` impede que os argumentos de uma chamada
+  recusada cheguem ao chamador.
 - Um stream recusado acaba com o erro que o `complete(..)` devolve para a mesma resposta,
   tal como o `GatewayError::into_llm_error()` o dá (um bloqueio é `LlmError::Status` 400).
 
 O orçamento nunca fica por acertar. Uma chamada que falha depois de sair (um timeout, um erro
 do upstream) conta a sua reserva, e o mesmo vale para a parte do uso que o fornecedor não
 declara; provocar falhas não é maneira de contornar um orçamento. Um stream que o cliente
-larga, ou uma chamada cujo chamador desaparece a meio, é acertado na mesma e auditado com o
-resultado `cancelled`, uma única vez; o acerto corre como tarefa tokio própria, para que o
+larga, ou uma chamada ou embedding cujo chamador desaparece a meio (mesmo enquanto um
+guardrail de entrada ainda corre), é acertado na mesma — nada se ainda não tinha saído, a
+reserva se já tinha — e auditado com o resultado `cancelled`, uma única vez; o acerto corre como tarefa tokio própria, para que o
 chamador que desapareceu não o possa interromper.
 
 ### Embeddings pelo gateway
