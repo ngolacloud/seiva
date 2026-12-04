@@ -20,8 +20,12 @@ the image it already has".
 
 3. **Probe readiness with httpGet.** Distroless has no shell for a CMD
    healthcheck, so use a Kubernetes httpGet readiness probe on `/health/ready`
-   (and a liveness probe on `/health/live`). On `SIGTERM` the service drains
-   in-flight requests, so a rolling update is graceful.
+   (and a liveness probe on `/health/live`). On `SIGTERM` the service turns
+   readiness `503`, keeps serving for `SEIVA_SHUTDOWN_DRAIN_SECS` (default `5`)
+   while Kubernetes takes it out of the endpoints, then drains in-flight
+   requests, so a rolling update is graceful. Keep
+   `terminationGracePeriodSeconds` above the drain delay plus your slowest
+   request.
 
 ## Opt-in backing services
 

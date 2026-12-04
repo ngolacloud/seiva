@@ -8,6 +8,14 @@ data:
   # The container binds all interfaces on the chart port; the process default is
   # loopback-only (127.0.0.1:8080), which would be unreachable in a pod.
   SEIVA_HTTP_ADDR: "0.0.0.0:{{ .Values.containerPort }}"
+  {{- if ge (int .Values.shutdownDrainSeconds) (int .Values.terminationGracePeriodSeconds) }}
+  {{- fail "shutdownDrainSeconds must be lower than terminationGracePeriodSeconds, or Kubernetes kills the pod before in-flight requests finish" }}
+  {{- end }}
+  {{- if not (hasKey .Values.env "SEIVA_SHUTDOWN_DRAIN_SECS") }}
+  # Keep serving this long after SIGTERM (readiness already 503) while the pod
+  # leaves the Service endpoints; then stop accepting and drain.
+  SEIVA_SHUTDOWN_DRAIN_SECS: {{ .Values.shutdownDrainSeconds | quote }}
+  {{- end }}
   {{- if .Values.metrics.enabled }}
   # ADR 0027: the Prometheus exporter binds its own address, separate from the app.
   SEIVA_METRICS_ADDR: "0.0.0.0:{{ .Values.metrics.port }}"

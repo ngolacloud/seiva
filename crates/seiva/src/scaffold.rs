@@ -711,7 +711,7 @@ fn service_main_rs(module: &str) -> String {
          use axum::Router;\n\
          use seiva_http::{{router_with_modules, Health}};\n\
          use seiva_server::{{\n\
-         \x20   auth_from_config, observability, serve_router, shutdown_signal, ServerConfig,\n\
+         \x20   auth_from_config, observability, serve_router_with_drain, shutdown_signal, ServerConfig,\n\
          }};\n\
          use std::process::ExitCode;\n\n\
          #[tokio::main(flavor = \"multi_thread\")]\n\
@@ -762,7 +762,18 @@ fn service_main_rs(module: &str) -> String {
          \x20   }}\n\
          \x20   let app = router_with_modules(health.clone(), &security, auth, modules);\n\n\
          \x20   tracing::info!(env = %config.env, http = %config.http_addr, \"{app} starting\");\n\
-         \x20   match serve_router(config.http_addr, app, health, shutdown_signal()).await {{\n\
+         \x20   // On SIGTERM `/health/ready` turns 503 at once, but the listener keeps\n\
+         \x20   // serving for SEIVA_SHUTDOWN_DRAIN_SECS (5s outside development) while the\n\
+         \x20   // orchestrator takes the pod out of rotation; then in-flight requests finish.\n\
+         \x20   let served = serve_router_with_drain(\n\
+         \x20       config.http_addr,\n\
+         \x20       app,\n\
+         \x20       health,\n\
+         \x20       config.shutdown_drain,\n\
+         \x20       shutdown_signal(),\n\
+         \x20   )\n\
+         \x20   .await;\n\
+         \x20   match served {{\n\
          \x20       Ok(()) => ExitCode::SUCCESS,\n\
          \x20       Err(error) => {{\n\
          \x20           tracing::error!(%error, \"serve failed\");\n\
@@ -1155,7 +1166,7 @@ fn app_main_rs(name: &str) -> String {
          use axum::Router;\n\
          use seiva_http::{{router_with_modules, Health}};\n\
          use seiva_server::{{\n\
-         \x20   auth_from_config, observability, serve_router, shutdown_signal, ServerConfig,\n\
+         \x20   auth_from_config, observability, serve_router_with_drain, shutdown_signal, ServerConfig,\n\
          }};\n\
          use std::process::ExitCode;\n\n\
          #[tokio::main(flavor = \"multi_thread\")]\n\
@@ -1216,7 +1227,18 @@ fn app_main_rs(name: &str) -> String {
          \x20   }}\n\
          \x20   let app = router_with_modules(health.clone(), &security, auth, modules);\n\n\
          \x20   tracing::info!(env = %config.env, http = %config.http_addr, \"{app} starting\");\n\
-         \x20   match serve_router(config.http_addr, app, health, shutdown_signal()).await {{\n\
+         \x20   // On SIGTERM `/health/ready` turns 503 at once, but the listener keeps\n\
+         \x20   // serving for SEIVA_SHUTDOWN_DRAIN_SECS (5s outside development) while the\n\
+         \x20   // orchestrator takes the pod out of rotation; then in-flight requests finish.\n\
+         \x20   let served = serve_router_with_drain(\n\
+         \x20       config.http_addr,\n\
+         \x20       app,\n\
+         \x20       health,\n\
+         \x20       config.shutdown_drain,\n\
+         \x20       shutdown_signal(),\n\
+         \x20   )\n\
+         \x20   .await;\n\
+         \x20   match served {{\n\
          \x20       Ok(()) => ExitCode::SUCCESS,\n\
          \x20       Err(error) => {{\n\
          \x20           tracing::error!(%error, \"serve failed\");\n\
@@ -1320,7 +1342,7 @@ fn gateway_main_rs(name: &str) -> String {
          use axum::Router;\n\
          use seiva_http::{{router_with_modules, Health}};\n\
          use seiva_server::{{\n\
-         \x20   auth_from_config, observability, serve_router, shutdown_signal, ServerConfig,\n\
+         \x20   auth_from_config, observability, serve_router_with_drain, shutdown_signal, ServerConfig,\n\
          }};\n\
          use std::process::ExitCode;\n\n\
          #[tokio::main(flavor = \"multi_thread\")]\n\
@@ -1350,7 +1372,18 @@ fn gateway_main_rs(name: &str) -> String {
          \x20   let routes = Router::new();\n\
          \x20   let app = router_with_modules(health.clone(), &security, auth, routes);\n\n\
          \x20   tracing::info!(env = %config.env, http = %config.http_addr, \"{name} gateway starting\");\n\
-         \x20   match serve_router(config.http_addr, app, health, shutdown_signal()).await {{\n\
+         \x20   // On SIGTERM `/health/ready` turns 503 at once, but the listener keeps\n\
+         \x20   // serving for SEIVA_SHUTDOWN_DRAIN_SECS (5s outside development) while the\n\
+         \x20   // orchestrator takes the pod out of rotation; then in-flight requests finish.\n\
+         \x20   let served = serve_router_with_drain(\n\
+         \x20       config.http_addr,\n\
+         \x20       app,\n\
+         \x20       health,\n\
+         \x20       config.shutdown_drain,\n\
+         \x20       shutdown_signal(),\n\
+         \x20   )\n\
+         \x20   .await;\n\
+         \x20   match served {{\n\
          \x20       Ok(()) => ExitCode::SUCCESS,\n\
          \x20       Err(error) => {{\n\
          \x20           tracing::error!(%error, \"serve failed\");\n\
@@ -2197,6 +2230,12 @@ mod tests {
         // The app is a real Seiva server, not the old println! stub.
         let main = get("apps/shop-api/src/main.rs");
         assert!(main.contains("serve_router"), "app must run the serve loop");
+        // RT-4: the generated loop drains for the configured delay on SIGTERM
+        // (readiness 503 first, listener closed after), not the zero-drain one.
+        assert!(
+            main.contains("serve_router_with_drain(") && main.contains("config.shutdown_drain"),
+            "the composition root must serve with the configured shutdown drain"
+        );
         assert!(
             main.contains("observability::init"),
             "app must log structured"

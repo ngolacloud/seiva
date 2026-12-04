@@ -9,6 +9,7 @@ completa das variáveis que o framework e a CLI lêem.
 | --- | --- |
 | `SEIVA_HTTP_ADDR` | O endereço de escuta, e.g. `0.0.0.0:8080`. |
 | `APP_ENV` | `development` ou `production`; conduz a guarda de segurança de produção `AppEnv` (produção recusa valores por omissão só-de-dev). |
+| `SEIVA_SHUTDOWN_DRAIN_SECS` | Atraso de drenagem, em segundos inteiros, no `SIGTERM`/Ctrl-C: `/health/ready` passa logo a `503` (`/health/live` mantém-se `200`), mas o listener continua a servir durante este tempo, para o orquestrador tirar o pod de rotação antes de as ligações serem recusadas; depois os pedidos em curso terminam. Por omissão `5` (staging/produção), `0` em desenvolvimento; `0` desactiva-o. Mantém-no bem abaixo de `terminationGracePeriodSeconds`. |
 
 Uma configuração inválida ou incompleta faz o arranque falhar (o serviço regista e
 sai com código não-zero) em vez de arrancar meio-configurado. Ver
