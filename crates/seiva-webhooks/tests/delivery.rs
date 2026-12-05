@@ -19,9 +19,9 @@ use async_trait::async_trait;
 use seiva_ports::Scope;
 use seiva_resilience::{BreakerConfig, RetryPolicy};
 use seiva_webhooks::delivery::{
-    Delivery, DeliveryConfig, DeliveryEngine, DeliveryId, DeliveryLedger, DeliveryStatus,
-    HttpRequest, HttpResponse, InMemoryLedger, NewDelivery, RetrySchedule, SendError,
-    SigningSecrets,
+    ClaimToken, Delivery, DeliveryConfig, DeliveryEngine, DeliveryId, DeliveryLedger,
+    DeliveryStatus, DeliveryUpdate, HttpRequest, HttpResponse, InMemoryLedger, LedgerError,
+    LedgerResult, NewDelivery, RetrySchedule, SendError, SigningSecrets,
 };
 use seiva_webhooks::{SignedHeaders, Webhook, DEFAULT_TOLERANCE};
 
@@ -241,6 +241,156 @@ async fn claim_due_leases_a_row_so_a_second_claim_skips_it() {
         third.len(),
         1,
         "an expired lease makes the orphan claimable"
+    );
+}
+
+// ---------- the ledger fence: a write lands only under the current claim ----------
+
+/// A terminal `Delivered` update, for the fence tests.
+fn delivered_update(now: SystemTime) -> DeliveryUpdate {
+    DeliveryUpdate {
+        status: DeliveryStatus::Delivered,
+        attempt: 1,
+        next_attempt_at: now,
+        last_http_status: Some(200),
+        last_response_excerpt: Some("ok".to_string()),
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn each_claim_gives_the_row_a_new_token() {
+    let ledger = InMemoryLedger::new();
+    ledger.enqueue(enqueued("msg_1")).await.unwrap();
+    assert_eq!(row(&ledger, "msg_1").await.claim, ClaimToken::UNCLAIMED);
+
+    let now = at(UNIX_EPOCH, 1_000);
+    let lease = Duration::from_secs(30);
+    let first = ledger.claim_due(now, 16, lease).await.unwrap();
+    let second = ledger.claim_due(at(now, 31), 16, lease).await.unwrap();
+    assert_ne!(first[0].claim, ClaimToken::UNCLAIMED);
+    assert!(
+        second[0].claim > first[0].claim,
+        "the reclaim of a lapsed lease supersedes the first claim"
+    );
+    assert_eq!(row(&ledger, "msg_1").await.claim, second[0].claim);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_write_from_a_superseded_claim_is_fenced_and_changes_nothing() {
+    let ledger = InMemoryLedger::new();
+    ledger.enqueue(enqueued("msg_1")).await.unwrap();
+    let id = DeliveryId::new("msg_1");
+    let now = at(UNIX_EPOCH, 1_000);
+    let lease = Duration::from_secs(30);
+
+    // Worker A claims; its lease lapses; worker B claims the row again.
+    let stale = ledger.claim_due(now, 16, lease).await.unwrap()[0].claim;
+    let current = ledger.claim_due(at(now, 31), 16, lease).await.unwrap()[0].claim;
+
+    // A's late write (a release back to Pending here) is refused…
+    let release = DeliveryUpdate {
+        status: DeliveryStatus::Pending,
+        attempt: 0,
+        next_attempt_at: UNIX_EPOCH,
+        last_http_status: None,
+        last_response_excerpt: None,
+    };
+    assert_eq!(
+        ledger.record(&id, stale, release).await,
+        Err(LedgerError::Fenced)
+    );
+    // …and leaves B's row exactly as B holds it.
+    let held = row(&ledger, "msg_1").await;
+    assert_eq!(held.status, DeliveryStatus::InFlight);
+    assert_eq!(held.claim, current);
+    assert!(
+        ledger
+            .claim_due(at(now, 32), 16, lease)
+            .await
+            .unwrap()
+            .is_empty(),
+        "B's lease still hides the row: the stale release did not free it"
+    );
+
+    // B's own write lands.
+    ledger
+        .record(&id, current, delivered_update(at(now, 33)))
+        .await
+        .unwrap();
+    assert_eq!(
+        row(&ledger, "msg_1").await.status,
+        DeliveryStatus::Delivered
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_write_after_the_lease_lapsed_still_lands_if_no_one_else_claimed_the_row() {
+    let ledger = InMemoryLedger::new();
+    ledger.enqueue(enqueued("msg_1")).await.unwrap();
+    let now = at(UNIX_EPOCH, 1_000);
+    let claim = ledger
+        .claim_due(now, 16, Duration::from_secs(30))
+        .await
+        .unwrap()[0]
+        .claim;
+    // Long past the lease, but the claim is still the row's current one.
+    ledger
+        .record(
+            &DeliveryId::new("msg_1"),
+            claim,
+            delivered_update(at(now, 600)),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        row(&ledger, "msg_1").await.status,
+        DeliveryStatus::Delivered
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_row_that_is_not_in_flight_cannot_be_written() {
+    let ledger = InMemoryLedger::new();
+    ledger.enqueue(enqueued("msg_1")).await.unwrap();
+    let id = DeliveryId::new("msg_1");
+    let now = at(UNIX_EPOCH, 1_000);
+
+    // Never claimed: no token matches it.
+    assert_eq!(
+        ledger
+            .record(&id, ClaimToken::UNCLAIMED, delivered_update(now))
+            .await,
+        Err(LedgerError::Fenced)
+    );
+    assert_eq!(row(&ledger, "msg_1").await.status, DeliveryStatus::Pending);
+
+    // A claim writes once; a second write under the same claim is refused.
+    let claim = ledger
+        .claim_due(now, 16, Duration::from_secs(30))
+        .await
+        .unwrap()[0]
+        .claim;
+    ledger
+        .record(&id, claim, delivered_update(now))
+        .await
+        .unwrap();
+    let mut again = delivered_update(now);
+    again.status = DeliveryStatus::Pending;
+    assert_eq!(
+        ledger.record(&id, claim, again).await,
+        Err(LedgerError::Fenced)
+    );
+    assert_eq!(
+        row(&ledger, "msg_1").await.status,
+        DeliveryStatus::Delivered
+    );
+
+    // An unknown id is still NotFound, not Fenced.
+    assert_eq!(
+        ledger
+            .record(&DeliveryId::new("nope"), claim, delivered_update(now))
+            .await,
+        Err(LedgerError::NotFound)
     );
 }
 
@@ -899,4 +1049,156 @@ async fn a_post_timeout_longer_than_the_lease_is_capped_inside_it() {
         "the POST ran {:?}, past its 30 s lease",
         started.elapsed()
     );
+}
+
+// ---------- a ledger write that outlives the lease is fenced ----------
+
+/// An [`InMemoryLedger`] whose claim and record are slow: the claim returns only
+/// after `claim_delay` (so the tick's sending window is spent and it releases the
+/// rows), and each record lands only after `record_delay` — long enough for the
+/// lease to lapse and another replica to claim the row in between.
+#[derive(Clone)]
+struct SlowLedger {
+    inner: InMemoryLedger,
+    claim_delay: Duration,
+    record_delay: Duration,
+}
+
+#[async_trait]
+impl DeliveryLedger for SlowLedger {
+    async fn enqueue(&self, new: NewDelivery) -> LedgerResult<()> {
+        self.inner.enqueue(new).await
+    }
+
+    async fn claim_due(
+        &self,
+        now: SystemTime,
+        max: usize,
+        lease: Duration,
+    ) -> LedgerResult<Vec<Delivery>> {
+        let claimed = self.inner.claim_due(now, max, lease).await?;
+        tokio::time::sleep(self.claim_delay).await;
+        Ok(claimed)
+    }
+
+    async fn record(
+        &self,
+        id: &DeliveryId,
+        claim: ClaimToken,
+        update: DeliveryUpdate,
+    ) -> LedgerResult<()> {
+        tokio::time::sleep(self.record_delay).await;
+        self.inner.record(id, claim, update).await
+    }
+
+    async fn get(&self, id: &DeliveryId) -> LedgerResult<Option<Delivery>> {
+        self.inner.get(id).await
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_late_release_cannot_free_a_row_another_replica_is_sending() {
+    // Replica A claims msg_1 at 0 s, but its claim is slow (15 s), so the POST no
+    // longer fits its sending window and it releases the row. The release write
+    // is slow too and lands at 33 s, after the 30 s lease lapsed. Meanwhile
+    // replica B claimed the row at 31 s and is POSTing it (9 s). Without the
+    // fence, A's release put the row back to Pending under B's feet, and replica
+    // C, ticking at 35 s, claimed and POSTed it a second time.
+    let ledger = InMemoryLedger::new();
+    ledger.enqueue(enqueued("msg_1")).await.unwrap();
+    let sender = TimedSender::new(Duration::from_secs(9), &[]);
+    let cfg = tolerant(Duration::from_secs(10), Duration::from_secs(30));
+    let slow = SlowLedger {
+        inner: ledger.clone(),
+        claim_delay: Duration::from_secs(15),
+        record_delay: Duration::from_secs(18),
+    };
+    let replica_a = DeliveryEngine::new(slow, sender.clone(), secrets(), cfg.clone());
+    let replica_b = DeliveryEngine::new(ledger.clone(), sender.clone(), secrets(), cfg.clone());
+    let replica_c = DeliveryEngine::new(ledger.clone(), sender.clone(), secrets(), cfg);
+
+    let t0 = at(UNIX_EPOCH, 1_700_000_000);
+    let (report_a, report_b, held_at_34, report_c) = tokio::join!(
+        replica_a.tick(t0),
+        async {
+            tokio::time::sleep(Duration::from_secs(31)).await;
+            replica_b.tick(at(t0, 31)).await
+        },
+        async {
+            // Just after A's late release (33 s), while B is still sending.
+            tokio::time::sleep(Duration::from_secs(34)).await;
+            row(&ledger, "msg_1").await
+        },
+        async {
+            tokio::time::sleep(Duration::from_secs(35)).await;
+            replica_c.tick(at(t0, 35)).await
+        },
+    );
+    let (report_a, report_b, report_c) = (report_a.unwrap(), report_b.unwrap(), report_c.unwrap());
+
+    // The webhook went out once: C found nothing due.
+    assert_eq!(
+        sender.posts_of("msg_1"),
+        1,
+        "msg_1 was POSTed more than once"
+    );
+    assert_eq!(
+        report_c.claimed, 0,
+        "the row was never handed to a third claim"
+    );
+    // A's late release changed nothing: the row was still B's, in flight.
+    assert_eq!(held_at_34.status, DeliveryStatus::InFlight);
+    assert_eq!(held_at_34.attempt, 0);
+    assert_eq!((report_a.released, report_a.fenced), (0, 1));
+    assert_eq!(report_b.delivered, 1);
+    let done = row(&ledger, "msg_1").await;
+    assert_eq!(done.status, DeliveryStatus::Delivered);
+    assert_eq!(done.attempt, 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_late_outcome_cannot_overwrite_the_newer_claims_result() {
+    // Replica A POSTs msg_1 at 0 s and gets a 503, but its record of the retry is
+    // slow and lands at 40 s. The lease lapsed at 30 s; replica B claimed the
+    // row at 31 s and delivered it. Without the fence, A's late write turned the
+    // Delivered row back into a due Pending retry, and replica C POSTed the
+    // webhook a third time at 45 s.
+    let ledger = InMemoryLedger::new();
+    ledger.enqueue(enqueued("msg_1")).await.unwrap();
+    let sender = ScriptedSender::new([Reply::Respond(503, "down".into())]);
+    let slow = SlowLedger {
+        inner: ledger.clone(),
+        claim_delay: Duration::ZERO,
+        record_delay: Duration::from_secs(40),
+    };
+    let replica_a = DeliveryEngine::new(slow, sender.clone(), secrets(), config(5));
+    let replica_b = DeliveryEngine::new(ledger.clone(), sender.clone(), secrets(), config(5));
+    let replica_c = DeliveryEngine::new(ledger.clone(), sender.clone(), secrets(), config(5));
+
+    let t0 = at(UNIX_EPOCH, 1_700_000_000);
+    let (report_a, report_b, report_c) = tokio::join!(
+        replica_a.tick(t0),
+        async {
+            tokio::time::sleep(Duration::from_secs(31)).await;
+            replica_b.tick(at(t0, 31)).await
+        },
+        async {
+            tokio::time::sleep(Duration::from_secs(45)).await;
+            replica_c.tick(at(t0, 45)).await
+        },
+    );
+    let (report_a, report_b, report_c) = (report_a.unwrap(), report_b.unwrap(), report_c.unwrap());
+
+    // A's POST and B's (A's lease lapsed, so B's resend is the at-least-once
+    // the receiver deduplicates), and no third.
+    assert_eq!(sender.call_count(), 2, "msg_1 was POSTed a third time");
+    assert_eq!(report_c.claimed, 0);
+    // B's result stands.
+    let done = row(&ledger, "msg_1").await;
+    assert_eq!(done.status, DeliveryStatus::Delivered);
+    assert_eq!(done.last_http_status, Some(200));
+    assert_eq!(done.attempt, 1);
+    // A's retry was decided but fenced, never counted as a retry.
+    assert_eq!((report_a.retried, report_a.fenced), (0, 1));
+    assert_eq!(report_b.delivered, 1);
 }

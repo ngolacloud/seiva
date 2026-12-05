@@ -370,4 +370,5 @@ nav:
           - 0047 · Mutual TLS: adr/0047-mutual-tls.md
           - 0048 · AI gateway and LLM harness: adr/0048-ai-gateway-and-llm-harness.md
           - 0049 · Envelope encryption (seiva-kms): adr/0049-envelope-encryption-kms.md
+          - 0050 · Webhook ledger claim fencing: adr/0050-webhook-ledger-claim-fencing.md
   - API reference: https://ngolacloud.github.io/seiva/api/

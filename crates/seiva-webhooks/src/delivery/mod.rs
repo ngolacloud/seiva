@@ -44,6 +44,12 @@
 //!   finish inside the row's lease, and releases the rest for the next tick, so
 //!   another replica never reclaims a row that is still being sent. Each row is
 //!   signed at its send time.
+//! - **Writes fenced by the claim.** Each claim gives the row a new
+//!   [`ClaimToken`], and every outcome or release is written only if the row is
+//!   still in flight under that token. A write that arrives after the lease
+//!   lapsed and another replica claimed the row is refused
+//!   ([`LedgerError::Fenced`], counted in [`TickReport::fenced`]), so a slow
+//!   ledger write never overwrites the row another replica holds (ADR 0050).
 //! - **Egress-safe.** Every destination is [validated](validate_egress) against
 //!   loopback / link-local / RFC 1918 / cloud-metadata ranges before the POST — a
 //!   conservative in-engine SSRF guard until ADR 0045 makes it a shared primitive.
@@ -68,7 +74,7 @@ pub use engine::{
     RetrySchedule, SendError, SigningSecrets, TickReport,
 };
 pub use ledger::{
-    Delivery, DeliveryId, DeliveryLedger, DeliveryStatus, DeliveryUpdate, LedgerError,
+    ClaimToken, Delivery, DeliveryId, DeliveryLedger, DeliveryStatus, DeliveryUpdate, LedgerError,
     LedgerResult, NewDelivery,
 };
 pub use memory::InMemoryLedger;

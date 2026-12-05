@@ -4,6 +4,20 @@
 > este ficheiro. O lado DORM da campanha tem o seu tracker em
 > `../DORM/docs/progress-dorm-seiva.md`.
 
+## Estado (2026-12-04) — webhooks: escritas no ledger vedadas pelo claim (ADR 0050, para a 0.3)
+
+Branch `feat/webhooks-lease-fencing`. Cada `claim_due` dá à linha um `ClaimToken` novo (um
+contador por linha), e o `DeliveryLedger::record` passa a recebê-lo: só escreve se a linha
+continuar `in_flight` sob esse token e, caso contrário, devolve `LedgerError::Fenced` sem
+alterar nada. Assim, uma escrita lenta (um resultado ou uma libertação) que chega depois de
+o lease expirar e de outra réplica ter reclamado a linha já não a sobrescreve; antes, uma
+libertação tardia fazia um terceiro claim reenviar o webhook. O motor conta estas escritas
+em `TickReport::fenced`. O ledger DORM ganha a coluna `claim_token` (um `ALTER TABLE … ADD
+COLUMN IF NOT EXISTS` no `delivery_migrations()`) e um `UPDATE` condicional. Quebra de API
+para a 0.3 (no CHANGELOG, em **Upgrading**): `record` com mais um parâmetro, e campos ou
+variantes novos em `Delivery::claim`, `LedgerError::Fenced` e `TickReport::fenced`. Testes
+de regressão que falham sem a vedação: em memória, no motor, e ao vivo no DORM.
+
 ## Estado (2026-12-04) — release 0.2.6 (fiabilidade)
 
 Todos os crates do framework sobem para 0.2.6. Correcções da mesma revisão da 0.2.5, cada uma

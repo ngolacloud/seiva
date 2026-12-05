@@ -2,7 +2,8 @@
 //!
 //! It keeps the same guarantees the engine relies on, in a `HashMap` under a
 //! mutex: idempotent enqueue, a due-and-leased `claim_due` (with orphan recovery
-//! of an expired lease), and fail-closed on a missing tenant scope. A product
+//! of an expired lease) that gives each claim a new [`ClaimToken`], a `record`
+//! fenced by that token, and fail-closed on a missing tenant scope. A product
 //! swaps in a DORM-backed row for real durability; nothing in the engine changes.
 
 use std::collections::HashMap;
@@ -12,7 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use async_trait::async_trait;
 
 use super::ledger::{
-    Delivery, DeliveryId, DeliveryLedger, DeliveryStatus, DeliveryUpdate, LedgerError,
+    ClaimToken, Delivery, DeliveryId, DeliveryLedger, DeliveryStatus, DeliveryUpdate, LedgerError,
     LedgerResult, NewDelivery,
 };
 
@@ -81,6 +82,7 @@ impl DeliveryLedger for InMemoryLedger {
             next_attempt_at: UNIX_EPOCH,
             last_http_status: None,
             last_response_excerpt: None,
+            claim: ClaimToken::UNCLAIMED,
         };
         rows.insert(
             new.id.as_str().to_string(),
@@ -124,15 +126,27 @@ impl DeliveryLedger for InMemoryLedger {
         for id in candidates {
             let row = rows.get_mut(&id).expect("candidate id came from the map");
             row.delivery.status = DeliveryStatus::InFlight;
+            row.delivery.claim = row.delivery.claim.next();
             row.lease_until = lease_until;
             claimed.push(row.delivery.clone());
         }
         Ok(claimed)
     }
 
-    async fn record(&self, id: &DeliveryId, update: DeliveryUpdate) -> LedgerResult<()> {
+    async fn record(
+        &self,
+        id: &DeliveryId,
+        claim: ClaimToken,
+        update: DeliveryUpdate,
+    ) -> LedgerResult<()> {
         let mut rows = self.lock();
         let row = rows.get_mut(id.as_str()).ok_or(LedgerError::NotFound)?;
+        // The fence, checked under the same lock as the write: only the row's
+        // current claim, while it is still in flight, may write it. A late write
+        // from a claim whose row was claimed again since changes nothing.
+        if row.delivery.status != DeliveryStatus::InFlight || row.delivery.claim != claim {
+            return Err(LedgerError::Fenced);
+        }
         row.delivery.status = update.status;
         row.delivery.attempt = update.attempt;
         row.delivery.next_attempt_at = update.next_attempt_at;
