@@ -156,14 +156,26 @@ geradas a partir das tuas fachadas sem anotações. Abre
 <http://localhost:8080/docs> para experimentar chamadas contra o serviço em
 execução.
 
-## 5. Inspeccionar o contrato — `seiva openapi` / `seiva proto`
+## 5. Inspeccionar o contrato — `seiva openapi` / `seiva proto` / `seiva routes`
 
 ```console
 $ seiva openapi               # the PROJECT's OpenAPI 3.1 (build+run, emit, exit); --compact for one line
 $ seiva openapi | grep -o '"/v1/polls"'
 "/v1/polls"
 $ seiva proto                 # the project's proto3 service document
+$ seiva routes                # cada rota, com a permissão que exige
+METHOD  PATH           ACCESS          OPERATION
+GET     /v1/polls      polls.read      polls_list
+POST    /v1/polls      polls.create    polls_create
+GET     /health/live   public          liveness probe
+…
+$ seiva routes --json         # as mesmas linhas em JSON; --service <módulo> para um serviço dividido
 ```
+
+O `seiva routes` lê o mesmo documento: o método, o caminho e o `x-seiva-requires`
+de cada operação (`public` quando o método é `#[public]`), e depois as rotas da
+própria framework. Responde a "o que é que este serviço expõe, e a quem" sem ler
+as fachadas.
 
 Dentro de um projecto estes documentam os **teus** módulos via descoberta de
 fachadas em tempo de link (sem lista central — OWASP API9); corre-os fora de um
