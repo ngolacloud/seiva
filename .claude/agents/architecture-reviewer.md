@@ -15,7 +15,7 @@ Method:
   from its `painel-revisores.md` (only what the diff/architecture touches).
 - Run the architecture fitness functions and treat them as the source of truth:
   `cargo run -p seiva-cli -- lint` (in a project) and
-  `cargo test -p delonix-seiva` (notably `generated_project_compiles_standalone`,
+  `cargo test -p seiva` (notably `generated_project_compiles_standalone`,
   `project_is_cloud_native_ready`, `composition_root_wires_seed_on_boot`,
   `generated_module_has_seed_and_demo`). A rule that no fitness function checks is
   itself a finding — the verification has a hole.

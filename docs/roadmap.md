@@ -82,7 +82,7 @@ waits on P0-1. P2 runs continuously.
 
 ### P0-4 · Publish the framework crates to crates.io — **S** (owner-gated)
 
-- **Goal:** `cargo add delonix-seiva seiva-http …` works; drop the interim
+- **Goal:** `cargo add seiva seiva-http …` works; drop the interim
   `[patch.crates-io]` from generated projects.
 - **Approach:** the crates are publish-ready (metadata, version deps). Publish in
   dependency order (`seiva-ports` → `seiva-macros` → … → `seiva-cli`). Then change
@@ -112,7 +112,7 @@ waits on P0-1. P2 runs continuously.
   operation, bearer token) is extracted to the optional `seiva-console-admin`
   extension (ADR 0008) — base `404`s `/admin`, the console mounts explicitly,
   hash-based CSP (no `unsafe-inline`). **Per-module registration** landed too
-  (ADR 0009): `delonix_seiva::register_admin!` declares a resource; the console
+  (ADR 0009): `seiva::register_admin!` declares a resource; the console
   shows only resources that are registered *and* the caller is authorized to
   view (server-filtered `/admin/registry.json`), with duplicate-registration
   detection. Still **pending**: `seiva module new --admin` scaffolding (3b), the

@@ -15,7 +15,7 @@ configuration**. Logs are structured JSON on stdout.
    `compose.yaml`, `.dockerignore` and a real `apps/<name>-api/main.rs` (uses
    `serve_router` + `observability::init`, not a `println!` stub). The test
    `project_is_cloud_native_ready` guards this — run
-   `cargo test -p delonix-seiva project_is_cloud_native_ready`.
+   `cargo test -p seiva project_is_cloud_native_ready`.
 2. **Build a real image.** A generated project does not yet compile standalone
    (framework crates are path deps pending publish), so prove the recipe against
    the real `seiva-server`: build the Delonixfile recipe with `docker build`

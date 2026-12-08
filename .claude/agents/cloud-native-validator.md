@@ -9,7 +9,7 @@ you do not assume.
 
 Method:
 - Invoke the `seiva-cloud-native-check` skill.
-- Run `cargo test -p delonix-seiva project_is_cloud_native_ready` (the scaffold
+- Run `cargo test -p seiva project_is_cloud_native_ready` (the scaffold
   still emits the Delonixfile/compose and a real server main).
 - Build the Delonixfile recipe against the real `seiva-server` with `docker`
   (context = a clean `git archive HEAD`), run the container, and assert: image

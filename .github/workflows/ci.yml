@@ -17,7 +17,7 @@ jobs:
   # The gate: format, lint, and the whole test suite — no database and no broker,
   # because the framework's tests run against the in-memory doubles in
   # `seiva-testing`. The `seiva lint` fitness functions are unit-tested here as
-  # part of `delonix-seiva`.
+  # part of `cargo-seiva`.
   check:
     runs-on: ubuntu-latest
     steps:
