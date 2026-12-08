@@ -313,6 +313,23 @@ pub fn set_module_port(module_toml: &str, port: Option<u16>) -> Result<String, S
     Ok(without.replacen(&anchor, &format!("{anchor}\n{COMMENT}\nport = {port}"), 1))
 }
 
+/// The project's own tasks, from `[tasks]` in `seiva.toml`: name → shell
+/// command, sorted by name. A value that is not a string is skipped. Pure.
+#[must_use]
+pub fn project_tasks(manifest: &str) -> Vec<(String, String)> {
+    let mut tasks: Vec<(String, String)> = toml::from_str::<toml::Value>(manifest)
+        .ok()
+        .and_then(|v| v.get("tasks")?.as_table().cloned())
+        .map(|t| {
+            t.into_iter()
+                .filter_map(|(k, v)| v.as_str().map(|c| (k, c.to_owned())))
+                .collect()
+        })
+        .unwrap_or_default();
+    tasks.sort();
+    tasks
+}
+
 /// Brings a `seiva.toml` written by an older seiva up to the current keys,
 /// without changing what the project does. Returns the new text and one line per
 /// change (empty when already current). Pure.
@@ -1284,6 +1301,12 @@ fn seiva_toml_with_data(name: &str, kind: ProjectKind, data: DataLayer) -> Strin
          # The port `seiva start` serves the monolith on (bound to 127.0.0.1).\n\
          # A split service takes its own from modules/<name>/module.toml.\n\
          port = {DEFAULT_HTTP_PORT}\n\n\
+         [tasks]\n\
+         # The project's own commands: `seiva task` lists them, `seiva task <name>`\n\
+         # runs one (through `sh -c`, from the project root; arguments after `--`\n\
+         # are appended).\n\
+         check-all = \"seiva check\"\n\
+         openapi = \"seiva openapi > openapi.json\"\n\n\
          # Modules are registered below by `seiva module new`.\n",
         kind = kind.as_str(),
         layer = data.as_str(),
@@ -3375,6 +3398,22 @@ mod tests {
             merged, library,
             "merge leaves module.toml as it was before split"
         );
+    }
+
+    #[test]
+    fn tasks_come_from_the_manifest_sorted_and_strings_only() {
+        let fresh = seiva_toml_with_data("shop", ProjectKind::Api, DataLayer::Sqlx);
+        let names: Vec<String> = project_tasks(&fresh).into_iter().map(|(n, _)| n).collect();
+        assert_eq!(names, ["check-all", "openapi"]);
+        let m = "[tasks]\nseed = \"cargo run -- seed\"\nbad = 3\nlint = \"seiva lint\"\n";
+        assert_eq!(
+            project_tasks(m),
+            [
+                ("lint".to_owned(), "seiva lint".to_owned()),
+                ("seed".to_owned(), "cargo run -- seed".to_owned()),
+            ]
+        );
+        assert!(project_tasks("[project]\nname = \"x\"\n").is_empty());
     }
 
     #[test]

@@ -267,6 +267,22 @@ pub static ENTRIES: &[Entry] = &[
         see_also: &["module split", "db seed", "openapi", "doctor"],
     },
     Entry {
+        path: "task",
+        group: "Development",
+        examples: &[
+            (
+                "list the project's tasks ([tasks] in seiva.toml)",
+                "seiva task",
+            ),
+            ("run one", "seiva task openapi"),
+            (
+                "run one with extra arguments, appended quoted",
+                "seiva task seed -- --count 100",
+            ),
+        ],
+        see_also: &["start", "check"],
+    },
+    Entry {
         path: "db",
         group: "Development",
         examples: &[

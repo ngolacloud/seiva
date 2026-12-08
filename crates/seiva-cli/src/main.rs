@@ -145,6 +145,18 @@ enum Command {
         #[arg(long, value_name = "MODULE")]
         service: Option<String>,
     },
+    /// Run one of the project's own tasks (`[tasks]` in seiva.toml), or list them.
+    ///
+    /// A task is a shell command run with `sh -c` from the project root, so it
+    /// can chain and redirect. Arguments after `--` are appended, quoted. The
+    /// task's exit code is seiva's.
+    Task {
+        /// The task to run; without it, the tasks are listed.
+        name: Option<String>,
+        /// Arguments appended to the task's command (after `--`).
+        #[arg(last = true)]
+        args: Vec<String>,
+    },
     /// The data layer: setup, migrations, seed data, studio.
     Db {
         #[command(subcommand)]
@@ -1833,6 +1845,71 @@ fn start_addr(
     }
 }
 
+/// Quotes `arg` for `sh` with single quotes, so a task's appended arguments
+/// arrive as written. Pure.
+fn sh_quote(arg: &str) -> String {
+    if !arg.is_empty()
+        && arg
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_./=:,@%+".contains(c))
+    {
+        return arg.to_owned();
+    }
+    format!("'{}'", arg.replace('\'', r"'\''"))
+}
+
+/// `seiva task [NAME] [-- ARGS]`.
+fn task(name: Option<&str>, args: &[String]) -> ExitCode {
+    let Ok(manifest) = std::fs::read_to_string("seiva.toml") else {
+        eprintln!(
+            "seiva: no seiva.toml here — run this inside a project (see `seiva project new`)."
+        );
+        return ExitCode::FAILURE;
+    };
+    let tasks = scaffold::project_tasks(&manifest);
+    let Some(name) = name else {
+        if tasks.is_empty() {
+            println!("No tasks: add them under [tasks] in seiva.toml, e.g. seed = \"cargo run -- seed\".");
+        } else {
+            let width = tasks.iter().map(|(n, _)| n.len()).max().unwrap_or(0);
+            for (task, command) in &tasks {
+                println!("  {task:<width$}  {command}");
+            }
+        }
+        return ExitCode::SUCCESS;
+    };
+    let Some((_, command)) = tasks.iter().find(|(n, _)| n == name) else {
+        let known: Vec<&str> = tasks.iter().map(|(n, _)| n.as_str()).collect();
+        eprintln!(
+            "seiva: no task `{name}` in seiva.toml [tasks]{}.",
+            if known.is_empty() {
+                String::new()
+            } else {
+                format!(" (known: {})", known.join(", "))
+            }
+        );
+        return ExitCode::from(64);
+    };
+    let mut line = command.clone();
+    for arg in args {
+        line.push(' ');
+        line.push_str(&sh_quote(arg));
+    }
+    eprintln!("seiva task {name}: {line}");
+    match std::process::Command::new("sh")
+        .arg("-c")
+        .arg(&line)
+        .status()
+    {
+        Ok(status) if status.success() => ExitCode::SUCCESS,
+        Ok(status) => ExitCode::from(u8::try_from(status.code().unwrap_or(1)).unwrap_or(1)),
+        Err(err) => {
+            eprintln!("seiva: failed to run `sh`: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// `seiva expand [ARGS]`: runs `cargo expand ARGS`, so a developer sees the code
 /// the Seiva macros generate. A missing `cargo-expand` is named with its install
 /// command instead of failing inside cargo.
@@ -3246,6 +3323,7 @@ fn main() -> ExitCode {
         Command::Ext { action } => match action {
             ExtAction::Add { name } => ext_add(&name),
         },
+        Command::Task { name, args } => task(name.as_deref(), &args),
         Command::Db { action } => match action {
             DbAction::Init { dir, backend } => db_init(dir, backend),
             DbAction::Dev { name } => db_dev(&name),
@@ -3357,6 +3435,15 @@ mod tests {
             data_layer_tool(scaffold::DataLayer::SeaOrm).unwrap().0,
             "sea-orm-cli"
         );
+    }
+
+    #[test]
+    fn task_arguments_are_quoted_for_sh() {
+        assert_eq!(sh_quote("--release"), "--release");
+        assert_eq!(sh_quote("a b"), "'a b'");
+        assert_eq!(sh_quote("it's"), r"'it'\''s'");
+        assert_eq!(sh_quote(""), "''");
+        assert_eq!(sh_quote("$(rm -rf /)"), "'$(rm -rf /)'");
     }
 
     #[test]
