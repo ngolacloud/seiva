@@ -316,7 +316,7 @@ where
                 }
                 return Some((next, st));
             }
-            if st.assembler.as_ref().map_or(true, Assembler::is_done) {
+            if st.assembler.as_ref().is_none_or(Assembler::is_done) {
                 st.complete();
                 if st.pending.is_empty() {
                     return None;

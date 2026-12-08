@@ -118,7 +118,7 @@ impl Masker {
         });
         let mut out: Vec<(usize, Range<usize>)> = Vec::new();
         for (i, r) in all {
-            if out.last().map_or(true, |(_, last)| r.start >= last.end) {
+            if out.last().is_none_or(|(_, last)| r.start >= last.end) {
                 out.push((i, r));
             }
         }

@@ -78,7 +78,7 @@ impl AccessFilter {
         let permission_ok = access
             .requires
             .as_ref()
-            .map_or(true, |p| self.permissions.contains(p));
+            .is_none_or(|p| self.permissions.contains(p));
         tenant_ok && permission_ok
     }
 

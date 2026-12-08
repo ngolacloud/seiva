@@ -96,7 +96,7 @@ impl Detector for PatternDetector {
         self.regex
             .captures_iter(text)
             .filter_map(|c| c.get(self.group))
-            .filter(|m| self.validate.map_or(true, |v| v(m.as_str())))
+            .filter(|m| self.validate.is_none_or(|v| v(m.as_str())))
             .map(|m| m.range())
             .collect()
     }
@@ -174,7 +174,7 @@ pub fn luhn_valid(s: &str) -> bool {
             }
         })
         .sum();
-    sum % 10 == 0
+    sum.is_multiple_of(10)
 }
 
 /// The built-in detectors, in priority order: when two find the same text, the
