@@ -4,7 +4,7 @@
 [![docs.rs](https://img.shields.io/docsrs/delonix-seiva)](https://docs.rs/delonix-seiva)
 [![CI](https://github.com/ngolacloud/seiva/actions/workflows/ci.yml/badge.svg)](https://github.com/ngolacloud/seiva/actions/workflows/ci.yml)
 [![License: MIT OR Apache-2.0](https://img.shields.io/crates/l/delonix-seiva.svg)](#license)
-[![MSRV 1.75+](https://img.shields.io/badge/MSRV-1.75%2B-blue.svg)](#install)
+[![MSRV 1.88+](https://img.shields.io/badge/MSRV-1.88%2B-blue.svg)](#install)
 
 A Rust backend framework for robust, high-criticality systems — backend only,
 ergonomic and batteries-included, a production- and cluster-ready server, and a
@@ -64,7 +64,8 @@ role.
 
 ## Install
 
-The library crates are on **crates.io** (dual MIT/Apache, MSRV 1.75). Add the
+The library crates are on **crates.io** (dual MIT/Apache, MSRV 1.88, proven in
+CI; `seiva-kms`'s `aws` feature needs 1.94.1 and `seiva-data-sqlx` 1.94). Add the
 pieces a service needs — the framework core, the HTTP transport and the runtime:
 
 ```sh

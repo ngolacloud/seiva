@@ -703,8 +703,10 @@ async fn a_persistently_failing_receiver_is_retried_for_about_a_day_before_dead_
     let ledger = InMemoryLedger::new();
     ledger.enqueue(enqueued("msg_1")).await.unwrap();
     // Always down. A tolerant breaker: this proves the schedule, not the breaker.
-    let sender =
-        ScriptedSender::new(std::iter::repeat(Reply::Respond(503, "down".to_string())).take(50));
+    let sender = ScriptedSender::new(std::iter::repeat_n(
+        Reply::Respond(503, "down".to_string()),
+        50,
+    ));
     let mut cfg = DeliveryConfig::default();
     cfg.breaker.failure_threshold = 1_000;
     let engine = DeliveryEngine::new(ledger.clone(), sender.clone(), secrets(), cfg);

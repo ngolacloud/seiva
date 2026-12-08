@@ -508,7 +508,7 @@ impl Gateway {
             .router
             .routes()
             .into_iter()
-            .filter(|r| r.permission().map_or(true, |p| caller.principal.has(p)))
+            .filter(|r| r.permission().is_none_or(|p| caller.principal.has(p)))
             .filter(|r| !(in_country_only && r.residency() == Residency::Abroad))
             .cloned()
             .collect()

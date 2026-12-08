@@ -20,7 +20,7 @@ license = "MIT OR Apache-2.0"
 authors = ["NgolaCloud <angolar.devops@gmail.com>"]
 repository = "https://github.com/ngolacloud/seiva"
 homepage = "https://github.com/ngolacloud/seiva"
-rust-version = "1.75"
+rust-version.workspace = true
 description = "Delonix Seiva — native observability (ADR 0027): opt-in Prometheus /metrics exporter and OpenTelemetry OTLP tracing, wired at the composition root. DORM-free."
 
 [features]

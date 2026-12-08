@@ -24,6 +24,14 @@ While the project is pre-1.0, the public API may change in a minor release.
   BIGINT NOT NULL DEFAULT 0`, which the fenced ledger reads and writes (`apps/seiva-jobs`
   applies it at start-up). Rows that already exist start at token 0. Workers from before this release do not fence their writes, so
   replace them all.
+- **The MSRV is 1.88, not 1.75.** This corrects the declaration rather than raising the
+  requirement: 1.75 was never tested, and the dependencies locked in this repository
+  already needed 1.88 (`time` 0.3 via `jsonwebtoken`, `icu_*` via `url`/`idna`).
+  `rust-version`, the README badge and CONTRIBUTING now say 1.88, and
+  a new `msrv` CI job runs `cargo check --workspace --locked` on the version the root
+  `Cargo.toml` declares. Above it: the `aws` feature of `seiva-kms` and the crate's tests
+  (AWS SDK, 1.94.1), and `seiva-data-sqlx` / `seiva-rag-pgvector` (sqlx, 1.94), which now
+  declare `rust-version = "1.94"`.
 
 ### Changed
 

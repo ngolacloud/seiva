@@ -14,7 +14,7 @@ version = "0.2.6"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 publish = false
-rust-version = "1.75"
+rust-version = "1.88"
 
 [[bin]]
 name = "seiva-ai-gateway"

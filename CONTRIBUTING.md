@@ -26,8 +26,9 @@ cargo build --workspace            # DORM-free; needs no database or credentials
 cargo run -p seiva-cli --bin seiva -- doctor
 ```
 
-Rust **1.75 or newer** (the declared MSRV). The default build is DORM-free, so
-you need no PostgreSQL instance and no DORM to work on the core.
+Rust **1.88 or newer** (the MSRV, which the `msrv` CI job checks; the `aws`
+feature of `seiva-kms` and its tests need 1.94.1). The default build is
+DORM-free, so you need no PostgreSQL instance and no DORM to work on the core.
 
 ## The checks that must pass
 
