@@ -11,6 +11,7 @@ dependencies = [
  "seiva-auth",
  "seiva-ports",
  "serde_json",
+ "tracing",
 ]
 
 [[package]]
@@ -25,6 +26,7 @@ dependencies = [
  "seiva-contract",
  "seiva-http",
  "serde",
+ "thiserror",
 ]
 
 [[package]]
