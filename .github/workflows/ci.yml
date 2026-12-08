@@ -44,6 +44,32 @@ jobs:
       - name: Smoke-test the CLI
         run: cargo run -q -p seiva-cli --bin seiva -- doctor
 
+  # The MSRV gate: the workspace (libraries and binaries, default features)
+  # compiles with the `rust-version` the root Cargo.toml declares, read from the
+  # manifest so the gate always tests the published promise and never a copy of
+  # it. Tests are not built: dev-dependencies (the AWS SDK under seiva-kms) may
+  # need a newer toolchain, and they do not reach a downstream crate. A
+  # `cargo update` that raises the dependencies' floor turns this job red.
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read the declared MSRV
+        id: msrv
+        run: |
+          set -euo pipefail
+          v=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
+          [ "$(printf '%s\n' "$v" | grep -c .)" = 1 ] || { echo "expected exactly one rust-version in Cargo.toml, got: $v"; exit 1; }
+          echo "MSRV $v"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: Install the MSRV toolchain
+        run: rustup toolchain install "${{ steps.msrv.outputs.version }}" --profile minimal --no-self-update
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: msrv-${{ steps.msrv.outputs.version }}
+      - name: cargo check on the MSRV
+        run: cargo +${{ steps.msrv.outputs.version }} check --workspace --locked
+
   # The Vault adapter of seiva-kms (ADR 0049) against a REAL Vault: transit
   # wrapping, a transit key rotation and the re-wrap of the ring, a data-key
   # rotation with re-sealing and retirement, AppRole with a re-login. The official
