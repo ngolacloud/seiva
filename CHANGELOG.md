@@ -38,6 +38,13 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **`seiva_contract::Problem::conflict`**, a `409 Conflict` constructor next to
   `not_found`, `forbidden` and `unprocessable_entity`, for a request that clashes with
   the current state (a unique name already taken).
+- **A benchmark against real Rust frameworks.** `benchmarks/rust-frameworks/` runs a
+  scaffolded Seiva service next to bare axum, actix-web, Poem, Rocket and Loco.rs on one
+  contract: pinned CPUs, equal worker threads, five rounds with a rotating order, median
+  and spread, a fixed-rate latency pass, memory, and clean-build cost. Results in
+  `docs/benchmarks.md`: about 60% of bare axum's throughput, at Rocket's level and above
+  Loco, p99 about 0.4 ms at equal load. A CI job (`bench-seiva-app`) keeps the Seiva app
+  building against the framework.
 
 ### Changed
 
@@ -54,6 +61,12 @@ While the project is pre-1.0, the public API may change in a minor release.
   secret nor rewrite git URLs with it: they always run, and the pinned DORM git
   revision is fetched anonymously. The README, the architecture guide, the
   quickstart and the code comments no longer describe DORM as private.
+
+### Removed
+
+- **The FastAPI/Django benchmark and `benchmarks/notesbench`.** The scaffold asked for
+  `seiva = "0.1"`, a version that never existed, so it no longer built; the comparison
+  that matters for a Rust framework is `benchmarks/rust-frameworks/` (under Added).
 
 ### Fixed
 

@@ -174,6 +174,7 @@ Loco.rs. An honest comparison (for the FastAPI/Django angle, see
 | Architecture enforcement | none | convention | **compiler-enforced** 5-layer crate graph + fitness lint |
 | Monolith ↔ microservice | manual | monolith | **same code, by composition** (`seiva module split`) |
 | One contract → HTTP + gRPC + OpenAPI | manual (Poem derives OpenAPI only) | partial | **one facade → all three**, no reflection |
+| Throughput on a trivial request ([measured](docs/benchmarks.md), vs bare axum) | Poem 91–102%, actix-web 106–117% | 48–55% | 58–62%; p99 ≈ 0.4 ms at equal load |
 | Maturity / ecosystem | ✅ large (axum, actix) | 🟡 growing | ✖ nascent |
 
 **Reach for Seiva** when you want Django/Rails completeness in native Rust, with

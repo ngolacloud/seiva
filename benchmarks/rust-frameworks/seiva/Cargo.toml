@@ -1,0 +1,32 @@
+# Workspace managed by the seiva CLI. Module crates are added below the
+# managed anchor by `seiva module new`.
+[workspace]
+resolver = "2"
+members = [
+    "apps/benchseiva-api",
+    "shared/kernel",
+    "modules/notes/facade",
+    "modules/notes/domain",
+    "modules/notes/application",
+    "modules/notes/infrastructure",
+    "modules/notes/interface",
+    # seiva:module-members (managed by the seiva CLI)
+]
+
+# INTERIM — remove once the framework crates are published to crates.io.
+# The manifests above depend on the framework by version (`= "0.2"`); until
+# those versions exist on crates.io, this redirects them to a local
+# framework checkout so `cargo build` resolves standalone. Regenerate with
+# `SEIVA_FRAMEWORK_DIR=/path/to/seiva` to point elsewhere.
+[patch.crates-io]
+seiva = { path = "../../../crates/seiva" }
+seiva-contract = { path = "../../../crates/seiva-contract" }
+seiva-http = { path = "../../../crates/seiva-http" }
+seiva-ports = { path = "../../../crates/seiva-ports" }
+seiva-openapi = { path = "../../../crates/seiva-openapi" }
+seiva-grpc = { path = "../../../crates/seiva-grpc" }
+seiva-server = { path = "../../../crates/seiva-server" }
+seiva-testing = { path = "../../../crates/seiva-testing" }
+seiva-config = { path = "../../../crates/seiva-config" }
+seiva-events = { path = "../../../crates/seiva-events" }
+seiva-messaging = { path = "../../../crates/seiva-messaging" }

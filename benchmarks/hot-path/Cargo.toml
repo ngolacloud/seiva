@@ -7,7 +7,7 @@
 # member of the main Seiva workspace, so `criterion` never enters the framework's
 # `check` / `clippy --all-targets` / `cargo deny` gates. It depends on the LOCAL
 # framework by path, so it measures the working tree (incl. E1 and later fixes),
-# not the published 0.1.0 — unlike `notesbench`, which pins the registry version.
+# not a published release.
 [workspace]
 
 [package]

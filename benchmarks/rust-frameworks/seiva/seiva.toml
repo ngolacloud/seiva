@@ -1,0 +1,16 @@
+# Delonix Seiva project manifest. Managed partly by the seiva CLI.
+[project]
+name = "benchseiva"
+# The project's nature, chosen at `seiva project new --kind` (ADR 0024):
+# api | worker | gateway | event. It shaped the composition root in
+# apps/benchseiva-api/src/main.rs.
+kind = "api"
+
+[data]
+# DORM is the default data layer; set to "external" to own it yourself.
+layer = "dorm"
+
+# Modules are registered below by `seiva module new`.
+
+[modules.notes]
+data = "dorm"

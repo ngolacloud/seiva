@@ -1,0 +1,13 @@
+[package]
+name = "bench-actix"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Its own workspace: kept out of the framework workspace and of every other
+# benchmark app, so a clean build measures this framework alone.
+[workspace]
+
+[dependencies]
+actix-web = "4.22.0"
+serde = { version = "1", features = ["derive"] }

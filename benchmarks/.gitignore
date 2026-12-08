@@ -1,6 +1,2 @@
-# Generated / heavy artifacts — the harness recreates these.
-.venv/
+# Generated / heavy artifacts — the harnesses recreate these.
 results/
-scratch/
-notesbench/target/
-__pycache__/
