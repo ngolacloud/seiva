@@ -23,7 +23,7 @@ cinco crates, imposta pelo compilador. Ver [Arquitectura](architecture.md).
 contra a qual a camada de aplicação programa, para ser testável sem servidor nem
 base de dados.
 
-**DORM** — o ORM da Delonix, a camada de dados por omissão do Seiva, um **produto
+**DORM** — o ORM da Delonix, uma camada de dados experimental do Seiva, um **produto
 independente** ligado através da feature opcional `dorm`. O core da framework nunca
 depende dele.
 

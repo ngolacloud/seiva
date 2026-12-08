@@ -1,8 +1,8 @@
 # Quickstart
 
 This walks from an empty checkout to a running Seiva service. Everything here
-builds **without** DORM — the default data layer is in-memory until you enable
-the `dorm` feature.
+builds **without** DORM — the scaffold's default data layer is sqlx, and the
+module adapters stay in-memory until you wire a database.
 
 Prerequisites: a recent stable Rust toolchain (`rustup`), and this workspace
 checked out.
@@ -125,4 +125,4 @@ violation fails fast instead of shipping.
   crate's role.
 - DORM is public ([ngolacloud/dorm](https://github.com/ngolacloud/dorm),
   Apache-2.0, `dorm-core` on crates.io) and needs no credentials; see the
-  architecture guide's "DORM: default, optional, and isolated".
+  architecture guide's "DORM: experimental, optional, and isolated".

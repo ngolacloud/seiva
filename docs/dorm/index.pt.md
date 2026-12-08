@@ -1,6 +1,7 @@
 # DORM — o ORM da Delonix
 
-O **DORM** é a camada de dados por omissão do Seiva: um ORM nativo em Rust, com
+O **DORM** é uma camada de dados experimental do Seiva (o scaffold usa o sqlx por
+omissão; escolhe o DORM com `--data dorm`): um ORM nativo em Rust, com
 tipagem em tempo de compilação. É um produto por direito próprio — o seu próprio
 repositório, crates no crates.io, a sua própria CLI e o seu livro — que o Seiva
 *consome*. Esta secção é o retrato completo do DORM tal como um programador de

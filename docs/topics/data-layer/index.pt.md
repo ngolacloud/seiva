@@ -2,8 +2,8 @@
 
 > Esta é a **camada de dados** do Seiva — onde vivem os modelos, as consultas e a persistência.
 
-A camada de dados por omissão do Seiva é o **DORM** (o ORM do Delonix), um
-**produto independente** ligado ao Seiva apenas através do gateway opcional
+A camada de dados por omissão do Seiva é o **sqlx**. O **DORM** (o ORM do Delonix) é
+uma opção experimental e um **produto independente** ligado ao Seiva apenas através do gateway opcional
 `seiva-data-dorm`, por detrás da feature `dorm`. Esta separação é deliberada
 (ADR 0001, ADR 0004):
 

@@ -103,6 +103,10 @@ Created project `polls-site`. Next: cd polls-site && seiva module new <name>
 $ cd polls-site
 ```
 
+The data layer is **sqlx** unless you pass `--data seaorm | dorm | external`; it
+is written to `seiva.toml` as `[data] layer`, and every `seiva module new` and
+`seiva db …` reads it from there.
+
 ## 2. Check the environment — `seiva doctor`
 
 Reports the framework version and which data layer is linked (in-memory vs DORM).
@@ -156,18 +160,36 @@ framework's built-in demonstration facade instead. The bodies are *faithful* —
 the DTO directly, with its real fields (see
 [API documents](../topics/api-documents.md)).
 
-## 6. The data layer — `seiva db …` (DORM modules)
+## 6. The data layer — `seiva db …`
+
+`seiva db` reads `[data] layer` from `seiva.toml` and runs that layer's own tool.
+The verbs are the same whatever the layer:
+
+| `seiva db …` | sqlx (default) | SeaORM | DORM (experimental) |
+|---|---|---|---|
+| `init` | `sqlx database create` | `sea-orm-cli migrate init` | `dorm init` |
+| `dev <name>` | `sqlx migrate add -r <name>` | `sea-orm-cli migrate generate <name>` | `dorm migrate dev <name>` |
+| `migrate` | `sqlx migrate run` | `sea-orm-cli migrate up` | `dorm migrate` |
+| `status` | `sqlx migrate info` | `sea-orm-cli migrate status` | `dorm migrate status` |
+| `rollback [--to V]` | `sqlx migrate revert [--target-version V]` | `sea-orm-cli migrate down` (no `--to`) | `dorm migrate down <V>` (`--to` required) |
+| `reset --yes` | `sqlx database reset -y` | `sea-orm-cli migrate fresh` | `dorm migrate down 0`, then `dorm migrate` |
+| `pull` | advice: no introspection | `sea-orm-cli generate entity` | `dorm db pull` |
+| `studio` | advice: use your DB client | advice: use your DB client | `dorm studio` |
 
 ```console
-$ seiva db init                       # PostgreSQL (default); or --backend mysql | sqlite
-$ export DELONIX_ORM_DSN="host=localhost user=me dbname=polls sslmode=disable"
-$ seiva db dev initial                # makemigrations + migrate (author + apply the next migration)
-$ seiva db migrate                    # migrate deploy (apply the recorded chain, in dependency order)
-$ seiva db pull                       # brownfield: introspect an existing DB into a schema
-$ seiva db studio                     # browse/edit data in the browser (Prisma Studio-style)
+$ export DATABASE_URL=postgres://me@localhost/polls
+$ seiva db init                       # create the database
+$ seiva db dev initial                # author the next migration
+$ seiva db migrate                    # apply pending migrations
+$ seiva db status                     # applied vs pending
+$ seiva db rollback                   # undo the last migration
+$ seiva db reset --yes                # drop, recreate, migrate (refused when APP_ENV=production)
 ```
 
-These delegate to the DORM CLI (`dorm`), found on `PATH` or via `SEIVA_DORM_BIN`.
+`reset` without `--yes` does nothing, and with `APP_ENV=production` it always
+refuses. With `--data external` the project owns persistence, so every verb only
+prints advice. The DORM column delegates to the DORM CLI (`dorm`), found on `PATH`
+or via `SEIVA_DORM_BIN`; `seiva db init --backend mysql | sqlite` is DORM-only.
 See [Migrations](../topics/data-layer/migrations.md) and
 [Making queries](../topics/data-layer/queries.md).
 

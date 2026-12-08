@@ -21,7 +21,7 @@ five crates, enforced by the compiler. See [Architecture](architecture.md).
 `Clock`, `IdGenerator`, plus a module's repository trait) that the application layer
 codes against, so it is testable with no server or database.
 
-**DORM** — the Delonix ORM, Seiva's default data layer, an **independent product**
+**DORM** — the Delonix ORM, an experimental Seiva data layer, an **independent product**
 wired in through the optional `dorm` feature. The framework core never depends on it.
 
 **DTO** — a data transfer object: the explicit wire type (never a domain entity),

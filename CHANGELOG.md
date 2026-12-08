@@ -10,6 +10,12 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Upgrading
 
+- **New projects default to sqlx; DORM is experimental.** `seiva project new` writes
+  `[data] layer = "sqlx"` unless you pass `--data seaorm | dorm | external`. Nothing
+  changes for an existing project: a `seiva.toml` that names its layer keeps it, and one
+  without the key still reads as DORM. To move a project, edit `[data] layer`. The
+  generated code is the same for every layer; only `seiva db` and `seiva module new`
+  read the key (ADR 0030, amended).
 - **`seiva_webhooks::delivery::DeliveryLedger::record` takes the claim's token:**
   `record(&id, update)` becomes `record(&id, claim, update)`, where `claim` is the
   `ClaimToken` that `claim_due` returned in the new field `Delivery::claim` (ADR 0050).
@@ -35,6 +41,13 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Added
 
+- **`seiva db` works for every data layer, with three new verbs.** `init` and `dev`
+  ran DORM whatever the project's layer; they now run `sqlx database create` /
+  `sqlx migrate add -r`, or `sea-orm-cli migrate init` / `migrate generate`. New:
+  `seiva db status`, `seiva db rollback [--to V]` and `seiva db reset --yes`, mapped to
+  each layer's own tool (table in `docs/reference/cli.md`). `reset` does nothing without
+  `--yes` and always refuses under `APP_ENV=production`. `seiva project new --data`
+  picks the layer at creation.
 - **`seiva_contract::Problem::conflict`**, a `409 Conflict` constructor next to
   `not_found`, `forbidden` and `unprocessable_entity`, for a request that clashes with
   the current state (a unique name already taken).

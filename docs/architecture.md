@@ -149,9 +149,9 @@ dependency rule and the module `[[uses]]`/`[[allow]]` zero-trust contract. They
 run in the CLI and are unit-tested in CI, so a drift from the rules fails the
 build rather than shipping.
 
-## DORM: default, optional, and isolated
+## DORM: experimental, optional, and isolated
 
-DORM is the default data layer but enters through exactly one crate,
+DORM is an experimental data layer (the scaffold defaults to sqlx) and enters through exactly one crate,
 `seiva-data-dorm` (the Gateway pattern), behind the `dorm` feature. Switching the
 data layer off is simply not compiling that crate. So that the default build
 pulls no ORM at all, the gateway and its companions (`seiva-outbox-relay`,
