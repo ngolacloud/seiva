@@ -41,6 +41,10 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Added
 
+- **`seiva task [name] [-- args]`** runs the project's own commands from `[tasks]` in
+  `seiva.toml` (through `sh -c`, from the project root), or lists them. Arguments
+  after `--` are appended quoted, the task's exit code is seiva's, and an unknown task
+  exits 64. New projects ship `check-all` and `openapi`.
 - **`seiva upgrade [--dry-run]`** brings a project from an older seiva to this one's
   conventions without changing what it does: `[data] layer = "dorm"` made explicit
   where the key was missing (what it meant), `[server] port = 8080` added, a port for

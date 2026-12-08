@@ -209,6 +209,25 @@ The service serves `/health`, `/openapi.json`, and the interactive docs:
 generated from your facades with no annotations. Open
 <http://localhost:8080/docs> to try calls against the running service.
 
+### The project's own tasks — `seiva task`
+
+`[tasks]` in `seiva.toml` names the project's own commands, as `npm run` or
+`just` do. A new project ships two:
+
+```toml
+[tasks]
+check-all = "seiva check"
+openapi = "seiva openapi > openapi.json"
+```
+
+```console
+$ seiva task                         # list them
+$ seiva task openapi                 # run one (sh -c, from the project root)
+$ seiva task seed -- --count 100     # arguments after -- are appended, quoted
+```
+
+The task's exit code is seiva's; an unknown task exits 64 and lists the known ones.
+
 ## 5. Inspect the contract — `seiva openapi` / `seiva proto` / `seiva routes`
 
 ```console
