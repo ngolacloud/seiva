@@ -48,6 +48,15 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Changed
 
+- **The framework stack costs 16 heap allocations per request over bare axum, down
+  from 61.** The always-on layers (metrics, request id, security headers) are now
+  hand-written tower layers (`MetricsLayer`, `RequestIdLayer`, `SecurityHeadersLayer`,
+  exported) instead of `from_fn`, and they are mounted with the timeout and body limit
+  in a single `Router::layer` call. In process, the stack went from 3.2–3.8 µs to
+  2.0 µs per request (`benchmarks/hot-path`, new `stack` group). Responses, headers,
+  metrics series and layer order are unchanged, and the `request_id`,
+  `security_headers` and `track_metrics` functions remain. A new test,
+  `alloc_budget`, fails CI if the count rises.
 - **A SemVer gate on every pull request.** `.github/workflows/semver.yml` runs
   `cargo semver-checks` against the PR's base: an addition passes, a breaking change
   to a published crate fails unless the PR carries the `semver-breaking` label, and

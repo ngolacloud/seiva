@@ -913,6 +913,7 @@ version = "0.2.6"
 dependencies = [
  "axum",
  "metrics",
+ "pin-project-lite",
  "seiva",
  "seiva-contract",
  "seiva-cqrs",
@@ -925,6 +926,8 @@ dependencies = [
  "sha2",
  "tokio",
  "tower-http",
+ "tower-layer",
+ "tower-service",
  "tracing",
 ]
 
