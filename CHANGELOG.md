@@ -89,6 +89,12 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Changed
 
+- **`seiva doctor` checks what a project needs.** It printed the CLI's version and the
+  data layer the *binary* links, which read as the project's ("DORM" in a sqlx
+  project). It now reports the toolchain against the MSRV, rustfmt and clippy, the
+  CLI the project's data layer needs (missing = exit 1), the optional tools, the
+  project (layer, port, modules, split services and their ports) and which server
+  variables are set, never their values. `--json` prints the checks for CI.
 - **The framework stack costs 16 heap allocations per request over bare axum, down
   from 61.** The always-on layers (metrics, request id, security headers) are now
   hand-written tower layers (`MetricsLayer`, `RequestIdLayer`, `SecurityHeadersLayer`,

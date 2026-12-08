@@ -150,11 +150,28 @@ O `--dry-run` também funciona no `seiva new`, `project new`, `module new` e
 
 ## 2. Verificar o ambiente — `seiva doctor`
 
-Reporta a versão do framework e qual a camada de dados ligada (em-memória vs
-DORM). Corre-o sempre que estejas inseguro sobre o que um binário fará.
+Verifica o que um projecto Seiva precisa, e sai com 1 quando falta algo
+obrigatório:
+
+- **toolchain**: o `rustc` contra a MSRV (1.88), o `rustfmt` e o `clippy` (que o
+  `seiva check` usa);
+- **projecto**: nome, camada de dados, porta, módulos, e os serviços divididos com
+  as suas portas;
+- **ferramentas**: a CLI de que a camada de dados precisa (`sqlx`, `sea-orm-cli` ou
+  `dorm`; uma falha quando falta), e as opcionais `cargo-watch`, `cargo-expand` e
+  um runtime de contentores (`delonix`, `docker` ou `podman`);
+- **ambiente**: se `APP_ENV`, `SEIVA_HTTP_ADDR`, `PORT`, `DATABASE_URL` e
+  `DELONIX_ORM_DSN` estão definidas (nunca os valores, que podem ser segredos);
+- **binário**: a versão desta CLI e o que ela liga.
 
 ```console
 $ seiva doctor
+toolchain
+  ok    rustc            rustc 1.94.1 (…)
+…
+tools
+  FAIL  sqlx             not found — the `sqlx` layer needs it for `seiva db`: cargo install sqlx-cli …
+$ seiva doctor --json        # as mesmas verificações para CI: group, name, status, detail
 ```
 
 ## 3. Adicionar um módulo — `seiva module new <name> [--data external] [--admin]`

@@ -148,11 +148,28 @@ $ seiva g module orders --dry-run  # list the files it would create and edit; wr
 
 ## 2. Check the environment — `seiva doctor`
 
-Reports the framework version and which data layer is linked (in-memory vs DORM).
-Run it any time you are unsure what a binary will do.
+Checks what a Seiva project needs, and exits 1 when something required is
+missing:
+
+- **toolchain**: `rustc` against the MSRV (1.88), `rustfmt` and `clippy` (which
+  `seiva check` uses);
+- **project**: name, data layer, port, modules, and split services with their
+  ports;
+- **tools**: the CLI the data layer needs (`sqlx`, `sea-orm-cli` or `dorm`; a
+  failure when missing), and the optional `cargo-watch`, `cargo-expand` and a
+  container runtime (`delonix`, `docker` or `podman`);
+- **environment**: whether `APP_ENV`, `SEIVA_HTTP_ADDR`, `PORT`, `DATABASE_URL`
+  and `DELONIX_ORM_DSN` are set (never their values, which can be secrets);
+- **binary**: this CLI's version and what it links.
 
 ```console
 $ seiva doctor
+toolchain
+  ok    rustc            rustc 1.94.1 (…)
+…
+tools
+  FAIL  sqlx             not found — the `sqlx` layer needs it for `seiva db`: cargo install sqlx-cli …
+$ seiva doctor --json        # the same checks for CI: group, name, status, detail
 ```
 
 ## 3. Add a module — `seiva module new <name> [--data external] [--admin]`

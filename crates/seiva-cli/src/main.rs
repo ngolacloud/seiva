@@ -211,8 +211,19 @@ enum Command {
         #[arg(long)]
         fix: bool,
     },
-    /// Report the environment: framework version and linked data layer.
-    Doctor,
+    /// Check the environment: toolchain, the tools the project needs, the project.
+    ///
+    /// Reports the Rust toolchain against the MSRV, rustfmt and clippy, the
+    /// data-layer tool the project's `[data] layer` needs (sqlx-cli,
+    /// sea-orm-cli or dorm), the optional tools (cargo-watch, cargo-expand, a
+    /// container runtime), the project itself (kind, layer, port, modules, split
+    /// services and their ports) and which server variables are set (never their
+    /// values). Exits 1 when something required is missing.
+    Doctor {
+        /// Print the checks as a JSON array instead of a report.
+        #[arg(long)]
+        json: bool,
+    },
     // --- Tooling ---
     /// Print the shell completion script (bash, zsh, fish, elvish, powershell).
     ///
@@ -2573,26 +2584,356 @@ fn user_create(username: &str) -> ExitCode {
     ExitCode::FAILURE
 }
 
-fn doctor() -> ExitCode {
-    println!("Delonix Seiva");
-    println!("  framework version : {}", seiva::VERSION);
-    println!(
-        "  data layer        : {}",
-        if seiva::DORM_ENABLED {
-            "DORM (feature `dorm` on)"
-        } else {
-            "external (feature `dorm` off)"
+/// The Rust version the framework declares (`rust-version` in the workspace
+/// `Cargo.toml`); a test keeps the two equal.
+const MSRV: &str = "1.88";
+
+/// How a doctor check came out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Health {
+    Ok,
+    /// Optional, or works with a caveat.
+    Warn,
+    /// Required and missing or too old: `doctor` exits 1.
+    Fail,
+}
+
+/// One line of `seiva doctor`.
+#[derive(Debug)]
+struct Finding {
+    group: &'static str,
+    name: String,
+    health: Health,
+    detail: String,
+}
+
+/// The first line `program args` prints, if it runs and succeeds.
+fn tool_version(program: &str, args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new(program)
+        .args(args)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .next()
+        .map(|l| l.trim().to_owned())
+}
+
+/// `(major, minor)` of the first `N.N` in `text`, e.g. `rustc 1.94.1 (…)`.
+fn major_minor(text: &str) -> Option<(u32, u32)> {
+    text.split(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .find_map(|word| {
+            let mut parts = word.split('.');
+            let major = parts.next()?.parse().ok()?;
+            let minor = parts.next()?.parse().ok()?;
+            Some((major, minor))
+        })
+}
+
+/// The CLI the project's data layer is driven by, with its install hint.
+fn data_layer_tool(
+    layer: scaffold::DataLayer,
+) -> Option<(&'static str, Vec<&'static str>, &'static str)> {
+    use scaffold::DataLayer::{Dorm, External, SeaOrm, Sqlx};
+    match layer {
+        Sqlx => Some((
+            "sqlx",
+            vec!["--version"],
+            "cargo install sqlx-cli --no-default-features --features rustls,postgres",
+        )),
+        SeaOrm => Some((
+            "sea-orm-cli",
+            vec!["--version"],
+            "cargo install sea-orm-cli",
+        )),
+        Dorm => Some((
+            "dorm",
+            vec!["--version"],
+            "see docs/dorm (or set SEIVA_DORM_BIN)",
+        )),
+        External => None,
+    }
+}
+
+/// Every check `seiva doctor` makes, in report order.
+fn doctor_findings() -> Vec<Finding> {
+    let mut out = Vec::new();
+    let mut add = |group, name: &str, health, detail: String| {
+        out.push(Finding {
+            group,
+            name: name.to_owned(),
+            health,
+            detail,
+        });
+    };
+
+    // --- Toolchain ---
+    match tool_version("rustc", &["--version"]) {
+        Some(v) => {
+            let need = major_minor(MSRV).unwrap_or((1, 0));
+            let ok = major_minor(&v).is_some_and(|have| have >= need);
+            let detail = if ok {
+                v
+            } else {
+                format!("{v} — Seiva needs {MSRV} or newer (rustup update)")
+            };
+            add(
+                "toolchain",
+                "rustc",
+                if ok { Health::Ok } else { Health::Fail },
+                detail,
+            );
         }
+        None => add(
+            "toolchain",
+            "rustc",
+            Health::Fail,
+            "not found — install Rust with rustup".to_owned(),
+        ),
+    }
+    for (name, args, hint) in [
+        (
+            "rustfmt",
+            ["fmt", "--version"],
+            "rustup component add rustfmt",
+        ),
+        (
+            "clippy",
+            ["clippy", "--version"],
+            "rustup component add clippy",
+        ),
+    ] {
+        match tool_version("cargo", &args) {
+            Some(v) => add("toolchain", name, Health::Ok, v),
+            None => add(
+                "toolchain",
+                name,
+                Health::Fail,
+                format!("not found — {hint} (seiva check needs it)"),
+            ),
+        }
+    }
+
+    // --- Project ---
+    let manifest = std::fs::read_to_string("seiva.toml").ok();
+    let layer = manifest.as_deref().map(scaffold::project_data_layer);
+    match manifest.as_deref() {
+        None => add(
+            "project",
+            "seiva.toml",
+            Health::Warn,
+            "none here — not inside a Seiva project".to_owned(),
+        ),
+        Some(m) => {
+            let name = scaffold::project_name(m).unwrap_or_else(|| "?".to_owned());
+            add("project", "name", Health::Ok, name);
+            let layer = layer.unwrap_or_default();
+            add(
+                "project",
+                "data layer",
+                Health::Ok,
+                layer.as_str().to_owned(),
+            );
+            add(
+                "project",
+                "port",
+                Health::Ok,
+                scaffold::project_port(m).to_string(),
+            );
+            let root = Path::new(".");
+            let mut modules = Vec::new();
+            let mut services = Vec::new();
+            if let Ok(entries) = std::fs::read_dir(root.join("modules")) {
+                for entry in entries.filter_map(Result::ok) {
+                    let module = entry.file_name().to_string_lossy().into_owned();
+                    if let Ok(toml) = std::fs::read_to_string(entry.path().join("module.toml")) {
+                        if root.join(scaffold::service_member_path(&module)).is_dir() {
+                            services.push(match scaffold::module_port(&toml) {
+                                Some(port) => format!("{module}:{port}"),
+                                None => format!("{module}:no port (split by an older seiva)"),
+                            });
+                        }
+                        modules.push(module);
+                    }
+                }
+            }
+            modules.sort();
+            services.sort();
+            add(
+                "project",
+                "modules",
+                Health::Ok,
+                if modules.is_empty() {
+                    "none yet".to_owned()
+                } else {
+                    modules.join(", ")
+                },
+            );
+            add(
+                "project",
+                "services",
+                Health::Ok,
+                if services.is_empty() {
+                    "none split".to_owned()
+                } else {
+                    services.join(", ")
+                },
+            );
+        }
+    }
+
+    // --- Tools ---
+    if let Some(layer) = layer {
+        if let Some((program, args, hint)) = data_layer_tool(layer) {
+            let program = if program == "dorm" {
+                dorm_bin()
+            } else {
+                program.to_owned()
+            };
+            match tool_version(&program, &args) {
+                Some(v) => add("tools", &program, Health::Ok, v),
+                None => add(
+                    "tools",
+                    &program,
+                    Health::Fail,
+                    format!(
+                        "not found — the `{}` layer needs it for `seiva db`: {hint}",
+                        layer.as_str()
+                    ),
+                ),
+            }
+        }
+    }
+    for (name, args, why) in [
+        (
+            "cargo-watch",
+            ["watch", "--version"],
+            "hot-reload in `seiva start`: cargo install cargo-watch",
+        ),
+        (
+            "cargo-expand",
+            ["expand", "--version"],
+            "`seiva expand`: cargo install cargo-expand",
+        ),
+    ] {
+        match tool_version("cargo", &args) {
+            Some(v) => add("tools", name, Health::Ok, v),
+            None => add(
+                "tools",
+                name,
+                Health::Warn,
+                format!("not found (optional) — {why}"),
+            ),
+        }
+    }
+    let runtime = ["delonix", "docker", "podman"]
+        .into_iter()
+        .find_map(|r| tool_version(r, &["--version"]).map(|v| (r, v)));
+    match runtime {
+        Some((r, v)) => add("tools", "containers", Health::Ok, format!("{r}: {v}")),
+        None => add(
+            "tools",
+            "containers",
+            Health::Warn,
+            "no delonix, docker or podman (optional) — needed to run compose.yaml".to_owned(),
+        ),
+    }
+
+    // --- Environment: names only, values can be secrets ---
+    for var in [
+        "APP_ENV",
+        "SEIVA_HTTP_ADDR",
+        "PORT",
+        "DATABASE_URL",
+        "DELONIX_ORM_DSN",
+    ] {
+        let set = std::env::var_os(var).is_some();
+        add(
+            "environment",
+            var,
+            Health::Ok,
+            if set {
+                "set".to_owned()
+            } else {
+                "unset".to_owned()
+            },
+        );
+    }
+
+    // --- This binary ---
+    add("binary", "version", Health::Ok, seiva::VERSION.to_owned());
+    add(
+        "binary",
+        "dorm gateway",
+        Health::Ok,
+        if seiva::DORM_ENABLED {
+            "linked (feature `dorm`)"
+        } else {
+            "not linked"
+        }
+        .to_owned(),
     );
-    println!(
-        "  demo commands     : {}",
+    add(
+        "binary",
+        "demo commands",
+        Health::Ok,
         if cfg!(feature = "demo") {
-            "on (built-in openapi facade + user create)"
+            "on"
         } else {
             "off (feature `demo`)"
         }
+        .to_owned(),
     );
-    ExitCode::SUCCESS
+    out
+}
+
+/// `seiva doctor [--json]`.
+fn doctor(json: bool) -> ExitCode {
+    let findings = doctor_findings();
+    let failed = findings.iter().filter(|f| f.health == Health::Fail).count();
+    if json {
+        let rows: Vec<serde_json::Value> = findings
+            .iter()
+            .map(|f| {
+                serde_json::json!({
+                    "group": f.group,
+                    "name": f.name,
+                    "status": match f.health { Health::Ok => "ok", Health::Warn => "warn", Health::Fail => "fail" },
+                    "detail": f.detail,
+                })
+            })
+            .collect();
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&rows).unwrap_or_default()
+        );
+    } else {
+        let width = findings.iter().map(|f| f.name.len()).max().unwrap_or(0);
+        let mut group = "";
+        for f in &findings {
+            if f.group != group {
+                group = f.group;
+                println!("{group}");
+            }
+            let mark = match f.health {
+                Health::Ok => "ok  ",
+                Health::Warn => "warn",
+                Health::Fail => "FAIL",
+            };
+            println!("  {mark}  {:<width$}  {}", f.name, f.detail);
+        }
+        if failed > 0 {
+            println!("\nseiva doctor: {failed} required check(s) failed.");
+        }
+    }
+    if failed > 0 {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
 }
 
 /// The `--version` card (`-V` keeps the short, stable `seiva <version>` line for
@@ -2708,7 +3049,7 @@ fn main() -> ExitCode {
             }
             ExitCode::SUCCESS
         }
-        Command::Doctor => doctor(),
+        Command::Doctor { json } => doctor(json),
         Command::Project { action } => match action {
             ProjectAction::New {
                 name,
@@ -2842,6 +3183,33 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         assert_eq!(report.modules_checked, 2);
         assert!(report.is_clean(), "{:?}", report.violations);
+    }
+
+    #[test]
+    fn doctor_msrv_matches_the_workspace_and_versions_parse() {
+        let workspace =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.toml"))
+                .unwrap();
+        assert!(
+            workspace.contains(&format!("rust-version = \"{MSRV}\"")),
+            "doctor's MSRV ({MSRV}) must be the workspace rust-version"
+        );
+        assert_eq!(
+            major_minor("rustc 1.94.1 (e408947bf 2026-01-22)"),
+            Some((1, 94))
+        );
+        assert_eq!(major_minor("sqlx-cli 0.8.6"), Some((0, 8)));
+        assert_eq!(major_minor("no digits"), None);
+        assert!(major_minor("rustc 1.87.0").unwrap() < major_minor(MSRV).unwrap());
+        assert!(data_layer_tool(scaffold::DataLayer::External).is_none());
+        assert_eq!(
+            data_layer_tool(scaffold::DataLayer::Sqlx).unwrap().0,
+            "sqlx"
+        );
+        assert_eq!(
+            data_layer_tool(scaffold::DataLayer::SeaOrm).unwrap().0,
+            "sea-orm-cli"
+        );
     }
 
     #[test]
