@@ -48,6 +48,16 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Changed
 
+- **The scaffold's event publisher logs at `debug`, and the event payload is typed.**
+  `LoggingEventPublisher` wrote one `info` line per created record; the benchmark
+  measured it at 10% of the create route's throughput. The generated `create` use case
+  serialises a `RecordCreated` struct instead of building a `serde_json::json!` value
+  (the application crate gains `serde` with `derive`). Existing projects keep their
+  generated code; copy the two changes to get the same effect.
+- **`seiva expand` works.** It ran no code and answered "not implemented yet"; it now
+  runs `cargo expand` with the arguments given (`seiva expand -p notes-facade`) and
+  names `cargo install cargo-expand` when that is missing.
+
 - **A SemVer gate on every pull request.** `.github/workflows/semver.yml` runs
   `cargo semver-checks` against the PR's base: an addition passes, a breaking change
   to a published crate fails unless the PR carries the `semver-breaking` label, and

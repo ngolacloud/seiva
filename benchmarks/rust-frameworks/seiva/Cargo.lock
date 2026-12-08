@@ -479,6 +479,7 @@ dependencies = [
  "notes-facade",
  "seiva-ports",
  "seiva-testing",
+ "serde",
  "serde_json",
  "tokio",
  "tracing",

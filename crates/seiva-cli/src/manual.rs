@@ -319,10 +319,16 @@ pub static ENTRIES: &[Entry] = &[
     Entry {
         path: "expand",
         group: "Contract",
-        examples: &[(
-            "what the Seiva macros expand to (planned — reports its phase today)",
-            "seiva expand",
-        )],
+        examples: &[
+            (
+                "the code `#[facade]` generates for a module's contract",
+                "seiva expand -p notes-facade",
+            ),
+            (
+                "the router `#[seiva::controller]` generates (needs cargo-expand)",
+                "seiva expand -p notes-interface",
+            ),
+        ],
         see_also: &["lint", "openapi"],
     },
     // --- Quality -------------------------------------------------------------

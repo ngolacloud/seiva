@@ -160,7 +160,10 @@ handlers levou 0,4–0,6 s nos seis, o que não os separa.
 - **A linha de log do scaffold custa 10% do débito do POST.** O `seiva-quiet`
   só difere do `seiva` no `RUST_LOG=warn`, que cala a linha
   `domain event emitted` registada por cada nota criada: 89 782 → 99 897 req/s.
-  Essa linha é uma predefinição do scaffold, não do framework.
+  Essa linha é uma predefinição do scaffold, não do framework. O scaffold
+  passou a registá-la em `debug` (e a montar o payload a partir de uma struct
+  tipada), por isso um serviço gerado agora comporta-se como o `seiva-quiet`
+  aqui.
 - **Ao lado do Loco.** O Seiva serve mais 28% no `GET` e mais 6% no `POST`
   (17% com a linha de log calada), com o mesmo p99 à mesma carga, com menos de
   metade da memória em repouso, um binário com menos de metade do tamanho e

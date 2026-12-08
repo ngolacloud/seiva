@@ -1787,13 +1787,17 @@ fn application_lib(snake: &str, pascal: &str) -> String {
          pub use {snake}_domain::{{RecordRepository, RepositoryError}};\n\
          use {snake}_facade::{{CreateRecord, RecordDto, RecordError, RecordList, {pascal}}};\n\
          use seiva_ports::{{BoxError, EventPublisher, IdGenerator, PortResult, Scope, UnitOfWork}};\n\n\
+         /// The `{snake}.record.created` event payload. The id travels as a string: a\n\
+         /// `u128` does not fit a JSON number every consumer reads exactly.\n\
+         #[derive(serde::Serialize)]\n\
+         struct RecordCreated<'a> {{\n    id: String,\n    title: &'a str,\n}}\n\n\
          /// The application service: it implements the [`{pascal}`] facade by running\n\
          /// the use case and mapping the domain entity to the DTO. Generic over the\n\
          /// repository port and the cross-cutting ports (`IdGenerator`, `UnitOfWork`,\n\
          /// `EventPublisher`), so it unit-tests with the `seiva-testing` doubles.\n\
          pub struct RecordService<R, G, U, E> {{\n    /// The outbound persistence port.\n    pub repository: R,\n    /// The framework id generator.\n    pub ids: G,\n    /// The unit of work: one transaction per use case.\n    pub uow: U,\n    /// The domain-event publisher (the transactional outbox, with DORM).\n    pub events: E,\n}}\n\n\
          impl<R, G, U, E> RecordService<R, G, U, E>\n\
-         where\n    R: RecordRepository + Sync,\n    G: IdGenerator,\n    U: UnitOfWork,\n    E: EventPublisher,\n{{\n    async fn create_record(&self, cmd: CreateRecord) -> PortResult<RecordDto> {{\n        // Validate in the domain first — no point opening a transaction for a\n        // command the rule will reject.\n        let id = u128::from_be_bytes(self.ids.new_id().0);\n        let record = Record::new(id, cmd.title).map_err(BoxError::from)?;\n\n        // The event payload is a JSON envelope — the DORM gateway's outbox\n        // publisher parses the bytes as JSON before persisting them, so a\n        // non-JSON payload would fail against the real data layer.\n        let event = serde_json::to_vec(&serde_json::json!({{\n            \"id\": record.id.to_string(),\n            \"title\": record.title.clone(),\n        }}))\n        .map_err(BoxError::from)?;\n\n        // One transaction per use case (ADR 0021): the save AND the event publish\n        // run inside it, so data and event commit atomically with the DORM gateway.\n        // A module reacts to another's event in the composition root, never by a\n        // direct call — which is what keeps `seiva module split` a composition change.\n        self.uow\n            .transaction(Scope::Global, || async {{\n                self.repository.save(&record).await?;\n                self.events.publish(\"{snake}.record.created\", &event).await\n            }})\n            .await?;\n\n        Ok(RecordDto {{\n            id: record.id,\n            title: record.title,\n        }})\n    }}\n}}\n\n\
+         where\n    R: RecordRepository + Sync,\n    G: IdGenerator,\n    U: UnitOfWork,\n    E: EventPublisher,\n{{\n    async fn create_record(&self, cmd: CreateRecord) -> PortResult<RecordDto> {{\n        // Validate in the domain first — no point opening a transaction for a\n        // command the rule will reject.\n        let id = u128::from_be_bytes(self.ids.new_id().0);\n        let record = Record::new(id, cmd.title).map_err(BoxError::from)?;\n\n        // The event payload is a JSON envelope — the DORM gateway's outbox\n        // publisher parses the bytes as JSON before persisting them, so a\n        // non-JSON payload would fail against the real data layer. A typed\n        // struct serialises straight to bytes, with no intermediate `json!` value.\n        let event = serde_json::to_vec(&RecordCreated {{\n            id: record.id.to_string(),\n            title: &record.title,\n        }})\n        .map_err(BoxError::from)?;\n\n        // One transaction per use case (ADR 0021): the save AND the event publish\n        // run inside it, so data and event commit atomically with the DORM gateway.\n        // A module reacts to another's event in the composition root, never by a\n        // direct call — which is what keeps `seiva module split` a composition change.\n        self.uow\n            .transaction(Scope::Global, || async {{\n                self.repository.save(&record).await?;\n                self.events.publish(\"{snake}.record.created\", &event).await\n            }})\n            .await?;\n\n        Ok(RecordDto {{\n            id: record.id,\n            title: record.title,\n        }})\n    }}\n}}\n\n\
          impl<R, G, U, E> {pascal} for RecordService<R, G, U, E>\n\
          where\n    R: RecordRepository + Sync,\n    G: IdGenerator,\n    U: UnitOfWork,\n    E: EventPublisher,\n{{\n    async fn create(&self, cmd: CreateRecord) -> Result<RecordDto, RecordError> {{\n        // Map the internal error to the contract's error type BY TYPE: a broken\n        // domain rule keeps its message (422), anything else is logged and\n        // becomes a detail-free `Internal` (500), so no infrastructure detail\n        // crosses the module boundary.\n        self.create_record(cmd).await.map_err(to_record_error)\n    }}\n\n    async fn list(&self) -> Result<RecordList, RecordError> {{\n        // A read: no transaction needed. Map the domain entities to the wire DTO\n        // at the boundary, never leaking a domain type across it.\n        let records = self\n            .repository\n            .list()\n            .await\n            .map_err(|err| to_record_error(err.into()))?;\n        Ok(RecordList {{\n            items: records\n                .into_iter()\n                .map(|record| RecordDto {{ id: record.id, title: record.title }})\n                .collect(),\n        }})\n    }}\n}}\n\n\
          /// Maps a use case's port error to the contract's [`RecordError`], by type:\n\
@@ -1864,14 +1868,16 @@ fn infrastructure_lib(snake: &str) -> String {
          #[derive(Clone, Default)]\n\
          pub struct DirectUnitOfWork;\n\n\
          impl UnitOfWork for DirectUnitOfWork {{\n    fn transaction<'a, T, F, Fut>(\n        &'a self,\n        _scope: Scope,\n        work: F,\n    ) -> Pin<Box<dyn Future<Output = PortResult<T>> + Send + 'a>>\n    where\n        F: FnOnce() -> Fut + Send + 'a,\n        Fut: Future<Output = PortResult<T>> + Send + 'a,\n        T: Send + 'a,\n    {{\n        Box::pin(async move {{ work().await }})\n    }}\n}}\n\n\
-         /// An [`EventPublisher`] that logs the emitted event so a dev run shows the\n\
-         /// use case fired it. The DORM gateway (feature `dorm`) writes it to the\n\
+         /// An [`EventPublisher`] that logs the emitted event at `debug`, so a dev run\n\
+         /// with `RUST_LOG=debug` shows the use case fired it. At `info` it would write\n\
+         /// one line per request: the benchmark measured that at 10% of the create\n\
+         /// route's throughput. The DORM gateway (feature `dorm`) writes it to the\n\
          /// transactional outbox instead, and the relay worker forwards it to the\n\
          /// broker; module choreography is wired in the composition root, not here.\n\
          #[derive(Clone, Default)]\n\
          pub struct LoggingEventPublisher;\n\n\
          #[async_trait]\n\
-         impl EventPublisher for LoggingEventPublisher {{\n    async fn publish(&self, topic: &str, _payload: &[u8]) -> PortResult<()> {{\n        tracing::info!(topic, \"domain event emitted\");\n        Ok(())\n    }}\n}}\n"
+         impl EventPublisher for LoggingEventPublisher {{\n    async fn publish(&self, topic: &str, _payload: &[u8]) -> PortResult<()> {{\n        tracing::debug!(topic, \"domain event emitted\");\n        Ok(())\n    }}\n}}\n"
     )
 }
 
@@ -2017,7 +2023,8 @@ fn application_cargo_toml(module: &str) -> String {
          # it transport- and data-layer-independent.\n\
          seiva-ports = \"{FRAMEWORK_VERSION}\"\n\
          # The domain event is a JSON envelope the use case serialises inside the\n\
-         # transaction (the DORM outbox parses it as JSON).\n\
+         # transaction (the DORM outbox parses it as JSON), from a typed payload.\n\
+         serde = {{ version = \"1\", features = [\"derive\"] }}\n\
          serde_json = \"1\"\n\
          # An infrastructure failure is logged here and surfaces as a detail-free\n\
          # `RecordError::Internal` (OWASP API8).\n\
