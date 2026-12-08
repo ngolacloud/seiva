@@ -501,11 +501,17 @@ pub static ENTRIES: &[Entry] = &[
     Entry {
         path: "doctor",
         group: "Quality",
-        examples: &[(
-            "the framework version and which data layer this binary links",
-            "seiva doctor",
-        )],
-        see_also: &["version", "completion"],
+        examples: &[
+            (
+                "toolchain vs MSRV, the tools this project's data layer needs, the project",
+                "seiva doctor",
+            ),
+            (
+                "the same checks as JSON, e.g. for CI",
+                "seiva doctor --json",
+            ),
+        ],
+        see_also: &["check", "version", "completion"],
     },
     // --- Tooling -------------------------------------------------------------
     Entry {
