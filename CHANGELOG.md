@@ -41,6 +41,17 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Added
 
+- **Native PostgreSQL row-level security in `seiva-data-sqlx` (ADR 0044).** The new,
+  opt-in `rls` module adds a second line of tenant isolation under the `Scope`
+  predicate, so a query that forgets its `WHERE tenant_id` returns no row instead of
+  another tenant's. `RlsUnitOfWork` binds the scope to a transaction-local setting
+  and, when configured, to a `NOSUPERUSER NOBYPASSRLS` role (a scope kind it does
+  not know fails closed); `tenant_policy_sql` writes `ENABLE` + `FORCE` and the
+  `USING`/`WITH CHECK` policy; `unprotected_tables` and `verify_tables` report a
+  tenant table left without one; `bypass` is the one audited way across tenants
+  (a reason and an `AuditSink`, recorded before the transaction opens);
+  `refuse_rls_bypassing_login` and `ensure_role` are the start-up checks. Proved
+  against PostgreSQL 17 as an owner and as a superuser (`tests/live_rls.rs`).
 - **`seiva upgrade [--dry-run]`** brings a project from an older seiva to this one's
   conventions without changing what it does: `[data] layer = "dorm"` made explicit
   where the key was missing (what it meant), `[server] port = 8080` added, a port for
