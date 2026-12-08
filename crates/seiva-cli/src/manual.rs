@@ -181,9 +181,10 @@ pub static ENTRIES: &[Entry] = &[
         examples: &[
             ("set up the data layer once per project", "seiva db init"),
             (
-                "turn the schema into the next migration and apply it",
+                "author the next migration (sqlx: a reversible pair of SQL files)",
                 "seiva db dev add_price",
             ),
+            ("see which migrations are applied", "seiva db status"),
             (
                 "browse the data in the browser (read-only)",
                 "seiva db studio",
@@ -196,14 +197,17 @@ pub static ENTRIES: &[Entry] = &[
         group: "Setup",
         examples: &[
             (
-                "a DORM project under data/ on PostgreSQL (the default backend)",
+                "create the database DATABASE_URL names (sqlx, the default layer)",
                 "seiva db init",
             ),
             (
-                "on SQLite — no server needed for local work",
+                "DORM layer: its project under data/, on SQLite for local work",
                 "seiva db init --backend sqlite",
             ),
-            ("in another directory", "seiva db init --dir database"),
+            (
+                "DORM layer: the project in another directory",
+                "seiva db init --dir database",
+            ),
         ],
         see_also: &["db dev", "db migrate", "module new"],
     },
@@ -212,7 +216,7 @@ pub static ENTRIES: &[Entry] = &[
         group: "Migration",
         examples: &[
             (
-                "author the next migration from the schema and apply it",
+                "author the next migration (DORM also applies it)",
                 "seiva db dev",
             ),
             (
@@ -220,7 +224,7 @@ pub static ENTRIES: &[Entry] = &[
                 "seiva db dev add_price",
             ),
         ],
-        see_also: &["db migrate", "db init", "db studio"],
+        see_also: &["db migrate", "db status", "db init"],
     },
     Entry {
         path: "db migrate",
@@ -229,7 +233,40 @@ pub static ENTRIES: &[Entry] = &[
             "apply the recorded migration chain (deploy time)",
             "seiva db migrate",
         )],
-        see_also: &["db dev", "db seed"],
+        see_also: &["db dev", "db status", "db rollback"],
+    },
+    Entry {
+        path: "db status",
+        group: "Migration",
+        examples: &[(
+            "list the migrations the database has applied",
+            "seiva db status",
+        )],
+        see_also: &["db migrate", "db rollback"],
+    },
+    Entry {
+        path: "db rollback",
+        group: "Migration",
+        examples: &[
+            (
+                "undo the last migration (sqlx, SeaORM)",
+                "seiva db rollback",
+            ),
+            (
+                "revert down to, and keeping, a version (sqlx, DORM)",
+                "seiva db rollback --to 20261208120000",
+            ),
+        ],
+        see_also: &["db status", "db migrate"],
+    },
+    Entry {
+        path: "db reset",
+        group: "Migration",
+        examples: &[(
+            "drop everything and re-apply every migration (never in production)",
+            "seiva db reset --yes",
+        )],
+        see_also: &["db migrate", "db seed"],
     },
     Entry {
         path: "db pull",

@@ -1,8 +1,8 @@
 # Quickstart
 
 Isto percorre o caminho de um checkout vazio até um serviço Seiva a correr. Tudo
-aqui compila **sem** o DORM — a camada de dados por omissão é em memória até
-activares a feature `dorm`.
+aqui compila **sem** o DORM — a camada de dados por omissão do scaffold é o sqlx, e
+os adaptadores dos módulos ficam em memória até ligares uma base de dados.
 
 Pré-requisitos: uma toolchain Rust estável recente (`rustup`), e este workspace em
 checkout.
@@ -125,4 +125,4 @@ módulo, por isso uma violação falha cedo em vez de ser entregue.
   papel de cada crate.
 - O DORM é público ([ngolacloud/dorm](https://github.com/ngolacloud/dorm),
   Apache-2.0, `dorm-core` no crates.io) e não precisa de credenciais; vê a
-  secção "DORM: por omissão, opcional e isolado" do guia de arquitectura.
+  secção "DORM: experimental, opcional e isolado" do guia de arquitectura.

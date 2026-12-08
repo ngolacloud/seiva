@@ -105,6 +105,10 @@ Created project `polls-site`. Next: cd polls-site && seiva module new <name>
 $ cd polls-site
 ```
 
+A camada de dados é o **sqlx** a menos que passes `--data seaorm | dorm | external`;
+fica escrita no `seiva.toml` como `[data] layer`, e cada `seiva module new` e
+`seiva db …` lê-a daí.
+
 ## 2. Verificar o ambiente — `seiva doctor`
 
 Reporta a versão do framework e qual a camada de dados ligada (em-memória vs
@@ -159,19 +163,37 @@ projecto e documentam antes a fachada de demonstração embutida do framework. O
 corpos são *fiéis* — o DTO directamente, com os seus campos reais (ver
 [Documentos de API](../topics/api-documents.md)).
 
-## 6. A camada de dados — `seiva db …` (módulos DORM)
+## 6. A camada de dados — `seiva db …`
+
+O `seiva db` lê `[data] layer` do `seiva.toml` e corre a ferramenta própria dessa
+camada. Os verbos são os mesmos qualquer que seja a camada:
+
+| `seiva db …` | sqlx (por omissão) | SeaORM | DORM (experimental) |
+|---|---|---|---|
+| `init` | `sqlx database create` | `sea-orm-cli migrate init` | `dorm init` |
+| `dev <name>` | `sqlx migrate add -r <name>` | `sea-orm-cli migrate generate <name>` | `dorm migrate dev <name>` |
+| `migrate` | `sqlx migrate run` | `sea-orm-cli migrate up` | `dorm migrate` |
+| `status` | `sqlx migrate info` | `sea-orm-cli migrate status` | `dorm migrate status` |
+| `rollback [--to V]` | `sqlx migrate revert [--target-version V]` | `sea-orm-cli migrate down` (sem `--to`) | `dorm migrate down <V>` (`--to` obrigatório) |
+| `reset --yes` | `sqlx database reset -y` | `sea-orm-cli migrate fresh` | `dorm migrate down 0`, depois `dorm migrate` |
+| `pull` | conselho: sem introspecção | `sea-orm-cli generate entity` | `dorm db pull` |
+| `studio` | conselho: usa o cliente da BD | conselho: usa o cliente da BD | `dorm studio` |
 
 ```console
-$ seiva db init                       # PostgreSQL (default); or --backend mysql | sqlite
-$ export DELONIX_ORM_DSN="host=localhost user=me dbname=polls sslmode=disable"
-$ seiva db dev initial                # makemigrations + migrate (author + apply the next migration)
-$ seiva db migrate                    # migrate deploy (apply the recorded chain, in dependency order)
-$ seiva db pull                       # brownfield: introspect an existing DB into a schema
-$ seiva db studio                     # browse/edit data in the browser (Prisma Studio-style)
+$ export DATABASE_URL=postgres://me@localhost/polls
+$ seiva db init                       # cria a base de dados
+$ seiva db dev initial                # escreve a próxima migração
+$ seiva db migrate                    # aplica as migrações pendentes
+$ seiva db status                     # aplicadas vs pendentes
+$ seiva db rollback                   # desfaz a última migração
+$ seiva db reset --yes                # apaga, recria, migra (recusado com APP_ENV=production)
 ```
 
-Estes delegam na CLI do DORM (`dorm`), encontrada no `PATH` ou via
-`SEIVA_DORM_BIN`. Ver [Migrações](../topics/data-layer/migrations.md) e
+O `reset` sem `--yes` não faz nada, e com `APP_ENV=production` recusa sempre. Com
+`--data external` o projecto é dono da persistência, por isso cada verbo só imprime
+um conselho. A coluna do DORM delega na CLI do DORM (`dorm`), encontrada no `PATH`
+ou via `SEIVA_DORM_BIN`; o `seiva db init --backend mysql | sqlite` é só do DORM.
+Ver [Migrações](../topics/data-layer/migrations.md) e
 [Fazer consultas](../topics/data-layer/queries.md).
 
 ## 7. Dividir um módulo num microserviço — `seiva module split` / `merge`

@@ -30,9 +30,9 @@ microVMs), **DORM** (the ORM), and **Delonix Seiva** (this framework).
 - Zero trust between modules, even in the same process: every facade method
   declares the permission a caller must hold, and the transport enforces it.
 - **The data layer is pluggable, by contract, not by accident.** Your domain and
-  application code target `seiva-ports`, never an ORM. DORM is the default adapter;
-  sqlx and SeaORM are first-class reference adapters. Bring the data layer you
-  already run (ADR 0030).
+  application code target `seiva-ports`, never an ORM. sqlx is the default adapter
+  (the production-proven path), SeaORM is a first-class reference adapter, and DORM
+  is an experimental option. Bring the data layer you already run (ADR 0030).
 
 ## A taste
 
@@ -106,7 +106,7 @@ echo 'source <(seiva completion bash)' >> ~/.bashrc   # TAB completion (zsh/fish
 Generated projects depend only on the published library crates, never on the
 CLI. See [docs/publishing.md](docs/publishing.md) for the per-crate publish status.
 
-## Bring your own data layer — DORM is the default, not a requirement
+## Bring your own data layer — sqlx by default, never a requirement
 
 The whole data-layer surface is a set of traits in `seiva-ports` (`UnitOfWork`,
 `EventPublisher`, `IdGenerator`, `Clock`, `IdempotencyStore`, `AuditSink`,
@@ -117,9 +117,11 @@ for you:
 
 | Adapter | Feature | You get | You bring |
 |---------|---------|---------|-----------|
-| **DORM** (default) | `dorm` | migrations, transactional outbox, admin studio, per-module schema — batteries included | nothing; shortest path from zero |
-| **sqlx** | `sqlx` | the ports over `sqlx::Transaction` | your schema + `sqlx migrate` |
+| **sqlx** (default) | `sqlx` | the ports over `sqlx::Transaction` | your schema + `sqlx migrate` |
 | **SeaORM** | `seaorm` | the ports over SeaORM's `transaction()` | your entities + `sea-orm-cli` |
+| **DORM** (experimental) | `dorm` | migrations, transactional outbox, admin studio, per-module schema — batteries included | nothing; not yet proven in production |
+
+`seiva project new` scaffolds sqlx unless you pass `--data seaorm|dorm|external`.
 
 Already running sqlx or SeaORM in production? Adopting Seiva does not mean
 rewriting persistence — implement the ports, keep your schema and queries. The
@@ -170,7 +172,7 @@ Loco.rs. An honest comparison (for the FastAPI/Django angle, see
 | --- | --- | --- | --- |
 | Shape | routing + extractors library | Rails-style MVC monolith | modules that own their data |
 | Batteries (scaffold, auth, admin, migrations) | ✖ bring your own | ✅ generators, jobs, mailers | ✅ CLI scaffold, auth, admin, migrations |
-| Data layer | your choice (unopinionated) | SeaORM (coupled) | **pluggable by contract** — DORM default, sqlx/SeaORM adapters (ADR 0030) |
+| Data layer | your choice (unopinionated) | SeaORM (coupled) | **pluggable by contract** — sqlx default, SeaORM adapter, DORM experimental (ADR 0030) |
 | Architecture enforcement | none | convention | **compiler-enforced** 5-layer crate graph + fitness lint |
 | Monolith ↔ microservice | manual | monolith | **same code, by composition** (`seiva module split`) |
 | One contract → HTTP + gRPC + OpenAPI | manual (Poem derives OpenAPI only) | partial | **one facade → all three**, no reflection |

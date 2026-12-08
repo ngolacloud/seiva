@@ -3,8 +3,8 @@
 ### Is Seiva a web framework or an ORM?
 
 Seiva is the **framework** — the service, distribution and domain layers around a
-data source. The data source by default is **DORM** (the Delonix ORM), an
-independent product, wired in only through the optional `dorm` feature. The
+data source. The scaffold's default data source is **sqlx**; **DORM** (the Delonix
+ORM) is an experimental, independent product, wired in only through the optional `dorm` feature. The
 framework core never depends on DORM.
 
 ### What does Seiva give me beyond routing and validation?
@@ -21,7 +21,7 @@ security-by-default — as a **compiled, no-GC, single binary**. See
 
 No. Every module's application layer codes against trait-only *ports*. The default
 adapters are in-memory (DORM-free), and you can back a repository with any external
-data source. DORM is the batteries-included default, not a lock-in.
+data source. DORM is an experimental batteries-included option, not a lock-in.
 
 ### Why Rust, when Prisma just moved *off* Rust?
 

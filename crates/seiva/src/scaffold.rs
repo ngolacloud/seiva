@@ -194,17 +194,21 @@ impl ProjectKind {
 }
 
 /// The data layer a module (and, by default, its project) binds to (ADR 0030).
-/// DORM is the batteries-included default; `sqlx` and `seaorm` are first-class
-/// reference adapters; `external` means the project owns its persistence and the
-/// framework ships no migration tooling for it. The CLI never scaffolds an ORM
+/// `sqlx` is the default: the production-proven path. DORM is the
+/// batteries-included option (migrations, outbox, studio, admin) and is
+/// experimental; `seaorm` is the other reference adapter; `external` means the
+/// project owns its persistence and the framework ships no migration tooling
+/// for it. The CLI never scaffolds an ORM
 /// type into `application`/`domain` — the choice only steers the composition root
 /// and which native tool `seiva db` delegates to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DataLayer {
     /// The Delonix ORM (feature `dorm`): migrations, outbox, studio, admin.
-    #[default]
+    /// Experimental.
     Dorm,
-    /// A bare `sqlx` query layer (feature `sqlx`); migrate with `sqlx-cli`.
+    /// A bare `sqlx` query layer (feature `sqlx`); migrate with `sqlx-cli`. The
+    /// default.
+    #[default]
     Sqlx,
     /// SeaORM (feature `seaorm`); migrate with `sea-orm-cli`.
     SeaOrm,
@@ -213,16 +217,16 @@ pub enum DataLayer {
 }
 
 impl DataLayer {
-    /// Parses a `--data` value (case-insensitive; empty or `dorm` is the default).
+    /// Parses a `--data` value (case-insensitive; empty means the default, `sqlx`).
     /// Returns a human-readable message listing the valid layers on error.
     pub fn parse(value: &str) -> Result<Self, String> {
         match value.trim().to_ascii_lowercase().as_str() {
-            "" | "dorm" => Ok(Self::Dorm),
-            "sqlx" => Ok(Self::Sqlx),
+            "dorm" => Ok(Self::Dorm),
+            "" | "sqlx" => Ok(Self::Sqlx),
             "seaorm" | "sea-orm" | "sea_orm" => Ok(Self::SeaOrm),
             "external" => Ok(Self::External),
             other => Err(format!(
-                "unknown data layer `{other}` — expected one of: dorm, sqlx, seaorm, external"
+                "unknown data layer `{other}` — expected one of: sqlx, seaorm, dorm, external"
             )),
         }
     }
@@ -239,17 +243,19 @@ impl DataLayer {
     }
 }
 
-/// The data layer recorded in a `seiva.toml` manifest's `[data].layer`, defaulting
+/// The data layer recorded in a `seiva.toml` manifest's `[data].layer`. Falls back
 /// to [`DataLayer::Dorm`] when the manifest is unparseable, lacks the field, or
-/// names an unknown layer. Pure, so the CLI can resolve which native tool
-/// `seiva db` delegates to deterministically.
+/// names an unknown layer: a manifest without the field predates the `sqlx`
+/// default and was generated for DORM, so an old project never switches tools
+/// silently. Pure, so the CLI can resolve which native tool `seiva db`
+/// delegates to deterministically.
 #[must_use]
 pub fn project_data_layer(manifest: &str) -> DataLayer {
     toml::from_str::<toml::Value>(manifest)
         .ok()
         .and_then(|v| v.get("data")?.get("layer")?.as_str().map(ToOwned::to_owned))
         .and_then(|s| DataLayer::parse(&s).ok())
-        .unwrap_or_default()
+        .unwrap_or(DataLayer::Dorm)
 }
 
 /// Rewrites the `[data] layer = "..."` line in a `seiva.toml` manifest to `layer`.
@@ -281,6 +287,17 @@ pub fn set_project_data_layer(seiva: &str, layer: DataLayer) -> String {
 /// Files for a new project `name` of the given [`ProjectKind`]. Paths are relative
 /// to the new `name/` dir.
 pub fn project_files(name: &str, kind: ProjectKind) -> Result<Vec<GeneratedFile>, ScaffoldError> {
+    project_files_with_data(name, kind, DataLayer::default())
+}
+
+/// [`project_files`] for a chosen data layer (`seiva project new --data`): the
+/// layer is recorded in `seiva.toml`'s `[data] layer`, which `seiva module new`
+/// inherits and `seiva db` follows.
+pub fn project_files_with_data(
+    name: &str,
+    kind: ProjectKind,
+    data: DataLayer,
+) -> Result<Vec<GeneratedFile>, ScaffoldError> {
     validate_name(name)?;
     let app = format!("{name}-api");
     let file = |path: &str, contents: String| GeneratedFile {
@@ -293,7 +310,7 @@ pub fn project_files(name: &str, kind: ProjectKind) -> Result<Vec<GeneratedFile>
     // resolves `<name>-api` keeps working; the `kind` lives in `seiva.toml` and the
     // `main.rs` shape varies (ADR 0024).
     let mut files = vec![
-        file("seiva.toml", seiva_toml(name, kind)),
+        file("seiva.toml", seiva_toml_with_data(name, kind, data)),
         file("Cargo.toml", workspace_cargo_toml(&app)),
         file(".gitignore", "/target\n**/*.rs.bk\n.env\n".to_owned()),
         file("README.md", project_readme(name, kind)),
@@ -1050,7 +1067,12 @@ pub fn dorm_schema_from_project(project_schema: &str, provider: &str) -> String 
 
 // --- templates ---------------------------------------------------------------
 
+#[cfg(test)]
 fn seiva_toml(name: &str, kind: ProjectKind) -> String {
+    seiva_toml_with_data(name, kind, DataLayer::default())
+}
+
+fn seiva_toml_with_data(name: &str, kind: ProjectKind, data: DataLayer) -> String {
     format!(
         "# Delonix Seiva project manifest. Managed partly by the seiva CLI.\n\
          [project]\n\
@@ -1060,10 +1082,12 @@ fn seiva_toml(name: &str, kind: ProjectKind) -> String {
          # apps/{name}-api/src/main.rs.\n\
          kind = \"{kind}\"\n\n\
          [data]\n\
-         # DORM is the default data layer; set to \"external\" to own it yourself.\n\
-         layer = \"dorm\"\n\n\
+         # The data layer `seiva module new` inherits and `seiva db` drives (ADR 0030):\n\
+         # sqlx (default) | seaorm | dorm (experimental) | external (you own it).\n\
+         layer = \"{layer}\"\n\n\
          # Modules are registered below by `seiva module new`.\n",
         kind = kind.as_str(),
+        layer = data.as_str(),
     )
 }
 
@@ -3274,7 +3298,8 @@ mod tests {
 
     #[test]
     fn data_layer_parses_and_round_trips() {
-        assert_eq!(DataLayer::parse("").unwrap(), DataLayer::Dorm);
+        assert_eq!(DataLayer::parse("").unwrap(), DataLayer::Sqlx);
+        assert_eq!(DataLayer::default(), DataLayer::Sqlx);
         assert_eq!(DataLayer::parse("DORM").unwrap(), DataLayer::Dorm);
         assert_eq!(DataLayer::parse("sqlx").unwrap(), DataLayer::Sqlx);
         assert_eq!(DataLayer::parse("sea-orm").unwrap(), DataLayer::SeaOrm);
@@ -3285,15 +3310,18 @@ mod tests {
 
     #[test]
     fn project_data_layer_reads_and_set_rewrites() {
-        // The scaffold default is DORM.
+        // The scaffold default is sqlx; a chosen layer is written as given.
         let seiva = seiva_toml("shop", ProjectKind::Api);
-        assert_eq!(project_data_layer(&seiva), DataLayer::Dorm);
+        assert_eq!(project_data_layer(&seiva), DataLayer::Sqlx);
+        let dorm = seiva_toml_with_data("shop", ProjectKind::Api, DataLayer::Dorm);
+        assert_eq!(project_data_layer(&dorm), DataLayer::Dorm);
         // Setting it rewrites the `[data] layer` line, and the reader follows.
-        let switched = set_project_data_layer(&seiva, DataLayer::Sqlx);
+        let switched = set_project_data_layer(&dorm, DataLayer::Sqlx);
         assert!(switched.contains("layer = \"sqlx\""));
         assert!(!switched.contains("layer = \"dorm\""));
         assert_eq!(project_data_layer(&switched), DataLayer::Sqlx);
-        // An unknown/absent layer falls back to DORM, never panics.
+        // An unknown/absent layer is a pre-sqlx-default manifest: DORM, never a
+        // silent switch, never a panic.
         assert_eq!(
             project_data_layer("[project]\nname = \"x\"\n"),
             DataLayer::Dorm

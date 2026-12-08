@@ -2,8 +2,8 @@
 
 > This is Seiva's **data layer** — where models, queries and persistence live.
 
-Seiva's default data layer is **DORM** (the Delonix ORM), an **independent
-product** wired into Seiva only through the optional `seiva-data-dorm` gateway,
+Seiva's default data layer is **sqlx**. **DORM** (the Delonix ORM) is an
+experimental option and an **independent product** wired into Seiva only through the optional `seiva-data-dorm` gateway,
 behind the `dorm` feature. This separation is deliberate (ADR 0001, ADR 0004):
 
 - The framework **core never depends on DORM**. A module whose every repository

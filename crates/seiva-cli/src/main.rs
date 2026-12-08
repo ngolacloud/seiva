@@ -189,6 +189,12 @@ enum ProjectAction {
         /// `event` (event-processor). It shapes the generated composition root.
         #[arg(long, add = ArgValueCandidates::new(complete::kinds))]
         kind: Option<String>,
+        /// The project's data layer (ADR 0030): `sqlx` (default, the
+        /// production-proven path), `seaorm`, `dorm` (experimental) or `external`
+        /// (you own persistence). Recorded in seiva.toml; `seiva module new`
+        /// inherits it and `seiva db` drives its native tool.
+        #[arg(long, add = ArgValueCandidates::new(complete::data_layers))]
+        data: Option<String>,
     },
 }
 
@@ -198,11 +204,11 @@ enum ModuleAction {
     New {
         /// The module name (also its `modules/<name>` directory and namespace).
         name: String,
-        /// The data layer this module binds to (ADR 0030): `dorm` (default,
-        /// batteries-included), `sqlx`, `seaorm`, or `external` (you own
-        /// persistence). The choice is recorded in seiva.toml and steers which
-        /// native tool `seiva db` delegates to; the pure layers stay ORM-free
-        /// either way.
+        /// The data layer this module binds to (ADR 0030): `sqlx`, `seaorm`,
+        /// `dorm` (experimental) or `external` (you own persistence). Without it
+        /// the module inherits the project's `[data] layer` from seiva.toml. An
+        /// explicit choice is recorded there and steers which native tool
+        /// `seiva db` delegates to; the pure layers stay ORM-free either way.
         #[arg(long, add = ArgValueCandidates::new(complete::data_layers))]
         data: Option<String>,
         /// Register the module with the admin console (ADR 0009): the generated
@@ -252,23 +258,28 @@ enum ExtAction {
 
 #[derive(Subcommand)]
 enum DbAction {
-    /// Set up the project's DORM data layer (once per project).
+    /// Set up the project's data layer (once per project).
     ///
-    /// Scaffolds a DORM project under `data/` (schema, migrations, the migrate
-    /// binaries) that `seiva db dev`/`migrate` drive. Delegates to `dorm init`.
+    /// Follows seiva.toml's `[data] layer`: sqlx creates the database named by
+    /// `DATABASE_URL` (`sqlx database create`); SeaORM scaffolds its migration
+    /// crate (`sea-orm-cli migrate init`); DORM scaffolds a DORM project under
+    /// `data/` (`dorm init`).
     Init {
-        /// The directory to create the DORM project in (default `data`).
+        /// DORM only: the directory to create the DORM project in (default `data`).
         #[arg(long)]
         dir: Option<String>,
-        /// The database backend: `postgres` (default), `mysql` or `sqlite`. Sets
-        /// the DORM feature and the schema's `provider`; use a matching DSN.
+        /// DORM only: the database backend, `postgres` (default), `mysql` or
+        /// `sqlite`. Sets the DORM feature and the schema's `provider`.
         #[arg(long, default_value = "postgres", add = ArgValueCandidates::new(complete::backends))]
         backend: String,
     },
-    /// Author the next migration from the schema and apply it.
+    /// Author the next migration.
     ///
-    /// The dev loop (`prisma migrate dev` / Django `makemigrations` + `migrate`).
-    /// Delegates to `dorm migrate dev` inside the project's `data/` DORM project.
+    /// The dev loop. sqlx writes a reversible pair of empty SQL files to fill in
+    /// (`sqlx migrate add -r <name>`), then `seiva db migrate` applies them;
+    /// SeaORM generates a migration file (`sea-orm-cli migrate generate`); DORM
+    /// authors the migration from the schema AND applies it (`dorm migrate dev`,
+    /// like `prisma migrate dev`).
     Dev {
         /// A short name for the migration (e.g. `add_price`).
         #[arg(default_value = "migration")]
@@ -276,9 +287,35 @@ enum DbAction {
     },
     /// Apply the recorded migration chain (deploy time).
     ///
-    /// The `prisma migrate deploy` equivalent. Delegates to `dorm migrate` inside
-    /// the project's `data/` DORM project.
+    /// The `prisma migrate deploy` equivalent: `sqlx migrate run`,
+    /// `sea-orm-cli migrate up`, or `dorm migrate` in the DORM project.
     Migrate,
+    /// Show which migrations the database has applied.
+    ///
+    /// `sqlx migrate info`, `sea-orm-cli migrate status` or `dorm migrate status`.
+    Status,
+    /// Undo applied migrations.
+    ///
+    /// Without `--to`, sqlx and SeaORM undo the last one (`sqlx migrate revert`,
+    /// `sea-orm-cli migrate down`). `--to <version>` reverts down to (and keeping)
+    /// that version: sqlx `--target-version`, DORM `dorm migrate down <version>`.
+    /// DORM requires `--to`, as it refuses to guess; SeaORM counts steps, not
+    /// versions, so it does not take `--to`.
+    Rollback {
+        /// Revert down to, and keeping, this migration version (`0` undoes all).
+        #[arg(long)]
+        to: Option<String>,
+    },
+    /// Drop the database's schema and re-apply every migration.
+    ///
+    /// Destroys all data, so it needs `--yes` and refuses to run with
+    /// `APP_ENV=production`. sqlx: `sqlx database reset -y`; SeaORM:
+    /// `sea-orm-cli migrate fresh`; DORM: `dorm migrate down 0`, then deploy.
+    Reset {
+        /// Confirm that every table and row is to be dropped.
+        #[arg(long)]
+        yes: bool,
+    },
     /// Introspect an existing database into a schema file (brownfield).
     ///
     /// Delegates to the DORM CLI (`dorm db pull`): it reads the live PostgreSQL
@@ -360,7 +397,7 @@ fn framework_root() -> String {
         .into_owned()
 }
 
-fn project_new(name: &str, kind: Option<&str>) -> ExitCode {
+fn project_new(name: &str, kind: Option<&str>, data: Option<&str>) -> ExitCode {
     // Parse the kind up front (ADR 0024). Without `--kind` we default to `api`
     // AND advise, so a developer learns the options without a failed command.
     let kind = match scaffold::ProjectKind::parse(kind.unwrap_or("api")) {
@@ -370,7 +407,14 @@ fn project_new(name: &str, kind: Option<&str>) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let files = match scaffold::project_files(name, kind) {
+    let data = match scaffold::DataLayer::parse(data.unwrap_or("")) {
+        Ok(layer) => layer,
+        Err(message) => {
+            eprintln!("seiva: {message}");
+            return ExitCode::from(64);
+        }
+    };
+    let files = match scaffold::project_files_with_data(name, kind, data) {
         Ok(files) => files,
         Err(err) => {
             eprintln!("seiva: {err}");
@@ -442,13 +486,6 @@ fn module_new(name: &str, data: &str, data_explicit: bool, admin: bool) -> ExitC
         eprintln!("seiva: {err}");
         return ExitCode::FAILURE;
     }
-    let data = match scaffold::DataLayer::parse(data) {
-        Ok(layer) => layer,
-        Err(err) => {
-            eprintln!("seiva: {err}");
-            return ExitCode::from(64);
-        }
-    };
     let root = Path::new(".");
     if !root.join("seiva.toml").is_file() {
         eprintln!(
@@ -456,6 +493,19 @@ fn module_new(name: &str, data: &str, data_explicit: bool, admin: bool) -> ExitC
         );
         return ExitCode::FAILURE;
     }
+    // Without `--data` the module inherits the project's layer; an explicit one
+    // is parsed (and, below, becomes the project's: a project uses one adapter).
+    let data = if data_explicit {
+        match scaffold::DataLayer::parse(data) {
+            Ok(layer) => layer,
+            Err(err) => {
+                eprintln!("seiva: {err}");
+                return ExitCode::from(64);
+            }
+        }
+    } else {
+        project_layer()
+    };
 
     // An explicit `--data dorm` also paves the typed DORM repository behind the
     // module's `dorm` feature; the default stays on the in-memory adapter alone.
@@ -498,7 +548,8 @@ fn module_new(name: &str, data: &str, data_explicit: bool, admin: bool) -> ExitC
                 .to_owned()
         }
         scaffold::DataLayer::Dorm => {
-            " Data layer: DORM (run `seiva db init` to scaffold migrations).".to_owned()
+            " Data layer: DORM, experimental (run `seiva db init` to scaffold migrations)."
+                .to_owned()
         }
         scaffold::DataLayer::External => {
             " Data layer: external — the project owns persistence; `seiva db` ships no \
@@ -506,7 +557,8 @@ fn module_new(name: &str, data: &str, data_explicit: bool, admin: bool) -> ExitC
                 .to_owned()
         }
         other => format!(
-            " Data layer: {} — migrate with its native tool (`seiva db migrate` delegates to it).",
+            " Data layer: {} — `seiva db init`, `db dev <name>` and `db migrate` drive its \
+             native tool.",
             other.as_str()
         ),
     };
@@ -1282,6 +1334,17 @@ fn db_init(dir: Option<String>, backend: String) -> ExitCode {
     let Some(project) = require_project() else {
         return ExitCode::FAILURE;
     };
+    let layer = project_layer();
+    if layer != scaffold::DataLayer::Dorm {
+        if dir.is_some() || backend != "postgres" {
+            eprintln!(
+                "seiva: --dir and --backend configure a DORM project; this project's data \
+                 layer is `{}` (seiva.toml), so they are ignored.",
+                layer.as_str()
+            );
+        }
+        return run_db_plan(init_plan(layer), "init");
+    }
     // Map the backend to the DORM feature to enable and the datasource provider.
     let (feature, provider): (Option<&str>, &str) = match backend.as_str() {
         "postgres" | "postgresql" => (None, "postgresql"),
@@ -1471,12 +1534,180 @@ fn dorm_migrate_args(action: &str, name: Option<&str>) -> Vec<String> {
 
 /// The data layer the current project binds to (ADR 0030), read from
 /// `seiva.toml`'s `[data] layer`. Outside a project (or on an unreadable manifest)
-/// it defaults to DORM, so the DORM code path — which then reports "not in a
+/// it falls back to DORM, so the DORM code path — which then reports "not in a
 /// project" itself — stays the fallback.
 fn project_layer() -> scaffold::DataLayer {
     std::fs::read_to_string("seiva.toml")
         .map(|manifest| scaffold::project_data_layer(&manifest))
-        .unwrap_or_default()
+        .unwrap_or(scaffold::DataLayer::Dorm)
+}
+
+/// `seiva db status`: which migrations the database has applied.
+fn db_status() -> ExitCode {
+    let layer = project_layer();
+    if layer != scaffold::DataLayer::Dorm {
+        if require_project().is_none() {
+            return ExitCode::FAILURE;
+        }
+        return run_db_plan(status_plan(layer), "status");
+    }
+    let (_project, dir) = match require_data_layer() {
+        Ok(ok) => ok,
+        Err(code) => return code,
+    };
+    match run_dorm_in(&dir, &["migrate".to_owned(), "status".to_owned()]) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(code) => code,
+    }
+}
+
+/// `seiva db rollback [--to V]`: undo applied migrations.
+fn db_rollback(to: Option<&str>) -> ExitCode {
+    let layer = project_layer();
+    if layer != scaffold::DataLayer::Dorm {
+        if require_project().is_none() {
+            return ExitCode::FAILURE;
+        }
+        return run_db_plan(rollback_plan(layer, to), "rollback");
+    }
+    let Some(to) = to else {
+        eprintln!(
+            "seiva: DORM rolls back to a named version — pass `--to <version>` \
+             (`seiva db status` lists them; `--to 0` undoes everything)."
+        );
+        return ExitCode::from(64);
+    };
+    let (_project, dir) = match require_data_layer() {
+        Ok(ok) => ok,
+        Err(code) => return code,
+    };
+    match run_dorm_in(&dir, &dorm_down_args(to)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(code) => code,
+    }
+}
+
+/// `seiva db reset --yes`: drop the schema and re-apply every migration. Guarded
+/// twice: it needs `--yes`, and it never runs with `APP_ENV=production`.
+fn db_reset(yes: bool) -> ExitCode {
+    if let Err(message) = reset_guard(yes, std::env::var("APP_ENV").ok().as_deref()) {
+        eprintln!("seiva: {message}");
+        return ExitCode::from(64);
+    }
+    let layer = project_layer();
+    if layer != scaffold::DataLayer::Dorm {
+        if require_project().is_none() {
+            return ExitCode::FAILURE;
+        }
+        return run_db_plan(reset_plan(layer), "reset");
+    }
+    let (_project, dir) = match require_data_layer() {
+        Ok(ok) => ok,
+        Err(code) => return code,
+    };
+    if let Err(code) = run_dorm_in(&dir, &dorm_down_args("0")) {
+        return code;
+    }
+    match run_dorm_in(&dir, &dorm_migrate_args("deploy", None)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(code) => code,
+    }
+}
+
+/// Whether `seiva db reset` may run: `--yes` given and not in production. Pure,
+/// so both refusals are unit-tested.
+fn reset_guard(yes: bool, app_env: Option<&str>) -> Result<(), String> {
+    if app_env.is_some_and(|env| env.eq_ignore_ascii_case("production")) {
+        return Err("refusing to reset a database with APP_ENV=production.".to_owned());
+    }
+    if !yes {
+        return Err(
+            "`db reset` drops every table and row, then re-applies the migrations; pass \
+             `--yes` to confirm."
+                .to_owned(),
+        );
+    }
+    Ok(())
+}
+
+/// The DORM arguments to revert down to (and keeping) `to`.
+fn dorm_down_args(to: &str) -> Vec<String> {
+    vec!["migrate".to_owned(), "down".to_owned(), to.to_owned()]
+}
+
+fn spawn(program: &str, args: &[&str]) -> DbPlan {
+    DbPlan::Spawn {
+        program: program.to_owned(),
+        args: args.iter().map(|a| (*a).to_owned()).collect(),
+    }
+}
+
+fn external_advice(action: &str) -> DbPlan {
+    DbPlan::Advise(format!(
+        "the project owns persistence (`--data external`) — `seiva db {action}` ships no \
+         tooling for it; use your own."
+    ))
+}
+
+/// `seiva db init` for a non-DORM adapter.
+fn init_plan(layer: scaffold::DataLayer) -> DbPlan {
+    use scaffold::DataLayer::{Dorm, External, SeaOrm, Sqlx};
+    match layer {
+        Sqlx => spawn("sqlx", &["database", "create"]),
+        SeaOrm => spawn("sea-orm-cli", &["migrate", "init"]),
+        External => external_advice("init"),
+        Dorm => DbPlan::Advise("DORM setup runs through `seiva db` directly.".to_owned()),
+    }
+}
+
+/// `seiva db dev <name>` for a non-DORM adapter: author the next migration.
+fn dev_plan(layer: scaffold::DataLayer, name: &str) -> DbPlan {
+    use scaffold::DataLayer::{Dorm, External, SeaOrm, Sqlx};
+    match layer {
+        Sqlx => spawn("sqlx", &["migrate", "add", "-r", name]),
+        SeaOrm => spawn("sea-orm-cli", &["migrate", "generate", name]),
+        External => external_advice("dev"),
+        Dorm => DbPlan::Advise("DORM migrations run through `seiva db` directly.".to_owned()),
+    }
+}
+
+/// `seiva db status` for a non-DORM adapter.
+fn status_plan(layer: scaffold::DataLayer) -> DbPlan {
+    use scaffold::DataLayer::{Dorm, External, SeaOrm, Sqlx};
+    match layer {
+        Sqlx => spawn("sqlx", &["migrate", "info"]),
+        SeaOrm => spawn("sea-orm-cli", &["migrate", "status"]),
+        External => external_advice("status"),
+        Dorm => DbPlan::Advise("DORM status runs through `seiva db` directly.".to_owned()),
+    }
+}
+
+/// `seiva db rollback [--to V]` for a non-DORM adapter.
+fn rollback_plan(layer: scaffold::DataLayer, to: Option<&str>) -> DbPlan {
+    use scaffold::DataLayer::{Dorm, External, SeaOrm, Sqlx};
+    match (layer, to) {
+        (Sqlx, None) => spawn("sqlx", &["migrate", "revert"]),
+        (Sqlx, Some(to)) => spawn("sqlx", &["migrate", "revert", "--target-version", to]),
+        (SeaOrm, None) => spawn("sea-orm-cli", &["migrate", "down"]),
+        (SeaOrm, Some(_)) => DbPlan::Advise(
+            "sea-orm-cli rolls back by steps, not to a version — run `seiva db rollback` once \
+             per migration, or `sea-orm-cli migrate down -n <steps>`."
+                .to_owned(),
+        ),
+        (External, _) => external_advice("rollback"),
+        (Dorm, _) => DbPlan::Advise("DORM rollback runs through `seiva db` directly.".to_owned()),
+    }
+}
+
+/// `seiva db reset` for a non-DORM adapter (the guard has already passed).
+fn reset_plan(layer: scaffold::DataLayer) -> DbPlan {
+    use scaffold::DataLayer::{Dorm, External, SeaOrm, Sqlx};
+    match layer {
+        Sqlx => spawn("sqlx", &["database", "reset", "-y"]),
+        SeaOrm => spawn("sea-orm-cli", &["migrate", "fresh"]),
+        External => external_advice("reset"),
+        Dorm => DbPlan::Advise("DORM reset runs through `seiva db` directly.".to_owned()),
+    }
 }
 
 /// What `seiva db <action>` does for a non-DORM adapter: spawn the adapter's
@@ -1606,6 +1837,17 @@ fn require_data_layer() -> Result<(String, String), ExitCode> {
 /// models, then author+apply the next migration — the dev loop. The DSN comes
 /// from `DELONIX_ORM_DSN`.
 fn db_dev(name: &str) -> ExitCode {
+    let layer = project_layer();
+    if layer != scaffold::DataLayer::Dorm {
+        if require_project().is_none() {
+            return ExitCode::FAILURE;
+        }
+        let code = run_db_plan(dev_plan(layer, name), "dev");
+        if code == ExitCode::SUCCESS {
+            eprintln!("seiva: fill in the new migration, then apply it with `seiva db migrate`.");
+        }
+        return code;
+    }
     let (project, dir) = match require_data_layer() {
         Ok(ok) => ok,
         Err(code) => return code,
@@ -1870,15 +2112,14 @@ fn main() -> ExitCode {
         }
         Command::Doctor => doctor(),
         Command::Project { action } => match action {
-            ProjectAction::New { name, kind } => project_new(&name, kind.as_deref()),
+            ProjectAction::New { name, kind, data } => {
+                project_new(&name, kind.as_deref(), data.as_deref())
+            }
         },
         Command::Module { action } => match action {
-            ModuleAction::New { name, data, admin } => module_new(
-                &name,
-                data.as_deref().unwrap_or("dorm"),
-                data.is_some(),
-                admin,
-            ),
+            ModuleAction::New { name, data, admin } => {
+                module_new(&name, data.as_deref().unwrap_or(""), data.is_some(), admin)
+            }
             ModuleAction::Split { name } => module_split(&name),
             ModuleAction::Merge { name } => module_merge(&name),
         },
@@ -1889,6 +2130,9 @@ fn main() -> ExitCode {
             DbAction::Init { dir, backend } => db_init(dir, backend),
             DbAction::Dev { name } => db_dev(&name),
             DbAction::Migrate => db_migrate(),
+            DbAction::Status => db_status(),
+            DbAction::Rollback { to } => db_rollback(to.as_deref()),
+            DbAction::Reset { yes } => db_reset(yes),
             DbAction::Pull { out, dsn } => db_pull(out, dsn),
             DbAction::Studio { port, write, dsn } => db_studio(port, write, dsn),
             DbAction::Seed { demo } => db_seed(demo),
@@ -2018,6 +2262,64 @@ mod tests {
                 "no dorm in args: {args:?}"
             );
         }
+    }
+
+    #[test]
+    fn new_db_plans_point_at_each_native_tool_never_dorm() {
+        use scaffold::DataLayer::{External, SeaOrm, Sqlx};
+        let args = |plan: DbPlan| match plan {
+            DbPlan::Spawn { program, args } => format!("{program} {}", args.join(" ")),
+            DbPlan::Advise(_) => "advise".to_owned(),
+        };
+        assert_eq!(args(init_plan(Sqlx)), "sqlx database create");
+        assert_eq!(args(init_plan(SeaOrm)), "sea-orm-cli migrate init");
+        assert_eq!(
+            args(dev_plan(Sqlx, "add_price")),
+            "sqlx migrate add -r add_price"
+        );
+        assert_eq!(
+            args(dev_plan(SeaOrm, "add_price")),
+            "sea-orm-cli migrate generate add_price"
+        );
+        assert_eq!(args(status_plan(Sqlx)), "sqlx migrate info");
+        assert_eq!(args(status_plan(SeaOrm)), "sea-orm-cli migrate status");
+        assert_eq!(args(rollback_plan(Sqlx, None)), "sqlx migrate revert");
+        assert_eq!(
+            args(rollback_plan(Sqlx, Some("20261208120000"))),
+            "sqlx migrate revert --target-version 20261208120000"
+        );
+        assert_eq!(
+            args(rollback_plan(SeaOrm, None)),
+            "sea-orm-cli migrate down"
+        );
+        // SeaORM counts steps: a version target is advised, never guessed.
+        assert_eq!(args(rollback_plan(SeaOrm, Some("3"))), "advise");
+        assert_eq!(args(reset_plan(Sqlx)), "sqlx database reset -y");
+        assert_eq!(args(reset_plan(SeaOrm)), "sea-orm-cli migrate fresh");
+        for layer in [Sqlx, SeaOrm, External] {
+            for plan in [
+                init_plan(layer),
+                dev_plan(layer, "m"),
+                status_plan(layer),
+                rollback_plan(layer, None),
+                reset_plan(layer),
+            ] {
+                assert_not_dorm(&plan);
+            }
+        }
+        assert_eq!(args(init_plan(External)), "advise");
+        assert_eq!(args(reset_plan(External)), "advise");
+    }
+
+    #[test]
+    fn reset_needs_yes_and_never_runs_in_production() {
+        assert!(reset_guard(false, None).is_err());
+        assert!(reset_guard(false, Some("development")).is_err());
+        assert!(reset_guard(true, Some("production")).is_err());
+        assert!(reset_guard(true, Some("PRODUCTION")).is_err());
+        assert!(reset_guard(true, None).is_ok());
+        assert!(reset_guard(true, Some("development")).is_ok());
+        assert_eq!(dorm_down_args("0"), ["migrate", "down", "0"]);
     }
 
     #[test]

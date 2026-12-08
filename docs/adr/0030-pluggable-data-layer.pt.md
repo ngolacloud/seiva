@@ -1,9 +1,16 @@
 # ADR 0030 — A camada de dados é plugável: o DORM é o adaptador por omissão, não um requisito; sqlx e SeaORM são de primeira classe
 
-- Estado: Aceite
+- Estado: Aceite (o adaptador por omissão emendado a 2026-12-08)
 - Data: 2026-11-15
 - Decisores: NgolaCloud
 - Segue: ADR 0002 (ports do núcleo e duplos in-memory), ADR 0004 (o gateway de dados DORM), ADR 0011 (idempotência como port, reutilizando o DORM), ADR 0017 (hashers de palavra-passe plugáveis + um fluxo de referência)
+
+> **Emenda (2026-12-08).** Os ports e os três adaptadores mantêm-se como aqui
+> decidido; só mudou o adaptador por omissão. O `seiva project new` passa a gerar
+> **sqlx**, o caminho provado em produção, e o DORM fica marcado como
+> **experimental** até ter corrido em produção. Um `seiva.toml` que nomeia a sua
+> camada mantém-na; um escrito antes de existir a chave `[data] layer` continua a
+> ler-se como DORM, por isso nenhum projecto existente muda.
 
 ## Contexto
 
