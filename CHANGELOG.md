@@ -41,6 +41,12 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Added
 
+- **`seiva upgrade [--dry-run]`** brings a project from an older seiva to this one's
+  conventions without changing what it does: `[data] layer = "dorm"` made explicit
+  where the key was missing (what it meant), `[server] port = 8080` added, a port for
+  every service split before ports existed (its `module.toml`, `compose.yaml` and
+  `Delonixfile` move to it), and the framework crates' version requirements set to
+  this CLI's. It is idempotent.
 - **CLI conventions (clig.dev).** A global `-C <dir>` runs any command as if started
   there. `seiva --help` ends with the exit statuses every command keeps to (0, 1, 2,
   64, 65), also tabled in `docs/reference/cli.md`, and its workflow now reads

@@ -325,6 +325,23 @@ projecto acabado de sair do `seiva new` passa em tudo — os geradores correm o
 `lint` é a passagem de funções de fitness (ver [Testes](../topics/testing.md));
 `expand` é o inspector "sem magia escondida".
 
+## Actualizar um projecto existente — `seiva upgrade`
+
+Põe um projecto gerado por um seiva mais antigo nas convenções deste, sem mudar o
+que ele faz:
+
+```console
+$ seiva upgrade --dry-run
+Dry run — nothing written. `seiva upgrade` would:
+  seiva.toml: `[data] layer = "dorm"` made explicit (what it already meant)
+  seiva.toml: `[server] port = 8080` added
+  orders-service: port 8081 (module.toml, compose.yaml, Delonixfile)
+$ seiva upgrade && cargo update && seiva check
+```
+
+Também acerta o requisito de versão de cada crate do framework com o desta CLI
+(`"0.2"`). Corrido duas vezes, a segunda diz que o projecto já está actualizado.
+
 ## 10. Utilizadores — `seiva user create --username <NAME>`
 
 ```console
