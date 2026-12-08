@@ -27,15 +27,31 @@
 //! [`Scope`](seiva_ports::Scope) via [`current_scope`] so a tenant-aware repository can add its own
 //! `WHERE tenant = $n` predicate, but the SQL is the user's. That is the honest
 //! contract of "bring your own query layer".
+//!
+//! ## Row-level security, the second line (ADR 0044)
+//!
+//! The [`rls`] module adds an opt-in backstop under that predicate: an
+//! [`RlsUnitOfWork`] binds the scope to a transaction-local setting (and, if
+//! configured, a role that cannot bypass the policies), [`tenant_policy_sql`]
+//! writes the forced policies, [`unprotected_tables`] finds a tenant table left
+//! without one, and [`RlsUnitOfWork::bypass`] is the one audited way across
+//! tenants. A query that forgets its tenant predicate then returns nothing.
 
 #![forbid(unsafe_code)]
 
 #[cfg(feature = "sqlx")]
 mod adapter;
+#[cfg(feature = "sqlx")]
+pub mod rls;
 
 #[cfg(feature = "sqlx")]
 pub use adapter::{
     audit_migrations, connect, current_scope, idempotency_migrations, outbox_migrations,
     with_current_tx, SqlxAuditLog, SqlxAuditSink, SqlxConfig, SqlxIdempotencyStore,
     SqlxOutboxPublisher, SqlxUnitOfWork,
+};
+#[cfg(feature = "sqlx")]
+pub use rls::{
+    ensure_role, refuse_rls_bypassing_login, tenant_policy_sql, unprotected_tables, verify_tables,
+    BypassAccess, RlsConfig, RlsError, RlsGap, RlsProblem, RlsUnitOfWork,
 };
