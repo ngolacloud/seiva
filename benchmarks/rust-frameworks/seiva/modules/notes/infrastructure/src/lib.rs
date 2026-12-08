@@ -139,8 +139,10 @@ impl UnitOfWork for DirectUnitOfWork {
     }
 }
 
-/// An [`EventPublisher`] that logs the emitted event so a dev run shows the
-/// use case fired it. The DORM gateway (feature `dorm`) writes it to the
+/// An [`EventPublisher`] that logs the emitted event at `debug`, so a dev run
+/// with `RUST_LOG=debug` shows the use case fired it. At `info` it would write
+/// one line per request: the benchmark measured that at 10% of the create
+/// route's throughput. The DORM gateway (feature `dorm`) writes it to the
 /// transactional outbox instead, and the relay worker forwards it to the
 /// broker; module choreography is wired in the composition root, not here.
 #[derive(Clone, Default)]
@@ -149,7 +151,7 @@ pub struct LoggingEventPublisher;
 #[async_trait]
 impl EventPublisher for LoggingEventPublisher {
     async fn publish(&self, topic: &str, _payload: &[u8]) -> PortResult<()> {
-        tracing::info!(topic, "domain event emitted");
+        tracing::debug!(topic, "domain event emitted");
         Ok(())
     }
 }

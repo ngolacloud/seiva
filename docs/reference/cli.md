@@ -40,7 +40,7 @@ Development Commands:
 Contract Commands:
   openapi     Print the OpenAPI 3.1 document
   proto       Print the proto3 service document
-  expand      Show what the Seiva macros expand to (planned)
+  expand      Show what the Seiva macros expand to, through `cargo expand`
 
 Quality Commands:
   lint        Check the architecture rules (the fitness functions)

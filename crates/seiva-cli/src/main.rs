@@ -1,10 +1,10 @@
 //! The `seiva` binary: reads arguments and environment, then calls the library.
 //!
-//! The command tree below is the shape fixed by the brief. Only `doctor` and
-//! `--version` do real work in this founding build; every other command reports
-//! the phase that will implement it rather than faking success. As each command
-//! lands, its body becomes a thin call into a public `seiva` function
-//! with a typed result (the "CLI as a library" rule, mirrored from DORM).
+//! Every command in the tree below does real work. A command that delegates to
+//! another tool (`cargo watch`, `cargo expand`, the DORM CLI) names how to
+//! install it when it is missing, rather than failing inside that tool. Command
+//! bodies stay thin calls into public `seiva` functions with typed results (the
+//! "CLI as a library" rule, mirrored from DORM).
 
 use clap::{FromArgMatches, Parser, Subcommand};
 use clap_complete::engine::ArgValueCandidates;
@@ -122,8 +122,17 @@ enum Command {
     /// facades via `SEIVA_EMIT=proto` on the composition root; outside a project it
     /// falls back to the framework's built-in demonstration facade.
     Proto,
-    /// Show what the Seiva macros expand to (planned).
-    Expand,
+    /// Show what the Seiva macros expand to, through `cargo expand`.
+    ///
+    /// The arguments pass through to `cargo expand`, e.g.
+    /// `seiva expand -p notes-facade` (the `#[facade]` trait and its registry
+    /// entry) or `seiva expand -p notes-interface` (the `#[seiva::controller]`
+    /// router). Needs `cargo-expand` (`cargo install cargo-expand`).
+    Expand {
+        /// Arguments for `cargo expand`: a package (`-p <crate>`), an item path, ...
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     // --- Quality ---
     /// Check the architecture rules (the fitness functions).
     ///
@@ -313,13 +322,6 @@ enum DbAction {
         #[arg(long)]
         demo: bool,
     },
-}
-
-fn not_yet(what: &str, phase: &str) -> ExitCode {
-    eprintln!("seiva: `{what}` is not implemented yet (planned for {phase}).");
-    // Exit 64 (EX_USAGE-adjacent): a well-formed command we cannot serve yet,
-    // distinct from an unknown command (clap exits 2) and from failure (1).
-    ExitCode::from(64)
 }
 
 /// Writes generated files under `root`, refusing to overwrite any that exist.
@@ -1030,6 +1032,30 @@ fn start(watch: bool, no_watch: bool) -> ExitCode {
     }
 }
 
+/// `seiva expand [ARGS]`: runs `cargo expand ARGS`, so a developer sees the code
+/// the Seiva macros generate. A missing `cargo-expand` is named with its install
+/// command instead of failing inside cargo.
+fn expand(args: &[String]) -> ExitCode {
+    if !has_cargo_subcommand("expand") {
+        eprintln!(
+            "seiva: `cargo expand` not found — install it with `cargo install cargo-expand`."
+        );
+        return ExitCode::FAILURE;
+    }
+    match std::process::Command::new("cargo")
+        .arg("expand")
+        .args(args)
+        .status()
+    {
+        Ok(status) if status.success() => ExitCode::SUCCESS,
+        Ok(status) => ExitCode::from(u8::try_from(status.code().unwrap_or(1)).unwrap_or(1)),
+        Err(error) => {
+            eprintln!("seiva: failed to launch `cargo expand`: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// Decides whether `start` runs with hot-reload, given the `--watch`/`--no-watch`
 /// flags and whether `cargo watch` is available. Pure, so the policy is
 /// unit-tested: `--no-watch` wins (plain run); `--watch` requires `cargo watch`
@@ -1074,8 +1100,13 @@ fn start_plan(app: &str, has_cargo_watch: bool) -> (String, Vec<String>) {
 
 /// Whether `cargo watch` is available (so `start` can offer hot-reload).
 fn has_cargo_watch() -> bool {
+    has_cargo_subcommand("watch")
+}
+
+/// Whether `cargo <name>` is installed (it answers `--version`).
+fn has_cargo_subcommand(name: &str) -> bool {
     std::process::Command::new("cargo")
-        .args(["watch", "--version"])
+        .args([name, "--version"])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status()
@@ -1863,7 +1894,7 @@ fn main() -> ExitCode {
             DbAction::Seed { demo } => db_seed(demo),
         },
         Command::Lint => lint(),
-        Command::Expand => not_yet("expand", "the macros phase"),
+        Command::Expand { args } => expand(&args),
         Command::Start { watch, no_watch } => start(watch, no_watch),
         Command::Openapi { compact, .. } => openapi(compact),
         Command::Proto => proto(),
