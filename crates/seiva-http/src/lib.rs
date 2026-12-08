@@ -49,7 +49,7 @@ pub mod valid;
 use axum::body::Bytes;
 use axum::extract::DefaultBodyLimit;
 use axum::http::{header, HeaderMap, StatusCode};
-use axum::middleware::{from_fn, from_fn_with_state};
+use axum::middleware::from_fn_with_state;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
@@ -69,13 +69,15 @@ pub use idempotency::{
     fingerprint, in_progress_problem, mismatch_problem, scoped_key, IdempotencyKey,
     OptionalIdempotencyKey, IDEMPOTENCY_HEADER, MAX_KEY_LEN,
 };
-pub use metrics::{track_metrics, REQUESTS_IN_FLIGHT, REQUESTS_TOTAL, REQUEST_DURATION_SECONDS};
+pub use metrics::{
+    track_metrics, MetricsLayer, REQUESTS_IN_FLIGHT, REQUESTS_TOTAL, REQUEST_DURATION_SECONDS,
+};
 pub use problem::{Problem, ProblemResponse, PROBLEM_JSON};
 pub use rate_limit::{
     rate_limit, rate_limit_with_store, DistributedRateLimit, RateLimit, RateLimiter,
 };
-pub use request_id::{request_id, RequestId, REQUEST_ID_HEADER};
-pub use security::{cors_layer, security_headers, HttpSecurity};
+pub use request_id::{request_id, RequestId, RequestIdLayer, REQUEST_ID_HEADER};
+pub use security::{cors_layer, security_headers, HttpSecurity, SecurityHeadersLayer};
 pub use seiva_ports::{AuditEntry, AuditSink};
 pub use seiva_ports::{RateLimitDecision, RateLimitStore};
 pub use valid::{Valid, Validate, ValidationError};
@@ -319,17 +321,48 @@ fn apply_framework_layers(
     auth: AuthConfig,
     distributed: Option<DistributedRateLimit>,
 ) -> Router {
-    let mut app = app
-        .layer(DefaultBodyLimit::max(DEFAULT_BODY_LIMIT_BYTES))
-        // Inside the body limit: bound the lifetime of every request so a slow or
-        // stuck handler (or a slowloris client) cannot hold a worker forever. A
-        // breach returns `408 Request Timeout`.
-        .layer(tower_http::timeout::TimeoutLayer::with_status_code(
+    // Every `Router::layer` call re-boxes each route (`Route::new`), and every
+    // request then clones that box and boxes its future — a cost per CALL, whatever
+    // the layer. So the always-on layers are composed into tuples (outermost
+    // first) and mounted with as few calls as the optional layers allow: one call
+    // when none is configured, two otherwise.
+    //
+    // Inner, always on: the timeout bounds the lifetime of every request so a slow
+    // or stuck handler (or a slowloris client) cannot hold a worker forever (a
+    // breach returns `408 Request Timeout`); the body limit sits inside it.
+    let inner = (
+        tower_http::timeout::TimeoutLayer::with_status_code(
             axum::http::StatusCode::REQUEST_TIMEOUT,
             DEFAULT_REQUEST_TIMEOUT,
-        ));
+        ),
+        DefaultBodyLimit::max(DEFAULT_BODY_LIMIT_BYTES),
+    );
+    // Outer, always on, outermost first. Metrics wraps everything, so its latency
+    // histogram and in-flight gauge measure the WHOLE handling (rate limit, auth,
+    // route); it reads the matched route TEMPLATE for a low-cardinality label, is
+    // a no-op until a recorder is installed at the root (ADR 0027), and exempts
+    // health probes. The request id and the security headers come next, so a
+    // short-circuited response (a 429, a 401, a CORS preflight) still gets a
+    // correlation id and leaves through the security headers. These are
+    // hand-written tower layers, the same behaviour as the `track_metrics`,
+    // `request_id` and `security_headers` functions without `from_fn`'s boxing.
+    let outer = (MetricsLayer, RequestIdLayer, SecurityHeadersLayer);
 
-    if let Some(cors) = cors_layer(security) {
+    let cors = cors_layer(security);
+    let authn_state = auth.into_authn();
+    if cors.is_none()
+        && distributed.is_none()
+        && security.rate_limit.is_none()
+        && authn_state.is_none()
+    {
+        let (metrics, request_id, headers) = outer;
+        let (timeout, body_limit) = inner;
+        return app.layer((metrics, request_id, headers, timeout, body_limit));
+    }
+
+    let mut app = app.layer(inner);
+
+    if let Some(cors) = cors {
         app = app.layer(cors);
     }
 
@@ -343,20 +376,9 @@ fn apply_framework_layers(
         app = app.layer(from_fn_with_state(limiter, rate_limit));
     }
 
-    if let Some(authn_state) = auth.into_authn() {
+    if let Some(authn_state) = authn_state {
         app = app.layer(from_fn_with_state(authn_state, authn));
     }
 
-    // Outermost: so a short-circuited response (a 429, a 401, a CORS preflight)
-    // still leaves through the security headers and gets a correlation id.
-    app = app
-        .layer(from_fn(security_headers))
-        .layer(from_fn(request_id));
-
-    // The metrics layer is the very outermost so its latency histogram and
-    // in-flight gauge measure the WHOLE handling (rate limit, auth, route). It
-    // reads the matched route TEMPLATE for a low-cardinality label and is a no-op
-    // until a recorder is installed at the root (ADR 0027); health probes are
-    // exempt inside the middleware.
-    app.layer(from_fn(metrics::track_metrics))
+    app.layer(outer)
 }

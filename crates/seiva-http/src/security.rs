@@ -4,7 +4,8 @@
 //! behind a TLS-terminating edge. Two transport-level controls address OWASP API
 //! Security **API8 (Security Misconfiguration)**:
 //!
-//! - [`security_headers`] — a tower middleware that adds a conservative set of
+//! - [`SecurityHeadersLayer`] (and the [`security_headers`] function) — a tower
+//!   middleware that adds a conservative set of
 //!   response headers (content-type sniffing off, framing denied, a locked-down
 //!   Content-Security-Policy, HSTS) to **every** response, problems included. It
 //!   only ever adds a header that is *absent*, so a handler that deliberately set
@@ -20,13 +21,20 @@
 //! the added response headers, so wiring them into [`router`](crate::router) does
 //! not break an existing request path.
 
+use std::future::Future;
+use std::pin::Pin;
+use std::task::{ready, Context, Poll};
+
 use axum::http::header::{
     HeaderName, HeaderValue, CONTENT_SECURITY_POLICY, REFERRER_POLICY, STRICT_TRANSPORT_SECURITY,
     X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
 };
 use axum::http::Method;
 use axum::{extract::Request, middleware::Next, response::Response};
+use pin_project_lite::pin_project;
 use tower_http::cors::{AllowOrigin, CorsLayer};
+use tower_layer::Layer;
+use tower_service::Service;
 
 use crate::rate_limit::RateLimit;
 
@@ -97,11 +105,29 @@ impl HttpSecurity {
 
 /// Adds a secure-by-default header only when the response does not already carry
 /// it, so a handler's deliberate choice is never silently overridden.
-fn set_if_absent(response: &mut Response, name: HeaderName, value: &'static str) {
+fn set_if_absent<B>(response: &mut axum::http::Response<B>, name: HeaderName, value: &'static str) {
     let headers = response.headers_mut();
     if !headers.contains_key(&name) {
         headers.insert(name, HeaderValue::from_static(value));
     }
+}
+
+/// Fills in every default security header the response lacks.
+fn apply_security_headers<B>(response: &mut axum::http::Response<B>) {
+    set_if_absent(response, X_CONTENT_TYPE_OPTIONS, "nosniff");
+    set_if_absent(response, X_FRAME_OPTIONS, "DENY");
+    set_if_absent(
+        response,
+        CONTENT_SECURITY_POLICY,
+        "default-src 'none'; frame-ancestors 'none'",
+    );
+    set_if_absent(response, REFERRER_POLICY, "no-referrer");
+    set_if_absent(
+        response,
+        STRICT_TRANSPORT_SECURITY,
+        "max-age=63072000; includeSubDomains",
+    );
+    set_if_absent(response, X_XSS_PROTECTION.clone(), "0");
 }
 
 /// Middleware that adds the framework's default security response headers.
@@ -118,24 +144,72 @@ fn set_if_absent(response: &mut Response, name: HeaderName, value: &'static str)
 ///   over plain HTTP, so it is harmless in local development.
 /// - `X-XSS-Protection: 0` — disables the deprecated legacy auditor.
 ///
-/// Mount it with [`axum::middleware::from_fn`].
+/// Mount it with [`axum::middleware::from_fn`]; the framework mounts the
+/// allocation-lighter [`SecurityHeadersLayer`], which sets the same headers.
 pub async fn security_headers(request: Request, next: Next) -> Response {
     let mut response = next.run(request).await;
-    set_if_absent(&mut response, X_CONTENT_TYPE_OPTIONS, "nosniff");
-    set_if_absent(&mut response, X_FRAME_OPTIONS, "DENY");
-    set_if_absent(
-        &mut response,
-        CONTENT_SECURITY_POLICY,
-        "default-src 'none'; frame-ancestors 'none'",
-    );
-    set_if_absent(&mut response, REFERRER_POLICY, "no-referrer");
-    set_if_absent(
-        &mut response,
-        STRICT_TRANSPORT_SECURITY,
-        "max-age=63072000; includeSubDomains",
-    );
-    set_if_absent(&mut response, X_XSS_PROTECTION.clone(), "0");
+    apply_security_headers(&mut response);
     response
+}
+
+/// A tower [`Layer`] doing what [`security_headers`] does, without the boxed
+/// future and per-request service clone of `from_fn`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SecurityHeadersLayer;
+
+impl<S> Layer<S> for SecurityHeadersLayer {
+    type Service = SecurityHeadersService<S>;
+
+    fn layer(&self, inner: S) -> Self::Service {
+        SecurityHeadersService { inner }
+    }
+}
+
+/// The service [`SecurityHeadersLayer`] wraps around a route.
+#[derive(Debug, Clone)]
+pub struct SecurityHeadersService<S> {
+    inner: S,
+}
+
+impl<S, B, R> Service<axum::http::Request<B>> for SecurityHeadersService<S>
+where
+    S: Service<axum::http::Request<B>, Response = axum::http::Response<R>>,
+{
+    type Response = axum::http::Response<R>;
+    type Error = S::Error;
+    type Future = SecurityHeadersFuture<S::Future>;
+
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        self.inner.poll_ready(cx)
+    }
+
+    fn call(&mut self, request: axum::http::Request<B>) -> Self::Future {
+        SecurityHeadersFuture {
+            inner: self.inner.call(request),
+        }
+    }
+}
+
+pin_project! {
+    /// The response future of [`SecurityHeadersService`].
+    #[derive(Debug)]
+    pub struct SecurityHeadersFuture<F> {
+        #[pin]
+        inner: F,
+    }
+}
+
+impl<F, R, E> Future for SecurityHeadersFuture<F>
+where
+    F: Future<Output = Result<axum::http::Response<R>, E>>,
+{
+    type Output = F::Output;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let mut response = ready!(self.project().inner.poll(cx))?;
+        apply_security_headers(&mut response);
+        Poll::Ready(Ok(response))
+    }
 }
 
 /// Builds the CORS layer from the configured allowlist, or `None` when the

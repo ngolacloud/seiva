@@ -12,20 +12,29 @@
 //! The recording is a no-op until a recorder is installed at the root
 //! (`seiva-observability`'s `install_recorder`), so this crate stays DORM-free.
 //! The per-request label work is kept minimal — `method` and `status` are
-//! `&'static`, and `route` is borrowed on a 404 — but note the `metrics` 0.24
-//! macros build the metric `Key` *before* consulting the recorder, so the label
-//! cost is paid whether or not an exporter is wired (it cannot be fully elided).
+//! `&'static`, `route` is borrowed on a 404, and [`MetricsLayer`] shares one
+//! `Arc<str>` per route instead of copying the template on every request — but
+//! note the `metrics` 0.24 macros build the metric `Key` *before* consulting the
+//! recorder, and the crate exposes no way to ask whether one is installed, so the
+//! key cost is paid whether or not an exporter is wired.
 //!
 //! Health probes are **exempt** (ADR 0012): `/health/*` carries no metric noise,
 //! exactly as it is exempt from the rate limiter.
 
-use std::borrow::Cow;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, OnceLock};
+use std::task::{ready, Context, Poll};
 use std::time::Instant;
 
 use axum::extract::{MatchedPath, Request};
 use axum::http::Method;
 use axum::middleware::Next;
 use axum::response::Response;
+use metrics::SharedString;
+use pin_project_lite::pin_project;
+use tower_layer::Layer;
+use tower_service::Service;
 
 /// The request counter: total requests, by `method`, `route` and `status` class.
 pub const REQUESTS_TOTAL: &str = "seiva_http_requests_total";
@@ -71,6 +80,7 @@ fn method_label(method: &Method) -> &'static str {
 
 /// Decrements the in-flight gauge on drop, so a cancelled or panicking request
 /// (client disconnect, timeout, handler panic) still leaves the gauge balanced.
+#[derive(Debug)]
 struct InFlightGuard;
 
 impl InFlightGuard {
@@ -86,38 +96,11 @@ impl Drop for InFlightGuard {
     }
 }
 
-/// Middleware recording the request counter, latency histogram and in-flight gauge
-/// against the [`metrics`] facade. Mounted in the framework layer stack; see the
-/// module docs for the cardinality guarantees. Health probes are skipped.
-pub async fn track_metrics(request: Request, next: Next) -> Response {
-    // Health probes are exempt from instrumentation noise (ADR 0012), like the
-    // rate limiter. Check the raw path before any recording.
-    if request.uri().path().starts_with("/health") {
-        return next.run(request).await;
-    }
-
-    // The matched route TEMPLATE (e.g. `/v1/projects/{id}`), never the concrete
-    // path: this is the single most important cardinality control. Absent on a
-    // 404 — collapsed to one `<unmatched>` series, and `Borrowed` there so a
-    // path-scanner's request allocates nothing for the label (owned only when a
-    // real route matched).
-    let route: Cow<'static, str> = request
-        .extensions()
-        .get::<MatchedPath>()
-        .map(|p| Cow::Owned(p.as_str().to_owned()))
-        .unwrap_or(Cow::Borrowed(UNMATCHED_ROUTE));
-    let method = method_label(request.method());
-
-    let guard = InFlightGuard::enter();
-    let started = Instant::now();
-    let response = next.run(request).await;
-    let elapsed = started.elapsed().as_secs_f64();
-    drop(guard);
-
-    // Emit the two series directly — `method`/`status` are `&'static` (no
-    // allocation) and `route` is cloned at most once (a no-op when borrowed),
-    // instead of building a `Vec<Label>` and cloning the whole vector.
-    let status = status_class(response.status().as_u16());
+/// Emits the counter and the histogram for one finished request. `method` and
+/// `status` are `&'static`; `route` is cloned once, a reference-count bump when
+/// it is shared or borrowed.
+fn record(method: &'static str, route: SharedString, status: u16, elapsed: f64) {
+    let status = status_class(status);
     metrics::counter!(
         REQUESTS_TOTAL,
         "method" => method,
@@ -132,8 +115,164 @@ pub async fn track_metrics(request: Request, next: Next) -> Response {
         "status" => status,
     )
     .record(elapsed);
+}
 
+/// Health probes are exempt from instrumentation noise (ADR 0012), like the rate
+/// limiter. Checked on the raw path, before any recording.
+fn is_health_probe(path: &str) -> bool {
+    path.starts_with("/health")
+}
+
+/// Middleware recording the request counter, latency histogram and in-flight gauge
+/// against the [`metrics`] facade. See the module docs for the cardinality
+/// guarantees. Health probes are skipped.
+///
+/// Mount it with [`axum::middleware::from_fn`]; the framework mounts the
+/// allocation-lighter [`MetricsLayer`], which records the same series.
+pub async fn track_metrics(request: Request, next: Next) -> Response {
+    if is_health_probe(request.uri().path()) {
+        return next.run(request).await;
+    }
+
+    // The matched route TEMPLATE (e.g. `/v1/projects/{id}`), never the concrete
+    // path: this is the single most important cardinality control. Absent on a
+    // 404 — collapsed to one `<unmatched>` series, borrowed so a path-scanner's
+    // request allocates nothing for the label.
+    let route: SharedString = request
+        .extensions()
+        .get::<MatchedPath>()
+        .map(|p| SharedString::from(p.as_str().to_owned()))
+        .unwrap_or(SharedString::const_str(UNMATCHED_ROUTE));
+    let method = method_label(request.method());
+
+    let guard = InFlightGuard::enter();
+    let started = Instant::now();
+    let response = next.run(request).await;
+    let elapsed = started.elapsed().as_secs_f64();
+    drop(guard);
+
+    record(method, route, response.status().as_u16(), elapsed);
     response
+}
+
+/// A tower [`Layer`] recording what [`track_metrics`] records, without the boxed
+/// future and per-request service clone of `from_fn`, and without copying the
+/// route template per request: each wrapped route keeps its template in one
+/// shared `Arc<str>`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MetricsLayer;
+
+impl<S> Layer<S> for MetricsLayer {
+    type Service = MetricsService<S>;
+
+    fn layer(&self, inner: S) -> Self::Service {
+        MetricsService {
+            inner,
+            route: Arc::new(OnceLock::new()),
+        }
+    }
+}
+
+/// The service [`MetricsLayer`] wraps around a route. `Router::layer` wraps each
+/// route separately, so the first matched template is cached for the clones
+/// that serve that route's later requests.
+#[derive(Debug, Clone)]
+pub struct MetricsService<S> {
+    inner: S,
+    route: Arc<OnceLock<Arc<str>>>,
+}
+
+impl<S> MetricsService<S> {
+    /// The route label: the cached template when it is the one this request
+    /// matched (always, for a service `Router::layer` built), an owned copy
+    /// otherwise, and the `<unmatched>` constant on a 404.
+    fn route_label(&self, matched: Option<&MatchedPath>) -> SharedString {
+        let Some(matched) = matched else {
+            return SharedString::const_str(UNMATCHED_ROUTE);
+        };
+        let cached = self.route.get_or_init(|| Arc::from(matched.as_str()));
+        if **cached == *matched.as_str() {
+            SharedString::from(Arc::clone(cached))
+        } else {
+            SharedString::from(matched.as_str().to_owned())
+        }
+    }
+}
+
+impl<S, B, R> Service<axum::http::Request<B>> for MetricsService<S>
+where
+    S: Service<axum::http::Request<B>, Response = axum::http::Response<R>>,
+{
+    type Response = axum::http::Response<R>;
+    type Error = S::Error;
+    type Future = MetricsFuture<S::Future>;
+
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        self.inner.poll_ready(cx)
+    }
+
+    fn call(&mut self, request: axum::http::Request<B>) -> Self::Future {
+        let recording = (!is_health_probe(request.uri().path())).then(|| {
+            let route = self.route_label(request.extensions().get::<MatchedPath>());
+            let method = method_label(request.method());
+            let guard = InFlightGuard::enter();
+            Recording {
+                route,
+                method,
+                started: Instant::now(),
+                guard,
+            }
+        });
+        MetricsFuture {
+            inner: self.inner.call(request),
+            recording,
+        }
+    }
+}
+
+/// What a request in flight carries until it finishes. Dropping it unfinished (a
+/// cancelled request) still decrements the in-flight gauge through the guard.
+#[derive(Debug)]
+struct Recording {
+    route: SharedString,
+    method: &'static str,
+    started: Instant,
+    guard: InFlightGuard,
+}
+
+pin_project! {
+    /// The response future of [`MetricsService`].
+    #[derive(Debug)]
+    pub struct MetricsFuture<F> {
+        #[pin]
+        inner: F,
+        recording: Option<Recording>,
+    }
+}
+
+impl<F, R, E> Future for MetricsFuture<F>
+where
+    F: Future<Output = Result<axum::http::Response<R>, E>>,
+{
+    type Output = F::Output;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let this = self.project();
+        let result = ready!(this.inner.poll(cx));
+        if let Some(recording) = this.recording.take() {
+            let elapsed = recording.started.elapsed().as_secs_f64();
+            drop(recording.guard);
+            if let Ok(response) = &result {
+                record(
+                    recording.method,
+                    recording.route,
+                    response.status().as_u16(),
+                    elapsed,
+                );
+            }
+        }
+        Poll::Ready(result)
+    }
 }
 
 #[cfg(test)]
