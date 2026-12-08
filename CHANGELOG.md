@@ -33,6 +33,12 @@ While the project is pre-1.0, the public API may change in a minor release.
   (AWS SDK, 1.94.1), and `seiva-data-sqlx` / `seiva-rag-pgvector` (sqlx, 1.94), which now
   declare `rust-version = "1.94"`.
 
+### Added
+
+- **`seiva_contract::Problem::conflict`**, a `409 Conflict` constructor next to
+  `not_found`, `forbidden` and `unprocessable_entity`, for a request that clashes with
+  the current state (a unique name already taken).
+
 ### Changed
 
 - **The DORM CI jobs need no secret any more.** DORM is public
@@ -44,6 +50,21 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Fixed
 
+- **Generated modules no longer send infrastructure errors to the client.** The
+  scaffold's facade error was a `RecordError(String)` that always rendered `422`, and
+  the generated application filled it with `err.to_string()`, so a repository or
+  transaction failure reached the client as a `422` carrying its internal message
+  (OWASP API8). `RecordError` is now an enum: `Invalid(String)` for a broken domain
+  rule (`422`) and `Internal` for anything else (`500`, generic detail). The
+  generated application maps errors by type and logs the cause with `tracing`.
+  Modules generated before this release keep the old shape until you edit them: map
+  errors by type the same way.
+- **`examples/accounts` answers with the right status.** `UserError` was a
+  `String` wrapper rendered as `422` for every failure, an unknown user and a
+  username already taken included, and it carried internal error text to the client.
+  It is now an enum, `Invalid` (`422`), `NotFound` (`404`), `UsernameTaken` (`409`),
+  `NoTenant` (`403`) and `Internal` (`500`, generic detail), and the typed
+  `AccountsApi` returns it instead of a `String`.
 - **`seiva-webhooks`: a slow ledger write can no longer overwrite a row another replica
   has claimed since.** A tick writes each outcome, and releases the rows it did not
   send, after its POSTs. Those writes had no owner check. If one took longer than the

@@ -21,3 +21,5 @@ seiva-contract = { path = "../../../crates/seiva-contract" }
 # forbids only DORM and the lower layers, never the HTTP kernel.
 seiva-http = { path = "../../../crates/seiva-http" }
 serde = { workspace = true }
+# The error enum derives its `Display` with `thiserror` (one variant per failure).
+thiserror = { workspace = true }

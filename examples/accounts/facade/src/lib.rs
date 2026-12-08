@@ -84,25 +84,47 @@ pub struct UserDto {
     pub username: String,
 }
 
-/// The facade's error type. The controller maps it to an RFC 9457 problem via
-/// this `Into<Problem>`, so the module owns how its failures surface. A plain
-/// message wrapper (like the scaffold's `RecordError`), kept distinct from the
-/// application layer's internal `AccountsError` so no internal detail leaks
-/// beyond the message the application chose to expose.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UserError(pub String);
-
-impl std::fmt::Display for UserError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
+/// The facade's error type: one variant per way the contract can fail, so the
+/// type — not a message — decides the HTTP status. The controller maps it to an
+/// RFC 9457 problem through this `Into<Problem>`, so the module owns how its
+/// failures surface, and a caller (another module, a test) can `match` on the
+/// failure instead of parsing text.
+///
+/// Kept distinct from the application layer's internal errors: an
+/// infrastructure failure becomes [`UserError::Internal`], which carries no
+/// detail, so a database or hashing message never reaches the client (OWASP
+/// API8); the application logs it server-side.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum UserError {
+    /// The command broke a domain rule (an empty or over-long username). `422`.
+    #[error("{0}")]
+    Invalid(String),
+    /// No user with that username exists in the caller's tenant. `404`.
+    #[error("user not found")]
+    NotFound,
+    /// The username is already taken in the caller's tenant. `409`.
+    #[error("username already taken")]
+    UsernameTaken,
+    /// The caller is authenticated but carries no tenant, so no tenant `Scope`
+    /// can be derived and nothing runs (fail-closed, SG1). `403`.
+    #[error("caller has no tenant")]
+    NoTenant,
+    /// An infrastructure failure (database, hashing). `500`, with a generic
+    /// detail: the cause is logged server-side, never sent.
+    #[error("an internal error occurred")]
+    Internal,
 }
-
-impl std::error::Error for UserError {}
 
 impl From<UserError> for Problem {
     fn from(error: UserError) -> Self {
-        Problem::unprocessable_entity(error.0)
+        let detail = error.to_string();
+        match error {
+            UserError::Invalid(_) => Problem::unprocessable_entity(detail),
+            UserError::NotFound => Problem::not_found(detail),
+            UserError::UsernameTaken => Problem::conflict(detail),
+            UserError::NoTenant => Problem::forbidden(detail),
+            UserError::Internal => Problem::internal(detail),
+        }
     }
 }
 

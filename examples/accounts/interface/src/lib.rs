@@ -185,7 +185,7 @@ impl<R: CredentialRepository> AccountsController<R> {
 fn scope_of(ctx: &Ctx) -> Result<Scope, UserError> {
     ctx.tenant()
         .and_then(Scope::tenant)
-        .ok_or_else(|| UserError("caller has no tenant".to_owned()))
+        .ok_or(UserError::NoTenant)
 }
 
 #[controller]
@@ -218,9 +218,8 @@ where
 /// `create_user`/`get_user` (not the [`Accounts`] facade, which carries the HTTP
 /// `&Ctx`): a caller without a transport passes the tenant [`Scope`] explicitly —
 /// a tenant for a per-tenant call, or [`Scope::Global`] for genuine cross-tenant
-/// admin work. It maps the facade's [`UserError`] to a plain `String` so its
-/// callers keep the simple error shape they had before the facade gained a typed
-/// wire error.
+/// admin work. It returns the facade's typed [`UserError`], so a caller matches
+/// on the failure (`NotFound`, `UsernameTaken`, …) instead of parsing a message.
 pub struct AccountsApi<R, G, U, E> {
     /// The wrapped application service.
     pub service: AccountsService<R, G, U, E>,
@@ -239,26 +238,22 @@ where
     }
 
     /// Creates a user under `scope` (the caller's tenant), returning the public
-    /// [`UserDto`] or the module's error message.
+    /// [`UserDto`] or the module's typed [`UserError`].
     pub async fn create_user(
         &self,
         scope: Scope,
         username: String,
         password: String,
-    ) -> Result<UserDto, String> {
+    ) -> Result<UserDto, UserError> {
         self.service
             .create_user(scope, CreateUser { username, password })
             .await
-            .map_err(|err| err.0)
     }
 
     /// Looks a user up by username under `scope`, returning the public [`UserDto`]
-    /// or the module's error message.
-    pub async fn get_user(&self, scope: Scope, username: String) -> Result<UserDto, String> {
-        self.service
-            .get_user(scope, GetUser { username })
-            .await
-            .map_err(|err| err.0)
+    /// or the module's typed [`UserError`].
+    pub async fn get_user(&self, scope: Scope, username: String) -> Result<UserDto, UserError> {
+        self.service.get_user(scope, GetUser { username }).await
     }
 }
 
@@ -408,10 +403,11 @@ mod tests {
 
         let response = demo_router().oneshot(request).await.unwrap();
 
-        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        // `UserError::NoTenant` → 403: the caller is known but may not act here.
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
         assert_eq!(response.headers()["content-type"], PROBLEM_JSON);
         let body = json_body(response.into_body()).await;
-        assert_eq!(body["status"], 422);
+        assert_eq!(body["status"], 403);
         assert!(body["detail"].as_str().unwrap().contains("tenant"));
     }
 
@@ -472,5 +468,87 @@ mod tests {
         assert_eq!(response.status(), StatusCode::OK);
         let body = json_body(response.into_body()).await;
         assert_eq!(body["username"], "alice");
+    }
+
+    /// A `POST` to an accounts route as a tenanted caller holding `permission`.
+    fn tenanted_post(uri: &str, permission: &str, body: &'static str) -> Request<Body> {
+        Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header("content-type", "application/json")
+            .extension(std::sync::Arc::new(Principal::in_tenant(
+                "user",
+                "acme",
+                [permission.to_owned()],
+            )))
+            .body(Body::from(body))
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn get_of_an_unknown_user_is_404_not_422() {
+        let response = demo_router()
+            .oneshot(tenanted_post(
+                "/v1/accounts/get_user",
+                "accounts.read",
+                r#"{"username":"nobody"}"#,
+            ))
+            .await
+            .unwrap();
+
+        // `UserError::NotFound` → 404 (it used to be a 422 carrying the message).
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        assert_eq!(response.headers()["content-type"], PROBLEM_JSON);
+        let body = json_body(response.into_body()).await;
+        assert_eq!(body["status"], 404);
+        assert_eq!(body["detail"], "user not found");
+    }
+
+    #[tokio::test]
+    async fn creating_a_taken_username_is_409_conflict() {
+        let app = demo_router();
+        let create = || {
+            tenanted_post(
+                "/v1/accounts/create_user",
+                "accounts.create",
+                r#"{"username":"alice","password":"hunter2"}"#,
+            )
+        };
+        assert_eq!(
+            app.clone().oneshot(create()).await.unwrap().status(),
+            StatusCode::OK
+        );
+
+        let response = app.oneshot(create()).await.unwrap();
+
+        // `UserError::UsernameTaken` → 409.
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        let body = json_body(response.into_body()).await;
+        assert_eq!(body["status"], 409);
+        assert_eq!(body["detail"], "username already taken");
+    }
+
+    #[tokio::test]
+    async fn the_typed_api_returns_variants_a_caller_can_match() {
+        let api = composed_api();
+        let scope = Scope::tenant("acme").expect("a non-empty tenant");
+
+        assert_eq!(
+            api.get_user(scope.clone(), "nobody".into()).await,
+            Err(UserError::NotFound)
+        );
+        api.create_user(scope.clone(), "alice".into(), "hunter2".into())
+            .await
+            .unwrap();
+        assert_eq!(
+            api.create_user(scope.clone(), "alice".into(), "x".into())
+                .await,
+            Err(UserError::UsernameTaken)
+        );
+        // A broken domain rule keeps the text the domain chose for the caller.
+        assert!(matches!(
+            api.create_user(scope, " ".repeat(3), "x".into()).await,
+            Err(UserError::Invalid(msg)) if msg.contains("username")
+        ));
     }
 }

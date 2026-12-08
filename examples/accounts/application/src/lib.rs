@@ -13,7 +13,7 @@
 #![forbid(unsafe_code)]
 #![allow(async_fn_in_trait)]
 
-use accounts_domain::User;
+use accounts_domain::{DomainError, User};
 // Re-export the repository port from the domain (classic DDD — the interface
 // lives in the domain, ADR 0003), so `infrastructure` and `interface` can keep
 // importing it from the application.
@@ -142,17 +142,15 @@ where
     }
 
     /// Creates a user under `scope` (the caller's tenant), mapping the internal
-    /// error to the contract's [`UserError`] — no internal detail leaks across the
-    /// module boundary beyond a message.
+    /// error to the contract's [`UserError`] variant (see [`to_user_error`]) — an
+    /// infrastructure detail never crosses the module boundary.
     ///
     /// This is an INHERENT method, not the [`Accounts`](accounts_facade::Accounts)
     /// facade: the facade carries the HTTP `&Ctx`, which the application must not
     /// name (it stays transport-free). The interface implements the facade, derives
     /// the [`Scope`] from the `&Ctx` and calls this.
     pub async fn create_user(&self, scope: Scope, cmd: CreateUser) -> Result<UserDto, UserError> {
-        self.create_user_uc(scope, cmd)
-            .await
-            .map_err(|err| UserError(err.to_string()))
+        self.create_user_uc(scope, cmd).await.map_err(to_user_error)
     }
 
     /// Looks a user up by username under `scope` (the caller's tenant), mapping the
@@ -161,8 +159,31 @@ where
     pub async fn get_user(&self, scope: Scope, query: GetUser) -> Result<UserDto, UserError> {
         self.get_user_uc(scope, query.username)
             .await
-            .map_err(|err| UserError(err.to_string()))
+            .map_err(to_user_error)
     }
+}
+
+/// Maps a use case's port error to the contract's [`UserError`], by type:
+///
+/// - [`AccountsError`] → [`UserError::NotFound`] / [`UserError::UsernameTaken`];
+/// - [`DomainError`] (a broken domain rule) → [`UserError::Invalid`], whose text the
+///   domain chose for the caller;
+/// - anything else (the repository, the transaction, password hashing) →
+///   [`UserError::Internal`]. Its cause is logged here and NOT carried in the
+///   error, so a database or hashing message never reaches the client (OWASP
+///   API8).
+pub fn to_user_error(err: BoxError) -> UserError {
+    if let Some(app) = err.downcast_ref::<AccountsError>() {
+        return match app {
+            AccountsError::NotFound => UserError::NotFound,
+            AccountsError::UsernameTaken => UserError::UsernameTaken,
+        };
+    }
+    if let Some(rule) = err.downcast_ref::<DomainError>() {
+        return UserError::Invalid(rule.to_string());
+    }
+    tracing::error!(error = %err, "accounts: internal error mapped to 500");
+    UserError::Internal
 }
 
 #[cfg(test)]
@@ -295,7 +316,7 @@ mod tests {
 
         let err = svc.create_user(scope(), cmd("alice", "different")).await;
         assert!(err.is_err());
-        assert_eq!(err.unwrap_err().0, "username already taken");
+        assert_eq!(err.unwrap_err(), UserError::UsernameTaken);
 
         // Only the first user was saved; the duplicate rolled back.
         assert_eq!(svc.repository.len(), 1);
@@ -344,6 +365,40 @@ mod tests {
                 },
             )
             .await;
-        assert_eq!(missing.unwrap_err().0, "user not found");
+        assert_eq!(missing.unwrap_err(), UserError::NotFound);
+    }
+
+    #[test]
+    fn an_infrastructure_error_becomes_a_detail_free_internal_error() {
+        // A repository/hashing failure must not reach the client: it maps to
+        // `Internal`, and the `Problem` the controller renders carries a generic
+        // detail with status 500 — never the database text (OWASP API8).
+        let leaked = "relation \"users\" does not exist (SQLSTATE 42P01)";
+        let err = to_user_error(BoxError::from(leaked));
+        assert_eq!(err, UserError::Internal);
+
+        let problem = seiva_contract::Problem::from(err);
+        assert_eq!(problem.status.as_u16(), 500);
+        let rendered = problem.to_json().to_string();
+        assert!(
+            !rendered.contains("SQLSTATE"),
+            "internal detail leaked: {rendered}"
+        );
+    }
+
+    #[test]
+    fn known_failures_map_to_their_own_variant() {
+        assert_eq!(
+            to_user_error(BoxError::from(AccountsError::NotFound)),
+            UserError::NotFound
+        );
+        assert_eq!(
+            to_user_error(BoxError::from(AccountsError::UsernameTaken)),
+            UserError::UsernameTaken
+        );
+        assert!(matches!(
+            to_user_error(BoxError::from(DomainError::EmptyUsername)),
+            UserError::Invalid(msg) if msg.contains("username")
+        ));
     }
 }

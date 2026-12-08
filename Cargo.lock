@@ -9,10 +9,12 @@ dependencies = [
  "accounts-domain",
  "accounts-facade",
  "seiva-auth",
+ "seiva-contract",
  "seiva-ports",
  "seiva-testing",
  "serde_json",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -27,6 +29,7 @@ dependencies = [
  "seiva-contract",
  "seiva-http",
  "serde",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
