@@ -10,8 +10,8 @@
 # on NO excluded Seiva crate (`seiva-data-dorm`, `seiva-outbox-relay`,
 # `seiva-rag-worker`, `seiva-mcp`). It declares NO cargo feature that could pull
 # any of them in, so `cargo clippy --all-targets --all-features` stays buildable
-# without the private DORM repo token. The real transactional-outbox relay pass is
-# injected here behind the framework's `dorm` feature once that token exists; see
+# without DORM. The real transactional-outbox relay pass will be injected here
+# behind the framework's `dorm` feature once that feature is wired; see
 # `run_workers` in `src/lib.rs`.
 
 [package]

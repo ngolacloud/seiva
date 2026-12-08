@@ -18,7 +18,7 @@
 //! live body runs: it builds a [`Database`](dorm_core::db::Database) with
 //! [`connect`], creates the tables it needs, drives the repository / relay, and
 //! asserts the real behaviour. This is the same technique the crate's library
-//! uses to stay buildable without DORM's private repo: the gate is data, not a
+//! uses to stay buildable without a database: the gate is data, not a
 //! Cargo feature, so the single test binary covers both the offline and the live
 //! worlds.
 //!

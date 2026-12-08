@@ -27,7 +27,7 @@ cargo run -p seiva-cli --bin seiva -- doctor
 ```
 
 Rust **1.75 or newer** (the declared MSRV). The default build is DORM-free, so
-you need no PostgreSQL instance and no private-repo token to work on the core.
+you need no PostgreSQL instance and no DORM to work on the core.
 
 ## The checks that must pass
 

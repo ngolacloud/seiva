@@ -4,12 +4,12 @@
 # transactional-outbox → broker relay worker (`seiva-outbox-relay`) and the HTTP
 # server (`seiva-server`) into one runnable `main`, proving the whole write →
 # outbox → relay path links and runs against the real `dorm-core`/`dorm-outbox`
-# (pinned by git revision).
+# (published on crates.io).
 #
 # It IS DORM-coupled and therefore EXCLUDED from the default Seiva workspace (the
-# public CI has no token for the private DORM repo). A dedicated, token-gated CI
-# job builds and tests it. The `[workspace]` table at the bottom is TEMPORARY: it
-# lets the crate build standalone today. The orchestrator removes it and instead
+# default build pulls no ORM). The dedicated `dorm-e2e` CI job builds and tests
+# it against public DORM; no secret is needed. The `[workspace]` table at the
+# bottom is TEMPORARY: it lets the crate build standalone today. The orchestrator removes it and instead
 # lists this crate in the repo-root `exclude`, exactly like the other DORM-coupled
 # siblings (`seiva-data-dorm`, `seiva-outbox-relay`), which carry no `[workspace]`
 # table of their own.

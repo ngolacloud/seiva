@@ -37,9 +37,9 @@ waits on P0-1. P2 runs continuously.
   adapter — the single biggest credibility gap for a batteries-included framework.
 - **Approach:**
   1. Bring the `seiva-data-dorm` gateway into a buildable state behind the `dorm`
-     feature (it is currently workspace-excluded because it needs the private DORM
-     git dep + CI token — decide: vendored path, published DORM crate, or a
-     token'd CI job).
+     feature (it is workspace-excluded so the default build stays ORM-free; it
+     already builds in CI against the published `dorm-core`/`dorm-outbox` — DORM
+     is public, so no token is involved).
   2. Provide a DORM-backed `RecordRepository` adapter in the module `infrastructure`
      template, selected in the composition root when `dorm` is on.
   3. Wire `UnitOfWork`/transactions and the outbox through the gateway.

@@ -23,7 +23,7 @@
 //! links nothing and both facade calls stay no-ops.
 //!
 //! Gated on `SEIVA_DORM_TEST_DSN` (a libpq DSN) like the crate's other live tests:
-//! it skips cleanly when unset, so the token-gated `dorm-gateway` CI job (which has
+//! it skips cleanly when unset, so the `dorm-gateway` CI job (which has
 //! no PostgreSQL) still compiles it under `--all-features` and is green, while a
 //! real database proves the parentage.
 

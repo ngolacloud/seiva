@@ -9,10 +9,11 @@
 # Dependency is one-way: Seiva depends on DORM (by feature); DORM never on Seiva.
 [workspace]
 resolver = "2"
-# The DORM gateway is intentionally NOT a member: building it needs access to the
-# private DORM repo (a pinned git dependency), which the public CI does not have
-# without a token. It is built on its own to prove the boundary crossing until
-# the `dorm` feature wires it in (owner decision: CI token + build coupling).
+# The DORM gateway is intentionally NOT a member, so the default build pulls no
+# ORM at all (ADR 0004). DORM is public (Apache-2.0; `dorm-core`/`dorm-outbox` on
+# crates.io), so no credentials are involved: the gateway is built on its own by
+# the `dorm-gateway` CI job to prove the boundary crossing until the `dorm`
+# feature wires it in.
 exclude = [
     "crates/seiva-data-dorm",
     # The sqlx and SeaORM reference adapters (ADR 0030, Fatia 2). DORM-free, but
@@ -30,7 +31,7 @@ exclude = [
     "apps/dorm-e2e",
     # The data-layer admin proof (ADR 0009 Phase-3): a DORM-backed CRUD module
     # (`Catalog`) the console drives over PG. DORM-coupled, so excluded like the
-    # siblings; built by the token-gated `dorm-gateway` job.
+    # siblings; built by the `dorm-e2e` CI job.
     "apps/admin-data-e2e",
     # The ADR 0033 delivery end-to-end proof: the REAL reqwest/TLS `HttpSender`
     # adapter + an e2e that signs and POSTs over a LOCAL HTTPS server. DORM-free,

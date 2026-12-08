@@ -32,7 +32,7 @@
 //! `seiva-rag-worker`, `seiva-mcp`). It declares no cargo feature that could pull
 //! any of them in. [`run_workers`] therefore ships a no-op demonstration pass
 //! today; the real transactional-outbox relay pass is injected here behind the
-//! framework's `dorm` feature once the CI token for the private DORM repo exists.
+//! framework's `dorm` feature once that feature is wired.
 //!
 //! # Example
 //!
@@ -846,8 +846,8 @@ pub const DEFAULT_WORKER_INTERVAL: Duration = Duration::from_secs(30);
 ///
 /// It exists so the worker host has a real pass to drive today, DORM-free. The
 /// real transactional-outbox relay pass (`seiva-outbox-relay`, DORM-git-coupled)
-/// is injected in its place behind the framework's `dorm` feature once the
-/// private-repo CI token exists — this crate does not wire DORM now.
+/// is injected in its place behind the framework's `dorm` feature once that
+/// feature is wired — this crate does not wire DORM now.
 ///
 /// # Errors
 ///

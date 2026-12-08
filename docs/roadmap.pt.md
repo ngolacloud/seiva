@@ -40,9 +40,9 @@ espera na maior parte pela P0-1. A P2 corre continuamente.
   baterias incluídas.
 - **Abordagem:**
   1. Trazer o gateway `seiva-data-dorm` a um estado compilável por trás da feature
-     `dorm` (está actualmente excluído do workspace porque precisa da dep git privada
-     do DORM + token de CI — decidir: caminho vendorizado, crate DORM publicado, ou
-     um job de CI com token).
+     `dorm` (está excluído do workspace para o build por omissão ficar sem ORM; já
+     compila na CI contra o `dorm-core`/`dorm-outbox` publicados — o DORM é
+     público, por isso não há token envolvido).
   2. Fornecer um adaptador `RecordRepository` assente em DORM no template de
      `infrastructure` do módulo, seleccionado na raiz de composição quando `dorm`
      está activo.
