@@ -29,21 +29,25 @@ $ seiva --help
 ```
 Project Commands:
   project     Create a new Seiva project
+  new         Create a new Seiva project (short for `seiva project new`)
+  generate    Generate code into the project: a module, a service, a migration [alias: g]
   module      Add, split and merge the project's modules
   ext         Add optional extensions (e.g. the admin console)
 
 Development Commands:
-  start       Run the project locally, with hot-reload
+  start       Run the project locally, with hot-reload [alias: run]
   db          The data layer: setup, migrations, seed data, studio
   user        Manage user credential records
 
 Contract Commands:
   openapi     Print the OpenAPI 3.1 document
+  routes      List every route the project serves, with the permission it requires
   proto       Print the proto3 service document
   expand      Show what the Seiva macros expand to, through `cargo expand`
 
 Quality Commands:
   lint        Check the architecture rules (the fitness functions)
+  check       Run every gate a pull request should pass, and report them all
   doctor      Report the environment: framework version and linked data layer
 
 Tooling Commands:
@@ -260,12 +264,19 @@ and it executes no install script.
 $ seiva ext add seiva-console-admin   # mount the admin console at /admin
 ```
 
-## 9. Keep the architecture honest — `seiva lint` / `seiva expand`
+## 9. Keep the architecture honest — `seiva check` / `seiva lint` / `seiva expand`
 
 ```console
+$ seiva check                 # fmt, clippy, lint, OpenAPI drift and tests — every gate, one report
+$ seiva check --no-test       # the same without the tests
 $ seiva lint                  # the dependency rule + the anti-pattern catalogue
 $ seiva expand                # show what #[facade]/#[controller]/#[derive(WireSchema)] expand to
 ```
+
+`check` runs every step even after one fails and exits non-zero if any did. The
+OpenAPI step runs when the project commits an `openapi.json`: it fails when the
+facades no longer match it. A project fresh from `seiva new` passes all of it —
+the generators run `rustfmt` on what they write.
 
 `lint` is the fitness-function pass (see [Testing](../topics/testing.md));
 `expand` is the "no hidden magic" inspector.
