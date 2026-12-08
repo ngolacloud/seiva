@@ -109,6 +109,19 @@ A camada de dados é o **sqlx** a menos que passes `--data seaorm | dorm | exter
 fica escrita no `seiva.toml` como `[data] layer`, e cada `seiva module new` e
 `seiva db …` lê-a daí.
 
+Formas curtas, como no Rails e no Nest: `seiva new <name>` é o `seiva project
+new <name>`, e o `seiva generate` (ou `seiva g`) chega aos geradores:
+
+```console
+$ seiva g module orders            # = seiva module new orders
+$ seiva g service orders           # = seiva module split orders
+$ seiva g migration add_price      # = seiva db dev add_price
+$ seiva g module orders --dry-run  # lista os ficheiros que criaria e editaria; não escreve nada
+```
+
+O `--dry-run` também funciona no `seiva new`, `project new`, `module new` e
+`module split`.
+
 ## 2. Verificar o ambiente — `seiva doctor`
 
 Reporta a versão do framework e qual a camada de dados ligada (em-memória vs
