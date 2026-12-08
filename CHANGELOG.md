@@ -41,6 +41,16 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Added
 
+- **A default port for `seiva start`, and one port per split service.** New projects
+  carry `[server] port = 8080` in `seiva.toml`; `seiva start` (now also `seiva run`)
+  binds it on 127.0.0.1, `--port` overrides it, and an exported `SEIVA_HTTP_ADDR` or
+  `PORT` is left alone. `seiva module split` gives each service the first free port
+  above the monolith's (8081, 8082, …), writes it to the module's `module.toml` and
+  uses it in the service's `Delonixfile` and `compose.yaml`, which mapped every service
+  to 8080 before. `seiva start --service <module>` runs a split service on that port,
+  and `seiva module merge` frees it. A project or module from before keeps working:
+  a missing `[server] port` means 8080, and `--service` on a module split without a
+  port asks for one.
 - **`seiva db` works for every data layer, with three new verbs.** `init` and `dev`
   ran DORM whatever the project's layer; they now run `sqlx database create` /
   `sqlx migrate add -r`, or `sea-orm-cli migrate init` / `migrate generate`. New:

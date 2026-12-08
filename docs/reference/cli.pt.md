@@ -136,11 +136,19 @@ Created module `polls` (facade v1, 5 layers). Registered in the workspace, seiva
 ## 4. Corrê-lo — `seiva start`
 
 Corre o servidor `apps/<name>-api` do projecto em desenvolvimento — o comando de
-dev-server do Seiva. Adiciona `--watch` para hot-reload (precisa de `cargo-watch`).
+dev-server do Seiva (o `seiva run` é o mesmo comando). Adiciona `--watch` para
+hot-reload (precisa de `cargo-watch`).
 
 ```console
 $ seiva start                 # or, directly: dx run -p polls-site-api / cargo run -p polls-site-api
+seiva: serving on http://127.0.0.1:8080
+$ seiva start --port 3000     # outra porta para esta execução
+$ seiva start --service polls # um serviço dividido, na sua própria porta (ver §7)
 ```
+
+A porta é o `[server] port` do `seiva.toml` (8080 num projecto novo), ligada a
+127.0.0.1. O `--port` sobrepõe-se. Um `SEIVA_HTTP_ADDR` ou `PORT` que tenhas
+exportado fica intacto, a menos que passes `--port`.
 
 O serviço serve `/health`, `/openapi.json`, e a documentação interactiva:
 `/docs` (Swagger UI), `/redoc` (ReDoc) e `/scalar` (Scalar) — todas as três
@@ -200,16 +208,23 @@ Ver [Migrações](../topics/data-layer/migrations.md) e
 
 Promove um módulo ao seu próprio serviço sem mudar o seu código: `split` faz
 scaffold de um binário autónomo `apps/<name>-service` que monta apenas esse
-módulo, regista-o no workspace, e define `mode = "service"` no `module.toml` do
-módulo. O módulo continua a correr dentro do monólito também — isto acrescenta uma
+módulo, regista-o no workspace, e define `mode = "service"` e uma `port` no
+`module.toml` do módulo. O módulo continua a correr dentro do monólito também — isto acrescenta uma
 forma de deploy.
 
 ```console
 $ seiva module split polls
-Split module `polls` into a service. Created apps/polls-service (mounts only `polls`), registered it in the workspace and set mode = "service".
-$ cargo run -p polls-service          # or dx run -p polls-service — serves ONLY polls
-$ seiva module merge polls            # fold it back: removes the service, resets mode = "library"
+Split module `polls` into a service. Created apps/polls-service (mounts only `polls`), registered it in the workspace and set mode = "service" and port = 8081 in modules/polls/module.toml.
+$ seiva start --service polls         # serves ONLY polls, on http://127.0.0.1:8081
+$ seiva start                         # the monolith, still on 8080, at the same time
+$ seiva module merge polls            # fold it back: removes the service, resets mode = "library", frees the port
 ```
+
+Cada serviço dividido recebe a sua própria porta: a primeira livre acima da do
+monólito (8081, 8082, …; uma porta libertada pelo `merge` é reutilizada). Fica
+escrita no `module.toml` do módulo como `port`, e o `Delonixfile` e o
+`compose.yaml` do serviço usam-na, por isso o monólito e cada serviço correm lado a
+lado sem colisão.
 
 Ver o [monólito → microserviço](../getting-started/shop/part-9-monolith-to-microservices.md)
 do tutorial.

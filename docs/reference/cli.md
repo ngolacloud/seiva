@@ -134,11 +134,19 @@ Created module `polls` (facade v1, 5 layers). Registered in the workspace, seiva
 ## 4. Run it — `seiva start`
 
 Runs the project's `apps/<name>-api` server in development — Seiva's dev-server
-command. Add `--watch` for hot-reload (needs `cargo-watch`).
+command (`seiva run` is the same command). Add `--watch` for hot-reload (needs
+`cargo-watch`).
 
 ```console
 $ seiva start                 # or, directly: dx run -p polls-site-api / cargo run -p polls-site-api
+seiva: serving on http://127.0.0.1:8080
+$ seiva start --port 3000     # another port for this run
+$ seiva start --service polls # a split service, on its own port (see §7)
 ```
+
+The port is `[server] port` in `seiva.toml` (8080 in a new project), bound to
+127.0.0.1. `--port` overrides it. A `SEIVA_HTTP_ADDR` or `PORT` you exported is
+left alone unless you pass `--port`.
 
 The service serves `/health`, `/openapi.json`, and the interactive docs:
 `/docs` (Swagger UI), `/redoc` (ReDoc) and `/scalar` (Scalar) — all three
@@ -197,15 +205,22 @@ See [Migrations](../topics/data-layer/migrations.md) and
 
 Promote a module to its own service without changing its code: `split` scaffolds
 a standalone `apps/<name>-service` binary that mounts only that module, registers
-it in the workspace, and sets `mode = "service"` in the module's `module.toml`.
+it in the workspace, and sets `mode = "service"` and a `port` in the module's
+`module.toml`.
 The module keeps running inside the monolith too — this adds a deployment shape.
 
 ```console
 $ seiva module split polls
-Split module `polls` into a service. Created apps/polls-service (mounts only `polls`), registered it in the workspace and set mode = "service".
-$ cargo run -p polls-service          # or dx run -p polls-service — serves ONLY polls
-$ seiva module merge polls            # fold it back: removes the service, resets mode = "library"
+Split module `polls` into a service. Created apps/polls-service (mounts only `polls`), registered it in the workspace and set mode = "service" and port = 8081 in modules/polls/module.toml.
+$ seiva start --service polls         # serves ONLY polls, on http://127.0.0.1:8081
+$ seiva start                         # the monolith, still on 8080, at the same time
+$ seiva module merge polls            # fold it back: removes the service, resets mode = "library", frees the port
 ```
+
+Each split service gets its own port: the first free one above the monolith's
+(8081, 8082, …; a port freed by `merge` is reused). It is written to the module's
+`module.toml` as `port`, and the service's `Delonixfile` and `compose.yaml` use
+it, so the monolith and every service run side by side without a clash.
 
 See the tutorial's
 [monolith → microservice](../getting-started/shop/part-9-monolith-to-microservices.md).
