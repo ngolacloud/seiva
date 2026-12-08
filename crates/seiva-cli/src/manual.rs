@@ -209,6 +209,21 @@ pub static ENTRIES: &[Entry] = &[
         see_also: &["module split"],
     },
     Entry {
+        path: "upgrade",
+        group: "Project",
+        examples: &[
+            (
+                "what upgrading this project to this seiva would change, without writing",
+                "seiva upgrade --dry-run",
+            ),
+            (
+                "make the old manifest explicit, give split services their ports",
+                "seiva upgrade",
+            ),
+        ],
+        see_also: &["check", "doctor"],
+    },
+    Entry {
         path: "ext",
         group: "Project",
         examples: &[(

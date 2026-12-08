@@ -99,6 +99,19 @@ enum Command {
         #[command(subcommand)]
         action: ModuleAction,
     },
+    /// Bring an existing project up to this seiva's conventions.
+    ///
+    /// Makes an older `seiva.toml` explicit (`[data] layer = "dorm"` where the
+    /// key was missing, which is what it meant; `[server] port = 8080`), gives a
+    /// port to every service split before ports existed and moves its
+    /// `compose.yaml`/`Delonixfile` to it, and aligns the framework crates'
+    /// version requirements with this CLI's. Nothing changes what the project
+    /// does; `--dry-run` lists the changes without writing them.
+    Upgrade {
+        /// List the changes and write nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Add optional extensions (e.g. the admin console).
     Ext {
         #[command(subcommand)]
@@ -913,6 +926,139 @@ fn module_split(name: &str, dry_run: bool) -> ExitCode {
     println!("Split module `{name}` into a service. Created apps/{name}-service (mounts only `{name}`), registered it in the workspace and set mode = \"service\" and port = {port} in modules/{name}/module.toml.");
     println!("It OWNS its data: `apps/{name}-service/compose.yaml` brings it up with its own `{name}-db` and a per-service DELONIX_ORM_DSN (microservices decentralized data). The generated code starts on the in-memory adapter; enable the `dorm` feature to persist to that database — see its README.");
     println!("Run the microservice: `seiva start --service {name}` (http://127.0.0.1:{port}). The monolith still serves `{name}` too; `seiva module merge {name}` undoes this.");
+    ExitCode::SUCCESS
+}
+
+/// Every `Cargo.toml` of a generated project: the workspace root, the apps and
+/// the module crates.
+fn project_manifests(root: &Path) -> Vec<PathBuf> {
+    let mut out = vec![root.join("Cargo.toml")];
+    let children = |dir: PathBuf| -> Vec<PathBuf> {
+        std::fs::read_dir(dir)
+            .map(|e| e.filter_map(Result::ok).map(|e| e.path()).collect())
+            .unwrap_or_default()
+    };
+    for app in children(root.join("apps")) {
+        out.push(app.join("Cargo.toml"));
+    }
+    out.push(root.join("shared/kernel/Cargo.toml"));
+    for module in children(root.join("modules")) {
+        for layer in children(module) {
+            out.push(layer.join("Cargo.toml"));
+        }
+    }
+    out.retain(|p| p.is_file());
+    out.sort();
+    out
+}
+
+/// `seiva upgrade [--dry-run]`.
+fn upgrade(dry_run: bool) -> ExitCode {
+    let root = Path::new(".");
+    let Ok(manifest) = std::fs::read_to_string(root.join("seiva.toml")) else {
+        eprintln!(
+            "seiva: no seiva.toml here — run this inside a project (see `seiva project new`)."
+        );
+        return ExitCode::FAILURE;
+    };
+    // (path, new contents) to write, and one line per change to report.
+    let mut writes: Vec<(PathBuf, String)> = Vec::new();
+    let mut changes: Vec<String> = Vec::new();
+
+    let (new_manifest, manifest_changes) = scaffold::upgrade_seiva_toml(&manifest);
+    if !manifest_changes.is_empty() {
+        writes.push((root.join("seiva.toml"), new_manifest.clone()));
+        changes.extend(manifest_changes);
+    }
+
+    let mut requirements = 0;
+    for path in project_manifests(root) {
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let (new, n) = scaffold::upgrade_framework_requirements(&text);
+        if n > 0 {
+            requirements += n;
+            changes.push(format!(
+                "{}: {n} framework requirement(s) set to \"{}\"",
+                path.strip_prefix(root).unwrap_or(&path).display(),
+                scaffold::FRAMEWORK_VERSION
+            ));
+            writes.push((path, new));
+        }
+    }
+
+    // Services split before ports existed all listened on the monolith's port.
+    let project_port = scaffold::project_port(&new_manifest);
+    let mut taken = split_service_ports(root);
+    let mut modules: Vec<String> = std::fs::read_dir(root.join("modules"))
+        .map(|e| {
+            e.filter_map(Result::ok)
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    modules.sort();
+    for module in modules {
+        let service = root.join(scaffold::service_member_path(&module));
+        let toml_path = root.join(format!("modules/{module}/module.toml"));
+        let Ok(module_toml) = std::fs::read_to_string(&toml_path) else {
+            continue;
+        };
+        if !service.is_dir() || scaffold::module_port(&module_toml).is_some() {
+            continue;
+        }
+        let Some(port) = scaffold::next_service_port(project_port, &taken) else {
+            eprintln!("seiva: no free port left for `{module}`.");
+            return ExitCode::FAILURE;
+        };
+        taken.push(port);
+        match scaffold::set_module_port(&module_toml, Some(port)) {
+            Ok(text) => writes.push((toml_path, text)),
+            Err(err) => {
+                eprintln!("seiva: modules/{module}/module.toml: {err}");
+                return ExitCode::FAILURE;
+            }
+        }
+        for file in ["compose.yaml", "Delonixfile"] {
+            let path = service.join(file);
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                let moved =
+                    scaffold::retarget_service_port(&text, scaffold::DEFAULT_HTTP_PORT, port);
+                if moved != text {
+                    writes.push((path, moved));
+                }
+            }
+        }
+        changes.push(format!(
+            "{module}-service: port {port} (module.toml, compose.yaml, Delonixfile)"
+        ));
+    }
+
+    if changes.is_empty() {
+        println!("seiva upgrade: the project is already up to date.");
+        return ExitCode::SUCCESS;
+    }
+    if dry_run {
+        println!("Dry run — nothing written. `seiva upgrade` would:");
+        for change in &changes {
+            println!("  {change}");
+        }
+        return ExitCode::SUCCESS;
+    }
+    for (path, text) in &writes {
+        if let Err(err) = std::fs::write(path, text) {
+            eprintln!("seiva: writing {}: {err}", path.display());
+            return ExitCode::FAILURE;
+        }
+    }
+    println!("seiva upgrade: done.");
+    for change in &changes {
+        println!("  {change}");
+    }
+    if requirements > 0 {
+        println!("Run `cargo update` to refresh Cargo.lock, then `seiva check`.");
+    }
     ExitCode::SUCCESS
 }
 
@@ -3096,6 +3242,7 @@ fn main() -> ExitCode {
             GenerateWhat::Service { name, dry_run } => module_split(&name, dry_run),
             GenerateWhat::Migration { name } => db_dev(&name),
         },
+        Command::Upgrade { dry_run } => upgrade(dry_run),
         Command::Ext { action } => match action {
             ExtAction::Add { name } => ext_add(&name),
         },

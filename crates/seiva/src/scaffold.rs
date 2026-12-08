@@ -313,6 +313,123 @@ pub fn set_module_port(module_toml: &str, port: Option<u16>) -> Result<String, S
     Ok(without.replacen(&anchor, &format!("{anchor}\n{COMMENT}\nport = {port}"), 1))
 }
 
+/// Brings a `seiva.toml` written by an older seiva up to the current keys,
+/// without changing what the project does. Returns the new text and one line per
+/// change (empty when already current). Pure.
+///
+/// - No `[data] layer`: an older manifest meant DORM, so `layer = "dorm"` is
+///   written explicitly (the default for NEW projects is sqlx).
+/// - No `[server] port`: `port = 8080`, what the server already bound.
+#[must_use]
+pub fn upgrade_seiva_toml(manifest: &str) -> (String, Vec<String>) {
+    let value = toml::from_str::<toml::Value>(manifest).ok();
+    let has = |table: &str, key: &str| {
+        value
+            .as_ref()
+            .and_then(|v| v.get(table)?.get(key))
+            .is_some()
+    };
+    let mut out = manifest.to_owned();
+    let mut changes = Vec::new();
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    if !has("data", "layer") {
+        if value.as_ref().and_then(|v| v.get("data")).is_some() {
+            // A `[data]` table without the key: add it under the header.
+            out = out.replacen("[data]\n", "[data]\nlayer = \"dorm\"\n", 1);
+        } else {
+            out.push_str(
+                "\n[data]\n\
+                 # Written by `seiva upgrade`: a manifest from before this key meant DORM.\n\
+                 # sqlx (default for new projects) | seaorm | dorm (experimental) | external.\n\
+                 layer = \"dorm\"\n",
+            );
+        }
+        changes.push(
+            "seiva.toml: `[data] layer = \"dorm\"` made explicit (what it already meant)"
+                .to_owned(),
+        );
+    }
+    if !has("server", "port") {
+        if value.as_ref().and_then(|v| v.get("server")).is_some() {
+            out = out.replacen(
+                "[server]\n",
+                &format!("[server]\nport = {DEFAULT_HTTP_PORT}\n"),
+                1,
+            );
+        } else {
+            out.push_str(&format!(
+                "\n[server]\n\
+                 # The port `seiva start` serves the monolith on (bound to 127.0.0.1).\n\
+                 port = {DEFAULT_HTTP_PORT}\n"
+            ));
+        }
+        changes.push(format!(
+            "seiva.toml: `[server] port = {DEFAULT_HTTP_PORT}` added"
+        ));
+    }
+    (out, changes)
+}
+
+/// Rewrites the version requirement of every [`FRAMEWORK_CRATES`] dependency in
+/// a `Cargo.toml` to [`FRAMEWORK_VERSION`], in both the `seiva = "0.1"` and the
+/// `seiva = { version = "0.1", … }` forms. Path-only entries are left alone.
+/// Returns the new text and how many requirements changed. Pure.
+#[must_use]
+pub fn upgrade_framework_requirements(cargo_toml: &str) -> (String, usize) {
+    let mut changed = 0;
+    let mut out = String::with_capacity(cargo_toml.len());
+    for line in cargo_toml.split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        let krate = FRAMEWORK_CRATES.iter().find(|k| {
+            trimmed
+                .strip_prefix(**k)
+                .is_some_and(|rest| rest.trim_start().starts_with('='))
+        });
+        let Some(_) = krate else {
+            out.push_str(line);
+            continue;
+        };
+        let value_at = line.find('=').map_or(0, |i| i + 1);
+        let (head, rest) = line.split_at(value_at);
+        let quote_at = if rest.trim_start().starts_with('{') {
+            rest.find("version")
+                .and_then(|v| rest[v..].find('"').map(|q| v + q))
+        } else {
+            rest.find('"')
+        };
+        let replaced = quote_at.and_then(|open| {
+            let close = open + 1 + rest[open + 1..].find('"')?;
+            let current = &rest[open + 1..close];
+            (current != FRAMEWORK_VERSION).then(|| {
+                format!(
+                    "{head}{}\"{FRAMEWORK_VERSION}\"{}",
+                    &rest[..open],
+                    &rest[close + 1..]
+                )
+            })
+        });
+        match replaced {
+            Some(new_line) => {
+                changed += 1;
+                out.push_str(&new_line);
+            }
+            None => out.push_str(line),
+        }
+    }
+    (out, changed)
+}
+
+/// Moves a split service's generated `compose.yaml` / `Delonixfile` from port
+/// `from` to `to`: the host mapping, `SEIVA_HTTP_ADDR` and `EXPOSE`. Pure.
+#[must_use]
+pub fn retarget_service_port(text: &str, from: u16, to: u16) -> String {
+    text.replace(&format!("\"{from}:{from}\""), &format!("\"{to}:{to}\""))
+        .replace(&format!("0.0.0.0:{from}"), &format!("0.0.0.0:{to}"))
+        .replace(&format!("EXPOSE {from}"), &format!("EXPOSE {to}"))
+}
+
 /// The port a newly split service gets: the first one above the monolith's that
 /// no other split service holds. Gaps left by `seiva module merge` are reused.
 #[must_use]
@@ -3258,6 +3375,60 @@ mod tests {
             merged, library,
             "merge leaves module.toml as it was before split"
         );
+    }
+
+    #[test]
+    fn upgrade_makes_old_manifests_explicit_and_leaves_current_ones_alone() {
+        let old =
+            "[project]\nname = \"shop\"\nkind = \"api\"\n\n[modules.notes]\nfacade = \"v1\"\n";
+        let (new, changes) = upgrade_seiva_toml(old);
+        assert_eq!(changes.len(), 2, "{changes:?}");
+        assert_eq!(project_data_layer(&new), DataLayer::Dorm);
+        assert!(new.contains("layer = \"dorm\""), "{new}");
+        assert_eq!(project_port(&new), 8080);
+        assert!(toml::from_str::<toml::Value>(&new).is_ok(), "{new}");
+        assert_eq!(project_name(&new).as_deref(), Some("shop"));
+        // Idempotent, and a current manifest is untouched.
+        assert_eq!(upgrade_seiva_toml(&new), (new.clone(), Vec::new()));
+        let fresh = seiva_toml_with_data("shop", ProjectKind::Api, DataLayer::Sqlx);
+        assert_eq!(upgrade_seiva_toml(&fresh), (fresh.clone(), Vec::new()));
+    }
+
+    #[test]
+    fn upgrade_rewrites_framework_requirements_only() {
+        let cargo = "[dependencies]\nseiva = \"0.1\"\nseiva-http = { version = \"0.1\", default-features = false }\nseiva-cqrs-extra = \"0.1\"\nserde = \"1\"\nseiva-ports = { path = \"../x\" }\n";
+        let (out, n) = upgrade_framework_requirements(cargo);
+        assert_eq!(n, 2, "{out}");
+        assert!(
+            out.contains(&format!("seiva = \"{FRAMEWORK_VERSION}\"")),
+            "{out}"
+        );
+        assert!(
+            out.contains(&format!(
+                "seiva-http = {{ version = \"{FRAMEWORK_VERSION}\", default-features = false }}"
+            )),
+            "{out}"
+        );
+        assert!(
+            out.contains("seiva-cqrs-extra = \"0.1\""),
+            "not a framework crate:\n{out}"
+        );
+        assert!(out.contains("serde = \"1\""));
+        assert!(out.contains("seiva-ports = { path = \"../x\" }"));
+        assert_eq!(upgrade_framework_requirements(&out), (out.clone(), 0));
+    }
+
+    #[test]
+    fn retargeting_a_service_port_moves_mapping_bind_and_expose() {
+        let old = service_files_with_port("catalog", 8080).unwrap();
+        let new = service_files_with_port("catalog", 8082).unwrap();
+        for name in [
+            "apps/catalog-service/compose.yaml",
+            "apps/catalog-service/Delonixfile",
+        ] {
+            let moved = retarget_service_port(contents(&old, name), 8080, 8082);
+            assert_eq!(moved, contents(&new, name), "{name}");
+        }
     }
 
     #[test]
