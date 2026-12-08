@@ -61,6 +61,28 @@ fim. Cada grupo é seccionado da mesma forma (`seiva db --help`: Setup / Migrati
 Data). O `-h` é o resumo de uma linha; o `--help` acrescenta **EXAMPLES** e
 **SEE ALSO** desse comando — por exemplo `seiva module new --help`.
 
+## Convenções que todos os comandos seguem
+
+- `-C <dir>` corre qualquer comando como se arrancasse em `<dir>` (como o
+  `git -C`): `seiva -C services/shop check`.
+- `--json` imprime saída para máquinas onde se imprimiria uma tabela
+  (`seiva routes --json`); `--dry-run` lista o que um gerador escreveria
+  (`seiva new`, `generate`, `module new`, `module split`).
+- A cor desliga-se com `NO_COLOR` definido, quando a saída não é um terminal, ou
+  com `TERM=dumb`.
+- Códigos de saída, também no `seiva --help`:
+
+| Código | Significado |
+|---|---|
+| 0 | sucesso |
+| 1 | o comando falhou (um build, uma verificação, uma escrita) |
+| 2 | a própria linha de comando está errada (erro de uso do clap) |
+| 64 | entrada inválida, ou nada a fazer (fundir um módulo que não está dividido) |
+| 65 | falta um passo manual; o patch exacto foi impresso (`ext add`) |
+
+Um comando que corre uma ferramenta (`start`, `db`, `expand`, os passos do
+`check`) passa o código de saída dela, ou dá `1` para um passo falhado.
+
 ## Autocompletar na shell — `seiva completion <shell>`
 
 O autocompletar é dinâmico: o script chama o `seiva` a cada TAB, por isso completa

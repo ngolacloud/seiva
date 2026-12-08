@@ -52,6 +52,9 @@ fn cli_facades() -> Vec<seiva::contract::FacadeDescriptor> {
                   monolith or as microservices, by composition alone."
 )]
 struct Cli {
+    /// Run as if seiva was started in DIR (like `git -C` and `make -C`).
+    #[arg(short = 'C', long = "directory", value_name = "DIR", global = true)]
+    directory: Option<PathBuf>,
     #[command(subcommand)]
     command: Command,
 }
@@ -2683,6 +2686,12 @@ fn main() -> ExitCode {
         }
     };
     let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
+    if let Some(dir) = &cli.directory {
+        if let Err(err) = std::env::set_current_dir(dir) {
+            eprintln!("seiva: cannot enter {}: {err}", dir.display());
+            return ExitCode::from(64);
+        }
+    }
     match cli.command {
         Command::Completion { shell } => match complete::print_registration(shell) {
             Ok(()) => ExitCode::SUCCESS,

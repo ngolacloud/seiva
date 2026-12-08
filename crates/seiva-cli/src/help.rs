@@ -214,6 +214,7 @@ mod tests {
             );
         }
         assert!(out.contains("WORKFLOW:"));
+        assert!(out.contains("EXIT STATUS:") && out.contains("  64  bad input"));
         assert!(out.contains("Options:"));
     }
 
