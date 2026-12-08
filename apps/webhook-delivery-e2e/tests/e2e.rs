@@ -113,6 +113,7 @@ async fn start_verifying_https_server() -> (u16, oneshot::Receiver<()>) {
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {
         axum_server::from_tcp_rustls(listener, tls)
+            .expect("wrap the bound listener in the rustls acceptor")
             .serve(app.into_make_service())
             .await
             .unwrap();

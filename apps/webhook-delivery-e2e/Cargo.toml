@@ -44,7 +44,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync",
 # axum-server for a rustls TLS listener over a bound std TcpListener (so the e2e
 # learns the ephemeral port), and rcgen for a self-signed server certificate.
 axum = "0.7"
-axum-server = { version = "0.7", features = ["tls-rustls"] }
+axum-server = { version = "0.9", features = ["tls-rustls"] }
 rcgen = "0.13"
 # rustls 0.23 needs a process-wide crypto provider installed before a ServerConfig
 # is built; install ring explicitly so the server never panics on first handshake.
