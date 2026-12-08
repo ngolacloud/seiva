@@ -108,9 +108,10 @@ same contract.
 The framework **core never depends on DORM** — or on any ORM. DORM enters only
 through the `seiva-data-dorm` gateway behind the `dorm` feature, and the
 dependency is one-way (Seiva → DORM, never the reverse). Everything in this
-workspace builds and tests **without** the private DORM repository; the
-DORM-coupled crates are a separate, token-gated build (see the architecture
-guide).
+workspace builds and tests **without** DORM; the DORM-coupled crates are a
+separate build (see the architecture guide). DORM itself is public
+([ngolacloud/dorm](https://github.com/ngolacloud/dorm), Apache-2.0) and
+`dorm-core`/`dorm-outbox` are on crates.io, so that build needs no credentials.
 
 ## The workspace at a glance
 
@@ -134,8 +135,8 @@ guide).
 
 The DORM-coupled crates (`seiva-data-dorm`, `seiva-outbox-relay`,
 `seiva-rag-worker`, `seiva-mcp`) live in the tree but are excluded from the
-default build; they compile against the private DORM repo in a token-gated CI
-job.
+default build; they compile against public DORM (crates.io, plus a pinned git
+revision for the RAG/MCP companions) in dedicated CI jobs that need no secret.
 
 ## Seiva vs other Rust frameworks
 
@@ -167,8 +168,9 @@ that holds up in high-criticality systems.
 The framework is wired end to end and green in CI: the facade/controller/CQRS
 core, the three transports (HTTP, gRPC, OpenAPI) generated from one descriptor,
 the `seiva-server` runtime, the scaffolder, and two reference modules (`notes`,
-`accounts`). Persistence through DORM is wired behind the `dorm` feature and
-activates once the private-repo CI token is configured.
+`accounts`). Persistence through DORM is proven end to end in CI by the
+excluded DORM-coupled crates and `apps/dorm-e2e`; wiring it into the framework's
+`dorm` feature is still to come.
 
 The library crates are **published on crates.io** (v0.2.6) under a dual
 MIT/Apache licence. This is an early release: the API may still change before

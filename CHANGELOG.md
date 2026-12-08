@@ -25,6 +25,15 @@ While the project is pre-1.0, the public API may change in a minor release.
   applies it at start-up). Rows that already exist start at token 0. Workers from before this release do not fence their writes, so
   replace them all.
 
+### Changed
+
+- **The DORM CI jobs need no secret any more.** DORM is public
+  ([ngolacloud/dorm](https://github.com/ngolacloud/dorm), Apache-2.0), so
+  `dorm-gateway`, `rag-worker` and `dorm-e2e` no longer check for a `DORM_TOKEN`
+  secret nor rewrite git URLs with it: they always run, and the pinned DORM git
+  revision is fetched anonymously. The README, the architecture guide, the
+  quickstart and the code comments no longer describe DORM as private.
+
 ### Fixed
 
 - **`seiva-webhooks`: a slow ledger write can no longer overwrite a row another replica

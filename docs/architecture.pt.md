@@ -158,16 +158,18 @@ regras falha o build em vez de ser entregue.
 
 O DORM é a camada de dados por omissão mas entra através de exactamente um crate,
 `seiva-data-dorm` (o padrão Gateway), por trás da feature `dorm`. Desligar a camada
-de dados é simplesmente não compilar esse crate. Como o gateway depende do
-repositório **privado** DORM por uma revisão git fixada, ele e os seus companheiros
-(`seiva-outbox-relay`, `seiva-rag-worker`, `seiva-mcp`) são **excluídos do workspace
-por omissão**: tudo o resto compila e testa sem credenciais.
+de dados é simplesmente não compilar esse crate. Para que o build por omissão não
+puxe ORM nenhum, o gateway e os seus companheiros (`seiva-outbox-relay`,
+`seiva-rag-worker`, `seiva-mcp`) são **excluídos do workspace por omissão**.
 
-Um job de CI gated por token (`dorm-gateway`) compila e testa esses crates contra o
-repositório privado quando um segredo `DORM_TOKEN` está presente, e é um no-op verde
-sem ele. A feature `dorm` fica por ligar no build por omissão de propósito: o job de
-lint corre `cargo clippy --all-features`, por isso uma feature que puxasse o DORM
-precisaria do token — ela activa-se assim que o segredo existir.
+O DORM é público ([ngolacloud/dorm](https://github.com/ngolacloud/dorm),
+Apache-2.0): o gateway depende do `dorm-core`/`dorm-outbox` publicados no crates.io,
+e o `seiva-rag-worker`/`seiva-mcp` fixam uma revisão git pública. Jobs de CI
+dedicados (`dorm-gateway`, `rag-worker`, `dorm-e2e`) compilam e testam esses crates
+sem segredo nenhum. A feature `dorm` continua por ligar no build por omissão: o job
+de lint corre `cargo clippy --all-features`, por isso ligá-la puxaria o DORM para o
+build por omissão. Isso já não é um problema de credenciais, só uma decisão sobre o
+peso do build por omissão.
 
 ## Ver também
 

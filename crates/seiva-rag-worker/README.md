@@ -95,4 +95,4 @@ SEIVA_RAG_WORKER_TEST_DSN="host=localhost port=5432 user=postgres password=postg
   cargo test --manifest-path crates/seiva-rag-worker/Cargo.toml
 ```
 
-In CI they run in the token-gated `rag-worker` job against `pgvector/pgvector:pg16`.
+In CI they run in the `rag-worker` job against `pgvector/pgvector:pg16`.

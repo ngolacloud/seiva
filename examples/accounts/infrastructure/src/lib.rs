@@ -4,8 +4,7 @@
 //! Depends on `application` + `domain` + `seiva-ports`. **DORM-free**: in a real
 //! module the repository is DORM-backed (provided via `seiva-data-dorm` behind
 //! the `dorm` feature); here it is an in-memory adapter, so the wiring is
-//! provable without a database and the crate builds without the private DORM
-//! repo.
+//! provable without a database and the crate builds without DORM.
 
 #![forbid(unsafe_code)]
 

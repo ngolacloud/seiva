@@ -5,9 +5,9 @@
 # so the admin console drives row CRUD through the module's CONTRACT OPERATIONS
 # (never direct table access — the domain invariants stay in the module).
 #
-# DORM-coupled, so EXCLUDED from the default workspace (like dorm-e2e); a
-# token-gated CI job and the local DORM checkout build it. The `[patch]` + the
-# `[workspace]` table at the bottom let it build standalone.
+# DORM-coupled, so EXCLUDED from the default workspace (like dorm-e2e); the
+# `dorm-e2e` CI job builds it against the published `dorm-core`. The
+# `[workspace]` table at the bottom lets it build standalone.
 [package]
 name = "admin-data-e2e"
 version = "0.1.0"

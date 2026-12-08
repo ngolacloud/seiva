@@ -1,8 +1,8 @@
 # Quickstart
 
 This walks from an empty checkout to a running Seiva service. Everything here
-builds **without** the private DORM repository — the default data layer is
-in-memory until you enable the `dorm` feature.
+builds **without** DORM — the default data layer is in-memory until you enable
+the `dorm` feature.
 
 Prerequisites: a recent stable Rust toolchain (`rustup`), and this workspace
 checked out.
@@ -123,5 +123,6 @@ violation fails fast instead of shipping.
 
 - [Architecture guide](architecture.md) — the layering, the contract, and every
   crate's role.
-- Enabling DORM end to end requires the private-repo CI token; see the
+- DORM is public ([ngolacloud/dorm](https://github.com/ngolacloud/dorm),
+  Apache-2.0, `dorm-core` on crates.io) and needs no credentials; see the
   architecture guide's "DORM: default, optional, and isolated".

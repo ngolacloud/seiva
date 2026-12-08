@@ -10,7 +10,7 @@ decoupled-frontend pattern.
 
 - **Node ≥ 22** (dxjs runs TypeScript directly; the bundle is built with esbuild).
 - The **dxjs** repo checked out alongside this one (`../../../dxjs`), because dxjs
-  is a private, unpublished package consumed as a sibling — the same way DORM is.
+  is an unpublished package consumed as a sibling checkout.
   Override its location with `DXJS_DIR`.
 
 ## Run it

@@ -2,8 +2,7 @@
 # Depends on application + domain + seiva-ports. Not on interface (ADR 0003).
 #
 # DORM-FREE: this crate depends on NO `dorm-*` crate and NOT on
-# `seiva-data-dorm`, so it builds as a plain workspace member without the
-# private DORM repo. A DORM-backed `CredentialRepository` is provided via
+# `seiva-data-dorm`, so it builds as a plain workspace member without DORM. A DORM-backed `CredentialRepository` is provided via
 # `seiva-data-dorm` behind the `dorm` feature later; this in-memory adapter is
 # the default and the test/composition fallback.
 [package]

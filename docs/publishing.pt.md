@@ -21,7 +21,7 @@ projecto gerado compilar sozinho.
 - `seiva-server`: `serve()` serve a superfície do framework; o `accounts` passou
   a `[dev-dependencies]` + testes (composição demo-free em produção).
 
-**Não publicáveis por intenção:** os crates acoplados ao DORM privado
+**Não publicáveis por intenção:** os crates acoplados ao DORM
 (`seiva-data-dorm`, `seiva-outbox-relay`, `seiva-rag-worker`, `seiva-mcp`),
 excluídos do workspace.
 

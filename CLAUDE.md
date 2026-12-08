@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-**Delonix Seiva** is a Rust backend framework (the service/distribution/domain layer around a data source). A project is built from **modules that own their data**; the same module code runs as a modular monolith or as a microservice by composition alone. It is a cargo workspace of `seiva-*` crates plus `examples/` reference modules. The default (optional) data layer is [DORM](https://github.com/ngolacloud/dorm), a separate private product.
+**Delonix Seiva** is a Rust backend framework (the service/distribution/domain layer around a data source). A project is built from **modules that own their data**; the same module code runs as a modular monolith or as a microservice by composition alone. It is a cargo workspace of `seiva-*` crates plus `examples/` reference modules. The default (optional) data layer is [DORM](https://github.com/ngolacloud/dorm), a separate public product (Apache-2.0; `dorm-core`/`dorm-outbox` on crates.io).
 
 ## Commands
 
@@ -37,7 +37,7 @@ mkdocs build     # EN at site/, pt at site/pt/   (mkdocs serve to preview)
 
 ## Architecture — the parts that span files
 
-**The DORM boundary is the central structural fact.** The framework core never depends on DORM. DORM enters only through the `seiva-data-dorm` gateway behind the **`dorm` cargo feature**; the dependency is one-way (Seiva → DORM, never the reverse). The DORM-coupled crates (`seiva-data-dorm`, `seiva-outbox-relay`, `seiva-rag-worker`, `seiva-mcp`, `apps/dorm-e2e`, `apps/admin-data-e2e`) are **`exclude`d from the workspace** (see `Cargo.toml`) so the whole default build is DORM-free and needs no credentials. They are built only by the **token-gated** `dorm-gateway` / `dorm-e2e` CI jobs, which are a green no-op unless a `DORM_TOKEN` secret is present. **Do not add these crates to the default workspace members and do not make core crates depend on them.**
+**The DORM boundary is the central structural fact.** The framework core never depends on DORM. DORM enters only through the `seiva-data-dorm` gateway behind the **`dorm` cargo feature**; the dependency is one-way (Seiva → DORM, never the reverse). The DORM-coupled crates (`seiva-data-dorm`, `seiva-outbox-relay`, `seiva-rag-worker`, `seiva-mcp`, `apps/dorm-e2e`, `apps/admin-data-e2e`) are **`exclude`d from the workspace** (see `Cargo.toml`) so the whole default build is DORM-free. They are built only by the dedicated `dorm-gateway` / `rag-worker` / `dorm-e2e` CI jobs, which need no secret: DORM is public, resolved from crates.io (and, for `seiva-rag-worker`/`seiva-mcp`, from a pinned public git revision). **Do not add these crates to the default workspace members and do not make core crates depend on them.**
 
 **A module is five crates, one per layer** (`examples/notes`, `examples/accounts`, `examples/polls`, `examples/shop/<module>` are the canonical shapes — copy them). The dependency rule is enforced by the crate graph and checked by `seiva lint` (ADR 0003):
 
@@ -59,5 +59,5 @@ mkdocs build     # EN at site/, pt at site/pt/   (mkdocs serve to preview)
 - **Do not name a DTO `Send`** (or any std marker trait): the application ports bound futures `+ Send`, so a type called `Send` collides and fails to compile — use a qualified name (e.g. `SendNotification`).
 - `WireSchema` supports primitives, `Vec<T>`, `Option<T>` and nested derived structs (`crates/delonix-seiva/src/schema.rs`).
 - Commits follow **Conventional Commits** (Portuguese or English subject). Branch for feature work; `main` is the integration branch (trunk-based, merged via PR).
-- The CI jobs `dorm-e2e` / `dorm-gateway` build the excluded DORM-coupled crates against the **published** `dorm-core`/`dorm-outbox` from crates.io (no `DORM_TOKEN`, no local path patch — PR #20), so they are green on this repo like the rest. The gates that matter for a DORM-free change are still `check`, `audit`, `docs`; if you reintroduce a local `[patch.crates-io]` to an excluded `apps/*` crate, these jobs go red without the token.
+- The CI jobs `dorm-e2e` / `dorm-gateway` build the excluded DORM-coupled crates against the **published** `dorm-core`/`dorm-outbox` from crates.io (no local path patch — PR #20), so they are green on this repo like the rest. The gates that matter for a DORM-free change are still `check`, `audit`, `docs`; if you reintroduce a local `[patch.crates-io]` to an excluded `apps/*` crate, these jobs go red, because CI has no local DORM checkout.
 - Project-scoped skills live in `.claude/skills/` and are worth running when relevant: `seiva-pattern-fitness` (before adding a module/changing a layer), `seiva-security-review` (OWASP API Top 10 for `seiva-http`/`seiva-auth`/`seiva-webhooks`), `seiva-cloud-native-check` (distroless image proof), `seiva-dx-parity` (CLI/HTTP ergonomics), `seiva-community-adr` (write an ADR before a new pattern/boundary).

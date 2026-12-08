@@ -153,16 +153,18 @@ build rather than shipping.
 
 DORM is the default data layer but enters through exactly one crate,
 `seiva-data-dorm` (the Gateway pattern), behind the `dorm` feature. Switching the
-data layer off is simply not compiling that crate. Because the gateway depends on
-the **private** DORM repository by a pinned git revision, it and its companions
-(`seiva-outbox-relay`, `seiva-rag-worker`, `seiva-mcp`) are **excluded from the
-default workspace**: everything else builds and tests with no credentials.
+data layer off is simply not compiling that crate. So that the default build
+pulls no ORM at all, the gateway and its companions (`seiva-outbox-relay`,
+`seiva-rag-worker`, `seiva-mcp`) are **excluded from the default workspace**.
 
-A token-gated CI job (`dorm-gateway`) builds and tests those crates against the
-private repo when a `DORM_TOKEN` secret is present, and is a green no-op without
-it. The `dorm` feature is left unwired in the default build on purpose: the lint
-job runs `cargo clippy --all-features`, so a feature that pulled DORM would need
-the token — it activates once the secret exists.
+DORM itself is public ([ngolacloud/dorm](https://github.com/ngolacloud/dorm),
+Apache-2.0): the gateway depends on the published `dorm-core`/`dorm-outbox` from
+crates.io, and `seiva-rag-worker`/`seiva-mcp` pin a public git revision. Dedicated
+CI jobs (`dorm-gateway`, `rag-worker`, `dorm-e2e`) build and test those crates
+with no secret. The `dorm` feature is still unwired in the default build: the lint
+job runs `cargo clippy --all-features`, so wiring it would pull DORM into the
+default build. That is no longer a credentials problem, only a decision about the
+default build's weight.
 
 ## See also
 
