@@ -41,6 +41,13 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Changed
 
+- **A SemVer gate on every pull request.** `.github/workflows/semver.yml` runs
+  `cargo semver-checks` against the PR's base: an addition passes, a breaking change
+  to a published crate fails unless the PR carries the `semver-breaking` label, and
+  then the migration goes under "Upgrading". The release that ships a break bumps the
+  minor version. Measured on 2026-12-08 against 0.2.6: 32 of 33 published crates have
+  no break; `seiva-webhooks` has the claim-token break listed above, so **the next
+  release is 0.3.0**.
 - **The DORM CI jobs need no secret any more.** DORM is public
   ([ngolacloud/dorm](https://github.com/ngolacloud/dorm), Apache-2.0), so
   `dorm-gateway`, `rag-worker` and `dorm-e2e` no longer check for a `DORM_TOKEN`

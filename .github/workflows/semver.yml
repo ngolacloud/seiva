@@ -1,0 +1,57 @@
+name: semver
+# The SemVer gate: every pull request is checked with cargo-semver-checks
+# against its own base, so a breaking change to a published crate's public API
+# cannot land unnoticed. It compares the PR with the commit it targets, not with
+# crates.io: it flags only the breaks THIS pull request introduces, never one
+# already merged and waiting for the next release.
+#
+# A deliberate break is allowed by the `semver-breaking` label: the job then
+# still runs and prints the report, but does not fail. The label is the record
+# that the break was decided; the CHANGELOG's "Upgrading" section says how to
+# migrate, and the next release bumps the minor version (0.x: 0.2 -> 0.3).
+#
+# A workflow of its own (not a job in ci.yml) so that adding or removing the
+# label re-runs this check alone, not the whole CI.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: semver-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  semver:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The baseline is built from the PR's base commit, so it must be in the clone.
+          fetch-depth: 0
+      - name: Install the toolchain
+        run: rustup toolchain install stable --profile minimal --no-self-update
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: semver
+      - name: Install cargo-semver-checks
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-semver-checks
+      - name: cargo semver-checks against the PR base
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          BREAKING: ${{ contains(github.event.pull_request.labels.*.name, 'semver-breaking') }}
+        run: |
+          set -euo pipefail
+          # `minor` = additions are fine, a break fails. With the label, `major`
+          # accepts the break but still prints what changed.
+          if [ "$BREAKING" = "true" ]; then
+            echo "Label semver-breaking present: a breaking change is accepted (and reported)."
+            release_type=major
+          else
+            release_type=minor
+          fi
+          cargo semver-checks --workspace --baseline-rev "$BASE" --release-type "$release_type"

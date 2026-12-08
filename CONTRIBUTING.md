@@ -43,6 +43,21 @@ cargo deny check                   # supply-chain / licence / advisories gate
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace --document-private-items
 ```
 
+### SemVer
+
+Every pull request also runs `cargo semver-checks` against the commit it targets
+(`.github/workflows/semver.yml`). An addition passes; a breaking change to a
+published crate's public API fails the check. Run it locally with:
+
+```sh
+cargo semver-checks --workspace --baseline-rev origin/main --release-type minor
+```
+
+When a break is deliberate, add the **`semver-breaking`** label to the PR (the
+check then reports the break instead of failing) and describe the migration under
+`### Upgrading` in the CHANGELOG. While the project is pre-1.0, the release that
+ships a break bumps the minor version (`0.2.x` → `0.3.0`), never the patch.
+
 If you change `seiva-http`, `seiva-openapi` or the CLI, also run the
 developer-experience parity checklist; if you touch `seiva-http`, `seiva-auth`
 or `seiva-webhooks`, run the OWASP security review. Both live as project skills
