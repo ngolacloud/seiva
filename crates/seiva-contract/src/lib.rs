@@ -162,6 +162,12 @@ impl Problem {
         Self::new(StatusCode::NOT_FOUND, "Not Found").with_detail(detail)
     }
 
+    /// A `409 Conflict` problem (the request clashes with the current state of the
+    /// resource, e.g. a unique name that is already taken).
+    pub fn conflict(detail: impl Into<String>) -> Self {
+        Self::new(StatusCode::CONFLICT, "Conflict").with_detail(detail)
+    }
+
     /// A `422 Unprocessable Entity` problem (the body failed to parse or validate).
     pub fn unprocessable_entity(detail: impl Into<String>) -> Self {
         Self::new(StatusCode::UNPROCESSABLE_ENTITY, "Unprocessable Entity").with_detail(detail)

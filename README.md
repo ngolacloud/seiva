@@ -41,14 +41,34 @@ microVMs), **DORM** (the ORM), and **Delonix Seiva** (this framework).
 #[seiva::facade(version = "v1")]
 pub trait Accounts {
     #[requires("accounts.create")]
-    async fn create_user(&self, cmd: CreateUser) -> Result<UserDto, String>;
+    async fn create_user(&self, cmd: CreateUser) -> Result<UserDto, UserError>;
+}
+
+// Its failures are typed: the variant, not a message, picks the HTTP status.
+#[derive(Debug, thiserror::Error)]
+pub enum UserError {
+    #[error("username already taken")]
+    UsernameTaken,
+    #[error("an internal error occurred")]
+    Internal, // the cause is logged server-side, never sent (OWASP API8)
+}
+
+impl From<UserError> for Problem {
+    fn from(error: UserError) -> Self {
+        let detail = error.to_string();
+        match error {
+            UserError::UsernameTaken => Problem::conflict(detail), // 409
+            UserError::Internal => Problem::internal(detail),      // 500
+        }
+    }
 }
 ```
 
 From that one trait, Seiva derives a descriptor that drives:
 
 - an **HTTP controller** — `#[seiva::controller]` generates a facade-driven
-  `axum` router (`POST /v1/accounts`), guarded by `accounts.create`;
+  `axum` router (`POST /v1/accounts`), guarded by `accounts.create`, that renders
+  each `UserError` as an RFC 9457 problem with its own status;
 - a **gRPC service** — `seiva proto` renders the proto3 document;
 - an **OpenAPI 3.1** document — `seiva openapi`, served live at `/openapi.json`.
 

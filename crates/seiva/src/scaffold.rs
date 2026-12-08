@@ -1711,11 +1711,15 @@ fn facade_lib(module: &str, pascal: &str) -> String {
          /// bare `Vec`) so the OpenAPI document and the gRPC proto name the list shape.\n\
          #[derive(Debug, Clone, PartialEq, Eq, Serialize, WireSchema)]\n\
          pub struct RecordList {{\n    /// The records in this response.\n    pub items: Vec<RecordDto>,\n}}\n\n\
-         /// The facade's error type. The controller maps it to an RFC 9457 problem\n\
-         /// via this `Into<Problem>`, so the module owns how failures surface.\n\
-         #[derive(Debug, Clone)]\n\
-         pub struct RecordError(pub String);\n\n\
-         impl From<RecordError> for Problem {{\n    fn from(error: RecordError) -> Self {{\n        Problem::unprocessable_entity(error.0)\n    }}\n}}\n\n\
+         /// The facade's error type: one variant per way the contract can fail, so the\n\
+         /// TYPE decides the HTTP status. The controller maps it to an RFC 9457 problem\n\
+         /// via this `Into<Problem>`, so the module owns how failures surface. Add a\n\
+         /// variant (and its status) for each new failure, e.g. `NotFound` → 404.\n\
+         #[derive(Debug, Clone, PartialEq, Eq)]\n\
+         pub enum RecordError {{\n    /// The command broke a domain rule (e.g. an empty title). `422`.\n    Invalid(String),\n    /// An infrastructure failure (repository, transaction). `500`, with a\n    /// generic detail: the application logs the cause, it is never sent\n    /// to the client (OWASP API8).\n    Internal,\n}}\n\n\
+         impl std::fmt::Display for RecordError {{\n    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{\n        match self {{\n            RecordError::Invalid(detail) => f.write_str(detail),\n            RecordError::Internal => f.write_str(\"an internal error occurred\"),\n        }}\n    }}\n}}\n\n\
+         impl std::error::Error for RecordError {{}}\n\n\
+         impl From<RecordError> for Problem {{\n    fn from(error: RecordError) -> Self {{\n        let detail = error.to_string();\n        match error {{\n            RecordError::Invalid(_) => Problem::unprocessable_entity(detail),\n            RecordError::Internal => Problem::internal(detail),\n        }}\n    }}\n}}\n\n\
          /// The `{module}` module's versioned public contract.\n\
          #[facade(version = \"v1\")]\n\
          pub trait {pascal} {{\n    /// Create a record (guarded; `POST /v1/{resource}`).\n    #[requires(\"{module}.create\")]\n    async fn create(&self, cmd: CreateRecord) -> Result<RecordDto, RecordError>;\n\n    /// List records (guarded; `GET /v1/{resource}`). The controller routes a\n    /// method named `list` to the resource's collection GET automatically.\n    #[requires(\"{module}.read\")]\n    async fn list(&self) -> Result<RecordList, RecordError>;\n}}\n"
@@ -1775,7 +1779,7 @@ fn application_lib(snake: &str, pascal: &str) -> String {
          //! DORM gateway the event lands in the transactional outbox in the SAME\n\
          //! transaction as the business change — they commit together or not at all.\n\
          #![allow(async_fn_in_trait)]\n\n\
-         use {snake}_domain::Record;\n\
+         use {snake}_domain::{{DomainError, Record}};\n\
          // Classic DDD (ADR 0003): the repository PORT is defined in the DOMAIN. It is\n\
          // re-exported here so `interface` imports it from `application` (never naming\n\
          // `domain`), keeping the layer rule intact. The application maps the domain\n\
@@ -1791,7 +1795,13 @@ fn application_lib(snake: &str, pascal: &str) -> String {
          impl<R, G, U, E> RecordService<R, G, U, E>\n\
          where\n    R: RecordRepository + Sync,\n    G: IdGenerator,\n    U: UnitOfWork,\n    E: EventPublisher,\n{{\n    async fn create_record(&self, cmd: CreateRecord) -> PortResult<RecordDto> {{\n        // Validate in the domain first — no point opening a transaction for a\n        // command the rule will reject.\n        let id = u128::from_be_bytes(self.ids.new_id().0);\n        let record = Record::new(id, cmd.title).map_err(BoxError::from)?;\n\n        // The event payload is a JSON envelope — the DORM gateway's outbox\n        // publisher parses the bytes as JSON before persisting them, so a\n        // non-JSON payload would fail against the real data layer.\n        let event = serde_json::to_vec(&serde_json::json!({{\n            \"id\": record.id.to_string(),\n            \"title\": record.title.clone(),\n        }}))\n        .map_err(BoxError::from)?;\n\n        // One transaction per use case (ADR 0021): the save AND the event publish\n        // run inside it, so data and event commit atomically with the DORM gateway.\n        // A module reacts to another's event in the composition root, never by a\n        // direct call — which is what keeps `seiva module split` a composition change.\n        self.uow\n            .transaction(Scope::Global, || async {{\n                self.repository.save(&record).await?;\n                self.events.publish(\"{snake}.record.created\", &event).await\n            }})\n            .await?;\n\n        Ok(RecordDto {{\n            id: record.id,\n            title: record.title,\n        }})\n    }}\n}}\n\n\
          impl<R, G, U, E> {pascal} for RecordService<R, G, U, E>\n\
-         where\n    R: RecordRepository + Sync,\n    G: IdGenerator,\n    U: UnitOfWork,\n    E: EventPublisher,\n{{\n    async fn create(&self, cmd: CreateRecord) -> Result<RecordDto, RecordError> {{\n        // Map the internal error to the contract's error type: no internal\n        // detail leaks across the module boundary beyond a message.\n        self.create_record(cmd)\n            .await\n            .map_err(|err| RecordError(err.to_string()))\n    }}\n\n    async fn list(&self) -> Result<RecordList, RecordError> {{\n        // A read: no transaction needed. Map the domain entities to the wire DTO\n        // at the boundary, never leaking a domain type across it.\n        let records = self\n            .repository\n            .list()\n            .await\n            .map_err(|err| RecordError(err.to_string()))?;\n        Ok(RecordList {{\n            items: records\n                .into_iter()\n                .map(|record| RecordDto {{ id: record.id, title: record.title }})\n                .collect(),\n        }})\n    }}\n}}\n\n\
+         where\n    R: RecordRepository + Sync,\n    G: IdGenerator,\n    U: UnitOfWork,\n    E: EventPublisher,\n{{\n    async fn create(&self, cmd: CreateRecord) -> Result<RecordDto, RecordError> {{\n        // Map the internal error to the contract's error type BY TYPE: a broken\n        // domain rule keeps its message (422), anything else is logged and\n        // becomes a detail-free `Internal` (500), so no infrastructure detail\n        // crosses the module boundary.\n        self.create_record(cmd).await.map_err(to_record_error)\n    }}\n\n    async fn list(&self) -> Result<RecordList, RecordError> {{\n        // A read: no transaction needed. Map the domain entities to the wire DTO\n        // at the boundary, never leaking a domain type across it.\n        let records = self\n            .repository\n            .list()\n            .await\n            .map_err(|err| to_record_error(err.into()))?;\n        Ok(RecordList {{\n            items: records\n                .into_iter()\n                .map(|record| RecordDto {{ id: record.id, title: record.title }})\n                .collect(),\n        }})\n    }}\n}}\n\n\
+         /// Maps a use case's port error to the contract's [`RecordError`], by type:\n\
+         /// a broken domain rule keeps the message the domain chose (`Invalid`, 422);\n\
+         /// anything else (the repository, the transaction) is logged here and becomes\n\
+         /// a detail-free `Internal` (500), so an infrastructure message never reaches\n\
+         /// the client (OWASP API8).\n\
+         fn to_record_error(err: BoxError) -> RecordError {{\n    if let Some(rule) = err.downcast_ref::<DomainError>() {{\n        return RecordError::Invalid(rule.to_string());\n    }}\n    tracing::error!(error = %err, \"{snake}: internal error mapped to 500\");\n    RecordError::Internal\n}}\n\n\
          #[cfg(test)]\n\
          mod tests {{\n    use super::*;\n    use seiva_testing::{{InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator, TxOutcome}};\n    use std::sync::Mutex;\n\n    #[derive(Default)]\n    struct FakeRepo {{\n        saved: Mutex<Vec<Record>>,\n    }}\n\n    impl RecordRepository for FakeRepo {{\n        async fn save(&self, record: &Record) -> Result<(), RepositoryError> {{\n            self.saved.lock().unwrap().push(record.clone());\n            Ok(())\n        }}\n\n        async fn list(&self) -> Result<Vec<Record>, RepositoryError> {{\n            Ok(self.saved.lock().unwrap().clone())\n        }}\n    }}\n\n    fn service(\n    ) -> RecordService<FakeRepo, SequenceIdGenerator, InMemoryUnitOfWork, RecordingEventPublisher> {{\n        RecordService {{\n            repository: FakeRepo::default(),\n            ids: SequenceIdGenerator::new(),\n            uow: InMemoryUnitOfWork::new(),\n            events: RecordingEventPublisher::new(),\n        }}\n    }}\n\n    #[tokio::test]\n    async fn create_persists_commits_and_emits() {{\n        let service = service();\n        let dto = service\n            .create(CreateRecord {{ title: \"hello\".into() }})\n            .await\n            .unwrap();\n        assert_eq!(dto.id, 1);\n        assert_eq!(dto.title, \"hello\");\n        assert_eq!(service.repository.saved.lock().unwrap().len(), 1);\n        // The use case committed exactly one transaction and emitted the event.\n        assert_eq!(service.uow.outcomes(), [TxOutcome::Committed]);\n        assert_eq!(service.events.topics(), [\"{snake}.record.created\"]);\n    }}\n\n    #[tokio::test]\n    async fn empty_title_is_rejected_before_any_transaction() {{\n        let service = service();\n        let result = service.create(CreateRecord {{ title: \"   \".into() }}).await;\n        assert!(result.is_err());\n        // Nothing committed or emitted when the domain rule rejected the command.\n        assert!(service.uow.outcomes().is_empty());\n        assert!(service.events.topics().is_empty());\n    }}\n\n    #[tokio::test]\n    async fn list_returns_the_saved_records() {{\n        let service = service();\n        service.create(CreateRecord {{ title: \"a\".into() }}).await.unwrap();\n        service.create(CreateRecord {{ title: \"b\".into() }}).await.unwrap();\n        let page = service.list().await.unwrap();\n        assert_eq!(page.items.len(), 2, \"both records are listed\");\n    }}\n}}\n"
     )
@@ -1963,7 +1973,7 @@ fn interface_lib(snake: &str, pascal: &str, admin: bool) -> String {
          /// production. Invalid rows are reported and skipped, never fatal; returns\n\
          /// the number of rows accepted.\n\
          pub async fn load_demo<R, G, U, E>(controller: &{pascal}Controller<R, G, U, E>) -> usize\n\
-         where\n    R: RecordRepository + Send + Sync + 'static,\n    G: IdGenerator + Send + Sync + 'static,\n    U: UnitOfWork + Send + Sync + 'static,\n    E: EventPublisher + Send + Sync + 'static,\n{{\n    let mut loaded = 0;\n    for row in seiva::seed::parse_csv(DEMO_CSV) {{\n        let Some(title) = row.get(\"title\") else {{\n            continue;\n        }};\n        match controller.create(CreateRecord {{ title: title.clone() }}).await {{\n            Ok(_) => loaded += 1,\n            Err(error) => eprintln!(\"seiva: skipping demo row: {{}}\", error.0),\n        }}\n    }}\n    loaded\n}}\n"
+         where\n    R: RecordRepository + Send + Sync + 'static,\n    G: IdGenerator + Send + Sync + 'static,\n    U: UnitOfWork + Send + Sync + 'static,\n    E: EventPublisher + Send + Sync + 'static,\n{{\n    let mut loaded = 0;\n    for row in seiva::seed::parse_csv(DEMO_CSV) {{\n        let Some(title) = row.get(\"title\") else {{\n            continue;\n        }};\n        match controller.create(CreateRecord {{ title: title.clone() }}).await {{\n            Ok(_) => loaded += 1,\n            Err(error) => eprintln!(\"seiva: skipping demo row: {{error}}\"),\n        }}\n    }}\n    loaded\n}}\n"
     )
 }
 
@@ -2008,7 +2018,10 @@ fn application_cargo_toml(module: &str) -> String {
          seiva-ports = \"{FRAMEWORK_VERSION}\"\n\
          # The domain event is a JSON envelope the use case serialises inside the\n\
          # transaction (the DORM outbox parses it as JSON).\n\
-         serde_json = \"1\"\n\n\
+         serde_json = \"1\"\n\
+         # An infrastructure failure is logged here and surfaces as a detail-free\n\
+         # `RecordError::Internal` (OWASP API8).\n\
+         tracing = \"0.1\"\n\n\
          [dev-dependencies]\n\
          tokio = {{ version = \"1\", features = [\"rt\", \"macros\"] }}\n\
          # The in-memory UnitOfWork/EventPublisher/IdGenerator doubles the use-case\n\
@@ -2582,6 +2595,12 @@ mod tests {
         assert!(facade.contains("#[derive(Debug, Clone, Deserialize, Serialize, WireSchema)]"));
         assert!(facade.contains("impl Validate for CreateRecord"));
         assert!(facade.contains("impl From<RecordError> for Problem"));
+        // The error is TYPED: one variant per failure, each with its own status,
+        // so an infrastructure failure is a detail-free 500, never a 422 that
+        // carries the internal message.
+        assert!(facade.contains("pub enum RecordError {"), "{facade}");
+        assert!(facade.contains("RecordError::Invalid(_) => Problem::unprocessable_entity(detail)"));
+        assert!(facade.contains("RecordError::Internal => Problem::internal(detail)"));
     }
 
     /// F6: the generated route doc uses the SAME pluralisation as the runtime
@@ -2737,6 +2756,16 @@ mod tests {
 
         let app = contents(&files, "modules/notes/application/src/lib.rs");
         assert!(app.contains("async fn list(&self) -> Result<RecordList, RecordError>"));
+        // Errors are mapped by type (domain rule → Invalid, else → logged Internal);
+        // the old `RecordError(err.to_string())` leaked infrastructure text.
+        assert!(
+            app.contains("fn to_record_error(err: BoxError) -> RecordError"),
+            "{app}"
+        );
+        assert!(
+            !app.contains("err.to_string()"),
+            "an internal message must not reach the contract:\n{app}"
+        );
         assert!(
             app.contains(".repository")
                 && app.contains(".list()")
