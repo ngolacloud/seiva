@@ -1,0 +1,4 @@
+# Demonstration data — loaded ONLY in dev (APP_ENV=development), via the facade.
+id,title
+demo_first,First demo record
+demo_second,Second demo record

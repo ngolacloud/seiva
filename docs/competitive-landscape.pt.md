@@ -75,10 +75,12 @@ benchmark publicado.
    esta é a vitória estrutural: maior débito, menor latência de cauda, sem
    interpretador/GIL, e uma imagem distroless, não-root e sem shell pronta a usar
    (a disciplina `seiva-cloud-native-check`). Implantar é `COPY um-binário`, não
-   "entregar um runtime Python/Node + deps". Isto é **medido, não asserido** — vê
-   [Benchmarks](benchmarks.md): numa carga trivial sem BD o Seiva serviu ~3–5× o
-   débito do FastAPI e ~15× o do Django, com p99 sub-milissegundo, na máquina de
-   referência (reproduz com `benchmarks/run.sh`; os números dependem do ambiente).
+   "entregar um runtime Python/Node + deps". Entre frameworks em Rust, o custo por
+   pedido é **medido, não asserido** — vê [Benchmarks](benchmarks.md): num
+   contrato trivial sem BD o Seiva serviu cerca de 60% do débito do axum puro, ao
+   nível do Rocket e acima do Loco.rs, com p99 de cerca de 0,4 ms à mesma carga, na
+   máquina de referência (reproduz com `benchmarks/rust-frameworks/run.sh`; os
+   números dependem do ambiente).
 2. **Fidelidade de contrato por construção.** O documento OpenAPI é *gerado a partir
    do mesmo contrato que o servidor impõe*, com esquemas reais (`WireSchema`, ADR
    0007) — sem desvio entre docs e realidade. O FastAPI consegue isto a partir do

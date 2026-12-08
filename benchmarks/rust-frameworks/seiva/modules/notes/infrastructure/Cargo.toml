@@ -1,0 +1,18 @@
+[package]
+name = "notes-infrastructure"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+notes-application = { path = "../application" }
+notes-domain = { path = "../domain" }
+seiva-ports = "0.2"
+# The seed loader: `register_seed!`, `parse_csv` and the deterministic
+# external-id hashing (ADR 0022). The data layer stays off here.
+seiva = { version = "0.2", default-features = false }
+# `#[async_trait]` for the in-memory EventPublisher adapter; `tracing` so a
+# dev run shows the emitted event. Both drop out with the DORM gateway.
+async-trait = "0.1"
+tracing = "0.1"
+# A DORM-backed repository arrives through the `seiva-data-dorm` gateway
+# behind a `dorm` feature; the default in-memory adapter pulls in no ORM.

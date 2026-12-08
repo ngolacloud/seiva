@@ -235,6 +235,27 @@ jobs:
       - name: cargo-deny — the excluded lockfile
         run: cargo deny --manifest-path "$MANIFEST" check advisories bans licenses sources
 
+  # The Seiva app of `benchmarks/rust-frameworks` is a generated project that
+  # takes the framework from this checkout through `[patch.crates-io]`. Building
+  # it with its own lockfile keeps it building as the framework moves: its
+  # predecessor, `benchmarks/notesbench`, asked for a version that never existed
+  # and nothing noticed. The other five apps there lock a published framework and
+  # cannot drift with this repo.
+  bench-seiva-app:
+    name: bench-seiva-app
+    runs-on: ubuntu-latest
+    env:
+      MANIFEST: benchmarks/rust-frameworks/seiva/Cargo.toml
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the toolchain
+        run: rustup toolchain install stable --no-self-update --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: benchmarks/rust-frameworks/seiva
+      - name: Build (its lockfile must still match the framework)
+        run: cargo check --manifest-path "$MANIFEST" --workspace --locked
+
   # The real reqwest/rustls `HttpTransport` for `seiva-llm` (ADR 0048, G1) and its
   # end-to-end proof: the codecs and the router over real HTTP against a local
   # axum server (whole and streamed answers, a 401, a redirect that is not

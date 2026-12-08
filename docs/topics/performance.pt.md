@@ -46,16 +46,16 @@ favorecer o Seiva, mas os números em si devem ser medidos e publicados, não af
 
 ### Medido
 
-Esse arnês existe agora em [`benchmarks/`](https://github.com/ngolacloud/seiva/tree/main/benchmarks)
-(`cd benchmarks && ./run.sh`): um serviço Seiva mínimo contra serviços equivalentes em
-frameworks interpretados na mesma carga trivial e **sem base de dados**, de modo a
-isolar a sobrecarga do framework. Na máquina de referência (i9-13900H de 20 núcleos,
-loopback, `oha` a 50 ligações, 20 s, 5 s de aquecimento) o Seiva serviu um múltiplo do
-débito deles, com p99 abaixo de **0,8 ms** tanto no `GET /health` como num `POST`
-validado. A tabela completa, versões e ressalvas — incluindo os alvos de comparação
-exactos — estão em [Benchmarks](../benchmarks.md) e na
-[paisagem competitiva](../competitive-landscape.md). Os valores dependem do ambiente —
-volta a correr o arnês para medir o teu próprio hardware.
+Esse arnês vive em [`benchmarks/rust-frameworks/`](https://github.com/ngolacloud/seiva/tree/main/benchmarks/rust-frameworks)
+(`./run.sh all`): um serviço Seiva gerado pelo scaffold contra axum puro, actix-web,
+Poem, Rocket e Loco.rs num contrato trivial e **sem base de dados**, com CPUs
+fixados, cinco rondas e mediana mais dispersão. Na máquina de referência (Intel Core
+Ultra 9 185H, loopback, 4 worker threads em cada um) o Seiva serviu cerca de **60%
+do débito do axum puro**, ao nível do Rocket e acima do Loco, com **p99 de cerca de
+0,4 ms** à mesma carga oferecida; essa diferença é o custo das camadas sempre
+ligadas, cerca de 13 µs de CPU por pedido. As tabelas completas, o custo de
+compilação, as versões e as ressalvas estão em [Benchmarks](../benchmarks.md). Os
+valores dependem do ambiente: volta a correr o arnês para medir o teu hardware.
 
 ## Relacionado
 

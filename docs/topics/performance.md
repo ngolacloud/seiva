@@ -44,16 +44,16 @@ published, not asserted.
 
 ### Measured
 
-That harness now exists in [`benchmarks/`](https://github.com/ngolacloud/seiva/tree/main/benchmarks)
-(`cd benchmarks && ./run.sh`): a minimal Seiva service against equivalent services
-in interpreted frameworks on the same trivial, **no-database** workload, so it
-isolates framework overhead. On the reference machine (20-core i9-13900H,
-loopback, `oha` at 50 connections, 20 s, 5 s warmup) Seiva served a multiple of
-their throughput, with p99 under **0.8 ms** on both `GET /health` and a validating
-`POST`. Full table, versions and caveats — including the exact comparison targets —
-are in [Benchmarks](../benchmarks.md) and the
-[competitive landscape](../competitive-landscape.md). The figures are
-environment-dependent — re-run the harness to measure your own hardware.
+That harness lives in [`benchmarks/rust-frameworks/`](https://github.com/ngolacloud/seiva/tree/main/benchmarks/rust-frameworks)
+(`./run.sh all`): a scaffolded Seiva service against bare axum, actix-web, Poem,
+Rocket and Loco.rs on one trivial, **no-database** contract, with pinned CPUs, five
+rounds and median plus spread. On the reference machine (Intel Core Ultra 9 185H,
+loopback, 4 worker threads each) Seiva served about **60% of bare axum's
+throughput**, at Rocket's level and above Loco, with a **p99 of about 0.4 ms** at
+an equal offered load; that gap is what its always-on layers cost, about 13 µs of
+CPU per request. Full tables, build cost, versions and caveats are in
+[Benchmarks](../benchmarks.md). The figures are environment-dependent: re-run the
+harness to measure your own hardware.
 
 ## Related
 
