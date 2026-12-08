@@ -258,6 +258,68 @@ pub fn project_data_layer(manifest: &str) -> DataLayer {
         .unwrap_or(DataLayer::Dorm)
 }
 
+/// The port a project serves on when nothing else is said: `[server] port` in a
+/// new `seiva.toml`, and what the server binds without `SEIVA_HTTP_ADDR`/`PORT`.
+pub const DEFAULT_HTTP_PORT: u16 = 8080;
+
+/// The monolith's port from `seiva.toml` (`[server] port`), or
+/// [`DEFAULT_HTTP_PORT`] when the key is absent (a manifest from before it
+/// existed) or not a valid port.
+#[must_use]
+pub fn project_port(manifest: &str) -> u16 {
+    toml::from_str::<toml::Value>(manifest)
+        .ok()
+        .and_then(|v| v.get("server")?.get("port")?.as_integer())
+        .and_then(|n| u16::try_from(n).ok())
+        .filter(|&n| n != 0)
+        .unwrap_or(DEFAULT_HTTP_PORT)
+}
+
+/// A split module's port from its `module.toml` (`[module] port`), or `None`
+/// when it has none (a library module, or one split before ports existed).
+#[must_use]
+pub fn module_port(module_toml: &str) -> Option<u16> {
+    toml::from_str::<toml::Value>(module_toml)
+        .ok()
+        .and_then(|v| v.get("module")?.get("port")?.as_integer())
+        .and_then(|n| u16::try_from(n).ok())
+        .filter(|&n| n != 0)
+}
+
+/// Sets (`Some`) or removes (`None`) the `port = N` line under `[module]` in a
+/// `module.toml`. Pure.
+pub fn set_module_port(module_toml: &str, port: Option<u16>) -> Result<String, ScaffoldError> {
+    const COMMENT: &str = "# The port this module's split service listens on.";
+    let is_port = |l: &str| {
+        let l = l.trim_start();
+        l.starts_with("port =") || l.starts_with("port=") || l == COMMENT
+    };
+    let without: String = module_toml
+        .lines()
+        .filter(|l| !is_port(l))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let Some(port) = port else {
+        return Ok(without);
+    };
+    let anchor = without
+        .lines()
+        .find(|l| l.trim() == "[module]")
+        .ok_or_else(|| ScaffoldError::MissingAnchor {
+            anchor: "[module]".to_owned(),
+            what: "module.toml".to_owned(),
+        })?
+        .to_owned();
+    Ok(without.replacen(&anchor, &format!("{anchor}\n{COMMENT}\nport = {port}"), 1))
+}
+
+/// The port a newly split service gets: the first one above the monolith's that
+/// no other split service holds. Gaps left by `seiva module merge` are reused.
+#[must_use]
+pub fn next_service_port(project_port: u16, taken: &[u16]) -> Option<u16> {
+    (project_port.checked_add(1)?..=u16::MAX).find(|p| !taken.contains(p))
+}
+
 /// Rewrites the `[data] layer = "..."` line in a `seiva.toml` manifest to `layer`.
 /// Pure. If no `layer =` line is present (a hand-edited manifest), the manifest is
 /// returned unchanged — the reader defaults to DORM, so the result stays coherent.
@@ -318,7 +380,7 @@ pub fn project_files_with_data(
         file(&format!("apps/{app}/src/main.rs"), main_rs_for(name, kind)),
         // Cloud-native packaging: a distroless multi-stage image and a compose
         // file that `delonix stack up` (or `docker compose`) runs.
-        file("Delonixfile", delonixfile(&app, kind)),
+        file("Delonixfile", delonixfile(&app, kind, DEFAULT_HTTP_PORT)),
         file("compose.yaml", compose_yaml(name, kind)),
         file(".dockerignore", dockerignore()),
         // shared/kernel: shared value types, no business rules.
@@ -614,6 +676,17 @@ pub fn service_member_path(module: &str) -> String {
 /// per-service `DELONIX_ORM_DSN`, and a README spelling out the ownership. The
 /// module's `seed/` (ADR 0022) loads into THIS service's store on boot.
 pub fn service_files(module: &str) -> Result<Vec<GeneratedFile>, ScaffoldError> {
+    service_files_with_port(module, DEFAULT_HTTP_PORT + 1)
+}
+
+/// [`service_files`] for a service that listens on `port`: its `Delonixfile`
+/// exposes it and its `compose.yaml` maps and binds it. `seiva module split`
+/// picks the port with [`next_service_port`], so every split service gets its
+/// own and none clashes with the monolith's.
+pub fn service_files_with_port(
+    module: &str,
+    port: u16,
+) -> Result<Vec<GeneratedFile>, ScaffoldError> {
     validate_name(module)?;
     let app = format!("{module}-service");
     let base = format!("apps/{app}");
@@ -624,10 +697,13 @@ pub fn service_files(module: &str) -> Result<Vec<GeneratedFile>, ScaffoldError> 
         // A split service is an HTTP server (it serves the module's router).
         file(
             format!("{base}/Delonixfile"),
-            delonixfile(&app, ProjectKind::Api),
+            delonixfile(&app, ProjectKind::Api, port),
         ),
         // Database-per-service: this service owns its data, never the monolith's.
-        file(format!("{base}/compose.yaml"), service_compose_yaml(module)),
+        file(
+            format!("{base}/compose.yaml"),
+            service_compose_yaml(module, port),
+        ),
         file(format!("{base}/README.md"), service_readme(module)),
     ])
 }
@@ -635,7 +711,7 @@ pub fn service_files(module: &str) -> Result<Vec<GeneratedFile>, ScaffoldError> 
 /// The split service's `compose.yaml`: the service plus the database **it alone
 /// owns** (F5 — microservices decentralized data management). The per-service
 /// `DELONIX_ORM_DSN` points at that database; no other service connects to it.
-fn service_compose_yaml(module: &str) -> String {
+fn service_compose_yaml(module: &str, port: u16) -> String {
     format!(
         "# `{module}` service — run with `delonix stack up` (or `docker compose up`)\n\
          # from this directory. This service OWNS its data: its OWN database, never\n\
@@ -649,10 +725,12 @@ fn service_compose_yaml(module: &str) -> String {
          \x20     dockerfile: apps/{module}-service/Delonixfile\n\
          \x20   image: {module}-service:dev\n\
          \x20   ports:\n\
-         \x20     - \"8080:8080\"\n\
+         \x20     # Its own port (`port` in modules/{module}/module.toml), so it runs\n\
+         \x20     # next to the monolith and the other services without a clash.\n\
+         \x20     - \"{port}:{port}\"\n\
          \x20   environment:\n\
          \x20     APP_ENV: production\n\
-         \x20     SEIVA_HTTP_ADDR: 0.0.0.0:8080\n\
+         \x20     SEIVA_HTTP_ADDR: 0.0.0.0:{port}\n\
          \x20     # The service's OWN datasource — a separate database from every\n\
          \x20     # other service. Turn on the `dorm` feature to persist to it; the\n\
          \x20     # default in-memory adapter ignores it.\n\
@@ -1085,6 +1163,10 @@ fn seiva_toml_with_data(name: &str, kind: ProjectKind, data: DataLayer) -> Strin
          # The data layer `seiva module new` inherits and `seiva db` drives (ADR 0030):\n\
          # sqlx (default) | seaorm | dorm (experimental) | external (you own it).\n\
          layer = \"{layer}\"\n\n\
+         [server]\n\
+         # The port `seiva start` serves the monolith on (bound to 127.0.0.1).\n\
+         # A split service takes its own from modules/<name>/module.toml.\n\
+         port = {DEFAULT_HTTP_PORT}\n\n\
          # Modules are registered below by `seiva module new`.\n",
         kind = kind.as_str(),
         layer = data.as_str(),
@@ -1504,22 +1586,27 @@ fn event_main_rs(name: &str) -> String {
 /// carries only the binary and its runtime libraries — no shell, no package
 /// manager — and runs as a non-root user. Dockerfile-compatible, so `delonix`,
 /// `docker` or `podman` all build it.
-fn delonixfile(app: &str, kind: ProjectKind) -> String {
+fn delonixfile(app: &str, kind: ProjectKind, port: u16) -> String {
     // HTTP kinds (api, gateway) bind a port and expose it; worker/event run
     // headless, so they carry no `SEIVA_HTTP_ADDR`/`EXPOSE`.
     let http_env = if kind.serves_http() {
-        "# Bind on all interfaces inside the container; the platform maps the port.\n\
-         ENV SEIVA_HTTP_ADDR=0.0.0.0:8080\n"
+        format!(
+            "# Bind on all interfaces inside the container; the platform maps the port.\n\
+             ENV SEIVA_HTTP_ADDR=0.0.0.0:{port}\n"
+        )
     } else {
-        ""
+        String::new()
     };
     let expose = if kind.serves_http() {
-        "EXPOSE 8080\n\
-         # `:nonroot` already runs as uid 65532. Distroless has no shell for a CMD\n\
-         # healthcheck; Kubernetes uses an httpGet readiness probe on /health/ready.\n"
+        format!(
+            "EXPOSE {port}\n\
+             # `:nonroot` already runs as uid 65532. Distroless has no shell for a CMD\n\
+             # healthcheck; Kubernetes uses an httpGet readiness probe on /health/ready.\n"
+        )
     } else {
         "# A headless worker: no port. `:nonroot` already runs as uid 65532;\n\
          # Kubernetes uses a liveness probe (process-based) rather than httpGet.\n"
+            .to_owned()
     };
     format!(
         "# syntax=docker/dockerfile:1\n\
@@ -3117,6 +3204,63 @@ mod tests {
         assert!(out.contains(MODULE_MERGES_ANCHOR));
         assert!(out.contains("let modules = modules.merge("));
         assert!(wire_module_in_main(&out, "order_items").is_err());
+    }
+
+    #[test]
+    fn a_split_service_listens_on_its_own_port_everywhere() {
+        let files = service_files_with_port("catalog", 8083).unwrap();
+        let compose = contents(&files, "apps/catalog-service/compose.yaml");
+        assert!(compose.contains("- \"8083:8083\""), "{compose}");
+        assert!(
+            compose.contains("SEIVA_HTTP_ADDR: 0.0.0.0:8083"),
+            "{compose}"
+        );
+        assert!(
+            !compose.contains("8080"),
+            "no trace of the monolith's port:\n{compose}"
+        );
+        let delonixfile = contents(&files, "apps/catalog-service/Delonixfile");
+        assert!(delonixfile.contains("ENV SEIVA_HTTP_ADDR=0.0.0.0:8083"));
+        assert!(delonixfile.contains("EXPOSE 8083"));
+        assert!(!delonixfile.contains("8080"));
+    }
+
+    #[test]
+    fn ports_come_from_the_manifests_with_8080_for_the_monolith() {
+        let fresh = seiva_toml_with_data("shop", ProjectKind::Api, DataLayer::Sqlx);
+        assert_eq!(project_port(&fresh), DEFAULT_HTTP_PORT);
+        assert!(fresh.contains("[server]\n"));
+        let custom = fresh.replace("port = 8080", "port = 9000");
+        assert_eq!(project_port(&custom), 9000);
+        // A manifest from before `[server]` existed, or a nonsense value.
+        assert_eq!(project_port("[project]\nname = \"shop\"\n"), 8080);
+        assert_eq!(project_port("[server]\nport = 70000\n"), 8080);
+        assert_eq!(project_port("[server]\nport = 0\n"), 8080);
+
+        let library = module_toml("catalog");
+        assert_eq!(module_port(&library), None);
+        let split = set_module_port(&library, Some(8081)).unwrap();
+        assert_eq!(module_port(&split), Some(8081));
+        assert!(toml::from_str::<toml::Value>(&split).is_ok(), "{split}");
+        let moved = set_module_port(&split, Some(8090)).unwrap();
+        assert_eq!(module_port(&moved), Some(8090));
+        assert_eq!(moved.matches("port =").count(), 1, "{moved}");
+        let merged = set_module_port(&moved, None).unwrap();
+        assert_eq!(module_port(&merged), None);
+        assert_eq!(
+            merged, library,
+            "merge leaves module.toml as it was before split"
+        );
+    }
+
+    #[test]
+    fn the_next_service_port_is_the_first_free_one_above_the_monolith() {
+        assert_eq!(next_service_port(8080, &[]), Some(8081));
+        assert_eq!(next_service_port(8080, &[8081, 8082]), Some(8083));
+        // A gap left by `seiva module merge` is reused.
+        assert_eq!(next_service_port(8080, &[8081, 8083]), Some(8082));
+        assert_eq!(next_service_port(9000, &[8081]), Some(9001));
+        assert_eq!(next_service_port(u16::MAX, &[]), None);
     }
 
     #[test]

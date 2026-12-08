@@ -89,7 +89,7 @@ pub static ENTRIES: &[Entry] = &[
         group: "Project",
         examples: &[
             (
-                "a five-layer module that owns its data (DORM by default)",
+                "a five-layer module on the project's data layer (sqlx by default)",
                 "seiva module new orders",
             ),
             (
@@ -126,7 +126,8 @@ pub static ENTRIES: &[Entry] = &[
         path: "module split",
         group: "Topology",
         examples: &[(
-            "add an apps/orders-service binary that mounts only `orders`",
+            "add an apps/orders-service binary that mounts only `orders`, on the next \
+             free port above the monolith's (8081, 8082, …), recorded in its module.toml",
             "seiva module split orders",
         )],
         see_also: &["module merge", "module new", "start"],
@@ -172,8 +173,16 @@ pub static ENTRIES: &[Entry] = &[
                 "seiva start --watch",
             ),
             ("a plain `cargo run`, no reload", "seiva start --no-watch"),
+            (
+                "serve on another port than seiva.toml's `[server] port`",
+                "seiva start --port 3000",
+            ),
+            (
+                "run the split `orders` service on the port its split gave it",
+                "seiva start --service orders",
+            ),
         ],
-        see_also: &["db seed", "openapi", "doctor"],
+        see_also: &["module split", "db seed", "openapi", "doctor"],
     },
     Entry {
         path: "db",

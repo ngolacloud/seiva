@@ -83,6 +83,12 @@ enum Command {
     /// FastAPI `--reload` equivalent). `--watch` requires it (and errors if it is
     /// missing); `--no-watch` forces a plain `cargo run`; with neither, hot-reload
     /// is auto-detected.
+    ///
+    /// Serves on 127.0.0.1 at `[server] port` from seiva.toml (8080 by default),
+    /// or at a split service's own port with `--service`. `--port` overrides
+    /// both; a `SEIVA_HTTP_ADDR` or `PORT` already in the environment is left
+    /// alone unless `--port` is given.
+    #[command(visible_alias = "run")]
     Start {
         /// Force hot-reload; error if `cargo watch` is not installed.
         #[arg(long, conflicts_with = "no_watch")]
@@ -90,6 +96,13 @@ enum Command {
         /// Disable hot-reload (a plain `cargo run`).
         #[arg(long)]
         no_watch: bool,
+        /// Serve on this port instead of the configured one.
+        #[arg(long, short = 'p', value_parser = clap::value_parser!(u16).range(1..))]
+        port: Option<u16>,
+        /// Run a split module's service (`apps/<module>-service`) instead of the
+        /// monolith, on the port `seiva module split` gave it.
+        #[arg(long, value_name = "MODULE")]
+        service: Option<String>,
     },
     /// The data layer: setup, migrations, seed data, studio.
     Db {
@@ -647,7 +660,19 @@ fn module_split(name: &str) -> ExitCode {
         return ExitCode::from(64);
     }
 
-    let files = match scaffold::service_files(name) {
+    let port = match scaffold::next_service_port(
+        std::fs::read_to_string(root.join("seiva.toml"))
+            .map(|m| scaffold::project_port(&m))
+            .unwrap_or(scaffold::DEFAULT_HTTP_PORT),
+        &split_service_ports(root),
+    ) {
+        Some(port) => port,
+        None => {
+            eprintln!("seiva: no free port left above the monolith's for `{name}`.");
+            return ExitCode::FAILURE;
+        }
+    };
+    let files = match scaffold::service_files_with_port(name, port) {
         Ok(files) => files,
         Err(err) => {
             eprintln!("seiva: {err}");
@@ -677,15 +702,29 @@ fn module_split(name: &str) -> ExitCode {
     }
     if let Err(err) = apply(module_dir.join("module.toml"), &|s| {
         scaffold::set_module_mode(s, "service")
+            .and_then(|s| scaffold::set_module_port(&s, Some(port)))
     }) {
         eprintln!("seiva: {err}");
         return ExitCode::FAILURE;
     }
 
-    println!("Split module `{name}` into a service. Created apps/{name}-service (mounts only `{name}`), registered it in the workspace and set mode = \"service\".");
+    println!("Split module `{name}` into a service. Created apps/{name}-service (mounts only `{name}`), registered it in the workspace and set mode = \"service\" and port = {port} in modules/{name}/module.toml.");
     println!("It OWNS its data: `apps/{name}-service/compose.yaml` brings it up with its own `{name}-db` and a per-service DELONIX_ORM_DSN (microservices decentralized data). The generated code starts on the in-memory adapter; enable the `dorm` feature to persist to that database — see its README.");
-    println!("Run the microservice: `cargo run -p {name}-service` (or `dx run -p {name}-service`). The monolith still serves `{name}` too; `seiva module merge {name}` undoes this.");
+    println!("Run the microservice: `seiva start --service {name}` (http://127.0.0.1:{port}). The monolith still serves `{name}` too; `seiva module merge {name}` undoes this.");
     ExitCode::SUCCESS
+}
+
+/// The ports the project's split services already hold (`port` in each
+/// `modules/*/module.toml`), so a new split never reuses one.
+fn split_service_ports(root: &Path) -> Vec<u16> {
+    let Ok(entries) = std::fs::read_dir(root.join("modules")) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(Result::ok)
+        .filter_map(|e| std::fs::read_to_string(e.path().join("module.toml")).ok())
+        .filter_map(|toml| scaffold::module_port(&toml))
+        .collect()
 }
 
 /// `seiva module merge <name>`: fold a split module's service back into the
@@ -733,12 +772,14 @@ fn module_merge(name: &str) -> ExitCode {
     // Reset the module mode (best-effort: the module may predate the mode key).
     let module_toml = root.join(format!("modules/{name}/module.toml"));
     if let Ok(current) = std::fs::read_to_string(&module_toml) {
-        if let Ok(next) = scaffold::set_module_mode(&current, "library") {
+        if let Ok(next) = scaffold::set_module_mode(&current, "library")
+            .and_then(|s| scaffold::set_module_port(&s, None))
+        {
             let _ = std::fs::write(&module_toml, next);
         }
     }
 
-    println!("Merged `{name}` back into the monolith: removed apps/{name}-service and reset mode = \"library\". The module still serves inside apps/<project>-api.");
+    println!("Merged `{name}` back into the monolith: removed apps/{name}-service, reset mode = \"library\" and freed its port. The module still serves inside apps/<project>-api.");
     ExitCode::SUCCESS
 }
 
@@ -1032,7 +1073,7 @@ fn emit_project_openapi(name: &str, compact: bool) -> ExitCode {
 /// `<name>-api`), sets `APP_ENV=development`, and execs cargo. With `cargo watch`
 /// installed it rebuilds-and-restarts on change (the FastAPI `--reload`
 /// equivalent); without it, a plain `cargo run` plus a hint to install it.
-fn start(watch: bool, no_watch: bool) -> ExitCode {
+fn start(watch: bool, no_watch: bool, port: Option<u16>, service: Option<&str>) -> ExitCode {
     let manifest = match std::fs::read_to_string("seiva.toml") {
         Ok(contents) => contents,
         Err(_) => {
@@ -1049,7 +1090,45 @@ fn start(watch: bool, no_watch: bool) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let app = format!("{name}-api");
+    let (app, configured_port) = match service {
+        None => (format!("{name}-api"), scaffold::project_port(&manifest)),
+        Some(module) => {
+            if let Err(err) = scaffold::validate_name(module) {
+                eprintln!("seiva: {err}");
+                return ExitCode::FAILURE;
+            }
+            if !Path::new(&scaffold::service_member_path(module)).is_dir() {
+                eprintln!(
+                    "seiva: `{module}` is not split (no apps/{module}-service). \
+                     Split it first with `seiva module split {module}`."
+                );
+                return ExitCode::FAILURE;
+            }
+            let module_toml = std::fs::read_to_string(format!("modules/{module}/module.toml"))
+                .unwrap_or_default();
+            match scaffold::module_port(&module_toml) {
+                Some(port) => (format!("{module}-service"), port),
+                None => {
+                    // Split before ports existed: say so rather than clash with
+                    // the monolith on its port.
+                    eprintln!(
+                        "seiva: modules/{module}/module.toml has no `port` (split by an older \
+                         seiva). Add `port = <n>` under [module], or pass `--port`."
+                    );
+                    if port.is_none() {
+                        return ExitCode::FAILURE;
+                    }
+                    (format!("{module}-service"), 0)
+                }
+            }
+        }
+    };
+    let addr = start_addr(
+        port,
+        std::env::var_os(HTTP_ADDR_ENV).is_some(),
+        std::env::var_os("PORT").is_some(),
+        configured_port,
+    );
 
     let hot_reload = match resolve_reload(watch, no_watch, has_cargo_watch()) {
         Ok(reload) => reload,
@@ -1070,17 +1149,43 @@ fn start(watch: bool, no_watch: bool) -> ExitCode {
         if hot_reload { " with hot-reload" } else { "" }
     );
 
-    match std::process::Command::new(&program)
-        .args(&args)
-        .env("APP_ENV", "development")
-        .status()
-    {
+    let mut command = std::process::Command::new(&program);
+    command.args(&args).env("APP_ENV", "development");
+    match &addr {
+        Some(addr) => {
+            println!("seiva: serving on http://{addr}");
+            command.env(HTTP_ADDR_ENV, addr);
+        }
+        None => println!("seiva: the address comes from SEIVA_HTTP_ADDR/PORT in your environment"),
+    }
+    match command.status() {
         Ok(status) if status.success() => ExitCode::SUCCESS,
         Ok(status) => ExitCode::from(u8::try_from(status.code().unwrap_or(1)).unwrap_or(1)),
         Err(error) => {
             eprintln!("seiva: failed to launch `{program}`: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// The variable the Seiva server reads its bind address from first.
+const HTTP_ADDR_ENV: &str = "SEIVA_HTTP_ADDR";
+
+/// The `SEIVA_HTTP_ADDR` that `seiva start` sets, or `None` to leave the
+/// environment alone. `--port` always wins; otherwise an address the developer
+/// already exported (`SEIVA_HTTP_ADDR` or `PORT`) is respected; otherwise the
+/// configured port. Loopback only: `start` is for local development, and the
+/// container images bind 0.0.0.0 themselves. Pure, so the policy is tested.
+fn start_addr(
+    flag: Option<u16>,
+    env_has_addr: bool,
+    env_has_port: bool,
+    configured: u16,
+) -> Option<String> {
+    match flag {
+        Some(port) => Some(format!("127.0.0.1:{port}")),
+        None if env_has_addr || env_has_port => None,
+        None => Some(format!("127.0.0.1:{configured}")),
     }
 }
 
@@ -2139,7 +2244,12 @@ fn main() -> ExitCode {
         },
         Command::Lint => lint(),
         Command::Expand { args } => expand(&args),
-        Command::Start { watch, no_watch } => start(watch, no_watch),
+        Command::Start {
+            watch,
+            no_watch,
+            port,
+            service,
+        } => start(watch, no_watch, port, service.as_deref()),
         Command::Openapi { compact, .. } => openapi(compact),
         Command::Proto => proto(),
         Command::User { action } => match action {
@@ -2181,6 +2291,23 @@ mod tests {
         let a: serde_json::Value = serde_json::from_str(&compact).unwrap();
         let b: serde_json::Value = serde_json::from_str(&pretty).unwrap();
         assert_eq!(a, b, "the two styles must encode the same document");
+    }
+
+    #[test]
+    fn start_binds_loopback_on_the_flag_then_the_environment_then_the_config() {
+        // `--port` always wins, even over an exported address.
+        assert_eq!(
+            start_addr(Some(3000), true, true, 8080).as_deref(),
+            Some("127.0.0.1:3000")
+        );
+        // An address the developer exported is left alone.
+        assert_eq!(start_addr(None, true, false, 8080), None);
+        assert_eq!(start_addr(None, false, true, 8080), None);
+        // Otherwise the configured port (seiva.toml, or the service's module.toml).
+        assert_eq!(
+            start_addr(None, false, false, 8081).as_deref(),
+            Some("127.0.0.1:8081")
+        );
     }
 
     #[test]
