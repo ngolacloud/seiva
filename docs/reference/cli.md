@@ -107,6 +107,19 @@ The data layer is **sqlx** unless you pass `--data seaorm | dorm | external`; it
 is written to `seiva.toml` as `[data] layer`, and every `seiva module new` and
 `seiva db …` reads it from there.
 
+Short forms, as in Rails and Nest: `seiva new <name>` is `seiva project new
+<name>`, and `seiva generate` (or `seiva g`) reaches the generators:
+
+```console
+$ seiva g module orders            # = seiva module new orders
+$ seiva g service orders           # = seiva module split orders
+$ seiva g migration add_price      # = seiva db dev add_price
+$ seiva g module orders --dry-run  # list the files it would create and edit; write nothing
+```
+
+`--dry-run` also works on `seiva new`, `project new`, `module new` and
+`module split`.
+
 ## 2. Check the environment — `seiva doctor`
 
 Reports the framework version and which data layer is linked (in-memory vs DORM).

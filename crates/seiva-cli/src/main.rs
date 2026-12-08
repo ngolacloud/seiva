@@ -66,6 +66,31 @@ enum Command {
         #[command(subcommand)]
         action: ProjectAction,
     },
+    /// Create a new Seiva project (short for `seiva project new`).
+    New {
+        /// The project name (also the workspace and `apps/<name>-api` name).
+        name: String,
+        /// The project's nature: `api` (default), `worker`, `gateway` or `event`.
+        #[arg(long, add = ArgValueCandidates::new(complete::kinds))]
+        kind: Option<String>,
+        /// The data layer: `sqlx` (default), `seaorm`, `dorm` (experimental) or
+        /// `external`.
+        #[arg(long, add = ArgValueCandidates::new(complete::data_layers))]
+        data: Option<String>,
+        /// Print the files it would create and edit, and write nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Generate code into the project: a module, a service, a migration.
+    ///
+    /// The Rails/Nest-style entry point over the same generators as `seiva module
+    /// new`, `seiva module split` and `seiva db dev`. `--dry-run` lists what a
+    /// generator would write without writing it.
+    #[command(visible_alias = "g")]
+    Generate {
+        #[command(subcommand)]
+        what: GenerateWhat,
+    },
     /// Add, split and merge the project's modules.
     Module {
         #[command(subcommand)]
@@ -224,6 +249,43 @@ enum ProjectAction {
         /// inherits it and `seiva db` drives its native tool.
         #[arg(long, add = ArgValueCandidates::new(complete::data_layers))]
         data: Option<String>,
+        /// Print the files it would create and edit, and write nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum GenerateWhat {
+    /// A five-layer module that owns its data (= `seiva module new`).
+    Module {
+        /// The module name.
+        name: String,
+        /// The data layer; without it the module inherits the project's.
+        #[arg(long, add = ArgValueCandidates::new(complete::data_layers))]
+        data: Option<String>,
+        /// Also register an admin resource for the console.
+        #[arg(long)]
+        admin: bool,
+        /// Print the files it would create and edit, and write nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// A module's standalone microservice (= `seiva module split`).
+    Service {
+        /// The module to split out.
+        #[arg(add = ArgValueCandidates::new(complete::splittable_modules))]
+        name: String,
+        /// Print the files it would create and edit, and write nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// The next migration, authored by the project's data-layer tool
+    /// (= `seiva db dev <name>`; sqlx and SeaORM only author it, DORM also
+    /// applies it).
+    Migration {
+        /// The migration name, e.g. `add_price`.
+        name: String,
     },
 }
 
@@ -246,6 +308,9 @@ enum ModuleAction {
         /// permissions). Without this flag the module stays private to the console.
         #[arg(long)]
         admin: bool,
+        /// Print the files it would create and edit, and write nothing.
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Also deploy a module as its own microservice.
     ///
@@ -257,6 +322,9 @@ enum ModuleAction {
         /// A module of this project (TAB lists those not yet split).
         #[arg(add = ArgValueCandidates::new(complete::splittable_modules))]
         name: String,
+        /// Print the files it would create and edit, and write nothing.
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Fold a split module's service back into the monolith.
     ///
@@ -391,6 +459,18 @@ enum DbAction {
 }
 
 /// Writes generated files under `root`, refusing to overwrite any that exist.
+/// What a `--dry-run` prints: the files a generator would create, then the
+/// files it would edit. Nothing is written.
+fn print_dry_run(created: &[String], edited: &[String]) {
+    println!("Dry run — nothing written.");
+    for path in created {
+        println!("  create  {path}");
+    }
+    for path in edited {
+        println!("  edit    {path}");
+    }
+}
+
 fn write_files(root: &Path, files: &[GeneratedFile]) -> std::io::Result<()> {
     for file in files {
         let full = root.join(&file.path);
@@ -426,7 +506,7 @@ fn framework_root() -> String {
         .into_owned()
 }
 
-fn project_new(name: &str, kind: Option<&str>, data: Option<&str>) -> ExitCode {
+fn project_new(name: &str, kind: Option<&str>, data: Option<&str>, dry_run: bool) -> ExitCode {
     // Parse the kind up front (ADR 0024). Without `--kind` we default to `api`
     // AND advise, so a developer learns the options without a failed command.
     let kind = match scaffold::ProjectKind::parse(kind.unwrap_or("api")) {
@@ -454,6 +534,14 @@ fn project_new(name: &str, kind: Option<&str>, data: Option<&str>) -> ExitCode {
     if root.exists() {
         eprintln!("seiva: `{name}` already exists");
         return ExitCode::FAILURE;
+    }
+    if dry_run {
+        let created: Vec<String> = files.iter().map(|f| format!("{name}/{}", f.path)).collect();
+        print_dry_run(
+            &created,
+            &[format!("{name}/Cargo.toml ([patch.crates-io])")],
+        );
+        return ExitCode::SUCCESS;
     }
     if let Err(err) = write_files(&root, &files) {
         eprintln!("seiva: {err}");
@@ -510,7 +598,7 @@ fn append_patch_section(manifest: &Path, framework_root: &str) -> std::io::Resul
     std::fs::write(manifest, cargo)
 }
 
-fn module_new(name: &str, data: &str, data_explicit: bool, admin: bool) -> ExitCode {
+fn module_new(name: &str, data: &str, data_explicit: bool, admin: bool, dry_run: bool) -> ExitCode {
     if let Err(err) = scaffold::validate_name(name) {
         eprintln!("seiva: {err}");
         return ExitCode::FAILURE;
@@ -551,6 +639,24 @@ fn module_new(name: &str, data: &str, data_explicit: bool, admin: bool) -> ExitC
             return ExitCode::FAILURE;
         }
     };
+    if dry_run {
+        let project = std::fs::read_to_string(root.join("seiva.toml"))
+            .ok()
+            .and_then(|m| scaffold::project_name(&m))
+            .unwrap_or_else(|| "<project>".to_owned());
+        let created: Vec<String> = files.iter().map(|f| f.path.clone()).collect();
+        print_dry_run(
+            &created,
+            &[
+                "Cargo.toml (workspace members)".to_owned(),
+                "seiva.toml (module registration)".to_owned(),
+                format!("schema/{project}.schema"),
+                format!("apps/{project}-api/Cargo.toml"),
+                format!("apps/{project}-api/src/main.rs (router wiring)"),
+            ],
+        );
+        return ExitCode::SUCCESS;
+    }
     if let Err(err) = write_files(root, &files) {
         eprintln!("seiva: {err}");
         return ExitCode::FAILURE;
@@ -654,7 +760,7 @@ fn project_name(seiva: &str) -> Option<String> {
 /// `mode = "service"` in the module's `module.toml`. The module keeps running
 /// inside the monolith too — this adds a second deployment shape, it moves no
 /// code. Idempotent-friendly: refuses to clobber an existing service binary.
-fn module_split(name: &str) -> ExitCode {
+fn module_split(name: &str, dry_run: bool) -> ExitCode {
     if let Err(err) = scaffold::validate_name(name) {
         eprintln!("seiva: {err}");
         return ExitCode::FAILURE;
@@ -695,6 +801,17 @@ fn module_split(name: &str) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if dry_run {
+        let created: Vec<String> = files.iter().map(|f| f.path.clone()).collect();
+        print_dry_run(
+            &created,
+            &[
+                "Cargo.toml (workspace members)".to_owned(),
+                format!("modules/{name}/module.toml (mode = \"service\", port = {port})"),
+            ],
+        );
+        return ExitCode::SUCCESS;
+    }
     if let Err(err) = write_files(root, &files) {
         eprintln!("seiva: {err}");
         return ExitCode::FAILURE;
@@ -2404,16 +2521,50 @@ fn main() -> ExitCode {
         }
         Command::Doctor => doctor(),
         Command::Project { action } => match action {
-            ProjectAction::New { name, kind, data } => {
-                project_new(&name, kind.as_deref(), data.as_deref())
-            }
+            ProjectAction::New {
+                name,
+                kind,
+                data,
+                dry_run,
+            } => project_new(&name, kind.as_deref(), data.as_deref(), dry_run),
         },
         Command::Module { action } => match action {
-            ModuleAction::New { name, data, admin } => {
-                module_new(&name, data.as_deref().unwrap_or(""), data.is_some(), admin)
-            }
-            ModuleAction::Split { name } => module_split(&name),
+            ModuleAction::New {
+                name,
+                data,
+                admin,
+                dry_run,
+            } => module_new(
+                &name,
+                data.as_deref().unwrap_or(""),
+                data.is_some(),
+                admin,
+                dry_run,
+            ),
+            ModuleAction::Split { name, dry_run } => module_split(&name, dry_run),
             ModuleAction::Merge { name } => module_merge(&name),
+        },
+        Command::New {
+            name,
+            kind,
+            data,
+            dry_run,
+        } => project_new(&name, kind.as_deref(), data.as_deref(), dry_run),
+        Command::Generate { what } => match what {
+            GenerateWhat::Module {
+                name,
+                data,
+                admin,
+                dry_run,
+            } => module_new(
+                &name,
+                data.as_deref().unwrap_or(""),
+                data.is_some(),
+                admin,
+                dry_run,
+            ),
+            GenerateWhat::Service { name, dry_run } => module_split(&name, dry_run),
+            GenerateWhat::Migration { name } => db_dev(&name),
         },
         Command::Ext { action } => match action {
             ExtAction::Add { name } => ext_add(&name),

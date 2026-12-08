@@ -62,6 +62,69 @@ pub static ENTRIES: &[Entry] = &[
         see_also: &["module new", "start", "doctor"],
     },
     Entry {
+        path: "new",
+        group: "Project",
+        examples: &[
+            ("the same as `seiva project new shop`", "seiva new shop"),
+            (
+                "list the files it would create, writing nothing",
+                "seiva new shop --dry-run",
+            ),
+        ],
+        see_also: &["project new", "generate"],
+    },
+    Entry {
+        path: "generate",
+        group: "Project",
+        examples: &[
+            (
+                "a module (`g` is short for `generate`)",
+                "seiva generate module orders",
+            ),
+            ("the next migration", "seiva generate migration add_price"),
+        ],
+        see_also: &["generate module", "generate service", "generate migration"],
+    },
+    Entry {
+        path: "generate module",
+        group: "Scaffold",
+        examples: &[
+            (
+                "the same as `seiva module new orders`",
+                "seiva generate module orders",
+            ),
+            (
+                "what it would write, without writing",
+                "seiva generate module orders --dry-run",
+            ),
+        ],
+        see_also: &["module new", "generate service"],
+    },
+    Entry {
+        path: "generate service",
+        group: "Topology",
+        examples: &[
+            (
+                "the same as `seiva module split orders`",
+                "seiva generate service orders",
+            ),
+            (
+                "the files and the port it would take, without writing",
+                "seiva generate service orders --dry-run",
+            ),
+        ],
+        see_also: &["module split", "start"],
+    },
+    Entry {
+        path: "generate migration",
+        group: "Migration",
+        examples: &[(
+            "author the next migration with the project's data-layer tool",
+            "seiva generate migration add_price",
+        )],
+        see_also: &["db dev", "db migrate"],
+    },
+    Entry {
         path: "project new",
         group: "Scaffold",
         examples: &[
@@ -104,12 +167,16 @@ pub static ENTRIES: &[Entry] = &[
         group: "Scaffold",
         examples: &[
             (
-                "a five-layer module on DORM, the batteries-included default",
+                "a five-layer module on the project's data layer (sqlx by default)",
                 "seiva module new orders",
             ),
             (
-                "on the sqlx reference adapter (migrate with sqlx-cli)",
-                "seiva module new catalog --data sqlx",
+                "on the SeaORM reference adapter (migrate with sea-orm-cli)",
+                "seiva module new catalog --data seaorm",
+            ),
+            (
+                "list the files it would create and edit, writing nothing",
+                "seiva module new orders --dry-run",
             ),
             (
                 "listed in the admin console, gated by the module's permissions",

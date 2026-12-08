@@ -41,6 +41,11 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Added
 
+- **`seiva new`, `seiva generate` (`seiva g`) and `--dry-run`.** `seiva new <name>` is
+  `seiva project new <name>`; `seiva g module|service|migration` reach the same
+  generators as `module new`, `module split` and `db dev`. `--dry-run` on the project,
+  module and service generators lists the files they would create and edit and writes
+  nothing.
 - **`seiva routes`** lists every route a project serves, with the permission it requires
   (`public` for a `#[public]` method), then the framework's own routes. `--json` prints
   the rows for scripts, and `--service <module>` lists a split service. It reads the
