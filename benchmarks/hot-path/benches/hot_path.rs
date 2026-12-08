@@ -31,6 +31,7 @@ use serde_json::json;
 use tower::ServiceExt;
 
 use seiva_http::{
+    router_with_modules, AuthConfig, Health, HttpSecurity,
     authn, permission_guard, rate_limit, request_id, track_metrics, Authenticator, Authn, Ctx,
     Principal, RateLimit, RateLimiter, RequiredPermission, TokenAuthenticator, Valid, Validate,
     ValidationError,
@@ -123,6 +124,22 @@ fn seiva_rate_limited_app() -> Router {
         .layer(from_fn(request_id))
 }
 
+/// The REAL framework stack a scaffolded service serves: `router_with_modules`
+/// wraps the module routes in every always-on layer (metrics, request id,
+/// security headers, CORS when configured, body limit, timeout). The in-process
+/// rate limiter is off, as in `benchmarks/rust-frameworks`, so this measures the
+/// fixed per-request tax a service pays on every route, not the limiter.
+fn seiva_stack_app() -> Router {
+    let health = Health::starting();
+    health.set_ready();
+    let security = HttpSecurity {
+        rate_limit: None,
+        ..HttpSecurity::default()
+    };
+    let modules = Router::new().route("/ping", get(seiva_ping));
+    router_with_modules(health, &security, AuthConfig::none(), modules)
+}
+
 // --- Plain axum apps (the baseline) ------------------------------------------
 
 async fn axum_ping() -> Response {
@@ -185,7 +202,10 @@ fn demo_request_from_ip(i: u32) -> Request<Body> {
 // --- Harness -----------------------------------------------------------------
 
 fn runtime() -> tokio::runtime::Runtime {
+    // `enable_time`: the real framework stack (`stack` group) carries the
+    // request-timeout layer, which needs the runtime's timer.
     tokio::runtime::Builder::new_current_thread()
+        .enable_time()
         .build()
         .expect("current-thread runtime builds")
 }
@@ -248,6 +268,35 @@ fn bench_guarded(c: &mut Criterion) {
     group.finish();
 }
 
+fn bench_stack(c: &mut Criterion) {
+    let rt = runtime();
+    let mut group = c.benchmark_group("stack");
+
+    let seiva = seiva_stack_app();
+    group.bench_function("seiva", |b| {
+        b.to_async(&rt).iter(|| {
+            let app = seiva.clone();
+            async move {
+                let resp = app.oneshot(ping_request()).await.unwrap();
+                assert_eq!(resp.status(), StatusCode::OK);
+            }
+        });
+    });
+
+    let axum = axum_light_app();
+    group.bench_function("axum", |b| {
+        b.to_async(&rt).iter(|| {
+            let app = axum.clone();
+            async move {
+                let resp = app.oneshot(ping_request()).await.unwrap();
+                assert_eq!(resp.status(), StatusCode::OK);
+            }
+        });
+    });
+
+    group.finish();
+}
+
 /// How many distinct-client requests are fired concurrently per iteration. Large
 /// enough that, with one global lock, worker threads serialize on it.
 const CONCURRENCY: usize = 64;
@@ -259,6 +308,7 @@ fn multi_thread_runtime() -> tokio::runtime::Runtime {
         .clamp(2, 8);
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(workers)
+        .enable_time()
         .build()
         .expect("multi-thread runtime builds")
 }
@@ -293,5 +343,11 @@ fn bench_concurrent(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_light, bench_guarded, bench_concurrent);
+criterion_group!(
+    benches,
+    bench_light,
+    bench_guarded,
+    bench_stack,
+    bench_concurrent
+);
 criterion_main!(benches);
