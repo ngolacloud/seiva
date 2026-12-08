@@ -22,6 +22,14 @@ pub use notes_domain::{RecordRepository, RepositoryError};
 use notes_facade::{CreateRecord, RecordDto, RecordError, RecordList, Notes};
 use seiva_ports::{BoxError, EventPublisher, IdGenerator, PortResult, Scope, UnitOfWork};
 
+/// The `notes.record.created` event payload. The id travels as a string: a
+/// `u128` does not fit a JSON number every consumer reads exactly.
+#[derive(serde::Serialize)]
+struct RecordCreated<'a> {
+    id: String,
+    title: &'a str,
+}
+
 /// The application service: it implements the [`Notes`] facade by running
 /// the use case and mapping the domain entity to the DTO. Generic over the
 /// repository port and the cross-cutting ports (`IdGenerator`, `UnitOfWork`,
@@ -52,11 +60,12 @@ where
 
         // The event payload is a JSON envelope — the DORM gateway's outbox
         // publisher parses the bytes as JSON before persisting them, so a
-        // non-JSON payload would fail against the real data layer.
-        let event = serde_json::to_vec(&serde_json::json!({
-            "id": record.id.to_string(),
-            "title": record.title.clone(),
-        }))
+        // non-JSON payload would fail against the real data layer. A typed
+        // struct serialises straight to bytes, with no intermediate `json!` value.
+        let event = serde_json::to_vec(&RecordCreated {
+            id: record.id.to_string(),
+            title: &record.title,
+        })
         .map_err(BoxError::from)?;
 
         // One transaction per use case (ADR 0021): the save AND the event publish

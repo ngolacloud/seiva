@@ -154,9 +154,9 @@ regra de dependência entre camadas e o contrato de zero-trust `[[uses]]`/`[[all
 do módulo. Correm na CLI e são testadas unitariamente no CI, por isso um desvio das
 regras falha o build em vez de ser entregue.
 
-## DORM: por omissão, opcional e isolado
+## DORM: experimental, opcional e isolado
 
-O DORM é a camada de dados por omissão mas entra através de exactamente um crate,
+O DORM é uma camada de dados experimental (o scaffold usa o sqlx por omissão) e entra através de exactamente um crate,
 `seiva-data-dorm` (o padrão Gateway), por trás da feature `dorm`. Desligar a camada
 de dados é simplesmente não compilar esse crate. Para que o build por omissão não
 puxe ORM nenhum, o gateway e os seus companheiros (`seiva-outbox-relay`,

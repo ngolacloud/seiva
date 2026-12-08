@@ -1,6 +1,7 @@
 # DORM — the Delonix ORM
 
-**DORM** is Seiva's default data layer: a native-Rust, compile-time-typed ORM.
+**DORM** is an experimental Seiva data layer: a native-Rust, compile-time-typed ORM
+(the scaffold defaults to sqlx; pick DORM with `--data dorm`).
 It is its own product — its own repository, crates on crates.io, its own CLI and
 book — that Seiva *consumes*. This section is the full picture of DORM as a Seiva
 developer meets it: the schema language, the typed query API, migrations,

@@ -194,17 +194,21 @@ impl ProjectKind {
 }
 
 /// The data layer a module (and, by default, its project) binds to (ADR 0030).
-/// DORM is the batteries-included default; `sqlx` and `seaorm` are first-class
-/// reference adapters; `external` means the project owns its persistence and the
-/// framework ships no migration tooling for it. The CLI never scaffolds an ORM
+/// `sqlx` is the default: the production-proven path. DORM is the
+/// batteries-included option (migrations, outbox, studio, admin) and is
+/// experimental; `seaorm` is the other reference adapter; `external` means the
+/// project owns its persistence and the framework ships no migration tooling
+/// for it. The CLI never scaffolds an ORM
 /// type into `application`/`domain` — the choice only steers the composition root
 /// and which native tool `seiva db` delegates to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DataLayer {
     /// The Delonix ORM (feature `dorm`): migrations, outbox, studio, admin.
-    #[default]
+    /// Experimental.
     Dorm,
-    /// A bare `sqlx` query layer (feature `sqlx`); migrate with `sqlx-cli`.
+    /// A bare `sqlx` query layer (feature `sqlx`); migrate with `sqlx-cli`. The
+    /// default.
+    #[default]
     Sqlx,
     /// SeaORM (feature `seaorm`); migrate with `sea-orm-cli`.
     SeaOrm,
@@ -213,16 +217,16 @@ pub enum DataLayer {
 }
 
 impl DataLayer {
-    /// Parses a `--data` value (case-insensitive; empty or `dorm` is the default).
+    /// Parses a `--data` value (case-insensitive; empty means the default, `sqlx`).
     /// Returns a human-readable message listing the valid layers on error.
     pub fn parse(value: &str) -> Result<Self, String> {
         match value.trim().to_ascii_lowercase().as_str() {
-            "" | "dorm" => Ok(Self::Dorm),
-            "sqlx" => Ok(Self::Sqlx),
+            "dorm" => Ok(Self::Dorm),
+            "" | "sqlx" => Ok(Self::Sqlx),
             "seaorm" | "sea-orm" | "sea_orm" => Ok(Self::SeaOrm),
             "external" => Ok(Self::External),
             other => Err(format!(
-                "unknown data layer `{other}` — expected one of: dorm, sqlx, seaorm, external"
+                "unknown data layer `{other}` — expected one of: sqlx, seaorm, dorm, external"
             )),
         }
     }
@@ -239,17 +243,19 @@ impl DataLayer {
     }
 }
 
-/// The data layer recorded in a `seiva.toml` manifest's `[data].layer`, defaulting
+/// The data layer recorded in a `seiva.toml` manifest's `[data].layer`. Falls back
 /// to [`DataLayer::Dorm`] when the manifest is unparseable, lacks the field, or
-/// names an unknown layer. Pure, so the CLI can resolve which native tool
-/// `seiva db` delegates to deterministically.
+/// names an unknown layer: a manifest without the field predates the `sqlx`
+/// default and was generated for DORM, so an old project never switches tools
+/// silently. Pure, so the CLI can resolve which native tool `seiva db`
+/// delegates to deterministically.
 #[must_use]
 pub fn project_data_layer(manifest: &str) -> DataLayer {
     toml::from_str::<toml::Value>(manifest)
         .ok()
         .and_then(|v| v.get("data")?.get("layer")?.as_str().map(ToOwned::to_owned))
         .and_then(|s| DataLayer::parse(&s).ok())
-        .unwrap_or_default()
+        .unwrap_or(DataLayer::Dorm)
 }
 
 /// Rewrites the `[data] layer = "..."` line in a `seiva.toml` manifest to `layer`.
@@ -281,6 +287,17 @@ pub fn set_project_data_layer(seiva: &str, layer: DataLayer) -> String {
 /// Files for a new project `name` of the given [`ProjectKind`]. Paths are relative
 /// to the new `name/` dir.
 pub fn project_files(name: &str, kind: ProjectKind) -> Result<Vec<GeneratedFile>, ScaffoldError> {
+    project_files_with_data(name, kind, DataLayer::default())
+}
+
+/// [`project_files`] for a chosen data layer (`seiva project new --data`): the
+/// layer is recorded in `seiva.toml`'s `[data] layer`, which `seiva module new`
+/// inherits and `seiva db` follows.
+pub fn project_files_with_data(
+    name: &str,
+    kind: ProjectKind,
+    data: DataLayer,
+) -> Result<Vec<GeneratedFile>, ScaffoldError> {
     validate_name(name)?;
     let app = format!("{name}-api");
     let file = |path: &str, contents: String| GeneratedFile {
@@ -293,7 +310,7 @@ pub fn project_files(name: &str, kind: ProjectKind) -> Result<Vec<GeneratedFile>
     // resolves `<name>-api` keeps working; the `kind` lives in `seiva.toml` and the
     // `main.rs` shape varies (ADR 0024).
     let mut files = vec![
-        file("seiva.toml", seiva_toml(name, kind)),
+        file("seiva.toml", seiva_toml_with_data(name, kind, data)),
         file("Cargo.toml", workspace_cargo_toml(&app)),
         file(".gitignore", "/target\n**/*.rs.bk\n.env\n".to_owned()),
         file("README.md", project_readme(name, kind)),
@@ -1050,7 +1067,12 @@ pub fn dorm_schema_from_project(project_schema: &str, provider: &str) -> String 
 
 // --- templates ---------------------------------------------------------------
 
+#[cfg(test)]
 fn seiva_toml(name: &str, kind: ProjectKind) -> String {
+    seiva_toml_with_data(name, kind, DataLayer::default())
+}
+
+fn seiva_toml_with_data(name: &str, kind: ProjectKind, data: DataLayer) -> String {
     format!(
         "# Delonix Seiva project manifest. Managed partly by the seiva CLI.\n\
          [project]\n\
@@ -1060,10 +1082,12 @@ fn seiva_toml(name: &str, kind: ProjectKind) -> String {
          # apps/{name}-api/src/main.rs.\n\
          kind = \"{kind}\"\n\n\
          [data]\n\
-         # DORM is the default data layer; set to \"external\" to own it yourself.\n\
-         layer = \"dorm\"\n\n\
+         # The data layer `seiva module new` inherits and `seiva db` drives (ADR 0030):\n\
+         # sqlx (default) | seaorm | dorm (experimental) | external (you own it).\n\
+         layer = \"{layer}\"\n\n\
          # Modules are registered below by `seiva module new`.\n",
         kind = kind.as_str(),
+        layer = data.as_str(),
     )
 }
 
@@ -1787,13 +1811,17 @@ fn application_lib(snake: &str, pascal: &str) -> String {
          pub use {snake}_domain::{{RecordRepository, RepositoryError}};\n\
          use {snake}_facade::{{CreateRecord, RecordDto, RecordError, RecordList, {pascal}}};\n\
          use seiva_ports::{{BoxError, EventPublisher, IdGenerator, PortResult, Scope, UnitOfWork}};\n\n\
+         /// The `{snake}.record.created` event payload. The id travels as a string: a\n\
+         /// `u128` does not fit a JSON number every consumer reads exactly.\n\
+         #[derive(serde::Serialize)]\n\
+         struct RecordCreated<'a> {{\n    id: String,\n    title: &'a str,\n}}\n\n\
          /// The application service: it implements the [`{pascal}`] facade by running\n\
          /// the use case and mapping the domain entity to the DTO. Generic over the\n\
          /// repository port and the cross-cutting ports (`IdGenerator`, `UnitOfWork`,\n\
          /// `EventPublisher`), so it unit-tests with the `seiva-testing` doubles.\n\
          pub struct RecordService<R, G, U, E> {{\n    /// The outbound persistence port.\n    pub repository: R,\n    /// The framework id generator.\n    pub ids: G,\n    /// The unit of work: one transaction per use case.\n    pub uow: U,\n    /// The domain-event publisher (the transactional outbox, with DORM).\n    pub events: E,\n}}\n\n\
          impl<R, G, U, E> RecordService<R, G, U, E>\n\
-         where\n    R: RecordRepository + Sync,\n    G: IdGenerator,\n    U: UnitOfWork,\n    E: EventPublisher,\n{{\n    async fn create_record(&self, cmd: CreateRecord) -> PortResult<RecordDto> {{\n        // Validate in the domain first — no point opening a transaction for a\n        // command the rule will reject.\n        let id = u128::from_be_bytes(self.ids.new_id().0);\n        let record = Record::new(id, cmd.title).map_err(BoxError::from)?;\n\n        // The event payload is a JSON envelope — the DORM gateway's outbox\n        // publisher parses the bytes as JSON before persisting them, so a\n        // non-JSON payload would fail against the real data layer.\n        let event = serde_json::to_vec(&serde_json::json!({{\n            \"id\": record.id.to_string(),\n            \"title\": record.title.clone(),\n        }}))\n        .map_err(BoxError::from)?;\n\n        // One transaction per use case (ADR 0021): the save AND the event publish\n        // run inside it, so data and event commit atomically with the DORM gateway.\n        // A module reacts to another's event in the composition root, never by a\n        // direct call — which is what keeps `seiva module split` a composition change.\n        self.uow\n            .transaction(Scope::Global, || async {{\n                self.repository.save(&record).await?;\n                self.events.publish(\"{snake}.record.created\", &event).await\n            }})\n            .await?;\n\n        Ok(RecordDto {{\n            id: record.id,\n            title: record.title,\n        }})\n    }}\n}}\n\n\
+         where\n    R: RecordRepository + Sync,\n    G: IdGenerator,\n    U: UnitOfWork,\n    E: EventPublisher,\n{{\n    async fn create_record(&self, cmd: CreateRecord) -> PortResult<RecordDto> {{\n        // Validate in the domain first — no point opening a transaction for a\n        // command the rule will reject.\n        let id = u128::from_be_bytes(self.ids.new_id().0);\n        let record = Record::new(id, cmd.title).map_err(BoxError::from)?;\n\n        // The event payload is a JSON envelope — the DORM gateway's outbox\n        // publisher parses the bytes as JSON before persisting them, so a\n        // non-JSON payload would fail against the real data layer. A typed\n        // struct serialises straight to bytes, with no intermediate `json!` value.\n        let event = serde_json::to_vec(&RecordCreated {{\n            id: record.id.to_string(),\n            title: &record.title,\n        }})\n        .map_err(BoxError::from)?;\n\n        // One transaction per use case (ADR 0021): the save AND the event publish\n        // run inside it, so data and event commit atomically with the DORM gateway.\n        // A module reacts to another's event in the composition root, never by a\n        // direct call — which is what keeps `seiva module split` a composition change.\n        self.uow\n            .transaction(Scope::Global, || async {{\n                self.repository.save(&record).await?;\n                self.events.publish(\"{snake}.record.created\", &event).await\n            }})\n            .await?;\n\n        Ok(RecordDto {{\n            id: record.id,\n            title: record.title,\n        }})\n    }}\n}}\n\n\
          impl<R, G, U, E> {pascal} for RecordService<R, G, U, E>\n\
          where\n    R: RecordRepository + Sync,\n    G: IdGenerator,\n    U: UnitOfWork,\n    E: EventPublisher,\n{{\n    async fn create(&self, cmd: CreateRecord) -> Result<RecordDto, RecordError> {{\n        // Map the internal error to the contract's error type BY TYPE: a broken\n        // domain rule keeps its message (422), anything else is logged and\n        // becomes a detail-free `Internal` (500), so no infrastructure detail\n        // crosses the module boundary.\n        self.create_record(cmd).await.map_err(to_record_error)\n    }}\n\n    async fn list(&self) -> Result<RecordList, RecordError> {{\n        // A read: no transaction needed. Map the domain entities to the wire DTO\n        // at the boundary, never leaking a domain type across it.\n        let records = self\n            .repository\n            .list()\n            .await\n            .map_err(|err| to_record_error(err.into()))?;\n        Ok(RecordList {{\n            items: records\n                .into_iter()\n                .map(|record| RecordDto {{ id: record.id, title: record.title }})\n                .collect(),\n        }})\n    }}\n}}\n\n\
          /// Maps a use case's port error to the contract's [`RecordError`], by type:\n\
@@ -1864,14 +1892,16 @@ fn infrastructure_lib(snake: &str) -> String {
          #[derive(Clone, Default)]\n\
          pub struct DirectUnitOfWork;\n\n\
          impl UnitOfWork for DirectUnitOfWork {{\n    fn transaction<'a, T, F, Fut>(\n        &'a self,\n        _scope: Scope,\n        work: F,\n    ) -> Pin<Box<dyn Future<Output = PortResult<T>> + Send + 'a>>\n    where\n        F: FnOnce() -> Fut + Send + 'a,\n        Fut: Future<Output = PortResult<T>> + Send + 'a,\n        T: Send + 'a,\n    {{\n        Box::pin(async move {{ work().await }})\n    }}\n}}\n\n\
-         /// An [`EventPublisher`] that logs the emitted event so a dev run shows the\n\
-         /// use case fired it. The DORM gateway (feature `dorm`) writes it to the\n\
+         /// An [`EventPublisher`] that logs the emitted event at `debug`, so a dev run\n\
+         /// with `RUST_LOG=debug` shows the use case fired it. At `info` it would write\n\
+         /// one line per request: the benchmark measured that at 10% of the create\n\
+         /// route's throughput. The DORM gateway (feature `dorm`) writes it to the\n\
          /// transactional outbox instead, and the relay worker forwards it to the\n\
          /// broker; module choreography is wired in the composition root, not here.\n\
          #[derive(Clone, Default)]\n\
          pub struct LoggingEventPublisher;\n\n\
          #[async_trait]\n\
-         impl EventPublisher for LoggingEventPublisher {{\n    async fn publish(&self, topic: &str, _payload: &[u8]) -> PortResult<()> {{\n        tracing::info!(topic, \"domain event emitted\");\n        Ok(())\n    }}\n}}\n"
+         impl EventPublisher for LoggingEventPublisher {{\n    async fn publish(&self, topic: &str, _payload: &[u8]) -> PortResult<()> {{\n        tracing::debug!(topic, \"domain event emitted\");\n        Ok(())\n    }}\n}}\n"
     )
 }
 
@@ -2017,7 +2047,8 @@ fn application_cargo_toml(module: &str) -> String {
          # it transport- and data-layer-independent.\n\
          seiva-ports = \"{FRAMEWORK_VERSION}\"\n\
          # The domain event is a JSON envelope the use case serialises inside the\n\
-         # transaction (the DORM outbox parses it as JSON).\n\
+         # transaction (the DORM outbox parses it as JSON), from a typed payload.\n\
+         serde = {{ version = \"1\", features = [\"derive\"] }}\n\
          serde_json = \"1\"\n\
          # An infrastructure failure is logged here and surfaces as a detail-free\n\
          # `RecordError::Internal` (OWASP API8).\n\
@@ -3267,7 +3298,8 @@ mod tests {
 
     #[test]
     fn data_layer_parses_and_round_trips() {
-        assert_eq!(DataLayer::parse("").unwrap(), DataLayer::Dorm);
+        assert_eq!(DataLayer::parse("").unwrap(), DataLayer::Sqlx);
+        assert_eq!(DataLayer::default(), DataLayer::Sqlx);
         assert_eq!(DataLayer::parse("DORM").unwrap(), DataLayer::Dorm);
         assert_eq!(DataLayer::parse("sqlx").unwrap(), DataLayer::Sqlx);
         assert_eq!(DataLayer::parse("sea-orm").unwrap(), DataLayer::SeaOrm);
@@ -3278,15 +3310,18 @@ mod tests {
 
     #[test]
     fn project_data_layer_reads_and_set_rewrites() {
-        // The scaffold default is DORM.
+        // The scaffold default is sqlx; a chosen layer is written as given.
         let seiva = seiva_toml("shop", ProjectKind::Api);
-        assert_eq!(project_data_layer(&seiva), DataLayer::Dorm);
+        assert_eq!(project_data_layer(&seiva), DataLayer::Sqlx);
+        let dorm = seiva_toml_with_data("shop", ProjectKind::Api, DataLayer::Dorm);
+        assert_eq!(project_data_layer(&dorm), DataLayer::Dorm);
         // Setting it rewrites the `[data] layer` line, and the reader follows.
-        let switched = set_project_data_layer(&seiva, DataLayer::Sqlx);
+        let switched = set_project_data_layer(&dorm, DataLayer::Sqlx);
         assert!(switched.contains("layer = \"sqlx\""));
         assert!(!switched.contains("layer = \"dorm\""));
         assert_eq!(project_data_layer(&switched), DataLayer::Sqlx);
-        // An unknown/absent layer falls back to DORM, never panics.
+        // An unknown/absent layer is a pre-sqlx-default manifest: DORM, never a
+        // silent switch, never a panic.
         assert_eq!(
             project_data_layer("[project]\nname = \"x\"\n"),
             DataLayer::Dorm

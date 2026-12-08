@@ -11,7 +11,8 @@ notes-facade = { path = "../facade" }
 # it transport- and data-layer-independent.
 seiva-ports = "0.2"
 # The domain event is a JSON envelope the use case serialises inside the
-# transaction (the DORM outbox parses it as JSON).
+# transaction (the DORM outbox parses it as JSON), from a typed payload.
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # An infrastructure failure is logged here and surfaces as a detail-free
 # `RecordError::Internal` (OWASP API8).

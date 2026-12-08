@@ -164,7 +164,9 @@ incremental debug rebuild after touching the file that holds the handlers took
 - **The scaffold's log line costs 10% of POST throughput.** `seiva-quiet`
   differs from `seiva` only by `RUST_LOG=warn`, which silences the
   `domain event emitted` line logged per created note: 89 782 → 99 897 req/s.
-  That line is a scaffold default, not the framework.
+  That line is a scaffold default, not the framework. The scaffold now logs
+  it at `debug` (and builds the payload from a typed struct), so a newly
+  generated service behaves as `seiva-quiet` does here.
 - **Next to Loco.** Seiva serves 28% more on `GET` and 6% more on `POST` (17%
   with the log line silenced), with the same p99 at equal load, in less than
   half the idle memory, with a binary less than half the size and about half

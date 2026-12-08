@@ -10,6 +10,12 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Upgrading
 
+- **New projects default to sqlx; DORM is experimental.** `seiva project new` writes
+  `[data] layer = "sqlx"` unless you pass `--data seaorm | dorm | external`. Nothing
+  changes for an existing project: a `seiva.toml` that names its layer keeps it, and one
+  without the key still reads as DORM. To move a project, edit `[data] layer`. The
+  generated code is the same for every layer; only `seiva db` and `seiva module new`
+  read the key (ADR 0030, amended).
 - **`seiva_webhooks::delivery::DeliveryLedger::record` takes the claim's token:**
   `record(&id, update)` becomes `record(&id, claim, update)`, where `claim` is the
   `ClaimToken` that `claim_due` returned in the new field `Delivery::claim` (ADR 0050).
@@ -35,6 +41,13 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Added
 
+- **`seiva db` works for every data layer, with three new verbs.** `init` and `dev`
+  ran DORM whatever the project's layer; they now run `sqlx database create` /
+  `sqlx migrate add -r`, or `sea-orm-cli migrate init` / `migrate generate`. New:
+  `seiva db status`, `seiva db rollback [--to V]` and `seiva db reset --yes`, mapped to
+  each layer's own tool (table in `docs/reference/cli.md`). `reset` does nothing without
+  `--yes` and always refuses under `APP_ENV=production`. `seiva project new --data`
+  picks the layer at creation.
 - **`seiva_contract::Problem::conflict`**, a `409 Conflict` constructor next to
   `not_found`, `forbidden` and `unprocessable_entity`, for a request that clashes with
   the current state (a unique name already taken).
@@ -57,6 +70,15 @@ While the project is pre-1.0, the public API may change in a minor release.
   metrics series and layer order are unchanged, and the `request_id`,
   `security_headers` and `track_metrics` functions remain. A new test,
   `alloc_budget`, fails CI if the count rises.
+- **The scaffold's event publisher logs at `debug`, and the event payload is typed.**
+  `LoggingEventPublisher` wrote one `info` line per created record; the benchmark
+  measured it at 10% of the create route's throughput. The generated `create` use case
+  serialises a `RecordCreated` struct instead of building a `serde_json::json!` value
+  (the application crate gains `serde` with `derive`). Existing projects keep their
+  generated code; copy the two changes to get the same effect.
+- **`seiva expand` works.** It ran no code and answered "not implemented yet"; it now
+  runs `cargo expand` with the arguments given (`seiva expand -p notes-facade`) and
+  names `cargo install cargo-expand` when that is missing.
 - **A SemVer gate on every pull request.** `.github/workflows/semver.yml` runs
   `cargo semver-checks` against the PR's base: an addition passes, a breaking change
   to a published crate fails unless the PR carries the `semver-breaking` label, and

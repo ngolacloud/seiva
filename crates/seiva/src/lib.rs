@@ -1,6 +1,6 @@
 //! Delonix Seiva — a Rust backend framework for robust, high-criticality
 //! systems, with the ease of FastAPI and NestJS, a production- and
-//! cluster-ready server, and DORM as the default data layer.
+//! cluster-ready server, and a pluggable data layer (sqlx by default).
 //!
 //! This crate is the framework entrypoint a downstream application depends on.
 //! It is deliberately thin today: the foundation (repository, contract origin,
