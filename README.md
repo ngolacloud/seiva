@@ -1,9 +1,9 @@
 # Delonix Seiva
 
-[![crates.io](https://img.shields.io/crates/v/delonix-seiva.svg)](https://crates.io/crates/delonix-seiva)
-[![docs.rs](https://img.shields.io/docsrs/delonix-seiva)](https://docs.rs/delonix-seiva)
+[![crates.io](https://img.shields.io/crates/v/seiva.svg)](https://crates.io/crates/seiva)
+[![docs.rs](https://img.shields.io/docsrs/seiva)](https://docs.rs/seiva)
 [![CI](https://github.com/ngolacloud/seiva/actions/workflows/ci.yml/badge.svg)](https://github.com/ngolacloud/seiva/actions/workflows/ci.yml)
-[![License: MIT OR Apache-2.0](https://img.shields.io/crates/l/delonix-seiva.svg)](#license)
+[![License: MIT OR Apache-2.0](https://img.shields.io/crates/l/seiva.svg)](#license)
 [![MSRV 1.88+](https://img.shields.io/badge/MSRV-1.88%2B-blue.svg)](#install)
 
 A Rust backend framework for robust, high-criticality systems — backend only,
@@ -120,7 +120,7 @@ separate build (see the architecture guide). DORM itself is public
 |-------|------|
 | `seiva-ports` | Trait-only boundary the application layer codes against (`UnitOfWork`, `IdGenerator`, `EventPublisher`, `Clock`). No deps. |
 | `seiva-macros` | The procedural macros: `#[seiva::facade]`, `#[seiva::controller]`. |
-| `delonix-seiva` | The framework entrypoint: the facade `contract`, the fitness `lint`, the `scaffold`, the worker runtime. |
+| `seiva` | The framework entrypoint: the facade `contract`, the fitness `lint`, the `scaffold`, the worker runtime. |
 | `seiva-http` | HTTP transport (`axum`): RFC 9457 problems, validated bodies, the descriptor-driven permission guard, health, `/openapi.json`. |
 | `seiva-grpc` | proto3 + `tonic::Status` generation from a facade descriptor. |
 | `seiva-openapi` | OpenAPI 3.1 document generation from facade descriptors. |

@@ -43,7 +43,7 @@ mkdocs build     # EN at site/, pt at site/pt/   (mkdocs serve to preview)
 
 - `facade` — the versioned contract: a `#[seiva::facade(version="v1")]` trait whose methods carry `#[requires("perm")]`, plus the wire DTOs (`#[derive(WireSchema)]`). May depend only on the shared kernel + the Seiva macros.
 - `domain` — entities and rules; constructed via `new()` so a rule is always enforced. Also defines the module's repository port (a trait framed in a domain `RepositoryError`). Depends on nothing but the shared kernel.
-- `application` — the use-case service implementing the facade, generic over **ports** from `seiva-ports` (`UnitOfWork`, `IdGenerator`, `EventPublisher`, `Clock`) plus the repository port that its `domain` defines and `application` re-exports (ADR 0003). It must **not** name `delonix_seiva` directly, must be transport- and database-free, and unit-tests against the in-memory doubles in `seiva-testing`.
+- `application` — the use-case service implementing the facade, generic over **ports** from `seiva-ports` (`UnitOfWork`, `IdGenerator`, `EventPublisher`, `Clock`) plus the repository port that its `domain` defines and `application` re-exports (ADR 0003). It must **not** name `seiva` directly, must be transport- and database-free, and unit-tests against the in-memory doubles in `seiva-testing`.
 - `infrastructure` — adapters for the ports (in-memory by default; DORM-backed behind the feature).
 - `interface` — the transport shell; `#[seiva::controller]` generates the facade-driven `axum` router. Must not depend on `infrastructure` or `domain`.
 
@@ -57,7 +57,7 @@ mkdocs build     # EN at site/, pt at site/pt/   (mkdocs serve to preview)
 
 - **Adding a module/example = adding its five crates to the `members` list in the root `Cargo.toml`.** Copy the layering and macro usage from an existing `examples/` module.
 - **Do not name a DTO `Send`** (or any std marker trait): the application ports bound futures `+ Send`, so a type called `Send` collides and fails to compile — use a qualified name (e.g. `SendNotification`).
-- `WireSchema` supports primitives, `Vec<T>`, `Option<T>` and nested derived structs (`crates/delonix-seiva/src/schema.rs`).
+- `WireSchema` supports primitives, `Vec<T>`, `Option<T>` and nested derived structs (`crates/seiva/src/schema.rs`).
 - Commits follow **Conventional Commits** (Portuguese or English subject). Branch for feature work; `main` is the integration branch (trunk-based, merged via PR).
 - The CI jobs `dorm-e2e` / `dorm-gateway` build the excluded DORM-coupled crates against the **published** `dorm-core`/`dorm-outbox` from crates.io (no local path patch — PR #20), so they are green on this repo like the rest. The gates that matter for a DORM-free change are still `check`, `audit`, `docs`; if you reintroduce a local `[patch.crates-io]` to an excluded `apps/*` crate, these jobs go red, because CI has no local DORM checkout.
 - Project-scoped skills live in `.claude/skills/` and are worth running when relevant: `seiva-pattern-fitness` (before adding a module/changing a layer), `seiva-security-review` (OWASP API Top 10 for `seiva-http`/`seiva-auth`/`seiva-webhooks`), `seiva-cloud-native-check` (distroless image proof), `seiva-dx-parity` (CLI/HTTP ergonomics), `seiva-community-adr` (write an ADR before a new pattern/boundary).

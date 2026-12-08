@@ -61,12 +61,12 @@ jobs:
           <html lang="en">
           <head>
             <meta charset="utf-8">
-            <meta http-equiv="refresh" content="0; url=delonix_seiva/index.html">
-            <link rel="canonical" href="delonix_seiva/index.html">
+            <meta http-equiv="refresh" content="0; url=seiva/index.html">
+            <link rel="canonical" href="seiva/index.html">
             <title>Delonix Seiva — API reference</title>
           </head>
           <body>
-            <p>Redirecting to the <a href="delonix_seiva/index.html">Delonix Seiva API reference</a>…</p>
+            <p>Redirecting to the <a href="seiva/index.html">Delonix Seiva API reference</a>…</p>
           </body>
           </html>
           HTML

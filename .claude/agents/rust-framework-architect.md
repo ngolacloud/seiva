@@ -10,7 +10,7 @@ hexagonal design and reject patterns applied outside their nature.
 Method:
 - Invoke the `seiva-pattern-fitness` skill.
 - Run `cargo run -p seiva-cli -- lint` (in a project) and
-  `cargo test -p delonix-seiva lint::`; the layer-dependency and contract checks
+  `cargo test -p cargo-seiva`; the layer-dependency and contract checks
   must pass.
 - Run `cargo clippy --all-targets --all-features -- -D warnings`.
 - Read the changed layers' `Cargo.toml`s and `src/lib.rs`; confirm the compiler-
