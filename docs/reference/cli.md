@@ -153,14 +153,26 @@ The service serves `/health`, `/openapi.json`, and the interactive docs:
 generated from your facades with no annotations. Open
 <http://localhost:8080/docs> to try calls against the running service.
 
-## 5. Inspect the contract — `seiva openapi` / `seiva proto`
+## 5. Inspect the contract — `seiva openapi` / `seiva proto` / `seiva routes`
 
 ```console
 $ seiva openapi               # the PROJECT's OpenAPI 3.1 (build+run, emit, exit); --compact for one line
 $ seiva openapi | grep -o '"/v1/polls"'
 "/v1/polls"
 $ seiva proto                 # the project's proto3 service document
+$ seiva routes                # every route, with the permission it requires
+METHOD  PATH           ACCESS          OPERATION
+GET     /v1/polls      polls.read      polls_list
+POST    /v1/polls      polls.create    polls_create
+GET     /health/live   public          liveness probe
+…
+$ seiva routes --json         # the same rows as JSON; --service <module> for a split service
 ```
+
+`seiva routes` reads the same document: each operation's method, path and
+`x-seiva-requires` (`public` when the method is `#[public]`), then the framework's
+own routes. It answers "what does this service expose, and to whom" without
+reading the facades.
 
 Inside a project these document **your** modules via link-time facade discovery
 (no central list — OWASP API9); run outside a project and they document the

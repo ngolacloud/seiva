@@ -129,6 +129,22 @@ enum Command {
         #[arg(long)]
         compact: bool,
     },
+    /// List every route the project serves, with the permission it requires.
+    ///
+    /// Builds and runs the composition root with `SEIVA_EMIT=openapi` (as
+    /// `seiva openapi` does) and reads each operation's method, path, operation
+    /// id and `x-seiva-requires`; an operation without one is public. The
+    /// framework's own routes (health probes, contract and docs pages) are listed
+    /// too. `--json` prints the same rows as a JSON array for scripts.
+    Routes {
+        /// Print the rows as a JSON array instead of a table.
+        #[arg(long)]
+        json: bool,
+        /// List a split module's service (`apps/<module>-service`) instead of
+        /// the monolith.
+        #[arg(long, value_name = "MODULE")]
+        service: Option<String>,
+    },
     /// Print the proto3 service document.
     ///
     /// Inside a project (a `seiva.toml` is present) this documents THAT project's
@@ -1032,25 +1048,10 @@ fn db_seed(demo: bool) -> ExitCode {
 /// project's own OpenAPI document (from its linked modules). Build output goes to
 /// stderr (inherited); only the document reaches stdout, so it is pipeable.
 fn emit_project_openapi(name: &str, compact: bool) -> ExitCode {
-    let app = format!("{name}-api");
-    eprintln!("seiva: building `{app}` to document this project's facades ...");
-    let output = match std::process::Command::new("cargo")
-        .args(["run", "--quiet", "--bin", &app])
-        .env("SEIVA_EMIT", "openapi")
-        .stderr(std::process::Stdio::inherit())
-        .output()
-    {
-        Ok(output) => output,
-        Err(error) => {
-            eprintln!("seiva: failed to run `{app}`: {error}");
-            return ExitCode::FAILURE;
-        }
+    let json = match project_openapi_json(&format!("{name}-api")) {
+        Ok(json) => json,
+        Err(code) => return code,
     };
-    if !output.status.success() {
-        eprintln!("seiva: `{app}` exited with {}", output.status);
-        return ExitCode::from(1);
-    }
-    let json = String::from_utf8_lossy(&output.stdout);
     if compact {
         // Re-serialise compactly; fall back to the raw pretty output on any error.
         match serde_json::from_str::<serde_json::Value>(json.trim()) {
@@ -1062,6 +1063,192 @@ fn emit_project_openapi(name: &str, compact: bool) -> ExitCode {
         }
     } else {
         print!("{json}");
+    }
+    ExitCode::SUCCESS
+}
+
+/// Builds and runs `app` with `SEIVA_EMIT=openapi` and returns the document it
+/// prints. Cargo's and the app's stderr pass through, so a build error shows.
+fn project_openapi_json(app: &str) -> Result<String, ExitCode> {
+    eprintln!("seiva: building `{app}` to read this project's facades ...");
+    let output = match std::process::Command::new("cargo")
+        .args(["run", "--quiet", "--bin", app])
+        .env("SEIVA_EMIT", "openapi")
+        .stderr(std::process::Stdio::inherit())
+        .output()
+    {
+        Ok(output) => output,
+        Err(error) => {
+            eprintln!("seiva: failed to run `{app}`: {error}");
+            return Err(ExitCode::FAILURE);
+        }
+    };
+    if !output.status.success() {
+        eprintln!("seiva: `{app}` exited with {}", output.status);
+        return Err(ExitCode::from(1));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// One row of `seiva routes`.
+#[derive(Debug, PartialEq, Eq)]
+struct RouteRow {
+    method: String,
+    path: String,
+    /// The facade operation (`operationId`), or what a framework route is for.
+    operation: String,
+    /// The permission the route requires, or `public`.
+    access: String,
+    /// `module` (a facade operation) or `framework` (health, contract, docs).
+    source: &'static str,
+}
+
+/// The routes the framework mounts on every HTTP service, next to the modules'.
+/// The contract and docs pages answer `404` when `expose_docs` is off.
+const FRAMEWORK_ROUTES: &[(&str, &str)] = &[
+    ("/health/live", "liveness probe"),
+    ("/health/ready", "readiness probe"),
+    ("/openapi.json", "OpenAPI document"),
+    ("/docs", "Swagger UI"),
+    ("/redoc", "ReDoc"),
+    ("/scalar", "Scalar"),
+];
+
+/// The rows `seiva routes` prints, from an OpenAPI document: every operation
+/// (sorted by path, then method), then the framework's routes. Pure.
+fn route_rows(doc: &serde_json::Value) -> Vec<RouteRow> {
+    const METHODS: &[&str] = &["get", "post", "put", "patch", "delete", "head", "options"];
+    let mut rows = Vec::new();
+    if let Some(paths) = doc.get("paths").and_then(serde_json::Value::as_object) {
+        for (path, item) in paths {
+            for method in METHODS {
+                let Some(op) = item.get(*method) else {
+                    continue;
+                };
+                rows.push(RouteRow {
+                    method: method.to_uppercase(),
+                    path: path.clone(),
+                    operation: op
+                        .get("operationId")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                    access: op
+                        .get("x-seiva-requires")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("public")
+                        .to_owned(),
+                    source: "module",
+                });
+            }
+        }
+    }
+    rows.sort_by(|a, b| (&a.path, &a.method).cmp(&(&b.path, &b.method)));
+    rows.extend(FRAMEWORK_ROUTES.iter().map(|(path, what)| RouteRow {
+        method: "GET".to_owned(),
+        path: (*path).to_owned(),
+        operation: (*what).to_owned(),
+        access: "public".to_owned(),
+        source: "framework",
+    }));
+    rows
+}
+
+/// The rows as the JSON array `seiva routes --json` prints. Pure.
+fn route_json(rows: &[RouteRow]) -> serde_json::Value {
+    rows.iter()
+        .map(|r| {
+            serde_json::json!({
+                "method": r.method,
+                "path": r.path,
+                "operation": r.operation,
+                "access": r.access,
+                "source": r.source,
+            })
+        })
+        .collect()
+}
+
+/// Renders the rows as an aligned table with a header. Pure.
+fn route_table(rows: &[RouteRow]) -> String {
+    let width = |f: fn(&RouteRow) -> &str, head: &str| {
+        rows.iter()
+            .map(|r| f(r).len())
+            .chain([head.len()])
+            .max()
+            .unwrap_or(0)
+    };
+    let (wm, wp, wa) = (
+        width(|r| &r.method, "METHOD"),
+        width(|r| &r.path, "PATH"),
+        width(|r| &r.access, "ACCESS"),
+    );
+    let mut out = format!(
+        "{:wm$}  {:wp$}  {:wa$}  OPERATION\n",
+        "METHOD", "PATH", "ACCESS"
+    );
+    for r in rows {
+        out.push_str(&format!(
+            "{:wm$}  {:wp$}  {:wa$}  {}\n",
+            r.method, r.path, r.access, r.operation
+        ));
+    }
+    out
+}
+
+/// `seiva routes [--json] [--service <module>]`.
+fn routes(json: bool, service: Option<&str>) -> ExitCode {
+    let manifest = match std::fs::read_to_string("seiva.toml") {
+        Ok(manifest) => manifest,
+        Err(_) => {
+            eprintln!(
+                "seiva: no seiva.toml here — run this inside a project (see `seiva project new`)."
+            );
+            return ExitCode::FAILURE;
+        }
+    };
+    let app = match service {
+        Some(module) => {
+            if let Err(err) = scaffold::validate_name(module) {
+                eprintln!("seiva: {err}");
+                return ExitCode::FAILURE;
+            }
+            if !Path::new(&scaffold::service_member_path(module)).is_dir() {
+                eprintln!("seiva: `{module}` is not split (no apps/{module}-service).");
+                return ExitCode::FAILURE;
+            }
+            format!("{module}-service")
+        }
+        None => match scaffold::project_name(&manifest) {
+            Some(name) => format!("{name}-api"),
+            None => {
+                eprintln!("seiva: seiva.toml has no `[project] name`.");
+                return ExitCode::FAILURE;
+            }
+        },
+    };
+    let text = match project_openapi_json(&app) {
+        Ok(text) => text,
+        Err(code) => return code,
+    };
+    let doc: serde_json::Value = match serde_json::from_str(text.trim()) {
+        Ok(doc) => doc,
+        Err(err) => {
+            eprintln!("seiva: `{app}` did not print an OpenAPI document: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let rows = route_rows(&doc);
+    if json {
+        match serde_json::to_string_pretty(&route_json(&rows)) {
+            Ok(out) => println!("{out}"),
+            Err(err) => {
+                eprintln!("seiva: {err}");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else {
+        print!("{}", route_table(&rows));
     }
     ExitCode::SUCCESS
 }
@@ -2251,6 +2438,7 @@ fn main() -> ExitCode {
             service,
         } => start(watch, no_watch, port, service.as_deref()),
         Command::Openapi { compact, .. } => openapi(compact),
+        Command::Routes { json, service } => routes(json, service.as_deref()),
         Command::Proto => proto(),
         Command::User { action } => match action {
             UserAction::Create { username } => user_create(&username),
@@ -2291,6 +2479,72 @@ mod tests {
         let a: serde_json::Value = serde_json::from_str(&compact).unwrap();
         let b: serde_json::Value = serde_json::from_str(&pretty).unwrap();
         assert_eq!(a, b, "the two styles must encode the same document");
+    }
+
+    #[test]
+    fn routes_list_each_operation_with_its_permission_then_the_framework() {
+        let doc = serde_json::json!({
+            "paths": {
+                "/v1/notes": {
+                    "post": { "operationId": "notes.create", "x-seiva-requires": "notes.create" },
+                    "get": { "operationId": "notes.list" }
+                },
+                "/v1/notes/{id}": { "get": { "operationId": "notes.get", "x-seiva-requires": "notes.read" } }
+            }
+        });
+        let rows = route_rows(&doc);
+        let modules: Vec<(&str, &str, &str, &str)> = rows
+            .iter()
+            .filter(|r| r.source == "module")
+            .map(|r| {
+                (
+                    r.method.as_str(),
+                    r.path.as_str(),
+                    r.access.as_str(),
+                    r.operation.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            modules,
+            [
+                ("GET", "/v1/notes", "public", "notes.list"),
+                ("POST", "/v1/notes", "notes.create", "notes.create"),
+                ("GET", "/v1/notes/{id}", "notes.read", "notes.get"),
+            ]
+        );
+        let framework: Vec<&str> = rows
+            .iter()
+            .filter(|r| r.source == "framework")
+            .map(|r| r.path.as_str())
+            .collect();
+        assert_eq!(
+            framework,
+            [
+                "/health/live",
+                "/health/ready",
+                "/openapi.json",
+                "/docs",
+                "/redoc",
+                "/scalar"
+            ]
+        );
+        assert_eq!(rows.len(), 9);
+
+        let table = route_table(&rows);
+        let lines: Vec<&str> = table.lines().collect();
+        assert!(lines[0].starts_with("METHOD  PATH"), "{table}");
+        // Columns align: every row's ACCESS starts at the header's offset.
+        let at = lines[0].find("ACCESS").unwrap();
+        assert_eq!(
+            &lines[2][at..at + "notes.create".len()],
+            "notes.create",
+            "{table}"
+        );
+
+        let json = route_json(&rows);
+        assert_eq!(json[1]["access"], "notes.create");
+        assert_eq!(json[1]["source"], "module");
     }
 
     #[test]

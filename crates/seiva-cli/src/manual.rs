@@ -351,7 +351,26 @@ pub static ENTRIES: &[Entry] = &[
             ),
             ("single-line JSON, for piping", "seiva openapi --compact"),
         ],
-        see_also: &["proto", "start"],
+        see_also: &["routes", "proto", "start"],
+    },
+    Entry {
+        path: "routes",
+        group: "Contract",
+        examples: &[
+            (
+                "every route with the permission it requires (`public` when none)",
+                "seiva routes",
+            ),
+            (
+                "the same rows as JSON, e.g. to list the public routes",
+                "seiva routes --json",
+            ),
+            (
+                "the routes a split service serves",
+                "seiva routes --service orders",
+            ),
+        ],
+        see_also: &["openapi", "module split"],
     },
     Entry {
         path: "proto",

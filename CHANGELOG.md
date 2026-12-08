@@ -41,6 +41,10 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Added
 
+- **`seiva routes`** lists every route a project serves, with the permission it requires
+  (`public` for a `#[public]` method), then the framework's own routes. `--json` prints
+  the rows for scripts, and `--service <module>` lists a split service. It reads the
+  OpenAPI document the binary emits, as `seiva openapi` does.
 - **A default port for `seiva start`, and one port per split service.** New projects
   carry `[server] port = 8080` in `seiva.toml`; `seiva start` (now also `seiva run`)
   binds it on 127.0.0.1, `--port` overrides it, and an exported `SEIVA_HTTP_ADDR` or
