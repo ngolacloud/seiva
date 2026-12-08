@@ -41,6 +41,10 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Added
 
+- **`seiva check`** runs every gate a pull request should pass, in one report:
+  `cargo fmt --check`, `cargo clippy -D warnings`, the architecture lint, the OpenAPI
+  drift check (when the project commits an `openapi.json`) and `cargo test`. Every step
+  runs even after one fails; `--no-test` skips the tests, `--fix` formats first.
 - **`seiva new`, `seiva generate` (`seiva g`) and `--dry-run`.** `seiva new <name>` is
   `seiva project new <name>`; `seiva g module|service|migration` reach the same
   generators as `module new`, `module split` and `db dev`. `--dry-run` on the project,
@@ -112,6 +116,14 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Fixed
 
+- **A freshly generated project failed its own gates.** `cargo fmt --check` refused the
+  generated code (import order and line breaks depend on the names), and `seiva lint`
+  refused the literal `Scope::Global` the scaffold wrote in every module's create use
+  case (ADR 0029). The generators now run `rustfmt` on what they write and edit, and the
+  scaffold marks its single-tenant `Scope::Global` with the reviewed
+  `seiva:allow-global` comment and says how to scope by tenant. A test runs the lint
+  over freshly generated modules. Existing projects: run `cargo fmt`, and mark or
+  replace the `Scope::Global` the lint names.
 - **Generated modules no longer send infrastructure errors to the client.** The
   scaffold's facade error was a `RecordError(String)` that always rendered `422`, and
   the generated application filled it with `err.to_string()`, so a repository or

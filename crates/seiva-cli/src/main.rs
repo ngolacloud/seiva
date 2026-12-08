@@ -193,6 +193,21 @@ enum Command {
     /// Scans `./modules` for the five-layer dependency rule and the other
     /// fitness functions (ADR 0003). Also available as `cargo seiva lint`.
     Lint,
+    /// Run every gate a pull request should pass, and report them all.
+    ///
+    /// In order: `cargo fmt --check`, `cargo clippy --all-targets -- -D
+    /// warnings`, the architecture lint (`seiva lint`), the OpenAPI drift check
+    /// when the project commits an `openapi.json`, and `cargo test`. Every step
+    /// runs even after one fails, so one pass shows everything to fix; the exit
+    /// code is non-zero if any failed.
+    Check {
+        /// Skip `cargo test`, the slowest step.
+        #[arg(long)]
+        no_test: bool,
+        /// Format the code (`cargo fmt`) instead of only checking it.
+        #[arg(long)]
+        fix: bool,
+    },
     /// Report the environment: framework version and linked data layer.
     Doctor,
     // --- Tooling ---
@@ -459,6 +474,33 @@ enum DbAction {
 }
 
 /// Writes generated files under `root`, refusing to overwrite any that exist.
+/// Formats the generated and edited Rust files with `rustfmt`, so a fresh project
+/// passes `cargo fmt --check` (and `seiva check`) whatever the names: import order
+/// and line breaks depend on them, so no template is canonical for every name.
+/// Best effort: without `rustfmt` the code still compiles, and a hint says so.
+fn format_rust(root: &Path, paths: impl IntoIterator<Item = String>) {
+    let files: Vec<PathBuf> = paths
+        .into_iter()
+        .filter(|p| p.ends_with(".rs"))
+        .map(|p| root.join(p))
+        .filter(|p| p.is_file())
+        .collect();
+    if files.is_empty() {
+        return;
+    }
+    match std::process::Command::new("rustfmt")
+        .args(["--edition", "2021"])
+        .args(&files)
+        .status()
+    {
+        Ok(status) if status.success() => {}
+        _ => eprintln!(
+            "seiva: could not run `rustfmt` on the generated code — run `cargo fmt` before \
+             `seiva check` (install it with `rustup component add rustfmt`)."
+        ),
+    }
+}
+
 /// What a `--dry-run` prints: the files a generator would create, then the
 /// files it would edit. Nothing is written.
 fn print_dry_run(created: &[String], edited: &[String]) {
@@ -555,6 +597,7 @@ fn project_new(name: &str, kind: Option<&str>, data: Option<&str>, dry_run: bool
         eprintln!("seiva: writing {}: {err}", manifest.display());
         return ExitCode::FAILURE;
     }
+    format_rust(&root, files.iter().map(|f| f.path.clone()));
     print_project_created(name, kind);
     ExitCode::SUCCESS
 }
@@ -668,6 +711,17 @@ fn module_new(name: &str, data: &str, data_explicit: bool, admin: bool, dry_run:
         eprintln!("seiva: module files written, but registration failed: {err}");
         return ExitCode::FAILURE;
     }
+    // The module's files, and the composition root `register_module` wired it into.
+    let project = std::fs::read_to_string(root.join("seiva.toml"))
+        .ok()
+        .and_then(|m| scaffold::project_name(&m));
+    format_rust(
+        root,
+        files
+            .iter()
+            .map(|f| f.path.clone())
+            .chain(project.map(|p| format!("apps/{p}-api/src/main.rs"))),
+    );
     let admin_note = if admin {
         " Registered an admin resource (mount `seiva-console-admin` to surface it)."
     } else {
@@ -840,6 +894,7 @@ fn module_split(name: &str, dry_run: bool) -> ExitCode {
         eprintln!("seiva: {err}");
         return ExitCode::FAILURE;
     }
+    format_rust(root, files.iter().map(|f| f.path.clone()));
 
     println!("Split module `{name}` into a service. Created apps/{name}-service (mounts only `{name}`), registered it in the workspace and set mode = \"service\" and port = {port} in modules/{name}/module.toml.");
     println!("It OWNS its data: `apps/{name}-service/compose.yaml` brings it up with its own `{name}-db` and a per-service DELONIX_ORM_DSN (microservices decentralized data). The generated code starts on the in-memory adapter; enable the `dorm` feature to persist to that database — see its README.");
@@ -1012,20 +1067,29 @@ fn ext_add_manual(ext: &scaffold::ExtensionManifest, why: &str) -> ExitCode {
 }
 
 fn lint() -> ExitCode {
+    if run_lint() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+/// The architecture lint, printed as `seiva lint` prints it; `true` when clean.
+fn run_lint() -> bool {
     // CLI stays thin: scan the project and let the library decide. Run from the
     // project root; module manifests live at `modules/<name>/module.toml`.
     let root = std::path::Path::new(".");
     match cargo_seiva::lint_project(root) {
         Ok(report) if report.modules_checked == 0 && report.is_clean() => {
             println!("seiva lint: no modules found under ./modules (nothing to check).");
-            ExitCode::SUCCESS
+            true
         }
         Ok(report) if report.is_clean() => {
             println!(
                 "seiva lint: contract check passed for {} module(s).",
                 report.modules_checked
             );
-            ExitCode::SUCCESS
+            true
         }
         Ok(report) => {
             eprintln!(
@@ -1039,12 +1103,128 @@ fn lint() -> ExitCode {
                     violation.rule, violation.module, violation.message
                 );
             }
-            ExitCode::FAILURE
+            false
         }
         Err(err) => {
             eprintln!("seiva lint: {err}");
-            ExitCode::FAILURE
+            false
         }
+    }
+}
+
+/// One step of `seiva check`.
+#[derive(Debug, PartialEq, Eq)]
+enum CheckStep {
+    /// `cargo <args>`.
+    Cargo(&'static str, Vec<&'static str>),
+    /// The architecture lint (`seiva lint`).
+    Lint,
+    /// The committed `openapi.json` against what the binary emits now.
+    OpenapiDrift,
+}
+
+/// The steps `seiva check` runs, in order. Pure, so the plan is tested.
+fn check_plan(no_test: bool, fix: bool, has_openapi_snapshot: bool) -> Vec<CheckStep> {
+    let mut steps = vec![
+        if fix {
+            CheckStep::Cargo("fmt", vec!["fmt", "--all"])
+        } else {
+            CheckStep::Cargo("fmt", vec!["fmt", "--all", "--check"])
+        },
+        CheckStep::Cargo(
+            "clippy",
+            vec![
+                "clippy",
+                "--workspace",
+                "--all-targets",
+                "--",
+                "-D",
+                "warnings",
+            ],
+        ),
+        CheckStep::Lint,
+    ];
+    if has_openapi_snapshot {
+        steps.push(CheckStep::OpenapiDrift);
+    }
+    if !no_test {
+        steps.push(CheckStep::Cargo("test", vec!["test", "--workspace"]));
+    }
+    steps
+}
+
+/// Whether the committed `openapi.json` matches the document `app` emits now
+/// (compared as JSON, so formatting does not count).
+fn openapi_is_current(app: &str) -> bool {
+    let committed = std::fs::read_to_string("openapi.json")
+        .ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok());
+    let Some(committed) = committed else {
+        eprintln!("seiva check: openapi.json is not valid JSON.");
+        return false;
+    };
+    let Ok(current) = project_openapi_json(app) else {
+        return false;
+    };
+    match serde_json::from_str::<serde_json::Value>(current.trim()) {
+        Ok(current) if current == committed => true,
+        Ok(_) => {
+            eprintln!(
+                "seiva check: openapi.json is stale — the facades changed. Regenerate it with \
+                 `seiva openapi > openapi.json` and review the diff."
+            );
+            false
+        }
+        Err(err) => {
+            eprintln!("seiva check: `{app}` did not print an OpenAPI document: {err}");
+            false
+        }
+    }
+}
+
+/// `seiva check [--no-test] [--fix]`.
+fn check(no_test: bool, fix: bool) -> ExitCode {
+    let manifest = match std::fs::read_to_string("seiva.toml") {
+        Ok(manifest) => manifest,
+        Err(_) => {
+            eprintln!(
+                "seiva: no seiva.toml here — run this inside a project (see `seiva project new`)."
+            );
+            return ExitCode::FAILURE;
+        }
+    };
+    let app = scaffold::project_name(&manifest).map(|n| format!("{n}-api"));
+    let steps = check_plan(no_test, fix, Path::new("openapi.json").is_file());
+    let mut results: Vec<(String, bool)> = Vec::new();
+    for step in &steps {
+        let (label, ok) = match step {
+            CheckStep::Cargo(label, args) => {
+                eprintln!("seiva check: cargo {} ...", args.join(" "));
+                let ok = std::process::Command::new("cargo")
+                    .args(args)
+                    .status()
+                    .is_ok_and(|s| s.success());
+                ((*label).to_owned(), ok)
+            }
+            CheckStep::Lint => ("lint".to_owned(), run_lint()),
+            CheckStep::OpenapiDrift => (
+                "openapi".to_owned(),
+                app.as_deref().is_some_and(openapi_is_current),
+            ),
+        };
+        results.push((label, ok));
+    }
+    let failed = results.iter().filter(|(_, ok)| !ok).count();
+    println!();
+    for (label, ok) in &results {
+        println!("  {:<8} {}", label, if *ok { "ok" } else { "FAILED" });
+    }
+    if failed == 0 {
+        println!("seiva check: all {} steps passed.", results.len());
+        ExitCode::SUCCESS
+    } else {
+        println!("seiva check: {failed} of {} steps failed.", results.len());
+        ExitCode::FAILURE
     }
 }
 
@@ -2581,6 +2761,7 @@ fn main() -> ExitCode {
             DbAction::Seed { demo } => db_seed(demo),
         },
         Command::Lint => lint(),
+        Command::Check { no_test, fix } => check(no_test, fix),
         Command::Expand { args } => expand(&args),
         Command::Start {
             watch,
@@ -2630,6 +2811,60 @@ mod tests {
         let a: serde_json::Value = serde_json::from_str(&compact).unwrap();
         let b: serde_json::Value = serde_json::from_str(&pretty).unwrap();
         assert_eq!(a, b, "the two styles must encode the same document");
+    }
+
+    #[test]
+    fn a_freshly_generated_module_passes_the_architecture_lint() {
+        // `seiva check` on a new project must be green: the scaffold may not
+        // emit code its own fitness functions refuse (the `Scope::Global` of the
+        // create use case once did).
+        let root = std::env::temp_dir().join(format!("seiva-lint-fresh-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for layer in [false, true] {
+            let files = if layer {
+                scaffold::module_files_with_dorm_adapter("orders", true)
+            } else {
+                scaffold::module_files("billing", false)
+            }
+            .unwrap();
+            write_files(&root, &files).unwrap();
+        }
+        let report = cargo_seiva::lint_project(&root).unwrap();
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(report.modules_checked, 2);
+        assert!(report.is_clean(), "{:?}", report.violations);
+    }
+
+    #[test]
+    fn check_runs_fmt_clippy_lint_then_drift_and_tests_as_asked() {
+        let labels = |steps: Vec<CheckStep>| -> Vec<String> {
+            steps
+                .into_iter()
+                .map(|s| match s {
+                    CheckStep::Cargo(label, args) => format!("{label}:{}", args.join(" ")),
+                    CheckStep::Lint => "lint".to_owned(),
+                    CheckStep::OpenapiDrift => "openapi".to_owned(),
+                })
+                .collect()
+        };
+        assert_eq!(
+            labels(check_plan(false, false, false)),
+            [
+                "fmt:fmt --all --check",
+                "clippy:clippy --workspace --all-targets -- -D warnings",
+                "lint",
+                "test:test --workspace",
+            ]
+        );
+        assert_eq!(
+            labels(check_plan(true, true, true)),
+            [
+                "fmt:fmt --all",
+                "clippy:clippy --workspace --all-targets -- -D warnings",
+                "lint",
+                "openapi",
+            ]
+        );
     }
 
     #[test]

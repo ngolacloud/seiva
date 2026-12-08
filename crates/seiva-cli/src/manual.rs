@@ -465,6 +465,25 @@ pub static ENTRIES: &[Entry] = &[
     },
     // --- Quality -------------------------------------------------------------
     Entry {
+        path: "check",
+        group: "Quality",
+        examples: &[
+            (
+                "fmt, clippy, the architecture lint, OpenAPI drift and the tests, in one pass",
+                "seiva check",
+            ),
+            (
+                "the same without the tests, for a quick loop",
+                "seiva check --no-test",
+            ),
+            (
+                "format the code first, then check the rest",
+                "seiva check --fix",
+            ),
+        ],
+        see_also: &["lint", "openapi", "doctor"],
+    },
+    Entry {
         path: "lint",
         group: "Quality",
         examples: &[

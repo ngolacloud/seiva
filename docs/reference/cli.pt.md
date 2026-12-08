@@ -30,21 +30,25 @@ $ seiva --help
 ```
 Project Commands:
   project     Create a new Seiva project
+  new         Create a new Seiva project (short for `seiva project new`)
+  generate    Generate code into the project: a module, a service, a migration [alias: g]
   module      Add, split and merge the project's modules
   ext         Add optional extensions (e.g. the admin console)
 
 Development Commands:
-  start       Run the project locally, with hot-reload
+  start       Run the project locally, with hot-reload [alias: run]
   db          The data layer: setup, migrations, seed data, studio
   user        Manage user credential records
 
 Contract Commands:
   openapi     Print the OpenAPI 3.1 document
+  routes      List every route the project serves, with the permission it requires
   proto       Print the proto3 service document
   expand      Show what the Seiva macros expand to, through `cargo expand`
 
 Quality Commands:
   lint        Check the architecture rules (the fitness functions)
+  check       Run every gate a pull request should pass, and report them all
   doctor      Report the environment: framework version and linked data layer
 
 Tooling Commands:
@@ -264,12 +268,20 @@ executa nenhum script de instalação.
 $ seiva ext add seiva-console-admin   # mount the admin console at /admin
 ```
 
-## 9. Manter a arquitectura honesta — `seiva lint` / `seiva expand`
+## 9. Manter a arquitectura honesta — `seiva check` / `seiva lint` / `seiva expand`
 
 ```console
+$ seiva check                 # fmt, clippy, lint, deriva do OpenAPI e testes — todos os portões, um relatório
+$ seiva check --no-test       # o mesmo sem os testes
 $ seiva lint                  # the dependency rule + the anti-pattern catalogue
 $ seiva expand                # show what #[facade]/#[controller]/#[derive(WireSchema)] expand to
 ```
+
+O `check` corre todos os passos mesmo depois de um falhar, e sai com código
+diferente de zero se algum falhou. O passo do OpenAPI corre quando o projecto
+versiona um `openapi.json`: falha quando as fachadas já não batem com ele. Um
+projecto acabado de sair do `seiva new` passa em tudo — os geradores correm o
+`rustfmt` sobre o que escrevem.
 
 `lint` é a passagem de funções de fitness (ver [Testes](../topics/testing.md));
 `expand` é o inspector "sem magia escondida".
