@@ -60,6 +60,28 @@ Each group is sectioned the same way (`seiva db --help`: Setup / Migration /
 Data). `-h` is the one-line summary; `--help` adds **EXAMPLES** and **SEE ALSO**
 for that command — for example `seiva module new --help`.
 
+## Conventions every command keeps
+
+- `-C <dir>` runs any command as if started in `<dir>` (as `git -C` does):
+  `seiva -C services/shop check`.
+- `--json` prints machine-readable output where a table would be printed
+  (`seiva routes --json`); `--dry-run` lists what a generator would write
+  (`seiva new`, `generate`, `module new`, `module split`).
+- Colour is off when `NO_COLOR` is set, when the output is not a terminal, or
+  with `TERM=dumb`.
+- Exit status, also under `seiva --help`:
+
+| Code | Meaning |
+|---|---|
+| 0 | success |
+| 1 | the command failed (a build, a check, a write) |
+| 2 | the command line itself is wrong (clap's usage error) |
+| 64 | bad input, or nothing to do (merging a module that is not split) |
+| 65 | a manual step is pending; the exact patch was printed (`ext add`) |
+
+A command that runs a tool (`start`, `db`, `expand`, `check`'s steps) passes its
+exit code through, or reports `1` for a failed step.
+
 ## Shell completion — `seiva completion <shell>`
 
 Completion is dynamic: the script calls back into `seiva` on every TAB, so it

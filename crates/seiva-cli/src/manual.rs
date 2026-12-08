@@ -550,9 +550,9 @@ pub static ENTRIES: &[Entry] = &[
 
 /// The root's `WORKFLOW:` tail — the order a new project is usually built in.
 const WORKFLOW: &[(&str, &str)] = &[
-    ("seiva project new <name>", "scaffold the workspace"),
+    ("seiva new <name>", "scaffold the workspace"),
     (
-        "seiva module new <name>",
+        "seiva g module <name>",
         "a module that owns its data, in five layers",
     ),
     (
@@ -560,10 +560,29 @@ const WORKFLOW: &[(&str, &str)] = &[
         "the data layer and its first migration",
     ),
     ("seiva start", "run it locally, with hot-reload"),
-    ("seiva lint", "prove the architecture rules still hold"),
     (
-        "seiva module split <name>",
+        "seiva check",
+        "fmt, clippy, the architecture rules and the tests",
+    ),
+    (
+        "seiva g service <name>",
         "the same module, also as a microservice",
+    ),
+];
+
+/// The exit statuses every command keeps to, printed under the root help so a
+/// script can branch on them (clig.dev).
+const EXIT_STATUS: &[(&str, &str)] = &[
+    ("0", "success"),
+    ("1", "the command failed (a build, a check, a write)"),
+    ("2", "the command line itself is wrong (clap's usage error)"),
+    (
+        "64",
+        "bad input, or nothing to do (e.g. merging a module that is not split)",
+    ),
+    (
+        "65",
+        "a manual step is pending; the exact patch was printed",
     ),
 ];
 
@@ -608,9 +627,16 @@ fn root_tail() -> String {
     for (i, (cmd, what)) in WORKFLOW.iter().enumerate() {
         out.push_str(&format!("\n  {}. {cmd:<width$}   {what}", i + 1));
     }
+    out.push_str("\n\nEXIT STATUS:");
+    for (code, what) in EXIT_STATUS {
+        out.push_str(&format!("\n  {code:>2}  {what}"));
+    }
     out.push_str(
-        "\n\n`seiva <command> --help` shows examples for each command. \
+        "\n  A command that runs a tool (`start`, `db`, `expand`) passes its exit code \
+         through.\n\n\
+         `seiva <command> --help` shows examples for each command. \
          TAB completion: `seiva completion --help`.\n\
+         `-C <dir>` runs any command as if started in <dir>. Colour follows NO_COLOR.\n\
          Docs: https://ngolacloud.github.io/seiva/",
     );
     out

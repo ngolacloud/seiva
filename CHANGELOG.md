@@ -41,6 +41,11 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Added
 
+- **CLI conventions (clig.dev).** A global `-C <dir>` runs any command as if started
+  there. `seiva --help` ends with the exit statuses every command keeps to (0, 1, 2,
+  64, 65), also tabled in `docs/reference/cli.md`, and its workflow now reads
+  `seiva new` → `g module` → `db` → `start` → `check` → `g service`. Colour honours
+  `NO_COLOR`.
 - **`seiva check`** runs every gate a pull request should pass, in one report:
   `cargo fmt --check`, `cargo clippy -D warnings`, the architecture lint, the OpenAPI
   drift check (when the project commits an `openapi.json`) and `cargo test`. Every step
