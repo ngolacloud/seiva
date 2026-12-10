@@ -1,6 +1,6 @@
 # ADR 0027 — Observabilidade nativa: métricas Prometheus e tracing OpenTelemetry como primitivo opt-in do framework, com o contexto de rasto a atravessar a fronteira dos eventos
 
-- Estado: Proposto
+- Estado: Aceite (2026-12-10; o que está construído e o que vem depois: ver «Estado da implementação»)
 - Data: 2026-11-15
 - Decisores: NgolaCloud
 - Segue: ADR 0012 (saúde e limites cloud-native), ADR 0021 (barramento de eventos in-process e coreografia), ADR 0015 (rate limit distribuído)
@@ -102,6 +102,45 @@ e ligá-lo, opt-in, através do `seiva-server` e do `seiva-http`.
 emite exactamente os logs de hoje e não liga exporter nenhum. As probes de
 saúde/prontidão ficam isentas do ruído de métricas e tracing, coerente com o
 ADR 0012.
+
+## Estado da implementação (2026-12-10)
+
+Construído e testado:
+
+- **`seiva-observability`**: o recorder do Prometheus e o router do `/metrics` para
+  um endereço próprio (feature `metrics`); o exportador OTLP e o único propagador W3C
+  global (feature `tracing`, `tracing::init`); e a fachada `trace_context`
+  (`inject_current`, `set_parent`), que não faz nada sem a feature.
+- **`seiva-http`, métricas**: a `MetricsLayer` regista `seiva_http_requests_total` e
+  `seiva_http_request_duration_seconds` por modelo de rota, método e classe de
+  estado, e o medidor `seiva_http_requests_in_flight`; as sondas de saúde ficam de
+  fora. As recusas são `seiva_http_requests_rejected_total`, por rota, método e
+  estado exacto (`403`, `429`, `503`, `504`). O contador vai pelo código de estado,
+  por isso conta também um handler que responda ele próprio com um desses códigos, e
+  não só a guarda, o limitador e os controlos de rota.
+- **`seiva-http`, contexto de traço** (feature `trace-context`): um span
+  `http.request` por pedido, por fora de toda a pilha, com o pai no `traceparent` /
+  `tracestate` que chega e devolvido na resposta; leva o método e o modelo de rota,
+  nunca o caminho; as sondas de saúde ficam de fora. O portão de alocações mede a
+  pilha por omissão, por isso fica de fora com esta feature.
+- **`seiva-server`**: `Server::with_metrics(addr)` (`SEIVA_METRICS_ADDR`) e
+  `Server::with_tracing(config)`, por trás das features `metrics` e `tracing-otlp`;
+  a `tracing-otlp` liga também a `seiva-http/trace-context`.
+- **`seiva-worker`**: cada passagem regista `seiva_worker_passes_total`,
+  `seiva_worker_processed_total` e `seiva_worker_errors_total`, pelo nome do worker;
+  o `WorkerReport` continua a ser devolvido e registado no fim.
+- **Fronteira dos eventos**: o envelope CloudEvents leva o `traceparent` /
+  `tracestate`; o `seiva-events` injecta-o ao publicar e liga o span do handler ao
+  despachar, e o mesmo fazem o dreno do DORM e o relé do outbox
+  (`tests/trace_propagation.rs` no `seiva-events` e no `seiva-outbox-relay`).
+
+Depois, ainda dentro deste ADR:
+
+- o medidor do **atraso do outbox**: uma passagem devolve quantos itens tratou, não a
+  idade da linha mais antiga à espera, por isso o relé precisa de uma consulta
+  própria;
+- o **tenant como atributo do span**: o span do traço abre-se por fora do `authn`,
+  que é onde o tenant passa a ser conhecido.
 
 ## Consequências
 

@@ -41,6 +41,14 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Added
 
+- **Observability (ADR 0027, now Accepted).** `seiva-http`'s new `trace-context`
+  feature opens one `http.request` span per request, continues an inbound W3C
+  `traceparent`/`tracestate` and echoes the context on the response; `seiva-server`'s
+  `tracing-otlp` turns it on. The HTTP stack counts the refusals of its controls in
+  `seiva_http_requests_rejected_total` (exact status `403`, `429`, `503`, `504`), and
+  `run_worker` publishes `seiva_worker_passes_total`, `seiva_worker_processed_total`
+  and `seiva_worker_errors_total` by worker name. The default build opens no span and
+  its allocation budget is unchanged (16).
 - **A tamper-evident, hash-chained audit log (ADR 0043, accepted).** `seiva-ports`
   gains the chained entry (`ChainedAuditEntry`), its canonical bytes
   (`audit_canonical`, format `seiva.audit.v1`), the `AuditChain` verifier and the

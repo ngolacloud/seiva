@@ -36,7 +36,7 @@ categories = ["web-programming::http-server"]
 # with the `tracing` crate dependency.
 default = []
 metrics = ["dep:seiva-observability", "seiva-observability/metrics"]
-tracing-otlp = ["dep:seiva-observability", "seiva-observability/tracing"]
+tracing-otlp = ["dep:seiva-observability", "seiva-observability/tracing", "seiva-http/trace-context"]
 # Mutual TLS terminated by the service itself (ADR 0047): `serve_router_mtls`
 # and the `SEIVA_TLS_*` configuration. Off by default — a service behind a
 # TLS-terminating proxy keeps `serve_router`.

@@ -16,6 +16,26 @@ use std::time::Duration;
 
 use seiva_ports::PortResult;
 
+/// Passes run, by `worker` (ADR 0027). A counter: `rate()` is the pass frequency.
+pub const WORKER_PASSES_TOTAL: &str = "seiva_worker_passes_total";
+/// Items processed across passes, by `worker`: the worker's throughput.
+pub const WORKER_PROCESSED_TOTAL: &str = "seiva_worker_processed_total";
+/// Passes that returned an error, by `worker`. A pass error is logged and never
+/// fatal, so this counter is how an operator sees a worker failing in a loop.
+pub const WORKER_ERRORS_TOTAL: &str = "seiva_worker_errors_total";
+
+/// Records one finished pass against the [`metrics`] facade: a no-op until the
+/// composition root installs a recorder. The only label is the worker's `name`,
+/// which the code chooses, so the series count is bounded by the number of workers.
+fn record_pass(name: &str, processed: u64, failed: bool) {
+    let worker = name.to_owned();
+    metrics::counter!(WORKER_PASSES_TOTAL, "worker" => worker.clone()).increment(1);
+    metrics::counter!(WORKER_PROCESSED_TOTAL, "worker" => worker.clone()).increment(processed);
+    if failed {
+        metrics::counter!(WORKER_ERRORS_TOTAL, "worker" => worker).increment(1);
+    }
+}
+
 /// How a worker loops.
 #[derive(Debug, Clone)]
 pub struct WorkerConfig {
@@ -78,6 +98,7 @@ where
     let mut shutdown = std::pin::pin!(shutdown);
 
     loop {
+        let errors_before = report.errors;
         report.passes += 1;
         let processed = match pass().await {
             Ok(n) => {
@@ -95,6 +116,9 @@ where
                 0
             }
         };
+        // The report is still returned (and logged) at shutdown; the counters make
+        // the same figures visible WHILE the worker runs (ADR 0027).
+        record_pass(&config.name, processed, report.errors > errors_before);
 
         let wait = if config.drain_threshold > 0 && processed >= config.drain_threshold {
             Duration::ZERO

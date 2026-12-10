@@ -35,6 +35,11 @@ jobs:
       # (ADR 0047) runs real TLS 1.3 handshakes against a throwaway PKI.
       - name: Test (feature mtls)
         run: cargo test -p seiva-http -p seiva-server --features seiva-http/mtls,seiva-server/mtls
+      # The observability features (ADR 0027): the Prometheus series of the HTTP
+      # stack and the worker (`seiva-server/metrics`), and the W3C trace context at
+      # the HTTP boundary (`seiva-http/trace-context`, on with `tracing-otlp`).
+      - name: Test (observability features)
+        run: cargo test -p seiva-http -p seiva-server --features seiva-http/trace-context,seiva-server/metrics,seiva-server/tracing-otlp
       # The model doubles (ADR 0048) sit behind seiva-testing's `llm` feature.
       - name: Test (seiva-testing feature llm)
         run: cargo test -p seiva-testing --features llm
