@@ -41,6 +41,19 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Added
 
+- **A tamper-evident, hash-chained audit log (ADR 0043, accepted).** `seiva-ports`
+  gains the chained entry (`ChainedAuditEntry`), its canonical bytes
+  (`audit_canonical`, format `seiva.audit.v1`), the `AuditChain` verifier and the
+  read port `AuditChainLog`, with `verify_chain` reporting the first entry that does
+  not follow (`missing`, `relinked` or `edited`); SHA-256 is passed in, so the crate
+  keeps its single dependency. `seiva-data-sqlx` gains `chained_audit_migrations()`
+  (a new table, `seiva_audit_chain`, next to `seiva_audit`), `SqlxChainedAuditSink`
+  and `SqlxAuditChain`. The database keeps the chain in a trigger, under a lock per
+  tenant, and refuses `UPDATE`, `DELETE` and `TRUNCATE` to every role. Opt in by
+  running the migrations and wiring the chained sink; the best-effort `seiva_audit`
+  is unchanged. Needs PostgreSQL 14 or later. Proved live: the SQL and Rust hashes
+  agree, a change made with the triggers off is found at the entry it touched, and
+  eight concurrent writers leave one chain.
 - **RFC 9457 extension members on `Problem`.** `Problem::with_extension(name, value)`
   adds a member beside the standard ones (§3.2), `extension(name)` reads it back, and
   `PROBLEM_MEMBERS` lists the names an extension may not take: `with_extension`
