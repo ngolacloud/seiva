@@ -1486,6 +1486,7 @@ dependencies = [
 name = "seiva-worker"
 version = "0.2.6"
 dependencies = [
+ "metrics",
  "seiva-ports",
  "tokio",
  "tracing",

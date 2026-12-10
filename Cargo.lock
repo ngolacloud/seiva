@@ -3919,6 +3919,8 @@ dependencies = [
  "hyper",
  "hyper-util",
  "metrics",
+ "opentelemetry",
+ "opentelemetry_sdk",
  "pin-project-lite",
  "rcgen",
  "rustls",
@@ -3926,6 +3928,7 @@ dependencies = [
  "seiva-contract",
  "seiva-cqrs",
  "seiva-identity",
+ "seiva-observability",
  "seiva-openapi",
  "seiva-ports",
  "seiva-testing",
@@ -3940,6 +3943,8 @@ dependencies = [
  "tower-layer",
  "tower-service",
  "tracing",
+ "tracing-opentelemetry",
+ "tracing-subscriber",
  "x509-parser",
 ]
 
@@ -4211,6 +4216,7 @@ dependencies = [
 name = "seiva-worker"
 version = "0.2.6"
 dependencies = [
+ "metrics",
  "seiva-ports",
  "tokio",
  "tracing",

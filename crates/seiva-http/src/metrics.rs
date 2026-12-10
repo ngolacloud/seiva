@@ -42,6 +42,12 @@ pub const REQUESTS_TOTAL: &str = "seiva_http_requests_total";
 pub const REQUEST_DURATION_SECONDS: &str = "seiva_http_request_duration_seconds";
 /// The in-flight gauge: requests currently being handled (unlabelled).
 pub const REQUESTS_IN_FLIGHT: &str = "seiva_http_requests_in_flight";
+/// The refusals the framework's controls answer with (ADR 0027), by `method`,
+/// `route` and the exact `status`: `403` (the permission guard), `429` (the rate
+/// limiter), `503`/`504` (load shedding and the route deadline). The request
+/// counter only sees `4xx`/`5xx`; this one tells a throttled caller from a denied
+/// one. The status set is fixed, so the label stays bounded.
+pub const REQUESTS_REJECTED_TOTAL: &str = "seiva_http_requests_rejected_total";
 
 /// The route label used when no route matched (a 404). A single constant keeps a
 /// path-scanner from minting one series per bogus path — cardinality stays bounded.
@@ -96,10 +102,31 @@ impl Drop for InFlightGuard {
     }
 }
 
+/// The exact status label for a refusal the framework's controls answer with, or
+/// `None` for any other status (which only the class-labelled counter records).
+fn rejection(status: u16) -> Option<&'static str> {
+    match status {
+        403 => Some("403"),
+        429 => Some("429"),
+        503 => Some("503"),
+        504 => Some("504"),
+        _ => None,
+    }
+}
+
 /// Emits the counter and the histogram for one finished request. `method` and
 /// `status` are `&'static`; `route` is cloned once, a reference-count bump when
 /// it is shared or borrowed.
 fn record(method: &'static str, route: SharedString, status: u16, elapsed: f64) {
+    if let Some(code) = rejection(status) {
+        metrics::counter!(
+            REQUESTS_REJECTED_TOTAL,
+            "method" => method,
+            "route" => route.clone(),
+            "status" => code,
+        )
+        .increment(1);
+    }
     let status = status_class(status);
     metrics::counter!(
         REQUESTS_TOTAL,
@@ -278,6 +305,16 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_controls_refusals_get_an_exact_status() {
+        for (code, label) in [(403, "403"), (429, "429"), (503, "503"), (504, "504")] {
+            assert_eq!(rejection(code), Some(label));
+        }
+        for code in [200, 201, 400, 401, 404, 408, 409, 422, 500, 502] {
+            assert_eq!(rejection(code), None, "{code} is not a control's refusal");
+        }
+    }
 
     #[test]
     fn status_classes_collapse_to_five_buckets() {

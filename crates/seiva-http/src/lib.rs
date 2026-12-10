@@ -44,6 +44,8 @@ pub mod problem;
 pub mod rate_limit;
 pub mod request_id;
 pub mod security;
+#[cfg(feature = "trace-context")]
+pub mod trace;
 pub mod valid;
 
 use axum::body::Bytes;
@@ -70,7 +72,8 @@ pub use idempotency::{
     OptionalIdempotencyKey, IDEMPOTENCY_HEADER, MAX_KEY_LEN,
 };
 pub use metrics::{
-    track_metrics, MetricsLayer, REQUESTS_IN_FLIGHT, REQUESTS_TOTAL, REQUEST_DURATION_SECONDS,
+    track_metrics, MetricsLayer, REQUESTS_IN_FLIGHT, REQUESTS_REJECTED_TOTAL, REQUESTS_TOTAL,
+    REQUEST_DURATION_SECONDS,
 };
 pub use problem::{Problem, ProblemResponse, PROBLEM_JSON};
 pub use rate_limit::{
@@ -310,12 +313,37 @@ fn framework_routes(health: Health, expose_docs: bool) -> Router {
     router
 }
 
+/// Wraps `app` in the transport middleware ([`apply_transport_layers`]) and, with
+/// the `trace-context` feature, in the W3C trace-context span outermost of all, so
+/// a short-circuited response (a `429`, a `401`) is traced too (ADR 0027). Without
+/// the feature no span is opened and nothing is added per request.
+fn apply_framework_layers(
+    app: Router,
+    security: &HttpSecurity,
+    auth: AuthConfig,
+    distributed: Option<DistributedRateLimit>,
+) -> Router {
+    traced(apply_transport_layers(app, security, auth, distributed))
+}
+
+/// The trace-context span around the whole stack (feature `trace-context`).
+#[cfg(feature = "trace-context")]
+fn traced(app: Router) -> Router {
+    app.layer(axum::middleware::from_fn(trace::trace_context))
+}
+
+/// Without the `trace-context` feature the stack is returned as it is.
+#[cfg(not(feature = "trace-context"))]
+fn traced(app: Router) -> Router {
+    app
+}
+
 /// Wraps `app` (framework routes, and any merged module routes) in the transport
 /// middleware. Layer order, outermost-first: [`request_id()`] →
 /// [`security_headers`] → [`authn()`] → the rate limiter → CORS → the body-size
 /// limit → the route. `authn` sits inside the header layers (so a `401` still
 /// carries them) but outside the routes (so it runs before each route's guard).
-fn apply_framework_layers(
+fn apply_transport_layers(
     app: Router,
     security: &HttpSecurity,
     auth: AuthConfig,

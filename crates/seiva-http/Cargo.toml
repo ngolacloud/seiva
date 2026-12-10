@@ -97,6 +97,9 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 # `CertificateAuthenticator` maps to a `Principal`. Parsing only: the chain was
 # already verified by rustls/webpki before this runs.
 x509-parser = { version = "0.18", optional = true }
+# The trace-context facade (`trace_context::{set_parent, inject_current}`) and the
+# W3C propagator it reads; only with the `trace-context` feature.
+seiva-observability = { version = "0.2.6", path = "../seiva-observability", default-features = false, optional = true }
 
 [features]
 # Mutual TLS: `seiva_http::mtls` (listener, config, client certificate,
@@ -105,6 +108,12 @@ x509-parser = { version = "0.18", optional = true }
 # must speak HTTP/2 too; without it a client that negotiates `h2` (reqwest
 # does) completes the handshake and is then dropped with no response.
 mtls = ["axum/http2", "dep:rustls", "dep:tokio-rustls", "dep:x509-parser", "tokio/net", "tokio/io-util"]
+# W3C trace context at the HTTP boundary (ADR 0027): `seiva_http::trace` opens one
+# span per request, parents it to an inbound `traceparent`/`tracestate`, and echoes
+# the resulting context on the response. Off by default, so the default stack
+# opens no span and its allocation budget is untouched; `seiva-server`'s
+# `tracing-otlp` turns it on together with the OTLP exporter.
+trace-context = ["dep:seiva-observability", "seiva-observability/tracing"]
 
 [dev-dependencies]
 # Drives the router without a live server: `ServiceExt::oneshot`.
@@ -125,3 +134,10 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 hyper = { version = "1", features = ["client", "http2"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
+# The trace-context proof (feature `trace-context`): a real tracer with an in-memory
+# span exporter and the `tracing-opentelemetry` bridge, the same set seiva-events
+# uses for the event-boundary proof.
+opentelemetry = { version = "0.32" }
+opentelemetry_sdk = { version = "0.32", features = ["testing"] }
+tracing-opentelemetry = { version = "0.33" }
+tracing-subscriber = { version = "0.3" }

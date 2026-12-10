@@ -10,6 +10,11 @@
 //!
 //! If a change raises the count on purpose, raise [`FRAMEWORK_ALLOCATION_BUDGET`]
 //! in the same commit and say why in the message.
+//!
+//! The budget is the **default** stack's. With the opt-in `trace-context` feature
+//! (ADR 0027) the stack also opens one span per request, which allocates by design
+//! and only in a build that asked for tracing, so this gate is compiled out there.
+#![cfg(not(feature = "trace-context"))]
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
