@@ -36,6 +36,19 @@ An oversized body (over the 1 MiB default) is rejected before the handler runs.
   failures become `422 Unprocessable Entity`; an unmet `#[requires]` is `403`
   (or `401` when a bearer was supplied but invalid).
 
+  A facade that needs to tell the client more than the text can add RFC 9457
+  extension members (§3.2) with `Problem::with_extension(name, value)`; they render
+  beside the standard members. A standard name (`type`, `title`, `status`,
+  `detail`, `instance`, `request_id`) is never overwritten by an extension:
+  `with_extension` ignores it, and a debug build panics to catch the mistake.
+
+  ```rust
+  Problem::conflict("an organisation has at most 5 domains")
+      .with_type("urn:example:limit-exceeded")
+      .with_extension("limit_key", "org.domains.max")
+      .with_extension("effective_value", 5)
+  ```
+
 Every response — including a short-circuited one (a `429`, a `401`, a CORS
 preflight) — carries the secure headers and a correlation `request-id`, because
 those layers are outermost.

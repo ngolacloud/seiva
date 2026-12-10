@@ -54,6 +54,12 @@ While the project is pre-1.0, the public API may change in a minor release.
   is unchanged. Needs PostgreSQL 14 or later. Proved live: the SQL and Rust hashes
   agree, a change made with the triggers off is found at the entry it touched, and
   eight concurrent writers leave one chain.
+- **RFC 9457 extension members on `Problem`.** `Problem::with_extension(name, value)`
+  adds a member beside the standard ones (§3.2), `extension(name)` reads it back, and
+  `PROBLEM_MEMBERS` lists the names an extension may not take: `with_extension`
+  ignores them, and a debug build panics. `to_json` writes the extensions after the
+  standard members, so a problem without them renders byte for byte as before. The
+  field `extensions` is new on a `#[non_exhaustive]` struct, so no caller breaks.
 - **Native PostgreSQL row-level security in `seiva-data-sqlx` (ADR 0044).** The new,
   opt-in `rls` module adds a second line of tenant isolation under the `Scope`
   predicate, so a query that forgets its `WHERE tenant_id` returns no row instead of
