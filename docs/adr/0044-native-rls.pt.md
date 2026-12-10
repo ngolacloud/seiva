@@ -1,6 +1,6 @@
 # ADR 0044 — RLS nativo do Postgres como backstop fail-closed sob o scoping aplicacional
 
-- Status: Proposto
+- Status: Aceite
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0004 (o gateway de camada de dados DORM), ADR 0019 (autorização fail-closed), ADR 0030 (a camada de dados é plugável)
