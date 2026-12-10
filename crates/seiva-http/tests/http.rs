@@ -647,3 +647,35 @@ async fn router_with_modules_mounts_the_api_key_path_at_app_level() {
     assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(denied.headers()["www-authenticate"], "ApiKey");
 }
+
+#[tokio::test]
+async fn a_problems_extension_members_reach_the_client() {
+    // RFC 9457 section 3.2: the members a client acts on, beside the standard ones.
+    let app = Router::new().route(
+        "/full",
+        post(|| async {
+            seiva_http::ProblemResponse(
+                seiva_http::Problem::conflict("an organisation has at most 3 domains")
+                    .with_type("urn:example:limit-exceeded")
+                    .with_extension("code", "LIMIT_EXCEEDED")
+                    .with_extension("limit_key", "org.domains.max")
+                    .with_extension("effective_value", 3)
+                    .with_extension("current_value", 3),
+            )
+        }),
+    );
+    let request = Request::builder()
+        .method("POST")
+        .uri("/full")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    assert_eq!(response.headers()["content-type"], PROBLEM_JSON);
+    let body = json_body(response.into_body()).await;
+    assert_eq!(body["type"], "urn:example:limit-exceeded");
+    assert_eq!(body["code"], "LIMIT_EXCEEDED");
+    assert_eq!(body["limit_key"], "org.domains.max");
+    assert_eq!(body["effective_value"], 3);
+    assert_eq!(body["current_value"], 3);
+}

@@ -37,6 +37,20 @@ antes de o handler correr.
   validação tornam-se `422 Unprocessable Entity`; um `#[requires]` não satisfeito é
   `403` (ou `401` quando foi fornecido um bearer mas inválido).
 
+  Uma fachada que precise de dizer ao cliente mais do que o texto pode acrescentar
+  membros de extensão RFC 9457 (§3.2) com `Problem::with_extension(name, value)`;
+  aparecem ao lado dos membros padrão. Um nome padrão (`type`, `title`, `status`,
+  `detail`, `instance`, `request_id`) nunca é sobreposto por uma extensão: o
+  `with_extension` ignora-o, e uma compilação de depuração entra em pânico para
+  apanhar o engano.
+
+  ```rust
+  Problem::conflict("an organisation has at most 5 domains")
+      .with_type("urn:example:limit-exceeded")
+      .with_extension("limit_key", "org.domains.max")
+      .with_extension("effective_value", 5)
+  ```
+
 Cada resposta — incluindo uma que foi curto-circuitada (um `429`, um `401`, um
 preflight CORS) — carrega os cabeçalhos seguros e um `request-id` de correlação,
 porque essas camadas são as mais externas.
