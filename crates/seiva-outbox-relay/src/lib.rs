@@ -5,8 +5,14 @@
 //! for the inbox); this crate is the **relay loop** the brief assigns to the
 //! framework — one pass drains a `dorm-outbox` batch and forwards each
 //! [`CloudEvent`] through a `seiva-messaging` [`Publisher`], at-least-once. The
-//! surrounding loop (interval, graceful shutdown, metrics, leader election) is
-//! the caller's worker runtime.
+//! surrounding loop (interval, graceful shutdown, metrics) is the framework's
+//! worker runtime ([`run_relay_worker`]).
+//!
+//! **Safe at N replicas (ADR 0028 §1, as amended).** Every pass here runs
+//! through [`exclusive_pass`]: it holds its consumer's cursor row for the pass,
+//! so two replicas draining the same `(consumer, topic)` never read the same
+//! batch — the second skips its pass. No leader, no lease, no migration; see
+//! [`exclusive_pass`].
 //!
 //! DORM is a pinned git dependency; this crate is excluded from the Seiva
 //! workspace until the `dorm` feature wires it in (ADR 0004).
@@ -21,10 +27,13 @@ use dorm_core::value::Value;
 use dorm_core::{db, Error, Result};
 use dorm_outbox::{RelayConfig, CURSOR, DEAD, OUTBOX};
 use seiva::worker::{run_worker, WorkerConfig, WorkerReport};
-use seiva_events::{DeadLetterSink, OutboxReader, OutboxRecord, RelayPolicy};
+use seiva_events::{
+    drain_in_process_with, DeadLetterSink, OutboxReader, OutboxRecord, RelayPolicy,
+    SubscriberRegistry,
+};
 use seiva_messaging::{CloudEvent, Publisher};
 use seiva_observability::trace_context::{self, TraceContext};
-use seiva_ports::{BoxError, PortResult};
+use seiva_ports::{BoxError, IdempotencyStore, PortResult};
 use tracing::Instrument;
 
 /// Parse a [`CloudEvent`] from an outbox payload, mapping the messaging error to
@@ -33,26 +42,92 @@ fn cloud_event(payload: &serde_json::Value) -> Result<CloudEvent> {
     CloudEvent::from_json(payload).map_err(|e| Error::Config(e.to_string()))
 }
 
+/// Run one pass for `consumer`/`topic` **alone** (ADR 0028 §1, as amended): the
+/// pass holds that consumer's cursor row, locked `FOR UPDATE SKIP LOCKED` in a
+/// transaction that lasts the pass, so a second replica draining the same
+/// `(consumer, topic)` finds the row taken and skips its pass instead of reading
+/// the same batch. Returns `Ok(None)` when another replica holds it — this pass
+/// did nothing.
+///
+/// - **Fan-out and order are untouched.** The lock is on the consumer's cursor
+///   row, not on the outbox rows: another consumer of the same topic keeps its
+///   own cursor and is not held, and one consumer still reads its topic in id
+///   order. The parallelism is across consumers and topics; one `(consumer,
+///   topic)` is drained by one replica at a time.
+/// - **No lease.** A replica that dies mid-pass loses its connection — a
+///   cancelled or panicking pass closes it rather than recycling it (see
+///   `dorm_core::db`), as a killed process does — and PostgreSQL rolls the
+///   transaction back, which releases the row. Its batch is read again by the
+///   next pass: at-least-once, never stuck.
+/// - **What the pass settled commits with it**, even when the pass then returns
+///   an error: the cursor advances it made stay made, as they did before the
+///   lock; the error is returned after the commit.
+/// - The pass's statements share the transaction; a nested `db::atomic` (the
+///   handler's in [`drain`], the dead-letter park) is a savepoint, so a failing
+///   handler does not abort the pass.
+///
+/// Like every `dorm_core::db` call it runs in the caller's ambient DORM session.
+pub async fn exclusive_pass<F, Fut, T>(consumer: &str, topic: &str, pass: F) -> Result<Option<T>>
+where
+    F: FnOnce() -> Fut,
+    Fut: Future<Output = Result<T>>,
+{
+    let key = [
+        Value::Text(consumer.to_owned()),
+        Value::Text(topic.to_owned()),
+    ];
+    // The row must exist to be locked. It is created on its own, before the pass
+    // transaction, with the statement `dorm_outbox::relay` starts with.
+    db::run(
+        &format!("INSERT INTO {CURSOR} (consumer, topic) VALUES ($1, $2) ON CONFLICT DO NOTHING"),
+        &key,
+    )
+    .await?;
+    let outcome = db::atomic(move |_tx| async move {
+        let held = db::sql(
+            &format!(
+                "SELECT 1 FROM {CURSOR} WHERE consumer = $1 AND topic = $2 \
+                 FOR UPDATE SKIP LOCKED"
+            ),
+            &key,
+        )
+        .await?;
+        if held.is_empty() {
+            return Ok(None);
+        }
+        // `Ok` either way, so the transaction commits what the pass settled.
+        Ok(Some(pass().await))
+    })
+    .await?;
+    outcome.transpose()
+}
+
 /// Forward outbox events to an external broker through `publisher`, **one pass**,
 /// at-least-once: drain what `consumer` has not seen for `topic` and publish each,
 /// advancing the cursor only after a successful publish (a failed publish leaves
 /// the cursor, so the event is retried; after `max_attempts` it dead-letters, as
 /// [`dorm_outbox::relay`] defines). Returns how many it forwarded this pass.
+///
+/// The pass is [exclusive](exclusive_pass): a replica that finds another one
+/// forwarding for the same `(consumer, topic)` forwards nothing and returns `0`,
+/// so N replicas publish each event once, not N times.
 pub async fn forward<P: Publisher>(
     consumer: &str,
     topic: &str,
     cfg: RelayConfig,
     publisher: &P,
 ) -> Result<u64> {
-    let stats = dorm_outbox::relay(consumer, topic, cfg, move |ev| async move {
-        let event = cloud_event(&ev.payload)?;
-        publisher
-            .publish(topic, &event)
-            .await
-            .map_err(|e| Error::Db(format!("broker publish failed: {e}")))
+    let stats = exclusive_pass(consumer, topic, || {
+        dorm_outbox::relay(consumer, topic, cfg, move |ev| async move {
+            let event = cloud_event(&ev.payload)?;
+            publisher
+                .publish(topic, &event)
+                .await
+                .map_err(|e| Error::Db(format!("broker publish failed: {e}")))
+        })
     })
     .await?;
-    Ok(stats.processed)
+    Ok(stats.map_or(0, |s| s.processed))
 }
 
 /// Run the outbox → broker relay as a **worker**: the framework's loop
@@ -169,7 +244,9 @@ impl DeadLetterSink for DormDeadLetters {
 /// Drain the outbox for `consumer`/`topic`, calling `handler` for each event
 /// **exactly-once in effect**: the handler's database work and the inbox record
 /// commit in one transaction, so a redelivery (at-least-once) is a no-op. One
-/// pass; returns how many events were processed.
+/// pass; returns how many events were processed. The pass is
+/// [exclusive](exclusive_pass): another replica's pass on the same `(consumer,
+/// topic)` makes this one return `0`.
 pub async fn drain<H, Fut>(consumer: &str, topic: &str, cfg: RelayConfig, handler: H) -> Result<u64>
 where
     H: Fn(CloudEvent) -> Fut,
@@ -177,45 +254,47 @@ where
 {
     let handler = &handler;
     let consumer_owned = consumer.to_string();
-    let stats = dorm_outbox::relay(consumer, topic, cfg, move |ev| {
-        let consumer = consumer_owned.clone();
-        async move {
-            let event = cloud_event(&ev.payload)?;
-            // Open a handling span and parent it to the trace context the publisher
-            // injected onto the envelope (ADR 0027, Fase 2), so the emitting use
-            // case's span is the parent of this one — the trace survives the
-            // outbox→broker→subscriber hop. Symmetric to `seiva_events::dispatch` on
-            // the in-process path; a no-op until a service enables
-            // `seiva-observability/tracing` at its root, so the default build pays
-            // nothing (`set_parent` does not even touch the span).
-            let span = tracing::info_span!(
-                "seiva.outbox.drain",
-                event_type = %event.ty,
-                event_id = %event.id
-            );
-            trace_context::set_parent(
-                &span,
-                &TraceContext {
-                    traceparent: event.traceparent.clone(),
-                    tracestate: event.tracestate.clone(),
-                },
-            );
-            // The inbox guard and the handler's effect share one transaction:
-            // record-once returns false on a redelivery, so the handler is
-            // skipped — exactly-once effect under at-least-once delivery.
-            dorm_core::db::atomic(move |_tx| async move {
-                if dorm_outbox::record_once(&consumer, &event.id).await? {
-                    handler(event).await
-                } else {
-                    Ok(())
-                }
-            })
-            .instrument(span)
-            .await
-        }
+    let stats = exclusive_pass(consumer, topic, || {
+        dorm_outbox::relay(consumer, topic, cfg, move |ev| {
+            let consumer = consumer_owned.clone();
+            async move {
+                let event = cloud_event(&ev.payload)?;
+                // Open a handling span and parent it to the trace context the publisher
+                // injected onto the envelope (ADR 0027, Fase 2), so the emitting use
+                // case's span is the parent of this one — the trace survives the
+                // outbox→broker→subscriber hop. Symmetric to `seiva_events::dispatch` on
+                // the in-process path; a no-op until a service enables
+                // `seiva-observability/tracing` at its root, so the default build pays
+                // nothing (`set_parent` does not even touch the span).
+                let span = tracing::info_span!(
+                    "seiva.outbox.drain",
+                    event_type = %event.ty,
+                    event_id = %event.id
+                );
+                trace_context::set_parent(
+                    &span,
+                    &TraceContext {
+                        traceparent: event.traceparent.clone(),
+                        tracestate: event.tracestate.clone(),
+                    },
+                );
+                // The inbox guard and the handler's effect share one transaction:
+                // record-once returns false on a redelivery, so the handler is
+                // skipped — exactly-once effect under at-least-once delivery.
+                dorm_core::db::atomic(move |_tx| async move {
+                    if dorm_outbox::record_once(&consumer, &event.id).await? {
+                        handler(event).await
+                    } else {
+                        Ok(())
+                    }
+                })
+                .instrument(span)
+                .await
+            }
+        })
     })
     .await?;
-    Ok(stats.processed)
+    Ok(stats.map_or(0, |s| s.processed))
 }
 
 /// Box a concrete error into the ports' opaque [`BoxError`], so a DORM/serde/
@@ -260,6 +339,10 @@ where
 /// Like every `dorm_core::db` call, [`read_batch`](OutboxReader::read_batch) and
 /// [`advance`](OutboxReader::advance) run in the caller's ambient DORM session
 /// (`with_session`); the driver, dispatch and inbox claim share it.
+///
+/// **At N replicas**, drive it through [`drain_in_process_exclusive`] or
+/// [`run_in_process_dispatch_worker_exclusive`]: the generic driver alone lets two
+/// replicas of the same consumer read the same batch (ADR 0028 §1).
 pub struct DormOutboxReader {
     consumer: String,
     topic: String,
@@ -511,6 +594,72 @@ impl OutboxReader for DormOutboxReader {
     async fn advance(&self, position: u64) -> PortResult<()> {
         self.advance_to(position as i64).await
     }
+}
+
+/// [`drain_in_process_with`](seiva_events::drain_in_process_with) over the DORM
+/// outbox, one replica at a time: the pass runs [exclusive](exclusive_pass) on the
+/// reader's `(consumer, topic)`, so two replicas never dispatch the same batch.
+/// Returns `0` when another replica holds the consumer, otherwise what the pass
+/// settled. This, not the generic driver, is how a DORM deployment drains
+/// in-process at N replicas (ADR 0028 §1, as amended).
+pub async fn drain_in_process_exclusive<S, D>(
+    reader: &DormOutboxReader,
+    registry: &SubscriberRegistry,
+    inbox: &S,
+    policy: RelayPolicy,
+    dead_letters: &D,
+) -> PortResult<usize>
+where
+    S: IdempotencyStore,
+    D: DeadLetterSink + Sync,
+{
+    let pass = exclusive_pass(&reader.consumer, &reader.topic, || async {
+        // The driver's own error rides inside `Ok`, so the pass commits what it
+        // settled before failing — as the driver alone does.
+        Ok(drain_in_process_with(reader, registry, inbox, policy, dead_letters).await)
+    })
+    .await
+    .map_err(boxed)?;
+    pass.unwrap_or(Ok(0))
+}
+
+/// [`run_in_process_dispatch_worker_with`](seiva_events::run_in_process_dispatch_worker_with)
+/// over the DORM outbox with every pass [exclusive](drain_in_process_exclusive):
+/// the in-process worker a DORM monolith runs at N replicas. Same loop, same
+/// policy, same [`WorkerReport`]; a pass that finds the consumer held counts as
+/// a pass that processed nothing.
+pub async fn run_in_process_dispatch_worker_exclusive<S, D, Sig>(
+    config: WorkerConfig,
+    shutdown: Sig,
+    reader: DormOutboxReader,
+    registry: SubscriberRegistry,
+    inbox: S,
+    policy: RelayPolicy,
+    dead_letters: D,
+) -> WorkerReport
+where
+    S: IdempotencyStore,
+    D: DeadLetterSink + Sync,
+    Sig: Future<Output = ()>,
+{
+    let reader = Arc::new(reader);
+    let inbox = Arc::new(inbox);
+    let registry = Arc::new(registry);
+    let dead_letters = Arc::new(dead_letters);
+    run_worker(config, shutdown, move || {
+        // Each pass owns its clones, as in the generic driver's worker.
+        let reader = Arc::clone(&reader);
+        let inbox = Arc::clone(&inbox);
+        let registry = Arc::clone(&registry);
+        let dead_letters = Arc::clone(&dead_letters);
+        async move {
+            let handled =
+                drain_in_process_exclusive(&reader, &registry, &*inbox, policy, &*dead_letters)
+                    .await?;
+            Ok(handled as u64)
+        }
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -1035,6 +1184,215 @@ mod tests {
                 runs.load(Ordering::SeqCst),
                 2,
                 "both orders were reserved exactly once"
+            );
+        })
+        .await;
+    }
+
+    // --- ADR 0028 §1: one replica per (consumer, topic) ---------------------------
+
+    /// The live database, or `None` (the test skips) without `SEIVA_DORM_TEST_DSN`.
+    fn live_db(what: &str) -> Option<Arc<db::Database>> {
+        let Ok(dsn) = std::env::var("SEIVA_DORM_TEST_DSN") else {
+            eprintln!("skipping: set SEIVA_DORM_TEST_DSN to run the live {what}");
+            return None;
+        };
+        Some(Arc::new(
+            db::Database::connect(&dsn, None, false).expect("connect to the test database"),
+        ))
+    }
+
+    /// A topic of its own per run, with `n` events published into the real outbox;
+    /// the topic and the event ids in order.
+    async fn publish_events(prefix: &str, n: usize) -> (String, Vec<String>) {
+        for ddl in dorm_outbox::migrations() {
+            db::run_ddl(&ddl).await.expect("outbox migrations apply");
+        }
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let topic = format!("{prefix}.{nanos}");
+        let ids: Vec<String> = (1..=n).map(|i| format!("{prefix}-{nanos}-{i}")).collect();
+        for id in &ids {
+            let event = CloudEvent::new(
+                id.clone(),
+                "/shop/orders",
+                topic.clone(),
+                serde_json::json!({}),
+            );
+            let owned = topic.clone();
+            db::atomic(move |_tx| async move {
+                dorm_outbox::publish(&owned, &event.to_json()).await?;
+                Ok(())
+            })
+            .await
+            .expect("publish into the outbox");
+        }
+        (topic, ids)
+    }
+
+    /// Holds a pass open: it records what it is given and, the first time, says so
+    /// (`inside`) and waits to be released (`release`).
+    #[derive(Default)]
+    struct Gate {
+        seen: std::sync::Mutex<Vec<String>>,
+        entered: std::sync::atomic::AtomicBool,
+        inside: tokio::sync::Notify,
+        release: tokio::sync::Notify,
+    }
+
+    impl Gate {
+        async fn pass(&self, id: &str) {
+            self.seen.lock().unwrap().push(id.to_owned());
+            if !self.entered.swap(true, Ordering::SeqCst) {
+                self.inside.notify_one();
+                self.release.notified().await;
+            }
+        }
+
+        fn seen(&self) -> Vec<String> {
+            self.seen.lock().unwrap().clone()
+        }
+    }
+
+    impl Publisher for Gate {
+        async fn publish(&self, _topic: &str, event: &CloudEvent) -> seiva_messaging::Result<()> {
+            self.pass(&event.id).await;
+            Ok(())
+        }
+    }
+
+    #[async_trait]
+    impl EventSubscriber for Gate {
+        fn subscriber_id(&self) -> &str {
+            "inventory-gated"
+        }
+
+        async fn handle(&self, event: &CloudEvent) -> PortResult<()> {
+            self.pass(&event.id).await;
+            Ok(())
+        }
+    }
+
+    fn broker_cfg() -> RelayConfig {
+        relay_config(RelayPolicy::default())
+    }
+
+    /// The F0.6 proof on the broker path: two replicas forward the same `(consumer,
+    /// topic)` at once. While the first holds its pass open, the second forwards
+    /// nothing; every event reaches the broker exactly once.
+    #[tokio::test]
+    async fn live_two_replicas_forward_each_event_once() {
+        let Some(db) = live_db("two-replica forward proof") else {
+            return;
+        };
+        db::with_session(db, async {
+            let (topic, ids) = publish_events("orders.replicas.forward", 5).await;
+            let consumer = "broker-replicas";
+            let broker = Gate::default();
+            let first = forward(consumer, &topic, broker_cfg(), &broker);
+            let second = async {
+                broker.inside.notified().await;
+                let n = forward(consumer, &topic, broker_cfg(), &broker)
+                    .await
+                    .expect("the second replica's pass");
+                broker.release.notify_one();
+                n
+            };
+            let (first, second) = tokio::join!(first, second);
+            assert_eq!(second, 0, "the second replica found the consumer held");
+            assert_eq!(first.expect("the first replica's pass"), 5);
+            assert_eq!(broker.seen(), ids, "each event published once, in order");
+            let again = forward(consumer, &topic, broker_cfg(), &broker)
+                .await
+                .unwrap();
+            assert_eq!(again, 0, "drained");
+        })
+        .await;
+    }
+
+    /// The same on the in-process path, each replica with an inbox of its own, so
+    /// it is the pass lock — not a shared inbox — that keeps the second replica
+    /// off the batch: every event's effect runs exactly once.
+    #[tokio::test]
+    async fn live_two_replicas_drain_in_process_each_event_once() {
+        let Some(db) = live_db("two-replica in-process proof") else {
+            return;
+        };
+        db::with_session(db, async {
+            let (topic, ids) = publish_events("orders.replicas.inprocess", 5).await;
+            let reader = DormOutboxReader::new("inventory-replicas-ip", topic.clone());
+            let gate = Arc::new(Gate::default());
+            let mut registry = SubscriberRegistry::new();
+            registry.register(topic.clone(), gate.clone());
+            let (inbox_a, inbox_b) = (
+                InMemoryIdempotencyStore::new(),
+                InMemoryIdempotencyStore::new(),
+            );
+            let policy = RelayPolicy::default();
+            let dead = seiva_events::TracingDeadLetters;
+            let first = drain_in_process_exclusive(&reader, &registry, &inbox_a, policy, &dead);
+            let second = async {
+                gate.inside.notified().await;
+                let n = drain_in_process_exclusive(&reader, &registry, &inbox_b, policy, &dead)
+                    .await
+                    .expect("the second replica's pass");
+                gate.release.notify_one();
+                n
+            };
+            let (first, second) = tokio::join!(first, second);
+            assert_eq!(second, 0, "the second replica found the consumer held");
+            assert_eq!(first.expect("the first replica's pass"), 5);
+            assert_eq!(gate.seen(), ids, "each effect ran once, in order");
+        })
+        .await;
+    }
+
+    /// No lease is needed: a replica that dies holding the consumer (its pass
+    /// dropped mid-flight, as a cancelled task or a killed process) loses its
+    /// connection, PostgreSQL rolls its transaction back, and the next replica
+    /// takes the consumer and delivers the whole batch — the dead one's event
+    /// again too (at-least-once, never stuck).
+    #[tokio::test]
+    async fn live_a_replica_that_dies_mid_pass_releases_the_consumer() {
+        let Some(db) = live_db("dead-replica proof") else {
+            return;
+        };
+        db::with_session(db, async {
+            let (topic, ids) = publish_events("orders.replicas.dies", 3).await;
+            let consumer = "broker-replica-dies";
+            let dying = Gate::default();
+            let mut first = Box::pin(forward(consumer, &topic, broker_cfg(), &dying));
+            tokio::select! {
+                r = &mut first => panic!("the first pass was to hang, not finish: {r:?}"),
+                () = dying.inside.notified() => {}
+            }
+            let other = Gate::default();
+            // The second gate must not hold its own pass open.
+            other.entered.store(true, Ordering::SeqCst);
+            let held = forward(consumer, &topic, broker_cfg(), &other)
+                .await
+                .unwrap();
+            assert_eq!(held, 0, "held while the first replica lives");
+            drop(first);
+            // The dropped connection closes asynchronously; the row frees then.
+            let mut n = 0;
+            for _ in 0..100 {
+                n = forward(consumer, &topic, broker_cfg(), &other)
+                    .await
+                    .unwrap();
+                if n > 0 {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            assert_eq!(n, 3, "the next replica delivers the whole batch");
+            assert_eq!(other.seen(), ids);
+            assert_eq!(
+                dying.seen(),
+                ids[..1],
+                "the dead replica got as far as the first"
             );
         })
         .await;

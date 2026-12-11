@@ -41,6 +41,15 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Added
 
+- **Outbox workers safe at N replicas (ADR 0028, now Accepted, amended).**
+  `seiva-outbox-relay` gains `exclusive_pass`: a pass holds its consumer's cursor row
+  (`FOR UPDATE SKIP LOCKED`) for its length, so a second replica of the same
+  `(consumer, topic)` skips its pass instead of reading the same batch. `forward`,
+  `run_relay_worker` and `drain` run every pass through it, and the new
+  `drain_in_process_exclusive` and `run_in_process_dispatch_worker_exclusive` do the
+  same for the in-process path over `DormOutboxReader`. No migration and no lease: a
+  replica that dies mid-pass loses its connection and PostgreSQL frees the row. CI now
+  runs the relay's live tests against the `dorm-e2e` database.
 - **Observability (ADR 0027, now Accepted).** `seiva-http`'s new `trace-context`
   feature opens one `http.request` span per request, continues an inbound W3C
   `traceparent`/`tracestate` and echoes the context on the response; `seiva-server`'s
@@ -133,6 +142,12 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Changed
 
+- **`seiva-outbox-relay`: a pass is one transaction.** `forward`, `drain` and the
+  relay worker now run each pass inside the transaction that holds the consumer's
+  cursor row, so the cursor advances (and, in `drain`, the handlers' writes) commit
+  when the pass ends rather than one by one, and a pass holds one connection for its
+  length. A pass that finds another replica on the same `(consumer, topic)` returns
+  `0`.
 - **`seiva doctor` checks what a project needs.** It printed the CLI's version and the
   data layer the *binary* links, which read as the project's ("DORM" in a sqlx
   project). It now reports the toolchain against the MSRV, rustfmt and clippy, the

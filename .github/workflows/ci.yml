@@ -511,3 +511,10 @@ jobs:
           cargo fmt --manifest-path apps/admin-data-e2e/Cargo.toml --all --check
           cargo clippy --manifest-path apps/admin-data-e2e/Cargo.toml --all-targets --all-features --locked -- -D warnings
           cargo test --manifest-path apps/admin-data-e2e/Cargo.toml --all-features --locked -- --test-threads=1
+      - name: Test the outbox relay live (ADR 0028)
+        env:
+          # The relay's live tests (two replicas of one consumer, a replica dying
+          # mid-pass, the poison row) connect here; absent this var they skip, as
+          # they do in `dorm-gateway`, which has no database.
+          SEIVA_DORM_TEST_DSN: "host=localhost port=5432 user=postgres password=postgres dbname=dorm_e2e sslmode=disable"
+        run: cargo test --manifest-path crates/seiva-outbox-relay/Cargo.toml --all-features --locked -- --test-threads=1

@@ -1,6 +1,6 @@
 # ADR 0028 — Worker concurrency safety: competitive claim with `SKIP LOCKED` and an atomic claim-effect-mark transaction, so scaling a worker to N replicas does not duplicate effects
 
-- Status: Proposed
+- Status: Accepted (2026-12-11, amended: one replica per consumer at a time, by a lock on its cursor row; see "Amendment")
 - Date: 2026-11-15
 - Deciders: NgolaCloud
 - Follows: ADR 0011 (durable idempotency), ADR 0021 (in-process event bus and choreography), ADR 0015 (distributed rate limit)
@@ -88,6 +88,66 @@ the source because only the claiming replica forwards a given row.
 **4. Scaffold honesty until this ships.** Until (1)–(3) land, the generated project
 carries an explicit note and a worker Deployment pinned to `replicas: 1`, so the
 unsafe `replicas: N` is a deliberate choice, not an accident.
+
+## Amendment (2026-12-11): a pass lock on the consumer's cursor, not a claim on the outbox rows
+
+Decision item 1 does not fit the outbox as it is. The outbox is **shared by every
+consumer of a topic**: each `(consumer, topic)` keeps its own position in
+`dorm_outbox_cursor` (fan-out). A `status`/`owner` written on an outbox row by the
+consumer that claimed it would hide the row from the other consumers of the same
+topic, and `SKIP LOCKED` over rows hands a consumer its topic out of order.
+
+**Decision, instead.** Each pass holds **its consumer's cursor row**, locked
+`FOR UPDATE SKIP LOCKED` in a transaction that lasts the pass. A second replica of
+the same `(consumer, topic)` finds the row taken and skips its pass; it does not
+read the batch. So:
+
+- **no migration and no lease**: a replica that dies mid-pass loses its connection
+  (a cancelled or panicking pass closes it rather than recycling it, as a killed
+  process does), PostgreSQL rolls its transaction back and the row is free; its
+  batch is read again by the next pass (at-least-once, never stuck);
+- **order and fan-out are kept**: the lock is on one consumer's cursor, so the
+  other consumers of the topic are not held, and a consumer still reads in id order;
+- **what a pass settled commits with it**, even when the pass then fails, as each
+  cursor advance did on its own before; a handler's nested transaction is a
+  savepoint, so a failing handler does not abort the pass;
+- **the cost**: one `(consumer, topic)` is drained by one replica at a time. The
+  parallelism is across consumers and topics. This is the throughput cap leader
+  election was rejected for, but per consumer, with no coordinator and no standby.
+  A consumer that outgrows one replica needs a per-consumer delivery table
+  (`consumer`, `event`, `state`, `owner`, `lease`), which gives up order and needs a
+  migration and a new `dorm-outbox` release: a later ADR, if it is ever needed.
+
+## Implementation status (2026-12-11)
+
+Built and tested (`crates/seiva-outbox-relay`):
+
+- `exclusive_pass(consumer, topic, pass)`: the lock above; `Ok(None)` when another
+  replica holds the consumer.
+- The broker path: `forward`, and so `run_relay_worker`, and the DORM `drain`
+  run every pass through it; a replica that finds the consumer held returns `0`.
+- The in-process path over the DORM outbox: `drain_in_process_exclusive` and
+  `run_in_process_dispatch_worker_exclusive`. The generic driver in `seiva-events`
+  is unchanged (it also drives in-memory readers); `DormOutboxReader` points to
+  the exclusive pair for N replicas.
+- Three live tests against PostgreSQL: two replicas forwarding at once publish each
+  event once; two replicas draining in-process, each with its own inbox, run each
+  effect once; a replica dropped mid-pass releases the consumer and the next one
+  delivers the whole batch. CI runs them in the `dorm-e2e` job, which has the
+  database; until now the relay's live tests skipped in CI.
+
+Decision item 4 is moot: the relay is safe at N replicas, so the scaffold needs no
+`replicas: 1` note.
+
+Later, still under this ADR:
+
+- **item 2** in the DORM path, claim, effect and mark in one transaction: today the
+  in-process driver releases the inbox claim when the effect fails (the compensation
+  that closed the silent loss), and the pass transaction above now also commits the
+  effect, the mark and the cursor together; a crash between them is not yet proven
+  by a test of its own;
+- **item 3**, the publish-side idempotency key: the envelope `id` is stable, but
+  no broker backend is yet proven to deduplicate on it.
 
 ## Consequences
 
