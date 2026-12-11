@@ -1,6 +1,6 @@
 # ADR 0028 — Segurança de concorrência dos workers: reclamação competitiva com `SKIP LOCKED` e uma transacção atómica reclamar-efeito-marcar, para que escalar um worker a N réplicas não duplique efeitos
 
-- Estado: Proposto
+- Estado: Aceite (2026-12-11, com emenda: uma réplica por consumidor de cada vez, por um bloqueio na linha do seu cursor; ver «Emenda»)
 - Data: 2026-11-15
 - Decisores: NgolaCloud
 - Segue: ADR 0011 (idempotência durável), ADR 0021 (barramento de eventos in-process e coreografia), ADR 0015 (rate limit distribuído)
@@ -93,6 +93,70 @@ reencaminha uma dada linha.
 **4. Honestidade do scaffold até isto chegar.** Até (1)–(3) aterrarem, o projecto
 gerado leva uma nota explícita e um Deployment de worker fixado em `replicas: 1`,
 para que o inseguro `replicas: N` seja uma escolha deliberada, não um acidente.
+
+## Emenda (2026-12-11): um bloqueio por passagem no cursor do consumidor, não uma reclamação das linhas do outbox
+
+O ponto 1 da decisão não cabe no outbox tal como ele é. O outbox é **partilhado por
+todos os consumidores de um tópico**: cada `(consumidor, tópico)` guarda a sua
+posição em `dorm_outbox_cursor` (fan-out). Um `status`/`owner` escrito numa linha do
+outbox pelo consumidor que a reclamou esconderia a linha dos outros consumidores do
+mesmo tópico, e o `SKIP LOCKED` sobre linhas entrega o tópico fora de ordem.
+
+**Decisão, em vez disso.** Cada passagem segura **a linha do cursor do seu
+consumidor**, bloqueada com `FOR UPDATE SKIP LOCKED` numa transacção que dura a
+passagem. Uma segunda réplica do mesmo `(consumidor, tópico)` encontra a linha
+tomada e salta a sua passagem; não lê o lote. Assim:
+
+- **sem migração e sem lease**: uma réplica que morre a meio da passagem perde a
+  ligação (uma passagem cancelada ou em pânico fecha-a em vez de a devolver ao pool,
+  como faz um processo morto), o PostgreSQL desfaz a transacção e a linha fica
+  livre; o lote dela é lido de novo na passagem seguinte (at-least-once, nunca preso);
+- **a ordem e o fan-out mantêm-se**: o bloqueio é no cursor de um consumidor, por
+  isso os outros consumidores do tópico não ficam presos, e um consumidor continua a
+  ler por ordem de id;
+- **o que uma passagem resolveu é confirmado com ela**, mesmo quando a passagem
+  falha depois, como antes cada avanço do cursor era confirmado sozinho; a transacção
+  aninhada de um handler é um savepoint, por isso um handler que falha não aborta a
+  passagem;
+- **o custo**: um `(consumidor, tópico)` é drenado por uma réplica de cada vez. O
+  paralelismo é entre consumidores e tópicos. É o tecto de débito pelo qual a eleição
+  de líder foi recusada, mas por consumidor, sem coordenador e sem réplica em espera.
+  Um consumidor que precise de mais do que uma réplica precisa de uma tabela de
+  entregas por consumidor (`consumer`, `event`, `state`, `owner`, `lease`), que abdica
+  da ordem e pede uma migração e uma versão nova do `dorm-outbox`: um ADR posterior,
+  se alguma vez for preciso.
+
+## Estado da implementação (2026-12-11)
+
+Construído e testado (`crates/seiva-outbox-relay`):
+
+- `exclusive_pass(consumer, topic, pass)`: o bloqueio acima; `Ok(None)` quando outra
+  réplica segura o consumidor.
+- O caminho do broker: o `forward`, e portanto o `run_relay_worker`, e o `drain` do
+  DORM correm cada passagem por ele; uma réplica que encontra o consumidor seguro
+  devolve `0`.
+- O caminho in-process sobre o outbox do DORM: `drain_in_process_exclusive` e
+  `run_in_process_dispatch_worker_exclusive`. O driver genérico do `seiva-events` não
+  muda (também conduz leitores em memória); o `DormOutboxReader` aponta para o par
+  exclusivo para N réplicas.
+- Três testes vivos contra o PostgreSQL: duas réplicas a encaminhar ao mesmo tempo
+  publicam cada evento uma vez; duas réplicas a drenar in-process, cada uma com o seu
+  inbox, correm cada efeito uma vez; uma réplica largada a meio da passagem liberta o
+  consumidor e a seguinte entrega o lote inteiro. O CI corre-os no job `dorm-e2e`, que
+  tem a base de dados; até agora os testes vivos do relé saltavam no CI.
+
+O ponto 4 da decisão deixa de ser preciso: o relé é seguro a N réplicas, por isso o
+scaffold não precisa de nota `replicas: 1`.
+
+Para depois, ainda neste ADR:
+
+- **o ponto 2** no caminho DORM, reclamar, executar e marcar numa só transacção: hoje
+  o driver in-process liberta a reclamação do inbox quando o efeito falha (a
+  compensação que fechou a perda silenciosa), e a transacção da passagem acima já
+  confirma também o efeito, a marca e o cursor juntos; uma queda entre eles ainda não
+  tem um teste próprio;
+- **o ponto 3**, a chave de idempotência do lado da publicação: o `id` do envelope é
+  estável, mas nenhum backend de broker está ainda provado a deduplicar por ele.
 
 ## Consequências
 
