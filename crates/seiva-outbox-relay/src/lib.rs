@@ -169,7 +169,7 @@ where
 /// Derive the broker [`RelayConfig`] from the DORM-free [`RelayPolicy`] the
 /// in-process driver uses — the one place the two failure policies meet, so a
 /// deployment configures **one** `RelayPolicy` and both the in-process
-/// [`drain_in_process_with`](seiva_events::drain_in_process_with) and this crate's
+/// [`drain_in_process_with`] and this crate's
 /// broker [`forward`]/[`run_relay_worker`] apply the same max-attempts + backoff
 /// (ADR 0028, D-2). `seiva-events` cannot name `dorm_outbox` (it is DORM-free), so
 /// the conversion lives here at the boundary, as a free function rather than a
@@ -596,7 +596,7 @@ impl OutboxReader for DormOutboxReader {
     }
 }
 
-/// [`drain_in_process_with`](seiva_events::drain_in_process_with) over the DORM
+/// [`drain_in_process_with`] over the DORM
 /// outbox, one replica at a time: the pass runs [exclusive](exclusive_pass) on the
 /// reader's `(consumer, topic)`, so two replicas never dispatch the same batch.
 /// Returns `0` when another replica holds the consumer, otherwise what the pass
