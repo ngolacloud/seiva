@@ -41,6 +41,15 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Added
 
+- **Passkeys (ADR 0037, now Accepted, amended).** New crate `seiva-auth-webauthn`
+  over `webauthn-rs` 0.6: the registration and authentication ceremonies behind two
+  ports, `ChallengeStore` (one-time ceremony state with a TTL) and `CredentialStore`,
+  with in-memory doubles behind the `testing` feature. User verification is required,
+  a counter that does not advance is refused as `PasskeyError::PossibleClone`, and a
+  ceremony finishes once, before its TTL, for the subject it began for. Twelve tests
+  drive both ceremonies against a simulated P-256 authenticator. The crate is outside
+  the workspace (`webauthn-rs` asks Rust 1.89 and is MPL-2.0, allowed in `deny.toml`
+  for the five WebAuthn crates only) and is checked by the new `auth-webauthn` CI job.
 - **Outbox workers safe at N replicas (ADR 0028, now Accepted, amended).**
   `seiva-outbox-relay` gains `exclusive_pass`: a pass holds its consumer's cursor row
   (`FOR UPDATE SKIP LOCKED`) for its length, so a second replica of the same

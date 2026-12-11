@@ -98,9 +98,9 @@ que dependem já esteja no crates.io.
 Os crates excluídos do workspace têm o seu próprio `Cargo.lock`, e os jobs de CI
 que os compilam correm com `--locked` (exceptuam-se `llm-reqwest`, `ai-gateway` e
 `rag-pgvector`, que ainda não o usam). Um bump de versão tem de actualizar, além do da raiz, estes
-quinze lockfiles: `apps/ai-gateway`, `apps/admin-data-e2e`, `apps/dorm-e2e`,
+dezasseis lockfiles: `apps/ai-gateway`, `apps/admin-data-e2e`, `apps/dorm-e2e`,
 `apps/seiva-jobs`, `apps/webhook-delivery-e2e`, `benchmarks/hot-path`,
-`crates/seiva-data-dorm`, `crates/seiva-data-seaorm`, `crates/seiva-data-sqlx`,
+`crates/seiva-auth-webauthn`, `crates/seiva-data-dorm`, `crates/seiva-data-seaorm`, `crates/seiva-data-sqlx`,
 `crates/seiva-llm-reqwest`, `crates/seiva-mcp`, `crates/seiva-outbox-relay`,
 `crates/seiva-rag-pgvector`, `crates/seiva-rag-worker` e
 `benchmarks/rust-frameworks/seiva`. Este último foi gerado pelo `seiva project new`
