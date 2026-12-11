@@ -292,6 +292,39 @@ jobs:
       - name: cargo-deny — the excluded lockfile
         run: cargo deny --manifest-path "$MANIFEST" check advisories bans licenses sources
 
+  # Passkeys (ADR 0037): the WebAuthn ceremonies against a simulated P-256
+  # authenticator. Excluded from the workspace because `webauthn-rs` asks Rust
+  # 1.89 and is MPL-2.0 (allowed for those crates only in deny.toml); its
+  # lockfile is audited here.
+  auth-webauthn:
+    name: auth-webauthn
+    runs-on: ubuntu-latest
+    env:
+      MANIFEST: crates/seiva-auth-webauthn/Cargo.toml
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the toolchain
+        run: rustup toolchain install stable --component rustfmt --component clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/seiva-auth-webauthn
+      - name: Format
+        run: cargo fmt --manifest-path "$MANIFEST" --all --check
+      - name: Lint
+        run: cargo clippy --manifest-path "$MANIFEST" --locked --all-targets --all-features -- -D warnings
+      - name: Test (register, sign in, clone, replay, expiry, origin, removal)
+        run: cargo test --manifest-path "$MANIFEST" --locked --all-features
+      - name: Docs
+        run: cargo doc --manifest-path "$MANIFEST" --locked --no-deps --all-features
+        env:
+          RUSTDOCFLAGS: -D warnings
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - name: cargo-deny — the excluded lockfile
+        run: cargo deny --manifest-path "$MANIFEST" check advisories bans licenses sources
+
   # The runnable AI gateway (ADR 0048, G3): one TOML file → the OpenAI- and
   # Anthropic-compatible endpoints on seiva-server. The end-to-end test builds the
   # app from a TOML file and calls it over real HTTP with clients of both shapes,

@@ -15,6 +15,9 @@ resolver = "2"
 # the `dorm-gateway` CI job to prove the boundary crossing until the `dorm`
 # feature wires it in.
 exclude = [
+    # Passkeys (ADR 0037): webauthn-rs is MPL-2.0 and asks Rust 1.89, above the
+    # workspace MSRV, so the crate is built by its own CI job via `--manifest-path`.
+    "crates/seiva-auth-webauthn",
     "crates/seiva-data-dorm",
     # The sqlx and SeaORM reference adapters (ADR 0030, Fatia 2). DORM-free, but
     # kept OUT of the default members so the core build pulls neither sqlx nor
@@ -274,7 +277,8 @@ homepage = "https://github.com/ngolacloud/seiva"
 # `cargo +<this> check --workspace --locked`. A `cargo update` that raises the
 # floor turns that job red: bump this value, the README badge and CONTRIBUTING
 # together. Exceptions above it: `seiva-kms`'s `aws` feature and its tests (the
-# AWS SDK, 1.94.1), and `seiva-data-sqlx` / `seiva-rag-pgvector` (sqlx, 1.94).
+# AWS SDK, 1.94.1), `seiva-data-sqlx` / `seiva-rag-pgvector` (sqlx, 1.94), and
+# `seiva-auth-webauthn` (`webauthn-rs` 0.6, 1.89).
 rust-version = "1.88"
 
 [workspace.dependencies]

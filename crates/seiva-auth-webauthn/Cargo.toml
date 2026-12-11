@@ -1,0 +1,47 @@
+# seiva-auth-webauthn — passkeys (WebAuthn / FIDO2) for Seiva (ADR 0037).
+#
+# The ceremonies are `webauthn-rs`'s: no CBOR, COSE or attestation parsing is
+# written here. `webauthn-rs` is MPL-2.0 (file-level copyleft: only changes to its
+# own files would have to be published) and asks Rust 1.89, above the workspace
+# MSRV, so — like `seiva-llm-reqwest` — this crate is EXCLUDED from the default
+# workspace (root `exclude`) and built by its own CI job via `--manifest-path`.
+# `deny.toml` allows MPL-2.0 for the webauthn-rs crates only.
+[package]
+name = "seiva-auth-webauthn"
+version = "0.2.6"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+authors = ["NgolaCloud <angolar.devops@gmail.com>"]
+repository = "https://github.com/ngolacloud/seiva"
+homepage = "https://github.com/ngolacloud/seiva"
+rust-version = "1.89"
+description = "Passkeys (WebAuthn / FIDO2) for Seiva: registration and authentication ceremonies over webauthn-rs, one-time challenges with a TTL, clone detection by the signature counter."
+keywords = ["webauthn", "passkey", "fido2", "seiva"]
+categories = ["authentication", "web-programming"]
+
+[features]
+# The in-memory `ChallengeStore` and `CredentialStore` doubles.
+testing = []
+
+[dependencies]
+seiva-ports = { version = "0.2.6", path = "../seiva-ports" }
+# `danger-allow-state-serialisation`: the ceremony state must be stored to finish
+# on another pod (ADR 0037). It is kept SERVER-side, in the `ChallengeStore`, and
+# never sent to the browser, which is what the "danger" warns about.
+webauthn-rs = { version = "0.6", features = ["danger-allow-state-serialisation"] }
+async-trait = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+url = "2"
+# Credential ids as text (base64url without padding, as the browser sends them).
+base64 = "0.23"
+
+[dev-dependencies]
+seiva-auth-webauthn = { path = ".", features = ["testing"] }
+tokio = { version = "1", features = ["rt", "macros"] }
+# The simulated authenticator: a P-256 key, the CBOR of the attestation object and
+# the COSE key, and the SHA-256 the signature covers.
+p256 = { version = "0.14", features = ["ecdsa"] }
+sha2 = "0.11"
+serde_cbor_2 = "0.13"
