@@ -30,11 +30,16 @@ conjunto parcial faz o arranque falhar (fail-closed).
 
 Ver [Autenticação](../topics/authentication.md).
 
-## Camada de dados (DORM)
+## Camada de dados
+
+Os nomes vêm dos blocos `datasource` do esquema do projecto (ADR 0055), seja qual
+for a camada de dados.
 
 | Variável | Significado |
 | --- | --- |
-| `DELONIX_ORM_DSN` | O DSN da base de dados a que a camada de dados se liga — uma string libpq para PostgreSQL/CockroachDB (`host=… dbname=…`) ou um URL para MySQL (`mysql://…`). Lido por `seiva db dev`/`migrate` e pela datasource `data/dorm.schema` gerada. |
+| `DATABASE_URL` | A base de dados do monólito: o `datasource db` do `schema/<project>.schema` de um projecto novo. Lida pelo sqlx, pelo SeaORM e pelo `seiva db init` (sqlx); para o DORM, o `seiva db` passa-a como `DELONIX_ORM_DSN`. |
+| `<MODULE>_DATABASE_URL` | A base de dados própria de um módulo separado (`ORDERS_DATABASE_URL`): o `datasource <module>`, que o `seiva module split` escreve no esquema e no `compose.yaml` do serviço. |
+| `DELONIX_ORM_DSN` | O único nome de onde o runtime e a CLI do DORM lêem o DSN — uma string libpq para PostgreSQL/CockroachDB (`host=… dbname=…`) ou um URL para MySQL (`mysql://…`). É também o que quer dizer um esquema sem `url` (projectos mais antigos). |
 
 Ver [a camada de dados](../topics/data-layer/index.md) e [múltiplas bases de dados](../topics/data-layer/multiple-databases.md).
 

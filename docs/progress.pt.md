@@ -4,6 +4,20 @@
 > este ficheiro. O lado DORM da campanha tem o seu tracker em
 > `../DORM/docs/progress-dorm-seiva.md`.
 
+## Estado (2026-12-14) — o esquema do projecto deixa de depender do ORM (ADR 0055)
+
+Branch `fix/schema-independente-do-orm`. O `schema/<project>.schema` passa a ser o descritor
+das bases de dados e dos namespaces do projecto em qualquer camada de dados; o DORM consome-o,
+não o define. Um projecto novo escreve `datasource db { … url = env("DATABASE_URL") }`. O
+`seiva module split <m>` acrescenta `datasource <m>` (`<M>_DATABASE_URL`), o `compose.yaml` do
+serviço define essa variável (e `DELONIX_ORM_DSN` só num projecto DORM), e a mensagem e o README
+dependem da camada; o `merge` retira o bloco. O `data/dorm.schema` leva um só datasource, o
+`db`, e o `seiva db` exporta para o DORM, como `DELONIX_ORM_DSN`, a variável que o esquema
+nomeia. Um esquema em falta é recriado pelo `module new`, pelo `module split`, pelos comandos
+`seiva db` e pelo `seiva upgrade` (que também dá `url` a um `datasource db` antigo e acrescenta
+namespaces e datasources de módulos separados). Testes unitários das transformações puras e
+três testes de ponta a ponta do binário (`crates/seiva-cli/tests/schema_lifecycle.rs`).
+
 ## Estado (2026-12-04) — webhooks: escritas no ledger vedadas pelo claim (ADR 0050, para a 0.3)
 
 Branch `feat/webhooks-lease-fencing`. Cada `claim_due` dá à linha um `ClaimToken` novo (um

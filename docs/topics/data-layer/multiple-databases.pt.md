@@ -8,8 +8,10 @@
 Nada no Seiva fixa em código uma base de dados. Os comandos de dados passam uma DSN
 directamente ao DORM, e o `connect` do gateway também recebe a DSN:
 
-- `seiva db dev` / `migrate` lêem `DELONIX_ORM_DSN`;
-- `seiva db pull` / `studio` recebem `--dsn` (ou `DELONIX_ORM_DSN`);
+- `seiva db dev` / `migrate` lêem a variável que o `datasource db` do esquema do
+  projecto nomeia (`DATABASE_URL` num projecto novo) e passam-na ao DORM como
+  `DELONIX_ORM_DSN`; um esquema sem `url` quer dizer o próprio `DELONIX_ORM_DSN`;
+- `seiva db pull` / `studio` recebem `--dsn` (ou a mesma variável);
 - o `DormConfig.dsn` do gateway `seiva-data-dorm` é a DSN do módulo.
 
 Portanto, com que base de dados um serviço Seiva fala é uma escolha de deployment
@@ -20,7 +22,18 @@ runtime do DORM.
 
 `seiva db init --backend <postgres|mysql|sqlite>` (por omissão `postgres`) define a
 feature do DORM e o `provider` do esquema; `seiva db dev`/`migrate` passam então a
-visar esse backend, lendo a DSN de `DELONIX_ORM_DSN`.
+visar esse backend, lendo a DSN da variável que o `datasource db` nomeia.
+
+## Uma base de dados por serviço separado
+
+O esquema do projecto lista todas as bases de dados que o projecto lê, seja qual for
+a camada de dados (ADR 0055). O `seiva module split orders` acrescenta
+`datasource orders { provider = "postgresql"  url = env("ORDERS_DATABASE_URL") }`,
+e o `compose.yaml` do serviço define `ORDERS_DATABASE_URL` apontado ao seu próprio
+`orders-db`. Em DORM define também `DELONIX_ORM_DSN` para a mesma base de dados. O
+`seiva module merge orders` retira o bloco. A camada de dados DORM do monólito
+(`data/dorm.schema`) leva só o `datasource db`, porque o DORM guarda um único
+datasource.
 
 ## O que funciona hoje
 
