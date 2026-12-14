@@ -1175,7 +1175,7 @@ pub struct ExtensionManifest {
 /// The first-party admin console's integration contract.
 pub const CONSOLE_ADMIN_EXTENSION: ExtensionManifest = ExtensionManifest {
     crate_name: "seiva-console-admin",
-    version_req: "0.2",
+    version_req: "0.3",
     // Mounts into `modules` BEFORE `router_with_modules` layers them, so /admin is
     // covered by authn/security-headers/rate-limit (see the composition point).
     mount_stmt: "let modules = seiva_console_admin::mount(modules);",
@@ -2334,14 +2334,14 @@ fn module_toml(module: &str) -> String {
 }
 
 /// The crates.io version requirement a generated project uses for the framework
-/// crates (`seiva = "0.2"`, …). Generated manifests depend on the
+/// crates (`seiva = "0.3"`, …). Generated manifests depend on the
 /// framework by version, so a project compiles standalone once the crates are
 /// published; it is not tied to a local framework checkout. Public so the CLI's
 /// `--version` card can say what a scaffold emits.
-pub const FRAMEWORK_VERSION: &str = "0.2";
+pub const FRAMEWORK_VERSION: &str = "0.3";
 
 /// The framework crates a generated project names as dependencies
-/// (`seiva = "0.2"`, …). Every other framework crate they pull in is
+/// (`seiva = "0.3"`, …). Every other framework crate they pull in is
 /// reached transitively, through these crates' own `path`/`workspace`
 /// dependencies, so redirecting just these to a local checkout resolves the
 /// whole graph (see [`workspace_patch_section`]). `seiva-testing` is a
@@ -2367,7 +2367,7 @@ pub const FRAMEWORK_CRATES: [&str; 11] = [
 /// A `[patch.crates-io]` section redirecting every [`FRAMEWORK_CRATES`] entry to
 /// its directory under `<framework_root>/crates`, so a generated project compiles
 /// against a **local framework checkout** instead of the published crates. The
-/// manifests always keep the published contract (`seiva = "0.2"`); this one
+/// manifests always keep the published contract (`seiva = "0.3"`); this one
 /// section points those versions at the checkout.
 ///
 /// It is written only when there is a checkout to point at — a framework
@@ -2388,7 +2388,7 @@ pub fn workspace_patch_section(framework_root: &str) -> String {
     let mut out = String::from(
         "\n\
          # Local framework checkout. The manifests above depend on the framework by\n\
-         # version (`= \"0.2\"`), which resolves from crates.io; this section redirects\n\
+         # version, which resolves from crates.io; this section redirects\n\
          # those versions to a checkout, so a change to the framework is built here\n\
          # without publishing. Delete it to build against the published crates, or\n\
          # point it elsewhere with `SEIVA_FRAMEWORK_DIR=/path/to/seiva`.\n\
@@ -2746,9 +2746,10 @@ fn facade_cargo_toml(module: &str) -> String {
         "[package]\nname = \"{module}-facade\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
          [dependencies]\n\
          # The framework macros (`#[facade]`) and contract descriptor. The project\n\
-         # depends on the framework by version (`seiva = \"0.2\"`); until those\n\
-         # crates are published, the workspace root's `[patch.crates-io]` redirects\n\
-         # them to a local checkout. The data layer is off here — the facade needs none.\n\
+         # depends on the framework by version (`seiva = \"{FRAMEWORK_VERSION}\"`), which\n\
+         # resolves from crates.io; a local framework checkout, when there is one, is\n\
+         # wired by the workspace root's `[patch.crates-io]`. The data layer is off\n\
+         # here — the facade needs none.\n\
          seiva = {{ version = \"{FRAMEWORK_VERSION}\", default-features = false }}\n\
          # The write DTO's `Validate` AND the RFC 9457 `Problem` the error maps to are\n\
          # transport-neutral contract types, so they come from `seiva-contract` (no\n\
@@ -3118,7 +3119,7 @@ mod tests {
             .contents
             .clone();
         let registered = add_members_to_workspace(&cargo, "notes").expect("register module");
-        // The interim patch redirecting `= "0.2"` to this checkout — exactly what
+        // The interim patch redirecting `= "0.3"` to this checkout — exactly what
         // `seiva project new` appends.
         let with_patch = format!(
             "{registered}{}",
@@ -3722,7 +3723,7 @@ mod tests {
         // First application wires both the dependency and the mount.
         let cargo1 = add_extension_to_app_manifest(cargo0, &ext).unwrap();
         let main1 = mount_extension_in_main(main0, &ext).unwrap();
-        assert!(cargo1.contains("seiva-console-admin = \"0.2\""));
+        assert!(cargo1.contains(&format!("seiva-console-admin = \"{FRAMEWORK_VERSION}\"")));
         assert_eq!(
             main1.matches(ext.mount_stmt).count(),
             1,
@@ -3762,10 +3763,12 @@ mod tests {
         // generated project compiles standalone once they are published); the
         // intra-project layer crates stay `path`.
         let facade = contents(&files, "modules/notes/facade/Cargo.toml");
-        assert!(facade.contains("seiva = { version = \"0.2\", default-features = false }"));
+        assert!(facade.contains(&format!(
+            "seiva = {{ version = \"{FRAMEWORK_VERSION}\", default-features = false }}"
+        )));
         // F1 (ADR 0003): the facade depends on the transport-neutral `seiva-contract`
         // (Validate + the RFC 9457 Problem), NOT on the HTTP transport.
-        assert!(facade.contains("seiva-contract = \"0.2\""));
+        assert!(facade.contains(&format!("seiva-contract = \"{FRAMEWORK_VERSION}\"")));
         assert!(
             !facade.contains("seiva-http"),
             "the facade must not depend on the HTTP transport (F1)"
@@ -3776,7 +3779,7 @@ mod tests {
         let app = contents(&files, "modules/notes/application/Cargo.toml");
         assert!(app.contains("notes-domain = { path = \"../domain\" }"));
         assert!(app.contains("notes-facade = { path = \"../facade\" }"));
-        assert!(app.contains("seiva-ports = \"0.2\""));
+        assert!(app.contains(&format!("seiva-ports = \"{FRAMEWORK_VERSION}\"")));
         // No transport/framework DEPENDENCY entries (the prose may name them).
         assert!(
             !app.contains("seiva-http = {"),
@@ -3789,7 +3792,7 @@ mod tests {
 
         let infra = contents(&files, "modules/notes/infrastructure/Cargo.toml");
         assert!(infra.contains("notes-application = { path = \"../application\" }"));
-        assert!(infra.contains("seiva-ports = \"0.2\""));
+        assert!(infra.contains(&format!("seiva-ports = \"{FRAMEWORK_VERSION}\"")));
 
         // The interface carries the transport crates + `application` (allowed),
         // but NOT `infrastructure` (the layering rule forbids it).
@@ -3800,12 +3803,12 @@ mod tests {
             !interface.contains("notes-infrastructure = {"),
             "interface must not depend on infrastructure (layering rule)"
         );
-        assert!(interface.contains("seiva-ports = \"0.2\""));
-        assert!(interface.contains("seiva = { version = \"0.2\""));
-        assert!(interface.contains("seiva-http = \"0.2\""));
+        assert!(interface.contains(&format!("seiva-ports = \"{FRAMEWORK_VERSION}\"")));
+        assert!(interface.contains(&format!("seiva = {{ version = \"{FRAMEWORK_VERSION}\"")));
+        assert!(interface.contains(&format!("seiva-http = \"{FRAMEWORK_VERSION}\"")));
         // No seiva-grpc: proto generation is not per-module (it is a CLI tool).
         assert!(!interface.contains("seiva-grpc"));
-        assert!(interface.contains("seiva-openapi = \"0.2\""));
+        assert!(interface.contains(&format!("seiva-openapi = \"{FRAMEWORK_VERSION}\"")));
         assert!(interface.contains("axum = \"0.8\""));
         assert!(interface.contains("serde_json = \"1\""));
     }
