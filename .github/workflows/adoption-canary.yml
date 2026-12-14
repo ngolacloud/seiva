@@ -1,0 +1,51 @@
+# The adoption canary: what a stranger gets from crates.io, nothing from this
+# repo. Every gate in `ci.yml` builds the working tree, so none of them can see
+# a defect that only exists in the published artefact — which is how a
+# `[patch.crates-io]` naming a path that exists only on a maintainer's machine
+# reached users and broke `cargo build` on every freshly generated project.
+#
+# It runs off the pull-request path on purpose (the published CLI is a release
+# behind the tree, so a PR could never make it green) and is a release gate
+# instead: after publishing, dispatch it and require it green before announcing.
+name: adoption canary
+
+on:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays, 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  first-ten-minutes:
+    name: cargo install → project new → cargo build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Install the Rust toolchain
+        run: rustup toolchain install stable --profile minimal --no-self-update
+
+      # Deliberately no checkout and no `SEIVA_FRAMEWORK_DIR`: the environment
+      # of someone who has never seen the repository.
+      - name: Install the published CLI
+        run: cargo install seiva-cli --locked
+
+      - name: Scaffold a project
+        run: seiva project new shop
+
+      - name: The generated manifest must carry no local patch
+        run: |
+          cd shop
+          if grep -q 'patch.crates-io' Cargo.toml; then
+            echo '::error::seiva project new wrote a [patch.crates-io] pointing at a'
+            echo '::error::local checkout, which no user has. See framework_checkout().' 
+            sed -n '/patch.crates-io/,$p' Cargo.toml
+            exit 1
+          fi
+
+      - name: It compiles
+        run: cd shop && cargo build
+
+      - name: It reports a healthy install
+        run: cd shop && seiva doctor

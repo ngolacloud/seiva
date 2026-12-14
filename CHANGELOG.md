@@ -8,7 +8,26 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-14
+
 ### Upgrading
+
+- **The project schema describes the project's databases for every data layer (ADR
+  0055).** Run `seiva upgrade --dry-run`, then `seiva upgrade`. It writes
+  `schema/<project>.schema` when an `api` project lacks it (sqlx projects never had
+  one), with a `namespace` for each module in `[modules.*]` and a `datasource <m>` for
+  each split module (`mode = "service"`). An old `datasource db` with no `url` is made
+  explicit: `url = env("DELONIX_ORM_DSN")` on DORM, which is what it meant, and
+  `url = env("DATABASE_URL")` on any other layer. The environment variables are now:
+  `DATABASE_URL` for the monolith's database in a new project, whatever the layer;
+  `<MODULE>_DATABASE_URL` (`ORDERS_DATABASE_URL`) for a split module's own database,
+  which `seiva module split` writes into the schema and the service's `compose.yaml`;
+  and `DELONIX_ORM_DSN`, which DORM still reads. `seiva db` exports the variable the
+  schema's `datasource db` names as `DELONIX_ORM_DSN` for the DORM tools it runs, so a
+  DORM project can move to `DATABASE_URL` by editing that `url`. A split service of a
+  non-DORM project no longer gets `DELONIX_ORM_DSN`. Services split before this release
+  keep their `compose.yaml`; set `<MODULE>_DATABASE_URL` wherever you run them from the
+  project root.
 
 - **New projects default to sqlx; DORM is experimental.** `seiva project new` writes
   `[data] layer = "sqlx"` unless you pass `--data seaorm | dorm | external`. Nothing
@@ -45,6 +64,76 @@ While the project is pre-1.0, the public API may change in a minor release.
   `seiva.toml` (through `sh -c`, from the project root), or lists them. Arguments
   after `--` are appended quoted, the task's exit code is seiva's, and an unknown task
   exits 64. New projects ship `check-all` and `openapi`.
+- **The project schema, independent of the ORM (ADR 0055).** `seiva project new` names
+  the monolith's database in `schema/<project>.schema`
+  (`datasource db { url = env("DATABASE_URL") }`) for every data layer. `seiva module
+  split <m>` adds `datasource <m>` (read from `<M>_DATABASE_URL`) and `--dry-run` lists
+  that edit; `seiva module merge <m>` removes it. The service's `compose.yaml`, message
+  and README follow the project's layer, and only a DORM project is told about the
+  `dorm` feature. `seiva module new`, `module split` and the `seiva db` commands write
+  a missing schema instead of failing. `seiva upgrade` repairs an old one. New pure
+  functions in `seiva::scaffold`: `repair_project_schema`, `add_service_datasource`,
+  `remove_service_datasource`, `schema_datasource_env`, `dorm_dsn_bridge`,
+  `service_files_for_layer`, `service_data_note`, `module_database_env`,
+  `registered_modules`, `module_is_split`, `project_kind`, and the constants
+  `PROJECT_DATABASE_ENV` and `DORM_DSN_ENV`.
+
+- **Passkeys (ADR 0037, now Accepted, amended).** New crate `seiva-auth-webauthn`
+  over `webauthn-rs` 0.6: the registration and authentication ceremonies behind two
+  ports, `ChallengeStore` (one-time ceremony state with a TTL) and `CredentialStore`,
+  with in-memory doubles behind the `testing` feature. User verification is required,
+  a counter that does not advance is refused as `PasskeyError::PossibleClone`, and a
+  ceremony finishes once, before its TTL, for the subject it began for. Twelve tests
+  drive both ceremonies against a simulated P-256 authenticator. The crate is outside
+  the workspace (`webauthn-rs` asks Rust 1.89 and is MPL-2.0, allowed in `deny.toml`
+  for the five WebAuthn crates only) and is checked by the new `auth-webauthn` CI job.
+- **Outbox workers safe at N replicas (ADR 0028, now Accepted, amended).**
+  `seiva-outbox-relay` gains `exclusive_pass`: a pass holds its consumer's cursor row
+  (`FOR UPDATE SKIP LOCKED`) for its length, so a second replica of the same
+  `(consumer, topic)` skips its pass instead of reading the same batch. `forward`,
+  `run_relay_worker` and `drain` run every pass through it, and the new
+  `drain_in_process_exclusive` and `run_in_process_dispatch_worker_exclusive` do the
+  same for the in-process path over `DormOutboxReader`. No migration and no lease: a
+  replica that dies mid-pass loses its connection and PostgreSQL frees the row. CI now
+  runs the relay's live tests against the `dorm-e2e` database.
+- **Observability (ADR 0027, now Accepted).** `seiva-http`'s new `trace-context`
+  feature opens one `http.request` span per request, continues an inbound W3C
+  `traceparent`/`tracestate` and echoes the context on the response; `seiva-server`'s
+  `tracing-otlp` turns it on. The HTTP stack counts the refusals of its controls in
+  `seiva_http_requests_rejected_total` (exact status `403`, `429`, `503`, `504`), and
+  `run_worker` publishes `seiva_worker_passes_total`, `seiva_worker_processed_total`
+  and `seiva_worker_errors_total` by worker name. The default build opens no span and
+  its allocation budget is unchanged (16).
+- **A tamper-evident, hash-chained audit log (ADR 0043, accepted).** `seiva-ports`
+  gains the chained entry (`ChainedAuditEntry`), its canonical bytes
+  (`audit_canonical`, format `seiva.audit.v1`), the `AuditChain` verifier and the
+  read port `AuditChainLog`, with `verify_chain` reporting the first entry that does
+  not follow (`missing`, `relinked` or `edited`); SHA-256 is passed in, so the crate
+  keeps its single dependency. `seiva-data-sqlx` gains `chained_audit_migrations()`
+  (a new table, `seiva_audit_chain`, next to `seiva_audit`), `SqlxChainedAuditSink`
+  and `SqlxAuditChain`. The database keeps the chain in a trigger, under a lock per
+  tenant, and refuses `UPDATE`, `DELETE` and `TRUNCATE` to every role. Opt in by
+  running the migrations and wiring the chained sink; the best-effort `seiva_audit`
+  is unchanged. Needs PostgreSQL 14 or later. Proved live: the SQL and Rust hashes
+  agree, a change made with the triggers off is found at the entry it touched, and
+  eight concurrent writers leave one chain.
+- **RFC 9457 extension members on `Problem`.** `Problem::with_extension(name, value)`
+  adds a member beside the standard ones (§3.2), `extension(name)` reads it back, and
+  `PROBLEM_MEMBERS` lists the names an extension may not take: `with_extension`
+  ignores them, and a debug build panics. `to_json` writes the extensions after the
+  standard members, so a problem without them renders byte for byte as before. The
+  field `extensions` is new on a `#[non_exhaustive]` struct, so no caller breaks.
+- **Native PostgreSQL row-level security in `seiva-data-sqlx` (ADR 0044).** The new,
+  opt-in `rls` module adds a second line of tenant isolation under the `Scope`
+  predicate, so a query that forgets its `WHERE tenant_id` returns no row instead of
+  another tenant's. `RlsUnitOfWork` binds the scope to a transaction-local setting
+  and, when configured, to a `NOSUPERUSER NOBYPASSRLS` role (a scope kind it does
+  not know fails closed); `tenant_policy_sql` writes `ENABLE` + `FORCE` and the
+  `USING`/`WITH CHECK` policy; `unprotected_tables` and `verify_tables` report a
+  tenant table left without one; `bypass` is the one audited way across tenants
+  (a reason and an `AuditSink`, recorded before the transaction opens);
+  `refuse_rls_bypassing_login` and `ensure_role` are the start-up checks. Proved
+  against PostgreSQL 17 as an owner and as a superuser (`tests/live_rls.rs`).
 - **`seiva upgrade [--dry-run]`** brings a project from an older seiva to this one's
   conventions without changing what it does: `[data] layer = "dorm"` made explicit
   where the key was missing (what it meant), `[server] port = 8080` added, a port for
@@ -99,12 +188,27 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Changed
 
+- **`seiva-outbox-relay`: a pass is one transaction.** `forward`, `drain` and the
+  relay worker now run each pass inside the transaction that holds the consumer's
+  cursor row, so the cursor advances (and, in `drain`, the handlers' writes) commit
+  when the pass ends rather than one by one, and a pass holds one connection for its
+  length. A pass that finds another replica on the same `(consumer, topic)` returns
+  `0`.
 - **`seiva doctor` checks what a project needs.** It printed the CLI's version and the
   data layer the *binary* links, which read as the project's ("DORM" in a sqlx
   project). It now reports the toolchain against the MSRV, rustfmt and clippy, the
   CLI the project's data layer needs (missing = exit 1), the optional tools, the
   project (layer, port, modules, split services and their ports) and which server
   variables are set, never their values. `--json` prints the checks for CI.
+- **The framework stack costs 16 heap allocations per request over bare axum, down
+  from 61.** The always-on layers (metrics, request id, security headers) are now
+  hand-written tower layers (`MetricsLayer`, `RequestIdLayer`, `SecurityHeadersLayer`,
+  exported) instead of `from_fn`, and they are mounted with the timeout and body limit
+  in a single `Router::layer` call. In process, the stack went from 3.2–3.8 µs to
+  2.0 µs per request (`benchmarks/hot-path`, new `stack` group). Responses, headers,
+  metrics series and layer order are unchanged, and the `request_id`,
+  `security_headers` and `track_metrics` functions remain. A new test,
+  `alloc_budget`, fails CI if the count rises.
 - **The scaffold's event publisher logs at `debug`, and the event payload is typed.**
   `LoggingEventPublisher` wrote one `info` line per created record; the benchmark
   measured it at 10% of the create route's throughput. The generated `create` use case
@@ -114,7 +218,6 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **`seiva expand` works.** It ran no code and answered "not implemented yet"; it now
   runs `cargo expand` with the arguments given (`seiva expand -p notes-facade`) and
   names `cargo install cargo-expand` when that is missing.
-
 - **A SemVer gate on every pull request.** `.github/workflows/semver.yml` runs
   `cargo semver-checks` against the PR's base: an addition passes, a breaking change
   to a published crate fails unless the PR carries the `semver-breaking` label, and
@@ -136,6 +239,27 @@ While the project is pre-1.0, the public API may change in a minor release.
   that matters for a Rust framework is `benchmarks/rust-frameworks/` (under Added).
 
 ### Fixed
+
+- **A project generated by an installed CLI compiles.** `seiva project new` always
+  appended a `[patch.crates-io]` pointing at the checkout the binary was built from.
+  For a CLI installed with `cargo install seiva-cli`, that path is derived from
+  `CARGO_MANIFEST_DIR` inside the cargo registry — `<CARGO_HOME>/registry/src`, which
+  exists but holds no `crates/seiva` — so the generated manifest asked for
+  `seiva = { path = ".../registry/src/crates/seiva" }` and the first `cargo build` of
+  every new project failed with «patch location ... does not contain packages matching
+  `seiva`», before compiling a line. The patch is now written only when there is a real
+  checkout to point at (`SEIVA_FRAMEWORK_DIR`, or a directory that carries
+  `crates/seiva/Cargo.toml`); an installed CLI writes none and the generated project
+  resolves the framework from crates.io. Nothing changes for framework development
+  (`cargo run -p seiva-cli` still patches to the working tree). No CI gate could see
+  this, because every job builds the working tree, where the patch is valid: the new
+  `adoption-canary` workflow installs the published CLI with no checkout at all,
+  scaffolds a project, refuses a patch in its manifest and builds it.
+
+- **`seiva module new` no longer fails on a project without `schema/`** (dxmentor,
+  dxexclusive and delonix-360 have none). **`data/dorm.schema` carries one
+  datasource**, `db`: DORM's parser keeps only the last one, so a split module's
+  datasource would have replaced the monolith's (ADR 0055).
 
 - **A freshly generated project failed its own gates.** `cargo fmt --check` refused the
   generated code (import order and line breaks depend on the names), and `seiva lint`
@@ -646,7 +770,8 @@ dual MIT/Apache licence.
   store, in-process event choreography.
 - Two reference five-layer modules (`notes`, `accounts`) and a shop tutorial.
 
-[Unreleased]: https://github.com/ngolacloud/seiva/compare/v0.2.6...HEAD
+[Unreleased]: https://github.com/ngolacloud/seiva/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/ngolacloud/seiva/compare/v0.2.6...v0.3.0
 [0.2.6]: https://github.com/ngolacloud/seiva/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/ngolacloud/seiva/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/ngolacloud/seiva/compare/v0.2.3...v0.2.4

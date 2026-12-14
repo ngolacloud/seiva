@@ -82,7 +82,7 @@ Each row becomes an ADR (0031–0045). "State" is relative to Seiva today.
 |---|---|---|---|
 | 0041 | **`seiva-mail`** | SMTP (lettre) + templating + DNS checks, port-shaped | **new** |
 | 0042 | **`seiva-notifications`** + **Web Push** | in-app channel + Web Push (VAPID), fed by the event bus | **new** |
-| 0043 | **Append-only audit** (extends `AuditSink`) | immutable, hash-chained audit log implementation | **partial — port exists** |
+| 0043 | **Append-only audit** (extends `AuditSink`) | immutable, hash-chained audit log implementation | **built for sqlx** — chain, verification, export; `CriticalAudit`, partitions, signed export and DORM/SeaORM to come |
 | 0044 | **Native Postgres RLS** (data-layer option) | RLS as a fail-closed backstop under the adapter; their `tenant_tx`/`SET LOCAL` is the reference | **new** (Seiva scopes in-app, not via RLS) |
 | 0045 | **Egress / SSRF guard** | outbound address validation (block private/metadata ranges) for webhooks and fetch | **partial — one mention** |
 

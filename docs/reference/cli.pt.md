@@ -308,6 +308,13 @@ $ seiva start                         # the monolith, still on 8080, at the same
 $ seiva module merge polls            # fold it back: removes the service, resets mode = "library", frees the port
 ```
 
+O serviço separado é dono da sua base de dados, e o esquema do projecto regista-a
+seja qual for a camada de dados (ADR 0055): o `split` acrescenta o
+`datasource polls`, lido de `POLLS_DATABASE_URL`, e o `compose.yaml` do serviço
+define essa variável apontada ao seu próprio `polls-db` (o serviço de um projecto
+DORM recebe também `DELONIX_ORM_DSN`). O `merge` retira o bloco. O `--dry-run` lista
+a edição do esquema com os ficheiros.
+
 Cada serviço dividido recebe a sua própria porta: a primeira livre acima da do
 monólito (8081, 8082, …; uma porta libertada pelo `merge` é reutilizada). Fica
 escrita no `module.toml` do módulo como `port`, e o `Delonixfile` e o
@@ -360,7 +367,11 @@ $ seiva upgrade && cargo update && seiva check
 ```
 
 Também acerta o requisito de versão de cada crate do framework com o desta CLI
-(`"0.2"`). Corrido duas vezes, a segunda diz que o projecto já está actualizado.
+(`"0.2"`) e repara o esquema do projecto (ADR 0055). Escreve o
+`schema/<project>.schema` quando o projecto não o tem, com um namespace por módulo e
+um datasource por módulo separado. Dá o `url` a um `datasource db` antigo:
+`DELONIX_ORM_DSN` em DORM, que é o que queria dizer, e `DATABASE_URL` nas outras
+camadas. Corrido duas vezes, a segunda diz que o projecto já está actualizado.
 
 ## 10. Utilizadores — `seiva user create --username <NAME>`
 

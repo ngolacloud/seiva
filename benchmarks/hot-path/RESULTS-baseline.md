@@ -110,6 +110,46 @@ kept as a regression guard documenting this.
 > "performance as a feature" means measuring before changing — and *not* shipping
 > a change the measurement doesn't support.
 
+## Hand-written layers, composed (2026-12-08)
+
+The socket benchmark against real frameworks (`benchmarks/rust-frameworks`)
+put Seiva at ~60% of bare axum, with libc `malloc`/`free` at 18% of samples
+against 7.4% for axum. Two causes, both per request:
+
+- `axum::middleware::from_fn` boxes a future and clones the inner service for
+  every request, per layer (`request_id`, `security_headers`, `track_metrics`).
+- Every `Router::layer` call re-boxes each route (`Route::new`), so each request
+  also clones that box and boxes its future — per *call*, whatever the layer.
+  The stack made five such calls.
+
+The change: `RequestIdLayer`, `SecurityHeadersLayer` and `MetricsLayer` are
+hand-written tower layers with their own futures; the always-on layers are
+composed into a tuple and mounted with one call (two when CORS, a limiter or
+authn is configured); the request id is written as hex by hand, without the
+clone; and the metrics route label is one shared `Arc<str>` per route. The
+`from_fn` functions stay public and behave as before.
+
+A new group, **stack**, measures the real stack `router_with_modules` builds
+(rate limiter off, as in the socket benchmark). Two bench binaries, before and
+after, run interleaved on one pinned CPU (`taskset -c 6`), three rounds:
+
+| Round | stack, before | stack, after | axum (control) |
+|---|---|---|---|
+| 1 | 3.76 µs | 2.05 µs | 0.72 / 0.74 µs |
+| 2 | 3.58 µs | 2.00 µs | 0.71 / 0.75 µs |
+| 3 | 3.22 µs | 2.02 µs | 0.73 / 0.84 µs |
+
+The framework tax over axum falls from ~2.5–3.0 µs to ~1.3 µs per request. The
+deterministic figure is the allocation count, now a CI gate
+(`crates/seiva-http/tests/alloc_budget.rs`): **61 → 16** allocations per request
+over bare axum (seiva 78 → 33, axum 17).
+
+Not done, and why: skipping the metrics macros when no recorder is installed
+needs to know whether one is, and `metrics` 0.24 does not say. The rate limiter
+and authn are still `from_fn_with_state` layers; they only run when configured.
+Exempting `/health/*` from the request timeout was left alone, because the
+timeout is a security control.
+
 ## Campaign summary
 
 | Finding | Outcome |
@@ -118,6 +158,7 @@ kept as a regression guard documenting this.
 | **E2** `Principal` by ref/`Arc` | shipped — **guarded framework tax vs axum cut ~24%** (measured) |
 | **E4** metrics labels | shipped — fewer allocations + bounded cardinality (latency below noise) |
 | **E5** rate-limiter sharding | reverted — no measurable contention to remove |
+| **Layers** hand-written + one `Router::layer` call | shipped — **61 → 16 allocations/request, stack 3.2–3.8 → 2.0 µs** (measured) |
 
 The headline number for the thesis is **E2: ~24% off the guarded per-request
 framework overhead vs plain axum**, proven by this harness.

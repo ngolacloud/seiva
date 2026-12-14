@@ -1,6 +1,6 @@
 # ADR 0043 — An append-only, hash-chained audit log: a tamper-evident `AuditSink` implementation
 
-- Status: Proposed
+- Status: Accepted (2026-12-10, amended: the database keeps the chain; see "Amendment")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0002 (core ports and in-memory doubles), ADR 0013 (persistent audit of administrative mutations), ADR 0019 (fail-closed authorization)
@@ -80,6 +80,47 @@ The policy — *which* actions demand critical fail-closed audit, and the legal
 retention window — stays with the product (ADR 0013 already catalogues the admin
 mutations). The mechanism — immutability, chaining, verification, export — is the
 framework's.
+
+## Amendment (2026-12-10): the database keeps the chain
+
+Accepted with two changes to the Decision above, both taken from the first build
+of this design in a product (Delonix 360, where the organisation's audit log was
+chained first and then extracted here):
+
+- **The database computes the chain, not the sink.** A `BEFORE INSERT` trigger
+  takes a transaction-scoped advisory lock on the chain (one per tenant, plus the
+  global chain), reads the last entry and sets `seq`, `prev_hash`, `entry_hash`
+  and the time itself. A writer cannot choose its place or its hash, and two
+  writers at once (two replicas, two pods) cannot fork a chain, which a hash
+  computed in the sink could not prevent without a lock of its own. The Rust side
+  still owns the format: `seiva_ports::audit_canonical` defines the bytes, the SQL
+  computes the same bytes, and the verifier recomputes every hash in Rust, so a
+  disagreement between the two is itself reported as a break.
+- **Append-only by triggers that refuse every role, not only by grants.**
+  `UPDATE`, `DELETE` and `TRUNCATE` raise for every role, the table's owner and a
+  superuser included; an entry is only changed by first dropping a trigger, which
+  is a schema change and leaves its own trace. INSERT-only grants for the
+  application role remain good practice on top.
+
+What is built in this first slice:
+
+- `seiva-ports`: `ChainedAuditEntry`, `audit_canonical` (format `seiva.audit.v1`),
+  the `AuditChain` verifier with `AuditBreak` (`missing`, `relinked`, `edited`),
+  the read port `AuditChainLog` and `verify_chain`, which checks a whole chain page
+  by page and reports the first break. The crate still has no hash dependency: the
+  caller passes SHA-256 in.
+- `seiva-data-sqlx`: `chained_audit_migrations()` (the table `seiva_audit_chain`,
+  next to ADR 0013's `seiva_audit`, its functions and triggers),
+  `SqlxChainedAuditSink` (an `AuditSink`) and `SqlxAuditChain` (an
+  `AuditChainLog`). Reading the chain a page at a time, with its hashes, is the
+  export.
+
+What comes in later slices, still under this ADR: the fail-closed
+`CriticalAudit` wrapper, time partitioning and retention, the **signed** export
+archive, and the same adapter for DORM and SeaORM. One limit stays by design: the
+chain alone does not show that entries were removed from its **end**. The head
+`verify_chain` returns (the last hash) must be kept somewhere else and compared
+later; sealing it outside the database is one of those later slices.
 
 ## Alternatives considered
 

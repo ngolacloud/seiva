@@ -13,9 +13,9 @@ notes-facade = { path = "../facade" }
 notes-application = { path = "../application" }
 # The controller macro + contract, the HTTP primitives it emits, and the
 # OpenAPI generator — all driven by the facade descriptor.
-seiva = { version = "0.2", default-features = false }
-seiva-http = "0.2"
-seiva-openapi = "0.2"
-seiva-ports = "0.2"
+seiva = { version = "0.3", default-features = false }
+seiva-http = "0.3"
+seiva-openapi = "0.3"
+seiva-ports = "0.3"
 axum = "0.8"
 serde_json = "1"

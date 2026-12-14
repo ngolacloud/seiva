@@ -304,6 +304,12 @@ $ seiva start                         # the monolith, still on 8080, at the same
 $ seiva module merge polls            # fold it back: removes the service, resets mode = "library", frees the port
 ```
 
+The split service owns its database, and the project schema records it whatever the
+data layer (ADR 0055): `split` adds `datasource polls`, read from
+`POLLS_DATABASE_URL`, and the service's `compose.yaml` sets that variable to its own
+`polls-db` (a DORM project's service also gets `DELONIX_ORM_DSN`). `merge` removes
+the block. `--dry-run` lists the schema edit with the files.
+
 Each split service gets its own port: the first free one above the monolith's
 (8081, 8082, …; a port freed by `merge` is reused). It is written to the module's
 `module.toml` as `port`, and the service's `Delonixfile` and `compose.yaml` use
@@ -354,7 +360,11 @@ $ seiva upgrade && cargo update && seiva check
 ```
 
 It also sets every framework crate's version requirement to this CLI's
-(`"0.2"`). Run twice, the second run reports the project is up to date.
+(`"0.2"`), and repairs the project schema (ADR 0055). It writes
+`schema/<project>.schema` when the project lacks it, with a namespace per module and
+a datasource per split module. It gives an old `datasource db` its `url`:
+`DELONIX_ORM_DSN` on DORM, which is what it meant, and `DATABASE_URL` otherwise. Run
+twice, the second run reports the project is up to date.
 
 ## 10. Users — `seiva user create --username <NAME>`
 

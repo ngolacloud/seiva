@@ -194,7 +194,9 @@ pub static ENTRIES: &[Entry] = &[
         group: "Topology",
         examples: &[(
             "add an apps/orders-service binary that mounts only `orders`, on the next \
-             free port above the monolith's (8081, 8082, …), recorded in its module.toml",
+             free port above the monolith's (8081, 8082, …), recorded in its module.toml; \
+             its own database becomes `datasource orders` (ORDERS_DATABASE_URL) in the \
+             project schema",
             "seiva module split orders",
         )],
         see_also: &["module merge", "module new", "start"],
@@ -203,7 +205,8 @@ pub static ENTRIES: &[Entry] = &[
         path: "module merge",
         group: "Topology",
         examples: &[(
-            "fold apps/orders-service back into the monolith (the module is untouched)",
+            "fold apps/orders-service back into the monolith and drop its `datasource \
+             orders` from the project schema (the module is untouched)",
             "seiva module merge orders",
         )],
         see_also: &["module split"],
@@ -217,7 +220,8 @@ pub static ENTRIES: &[Entry] = &[
                 "seiva upgrade --dry-run",
             ),
             (
-                "make the old manifest explicit, give split services their ports",
+                "make the old manifest explicit, give split services their ports, and \
+                 write or complete the project schema (its databases and namespaces)",
                 "seiva upgrade",
             ),
         ],

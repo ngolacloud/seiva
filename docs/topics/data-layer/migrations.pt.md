@@ -32,8 +32,10 @@ $ seiva db dev add_notes       # sync schema → generate → author + apply mig
 3. **migrate dev** — compara os modelos com a história registada em
    `data/migrations/`, escreve a nova migração e aplica-a.
 
-Precisa de uma base de dados: define `DELONIX_ORM_DSN` (PostgreSQL, ou qualquer
-motor PG-wire como o CockroachDB — ver [múltiplas bases de dados](multiple-databases.md)).
+Precisa de uma base de dados: define a variável que o `datasource db` do teu esquema
+nomeia (`DATABASE_URL` num projecto novo; `DELONIX_ORM_DSN` num esquema sem `url`).
+PostgreSQL, ou qualquer motor PG-wire como o CockroachDB — ver
+[múltiplas bases de dados](multiple-databases.md).
 
 ## Deploy
 

@@ -2,7 +2,9 @@
 
 A Seiva project's data shape lives in one file, `schema/<project>.schema`, in the
 DORM schema DSL. Each in-process module owns a `namespace` block; the models
-inside it are that module's tables.
+inside it are that module's tables. The file describes the project's databases for
+every data layer, not only DORM (ADR 0055): DORM consumes it, sqlx and SeaORM
+projects keep it as the descriptor.
 
 ## The schema file
 
@@ -12,6 +14,7 @@ appends a `namespace <m>` block with a starter `Record` model:
 ```
 datasource db {
   provider = "postgresql"
+  url      = env("DATABASE_URL")
 }
 
 namespace notes {
@@ -23,6 +26,10 @@ namespace notes {
 }
 ```
 
+- **`datasource db`** — the monolith's database, read from `DATABASE_URL`. A
+  datasource named like a module (`datasource notes`, read from
+  `NOTES_DATABASE_URL`) is that module's own database once
+  `seiva module split notes` made it a service; `seiva module merge` removes it.
 - **`namespace <module>`** — the module boundary. DORM supports namespaces
   natively and forbids relations across them, so a module's data cannot entangle
   with another's: only identifiers cross the boundary (the same rule the facade

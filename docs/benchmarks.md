@@ -155,7 +155,12 @@ incremental debug rebuild after touching the file that holds the handlers took
   the point of the framework, but the figure is large enough to be worth
   profiling; the
   [`hot-path`](https://github.com/ngolacloud/seiva/tree/main/benchmarks/hot-path)
-  harness measures it layer by layer.
+  harness measures it layer by layer. The first change it drove: the
+  always-on layers became hand-written tower layers mounted with one
+  `Router::layer` call, which took the framework stack from 61 to 16 heap
+  allocations per request over bare axum and from 3.2–3.8 µs to 2.0 µs in
+  process (`stack` group). The socket figures above predate that change and
+  have not been re-run.
 - **The scaffold's log line costs 10% of POST throughput.** `seiva-quiet`
   differs from `seiva` only by `RUST_LOG=warn`, which silences the
   `domain event emitted` line logged per created note: 89 782 → 99 897 req/s.

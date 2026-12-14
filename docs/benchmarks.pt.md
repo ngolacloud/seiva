@@ -156,7 +156,12 @@ handlers levou 0,4–0,6 s nos seis, o que não os separa.
   framework, mas o valor é grande o suficiente para valer um profiling; o
   arnês
   [`hot-path`](https://github.com/ngolacloud/seiva/tree/main/benchmarks/hot-path)
-  mede-o camada a camada.
+  mede-o camada a camada. A primeira mudança que motivou: as camadas sempre
+  activas passaram a ser layers tower escritas à mão, montadas com uma só
+  chamada a `Router::layer`, o que levou a pilha da framework de 61 para 16
+  alocações por pedido acima do axum nu, e de 3,2–3,8 µs para 2,0 µs em processo
+  (grupo `stack`). Os números por socket acima são anteriores a essa mudança e
+  não foram repetidos.
 - **A linha de log do scaffold custa 10% do débito do POST.** O `seiva-quiet`
   só difere do `seiva` no `RUST_LOG=warn`, que cala a linha
   `domain event emitted` registada por cada nota criada: 89 782 → 99 897 req/s.

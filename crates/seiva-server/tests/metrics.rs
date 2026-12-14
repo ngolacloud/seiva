@@ -7,9 +7,14 @@
 //! Driven through the router with `oneshot` — no live port, deterministic.
 #![cfg(feature = "metrics")]
 
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+use std::time::Duration;
+
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use seiva_http::Health;
+use seiva::worker::{run_worker, WorkerConfig};
+use seiva_http::{Health, HttpSecurity, RateLimit};
 use tower::ServiceExt; // for `oneshot`
 
 async fn get(app: &axum::Router, uri: &str) -> StatusCode {
@@ -39,6 +44,53 @@ async fn metrics_records_low_cardinality_http_series() {
     // series so a 404 scanner cannot explode the cardinality.
     assert_eq!(get(&app, "/no-such-route").await, StatusCode::NOT_FOUND);
 
+    // A rate-limited caller: the second request in the window is refused with a
+    // `429`, which the refusal counter records by its exact status.
+    let limited = seiva_http::router_with_security(
+        Health::starting(),
+        &HttpSecurity {
+            rate_limit: Some(RateLimit {
+                max_requests: 1,
+                window: Duration::from_secs(60),
+            }),
+            ..HttpSecurity::default()
+        },
+    );
+    assert_eq!(get(&limited, "/openapi.json").await, StatusCode::OK);
+    assert_eq!(
+        get(&limited, "/openapi.json").await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+
+    // A worker with one failing pass among three: its counters are published while
+    // it runs, not only logged at shutdown.
+    let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+    let tx = Mutex::new(Some(tx));
+    let calls = AtomicU64::new(0);
+    let report = run_worker(
+        WorkerConfig::new("metrics-proof", Duration::ZERO),
+        async {
+            let _ = rx.await;
+        },
+        || {
+            let n = calls.fetch_add(1, Ordering::SeqCst) + 1;
+            if n == 3 {
+                if let Some(tx) = tx.lock().unwrap().take() {
+                    let _ = tx.send(());
+                }
+            }
+            async move {
+                if n == 2 {
+                    Err("transient".into())
+                } else {
+                    Ok(4)
+                }
+            }
+        },
+    )
+    .await;
+    assert_eq!((report.passes, report.processed, report.errors), (3, 8, 1));
+
     let rendered = handle.render();
 
     // The counter exists, keyed by the route TEMPLATE and the status CLASS.
@@ -65,6 +117,26 @@ async fn metrics_records_low_cardinality_http_series() {
         !rendered.contains("tenant"),
         "tenant must never be a metric label:\n{rendered}"
     );
+
+    // The refusal counter names the exact status, and only for a control's refusal:
+    // the 404 above is not one.
+    assert!(
+        rendered.contains(r#"seiva_http_requests_rejected_total{method="GET",route="/openapi.json",status="429"} 1"#),
+        "a 429 is counted as a refusal by its exact status:\n{rendered}"
+    );
+    assert!(
+        !rendered.contains(r#"status="404""#),
+        "a 404 is not a control's refusal:\n{rendered}"
+    );
+
+    // The worker's counters, by worker name.
+    for line in [
+        r#"seiva_worker_passes_total{worker="metrics-proof"} 3"#,
+        r#"seiva_worker_processed_total{worker="metrics-proof"} 8"#,
+        r#"seiva_worker_errors_total{worker="metrics-proof"} 1"#,
+    ] {
+        assert!(rendered.contains(line), "missing `{line}`:\n{rendered}");
+    }
 
     // The in-flight gauge and the latency histogram are published too.
     assert!(

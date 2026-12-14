@@ -29,7 +29,7 @@ criterion = { version = "0.5", features = ["async_tokio"] }
 # `rt` drives the light/guarded groups on a current-thread runtime; the
 # concurrent rate-limiter group needs `rt-multi-thread` to spread spawned
 # requests across worker threads and actually contend the limiter's lock.
-tokio = { version = "1", features = ["rt", "rt-multi-thread"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "time"] }
 tower = { version = "0.5", features = ["util"] }
 
 [[bench]]

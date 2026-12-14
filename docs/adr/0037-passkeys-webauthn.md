@@ -1,6 +1,6 @@
 # ADR 0037 — `seiva-auth-webauthn`: passkeys / FIDO2 via `webauthn-rs`
 
-- Status: Proposed
+- Status: Accepted (2026-12-11; what is built and what comes later: see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0006 (identity and authentication), ADR 0036 (MFA / TOTP)
@@ -114,3 +114,55 @@ library; the Redis challenge-store adapter is an optional feature.
 - Together, ADRs 0035–0037 make Seiva a full first-party identity provider
   (issue + rotate sessions, TOTP, passkeys) behind the single `Principal` of ADR
   0006, not just a token *verifier*.
+
+## Implementation status (2026-12-11)
+
+Built and tested (`crates/seiva-auth-webauthn`):
+
+- `Passkeys`: `begin_registration` / `finish_registration`, `begin_authentication` /
+  `finish_authentication`, `list` and `remove`, over two ports, `ChallengeStore` and
+  `CredentialStore`. The ceremony state is kept server-side under a random id with a
+  TTL (5 minutes by default) and **taken** on finish, so a captured response cannot be
+  replayed, and a failed finish spends the ceremony too. A registration finishes only
+  for the subject it was begun for, and an authentication finishes only against that
+  subject's own credentials, so a passkey removed between begin and finish is refused.
+- The counter: `webauthn-rs` refuses an assertion whose counter does not advance,
+  surfaced as `PasskeyError::PossibleClone`, and the refusal leaves the stored counter
+  where it was. One exception, `webauthn-rs`'s own: an authenticator that reports 0 on
+  every use (synced passkeys do) has no counter to compare and is let through; once a
+  counter has moved past 0 it cannot go back.
+- User verification is **required** on both ceremonies (the passkey ceremonies of
+  `webauthn-rs`); presence alone is refused.
+- In-memory doubles of both ports behind the crate's `testing` feature.
+- Twelve tests drive both ceremonies against a **simulated authenticator** (a P-256
+  key answering as a browser would, `fmt: none`), which `webauthn-rs` verifies as it
+  would a real one: register and sign in with the counter moving forward, a stale or
+  lower counter, a replayed response, an expired ceremony, another subject, the wrong
+  ceremony kind, a look-alike origin, another key's signature, presence without
+  verification, removal, and the exclusion of already registered authenticators.
+
+Amendments to the decision:
+
+- **Outside the workspace, not a member.** `webauthn-rs` 0.6 asks Rust 1.89, above the
+  workspace MSRV (1.88), and is MPL-2.0. The crate is excluded like
+  `seiva-llm-reqwest`, with its own lockfile and CI job (`auth-webauthn`), and
+  `deny.toml` allows MPL-2.0 for the five WebAuthn crates only (`webauthn-rs`,
+  `-core`, `-proto`, `webauthn-attestation-ca`, `crypto-glue`). MPL-2.0 is file-level
+  copyleft and those crates stay unmodified dependencies, so nothing of the Seiva
+  becomes MPL.
+- **`StoredCredential` keeps the `webauthn-rs` `Passkey` whole** (public key, counter,
+  algorithm) next to the credential id (base64url) and the subject, instead of copying
+  its fields out, so the counter update is the library's.
+- **The doubles live in the crate** (`testing` feature), not in `seiva-testing`, which
+  would otherwise depend on `webauthn-rs`.
+- **The crate does not mint the `Principal`.** `finish_authentication` returns
+  `Authenticated { subject, credential_id, user_verified }`; the service turns it into
+  a session or a step-up proof (ADR 0036), as it does for TOTP.
+
+For later, still in this ADR:
+
+- the Redis `ChallengeStore` for a finish on another pod, and the DORM
+  `CredentialStore` behind the `dorm` feature;
+- `WebAuthnPolicy` per organisation (who may or must enrol, resident keys,
+  attestation conveyance); until then the product holds that policy;
+- the delonix-meet migration.

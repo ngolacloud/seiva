@@ -130,7 +130,24 @@ pub struct Problem {
     pub instance: Option<Box<str>>,
     /// The id of the request that produced the problem, for correlation.
     pub request_id: Option<Box<str>>,
+    /// RFC 9457 extension members (section 3.2): problem-type-specific data a
+    /// client acts on, such as which limit was reached. Boxed and absent by
+    /// default, so a problem without any stays as small as before. Set through
+    /// [`Problem::with_extension`], which never lets one shadow a standard
+    /// member.
+    pub extensions: Option<Box<serde_json::Map<String, serde_json::Value>>>,
 }
+
+/// The members a [`Problem`] renders itself; an extension never takes one of
+/// these names (RFC 9457 section 3.2: extensions add, they do not redefine).
+pub const PROBLEM_MEMBERS: [&str; 6] = [
+    "type",
+    "title",
+    "status",
+    "detail",
+    "instance",
+    "request_id",
+];
 
 impl Problem {
     /// A problem with the given status and title, `type` defaulting to
@@ -143,6 +160,7 @@ impl Problem {
             detail: None,
             instance: None,
             request_id: None,
+            extensions: None,
         }
     }
 
@@ -219,8 +237,41 @@ impl Problem {
         self
     }
 
+    /// Adds the extension member `name` (RFC 9457 section 3.2), replacing an
+    /// earlier one of the same name. A name of a standard member
+    /// ([`PROBLEM_MEMBERS`]) is ignored, so an extension can never change what
+    /// `type`, `status` or the rest say; a debug build panics on it, to catch
+    /// the mistake where it is made.
+    #[must_use]
+    pub fn with_extension(
+        mut self,
+        name: impl Into<String>,
+        value: impl Into<serde_json::Value>,
+    ) -> Self {
+        let name = name.into();
+        if PROBLEM_MEMBERS.contains(&name.as_str()) {
+            debug_assert!(
+                false,
+                "{name:?} is a standard problem member, not an extension"
+            );
+            return self;
+        }
+        self.extensions
+            .get_or_insert_with(Default::default)
+            .insert(name, value.into());
+        self
+    }
+
+    /// The extension member `name`, if the problem carries one.
+    #[must_use]
+    pub fn extension(&self, name: &str) -> Option<&serde_json::Value> {
+        self.extensions.as_ref().and_then(|e| e.get(name))
+    }
+
     /// The problem document as a JSON value, omitting absent optional members. The
-    /// transport serialises this (e.g. as `application/problem+json`).
+    /// transport serialises this (e.g. as `application/problem+json`). Extension
+    /// members follow the standard ones, at the top level, as RFC 9457 places
+    /// them.
     #[must_use]
     pub fn to_json(&self) -> serde_json::Value {
         let mut map = serde_json::Map::new();
@@ -235,6 +286,13 @@ impl Problem {
         }
         if let Some(request_id) = &self.request_id {
             map.insert("request_id".to_owned(), request_id.as_ref().into());
+        }
+        for (name, value) in self.extensions.iter().flat_map(|e| e.iter()) {
+            // `with_extension` already refuses these; a field set by hand does
+            // not get to shadow a standard member either.
+            if !PROBLEM_MEMBERS.contains(&name.as_str()) {
+                map.insert(name.clone(), value.clone());
+            }
         }
         serde_json::Value::Object(map)
     }
@@ -311,6 +369,60 @@ mod tests {
     fn validate_rejects_and_accepts() {
         assert!(Name("   ".into()).validate().is_err());
         assert!(Name("ada".into()).validate().is_ok());
+    }
+
+    #[test]
+    fn extensions_render_beside_the_standard_members_and_never_over_them() {
+        let p = Problem::conflict("an organisation has at most 3 domains")
+            .with_type("urn:example:limit-exceeded")
+            .with_extension("code", "LIMIT_EXCEEDED")
+            .with_extension("effective_value", 3)
+            .with_extension("effective_value", 4);
+        let json = p.to_json();
+        assert_eq!(json["status"], 409);
+        assert_eq!(json["type"], "urn:example:limit-exceeded");
+        assert_eq!(json["code"], "LIMIT_EXCEEDED");
+        assert_eq!(json["effective_value"], 4, "the last one set wins");
+        assert_eq!(
+            p.extension("code"),
+            Some(&serde_json::json!("LIMIT_EXCEEDED"))
+        );
+        assert_eq!(p.extension("absent"), None);
+
+        // Set by hand, a standard name is still not rendered over the member.
+        let mut forged = Problem::conflict("x");
+        let mut map = serde_json::Map::new();
+        map.insert("status".into(), 200.into());
+        forged.extensions = Some(Box::new(map));
+        assert_eq!(forged.to_json()["status"], 409);
+    }
+
+    #[test]
+    fn a_problem_without_extensions_renders_as_before() {
+        let json = Problem::forbidden("no").to_json();
+        let keys: Vec<&str> = json
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(keys.len(), 4, "{keys:?}");
+        assert!(Problem::forbidden("no").extensions.is_none());
+    }
+
+    #[test]
+    #[cfg(not(debug_assertions))]
+    fn a_standard_name_is_not_an_extension() {
+        let p = Problem::conflict("x").with_extension("status", 200);
+        assert_eq!(p.to_json()["status"], 409);
+        assert!(p.extensions.is_none());
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "standard problem member")]
+    fn a_standard_name_as_an_extension_is_caught_in_debug() {
+        let _ = Problem::conflict("x").with_extension("status", 200);
     }
 
     #[test]

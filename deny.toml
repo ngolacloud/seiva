@@ -64,6 +64,18 @@ allow = [
     "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.9
+# MPL-2.0 is allowed for the WebAuthn stack ONLY, never as a general licence
+# (ADR 0037). It is file-level copyleft: these crates stay unmodified upstream
+# dependencies, so nothing of the Seiva becomes MPL. They are pulled only by
+# `seiva-auth-webauthn`, which is outside the workspace and checked by its own
+# CI job.
+exceptions = [
+    { allow = ["MPL-2.0"], crate = "webauthn-rs" },
+    { allow = ["MPL-2.0"], crate = "webauthn-rs-core" },
+    { allow = ["MPL-2.0"], crate = "webauthn-rs-proto" },
+    { allow = ["MPL-2.0"], crate = "webauthn-attestation-ca" },
+    { allow = ["MPL-2.0"], crate = "crypto-glue" },
+]
 
 [bans]
 # A duplicate version is a warning (noise to watch), not a build break.

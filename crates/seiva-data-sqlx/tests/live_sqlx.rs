@@ -29,7 +29,21 @@ async fn pool() -> Option<sqlx::PgPool> {
 }
 
 /// Runs the framework DDL (all three tables) on `pool`.
+///
+/// The tests run in parallel, and two concurrent `CREATE TABLE IF NOT EXISTS`
+/// of one table both pass the check and then collide in the catalog (`23505`) on
+/// an empty database. So the DDL runs in one transaction behind a
+/// transaction-scoped advisory lock: the first test creates the tables, the
+/// others wait, then find them there.
 async fn migrate(pool: &sqlx::PgPool) {
+    /// The advisory-lock key, any constant shared by every caller.
+    const MIGRATE_LOCK: i64 = 0x5345_4956_4153_514c; // "SEIVASQL"
+    let mut tx = pool.begin().await.expect("begin the DDL transaction");
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(MIGRATE_LOCK)
+        .execute(&mut *tx)
+        .await
+        .expect("take the DDL lock");
     for stmt in outbox_migrations()
         .into_iter()
         .chain(idempotency_migrations())
@@ -38,10 +52,11 @@ async fn migrate(pool: &sqlx::PgPool) {
         // The DDL is framework-owned (literal), not user input; `AssertSqlSafe`
         // is sqlx 0.9's required opt-in for a non-`'static` query string.
         sqlx::query(sqlx::AssertSqlSafe(stmt))
-            .execute(pool)
+            .execute(&mut *tx)
             .await
             .expect("DDL applies");
     }
+    tx.commit().await.expect("commit the DDL");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -15,6 +15,12 @@
 #![forbid(unsafe_code)]
 
 use async_trait::async_trait;
+
+mod audit_chain;
+pub use audit_chain::{
+    audit_canonical, verify_chain, AuditBreak, AuditChain, AuditChainLog, AuditVerification,
+    ChainedAuditEntry, Sha256Fn, AUDIT_CHAIN_FORMAT, AUDIT_GENESIS,
+};
 use std::future::Future;
 use std::pin::Pin;
 use std::time::{Duration, SystemTime};

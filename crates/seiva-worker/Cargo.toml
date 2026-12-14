@@ -25,6 +25,9 @@ seiva-ports = { workspace = true }
 # worker's metrics spans.
 tokio = { workspace = true, features = ["time", "macros"] }
 tracing = "0.1"
+# The `metrics` facade (ADR 0027): each pass records against it, a no-op until
+# the composition root installs a recorder, so a worker links no exporter.
+metrics = "0.24"
 
 [dev-dependencies]
 # The worker tests drive the loop on a current-thread runtime and signal
