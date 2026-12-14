@@ -2366,11 +2366,16 @@ pub const FRAMEWORK_CRATES: [&str; 11] = [
 
 /// A `[patch.crates-io]` section redirecting every [`FRAMEWORK_CRATES`] entry to
 /// its directory under `<framework_root>/crates`, so a generated project compiles
-/// against a local framework checkout *before* the crates are published to
-/// crates.io. This is the interim that unblocks a standalone `cargo build`: the
-/// manifests keep the published contract (`seiva = "0.2"`), and this one
-/// section — deletable in a single edit once the crates are on crates.io —
-/// points those versions at the checkout.
+/// against a **local framework checkout** instead of the published crates. The
+/// manifests always keep the published contract (`seiva = "0.2"`); this one
+/// section points those versions at the checkout.
+///
+/// It is written only when there is a checkout to point at — a framework
+/// developer running `cargo run -p seiva-cli`, or `SEIVA_FRAMEWORK_DIR`. A CLI
+/// installed from crates.io writes no patch at all and the generated project
+/// resolves the framework from crates.io, so never make this unconditional: a
+/// patch naming a path that does not exist fails `cargo build` on the generated
+/// project before it compiles a line.
 ///
 /// `framework_root` is written verbatim into the manifest; pass an absolute path
 /// (forward slashes, which Cargo accepts on every platform) so the project builds
@@ -2382,11 +2387,11 @@ pub fn workspace_patch_section(framework_root: &str) -> String {
     let root = framework_root.replace('\\', "/");
     let mut out = String::from(
         "\n\
-         # INTERIM — remove once the framework crates are published to crates.io.\n\
-         # The manifests above depend on the framework by version (`= \"0.2\"`); until\n\
-         # those versions exist on crates.io, this redirects them to a local\n\
-         # framework checkout so `cargo build` resolves standalone. Regenerate with\n\
-         # `SEIVA_FRAMEWORK_DIR=/path/to/seiva` to point elsewhere.\n\
+         # Local framework checkout. The manifests above depend on the framework by\n\
+         # version (`= \"0.2\"`), which resolves from crates.io; this section redirects\n\
+         # those versions to a checkout, so a change to the framework is built here\n\
+         # without publishing. Delete it to build against the published crates, or\n\
+         # point it elsewhere with `SEIVA_FRAMEWORK_DIR=/path/to/seiva`.\n\
          [patch.crates-io]\n",
     );
     for krate in FRAMEWORK_CRATES {
