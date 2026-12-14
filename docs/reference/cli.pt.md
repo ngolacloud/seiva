@@ -212,6 +212,26 @@ geradas a partir das tuas fachadas sem anotações. Abre
 <http://localhost:8080/docs> para experimentar chamadas contra o serviço em
 execução.
 
+### As tarefas do próprio projecto — `seiva task`
+
+O `[tasks]` do `seiva.toml` dá nome aos comandos do projecto, como o `npm run` ou o
+`just`. Um projecto novo traz duas:
+
+```toml
+[tasks]
+check-all = "seiva check"
+openapi = "seiva openapi > openapi.json"
+```
+
+```console
+$ seiva task                         # lista-as
+$ seiva task openapi                 # corre uma (sh -c, a partir da raiz do projecto)
+$ seiva task seed -- --count 100     # os argumentos depois de -- são acrescentados, entre aspas
+```
+
+O código de saída da tarefa é o do seiva; uma tarefa desconhecida sai com 64 e lista
+as conhecidas.
+
 ## 5. Inspeccionar o contrato — `seiva openapi` / `seiva proto` / `seiva routes`
 
 ```console

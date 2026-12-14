@@ -60,6 +60,10 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Added
 
+- **`seiva task [name] [-- args]`** runs the project's own commands from `[tasks]` in
+  `seiva.toml` (through `sh -c`, from the project root), or lists them. Arguments
+  after `--` are appended quoted, the task's exit code is seiva's, and an unknown task
+  exits 64. New projects ship `check-all` and `openapi`.
 - **The project schema, independent of the ORM (ADR 0055).** `seiva project new` names
   the monolith's database in `schema/<project>.schema`
   (`datasource db { url = env("DATABASE_URL") }`) for every data layer. `seiva module
