@@ -47,5 +47,24 @@ jobs:
       - name: It compiles
         run: cd shop && cargo build
 
-      - name: It reports a healthy install
-        run: cd shop && seiva doctor
+      # `seiva doctor` reports the machine as well as the project, and on a bare
+      # runner the `tools` section is legitimately red: the sqlx layer asks for
+      # `sqlx-cli`, which a new project tells you to install and which nothing
+      # here needs, since the build above already passed. Installing it would
+      # make the canary measure how well-kitted the runner is instead of whether
+      # Seiva works. So the report is printed in full, and only a failure
+      # OUTSIDE `tools` fails the job — a broken project or binary still does.
+      - name: It reports a healthy project and binary
+        run: |
+          cd shop
+          seiva doctor | tee doctor.txt || true
+          awk '
+            /^[a-z]/ { section = $1; next }
+            /^  FAIL/ && section != "tools" { print "unexpected FAIL in [" section "]: " $0; bad = 1 }
+            END { exit bad }
+          ' doctor.txt
+          grep -q "name  *shop" doctor.txt || { echo "::error::doctor did not report the project"; exit 1; }
+          # Any semver: the canary measures the PUBLISHED CLI, which is a release
+          # behind the tree on purpose, so pinning a line here would break on the
+          # next minor instead of reporting anything true.
+          grep -Eq "version +[0-9]+\.[0-9]+\.[0-9]+" doctor.txt || { echo "::error::doctor did not report a binary version"; exit 1; }
