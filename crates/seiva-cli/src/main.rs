@@ -565,22 +565,38 @@ fn write_files(root: &Path, files: &[GeneratedFile]) -> std::io::Result<()> {
     Ok(())
 }
 
-/// The framework workspace root a generated project's interim `[patch.crates-io]`
-/// points at (see [`scaffold::workspace_patch_section`]). `SEIVA_FRAMEWORK_DIR`
-/// overrides it; otherwise it is the checkout this `seiva` binary was built from —
-/// the CLI crate's manifest dir (`<root>/crates/seiva-cli`) is two levels below
-/// the workspace root. Canonicalized when the path exists so the generated
+/// A local framework checkout to point a generated project's `[patch.crates-io]`
+/// at (see [`scaffold::workspace_patch_section`]): `SEIVA_FRAMEWORK_DIR` if set,
+/// else the checkout this `seiva` binary was built from — the CLI crate's
+/// manifest dir (`<root>/crates/seiva-cli`) is two levels below the workspace
+/// root — **when that really is a checkout**. Canonicalized, so the generated
 /// manifest carries an absolute path.
-fn framework_root() -> String {
+///
+/// `None` means "resolve the framework from crates.io" (no patch written), which
+/// is the path of everyone who installed the CLI with `cargo install seiva-cli`:
+/// there `CARGO_MANIFEST_DIR` points inside the cargo registry, whose layout
+/// holds no `crates/seiva`, so a patch would name a directory that does not
+/// exist and `cargo build` would fail on the generated project before compiling
+/// a line (the framework crates are published, so no patch is needed).
+fn framework_checkout() -> Option<String> {
     if let Ok(dir) = std::env::var("SEIVA_FRAMEWORK_DIR") {
-        return dir;
+        return Some(dir);
     }
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let root = manifest.parent().and_then(Path::parent).unwrap_or(manifest);
-    std::fs::canonicalize(root)
-        .unwrap_or_else(|_| root.to_path_buf())
-        .to_string_lossy()
-        .into_owned()
+    let root = manifest.parent().and_then(Path::parent)?;
+    let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    is_framework_checkout(&root).then(|| root.to_string_lossy().into_owned())
+}
+
+/// Whether `root` is a Seiva framework checkout: it carries the framework crates
+/// a generated project's patch redirects to. Pure, so the decision that separates
+/// a framework developer (`cargo run -p seiva-cli`) from an installed binary is
+/// tested without touching the environment or the filesystem layout of either.
+fn is_framework_checkout(root: &Path) -> bool {
+    root.join("crates")
+        .join("seiva")
+        .join("Cargo.toml")
+        .is_file()
 }
 
 fn project_new(name: &str, kind: Option<&str>, data: Option<&str>, dry_run: bool) -> ExitCode {
@@ -612,25 +628,32 @@ fn project_new(name: &str, kind: Option<&str>, data: Option<&str>, dry_run: bool
         eprintln!("seiva: `{name}` already exists");
         return ExitCode::FAILURE;
     }
+    // Resolved before anything is written so the dry run announces exactly the
+    // edits the real run performs.
+    let patch_root = framework_checkout();
     if dry_run {
         let created: Vec<String> = files.iter().map(|f| format!("{name}/{}", f.path)).collect();
-        print_dry_run(
-            &created,
-            &[format!("{name}/Cargo.toml ([patch.crates-io])")],
-        );
+        let edited: Vec<String> = patch_root
+            .iter()
+            .map(|_| format!("{name}/Cargo.toml ([patch.crates-io])"))
+            .collect();
+        print_dry_run(&created, &edited);
         return ExitCode::SUCCESS;
     }
     if let Err(err) = write_files(&root, &files) {
         eprintln!("seiva: {err}");
         return ExitCode::FAILURE;
     }
-    // Interim until the framework crates are published: append a
-    // `[patch.crates-io]` redirecting them to this checkout, so `cargo build`
-    // resolves the `= "0.2"` dependencies standalone.
-    let manifest = root.join("Cargo.toml");
-    if let Err(err) = append_patch_section(&manifest, &framework_root()) {
-        eprintln!("seiva: writing {}: {err}", manifest.display());
-        return ExitCode::FAILURE;
+    // Only a framework checkout gets a `[patch.crates-io]`, so that a framework
+    // developer builds the generated project against the working tree. An
+    // installed CLI writes none: the `= "0.2"` dependencies resolve from
+    // crates.io, where the framework crates are published.
+    if let Some(framework_root) = &patch_root {
+        let manifest = root.join("Cargo.toml");
+        if let Err(err) = append_patch_section(&manifest, framework_root) {
+            eprintln!("seiva: writing {}: {err}", manifest.display());
+            return ExitCode::FAILURE;
+        }
     }
     format_rust(&root, files.iter().map(|f| f.path.clone()));
     print_project_created(name, kind);
@@ -2220,7 +2243,7 @@ fn dorm_checkout() -> Option<String> {
     if let Ok(dir) = std::env::var("SEIVA_DORM_DIR") {
         return Some(dir);
     }
-    let sibling = Path::new(&framework_root()).parent()?.join("DORM");
+    let sibling = Path::new(&framework_checkout()?).parent()?.join("DORM");
     sibling
         .is_dir()
         .then(|| sibling.to_string_lossy().into_owned())
@@ -3880,6 +3903,47 @@ mod tests {
         assert_eq!(resolve_reload(true, false, true), Ok(true));
         // `--watch` without cargo-watch is an actionable error.
         assert!(resolve_reload(true, false, false).is_err());
+    }
+
+    /// An installed CLI must write **no** `[patch.crates-io]`: with
+    /// `cargo install seiva-cli` the CLI crate's manifest dir is
+    /// `<CARGO_HOME>/registry/src/<index>/seiva-cli-<v>`, two levels above which
+    /// is `<CARGO_HOME>/registry/src` — a directory that exists but holds no
+    /// `crates/seiva`. Writing a patch there named a path that never existed and
+    /// made `cargo build` fail on every freshly generated project. This asserts
+    /// the decision over that exact layout, so the regression cannot return.
+    #[test]
+    fn the_cargo_registry_is_not_a_framework_checkout() {
+        let work = std::env::temp_dir().join(format!("seiva-checkout-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&work);
+        let registry_src = work.join("registry").join("src");
+        let installed = registry_src
+            .join("index.crates.io-abc123")
+            .join("seiva-cli-0.2.6");
+        std::fs::create_dir_all(&installed).expect("create the registry layout");
+
+        // What `framework_checkout` derives from CARGO_MANIFEST_DIR: two levels up.
+        let derived = installed
+            .parent()
+            .and_then(Path::parent)
+            .expect("two levels up");
+        assert_eq!(derived, registry_src);
+        assert!(
+            !is_framework_checkout(derived),
+            "the cargo registry must not pass as a framework checkout"
+        );
+
+        // A real checkout does: the framework crates are there to point at.
+        let checkout = work.join("seiva");
+        std::fs::create_dir_all(checkout.join("crates").join("seiva")).expect("create checkout");
+        std::fs::write(
+            checkout.join("crates").join("seiva").join("Cargo.toml"),
+            "[package]\n",
+        )
+        .expect("write the framework manifest");
+        assert!(is_framework_checkout(&checkout));
+
+        let _ = std::fs::remove_dir_all(&work);
     }
 
     // `user create` behaviour is covered by the `demo` module's own tests
