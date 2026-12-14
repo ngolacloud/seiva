@@ -789,9 +789,11 @@ pub fn service_member_path(module: &str) -> String {
 /// service documents exactly this module's contract.
 ///
 /// The service also **owns its own data** (F5 / microservices decentralized data):
-/// its `compose.yaml` brings up a database the service alone connects to, with a
-/// per-service `DELONIX_ORM_DSN`, and a README spelling out the ownership. The
-/// module's `seed/` (ADR 0022) loads into THIS service's store on boot.
+/// its `compose.yaml` brings up a database the service alone connects to, read
+/// from `<MODULE>_DATABASE_URL` ([`module_database_env`]) — the variable the
+/// project schema's `datasource <module>` names (ADR 0055) — and a README
+/// spelling out the ownership. The module's `seed/` (ADR 0022) loads into THIS
+/// service's store on boot.
 pub fn service_files(module: &str) -> Result<Vec<GeneratedFile>, ScaffoldError> {
     service_files_with_port(module, DEFAULT_HTTP_PORT + 1)
 }
@@ -799,10 +801,24 @@ pub fn service_files(module: &str) -> Result<Vec<GeneratedFile>, ScaffoldError> 
 /// [`service_files`] for a service that listens on `port`: its `Delonixfile`
 /// exposes it and its `compose.yaml` maps and binds it. `seiva module split`
 /// picks the port with [`next_service_port`], so every split service gets its
-/// own and none clashes with the monolith's.
+/// own and none clashes with the monolith's. The data layer is the default
+/// ([`DataLayer::Sqlx`]); [`service_files_for_layer`] takes the project's.
 pub fn service_files_with_port(
     module: &str,
     port: u16,
+) -> Result<Vec<GeneratedFile>, ScaffoldError> {
+    service_files_for_layer(module, port, DataLayer::default())
+}
+
+/// [`service_files_with_port`] for a project on the data layer `layer` (its
+/// `seiva.toml` `[data] layer`). The layer only shapes what the service is told
+/// about its database: every layer reads it from the schema's
+/// `<MODULE>_DATABASE_URL`; a DORM service also gets `DELONIX_ORM_DSN`, the
+/// only name DORM's runtime reads, set to the same database.
+pub fn service_files_for_layer(
+    module: &str,
+    port: u16,
+    layer: DataLayer,
 ) -> Result<Vec<GeneratedFile>, ScaffoldError> {
     validate_name(module)?;
     let app = format!("{module}-service");
@@ -819,16 +835,55 @@ pub fn service_files_with_port(
         // Database-per-service: this service owns its data, never the monolith's.
         file(
             format!("{base}/compose.yaml"),
-            service_compose_yaml(module, port),
+            service_compose_yaml(module, port, layer),
         ),
-        file(format!("{base}/README.md"), service_readme(module)),
+        file(format!("{base}/README.md"), service_readme(module, layer)),
     ])
 }
 
+/// How a split service of a project on `layer` persists to its own database:
+/// one paragraph, shared by the service README and `seiva module split`'s
+/// output, so neither tells a sqlx project to turn on DORM. Pure.
+#[must_use]
+pub fn service_data_note(module: &str, layer: DataLayer) -> String {
+    let env = module_database_env(module);
+    match layer {
+        DataLayer::Sqlx => format!(
+            "The generated code starts on the in-memory adapter; to persist, connect a sqlx \
+             pool to `{env}` and swap the adapter in the service's composition root \
+             (migrate with `sqlx migrate`)."
+        ),
+        DataLayer::SeaOrm => format!(
+            "The generated code starts on the in-memory adapter; to persist, connect SeaORM \
+             to `{env}` and swap the adapter in the service's composition root (migrate with \
+             `sea-orm-cli`)."
+        ),
+        DataLayer::Dorm => format!(
+            "The generated code starts on the in-memory adapter; enable the `dorm` feature \
+             to persist through DORM. DORM's runtime reads `{DORM_DSN_ENV}`, which the \
+             compose file sets to the same database as `{env}`."
+        ),
+        DataLayer::External => {
+            format!("The project owns persistence (`external`): point your own adapter at `{env}`.")
+        }
+    }
+}
+
 /// The split service's `compose.yaml`: the service plus the database **it alone
-/// owns** (F5 — microservices decentralized data management). The per-service
-/// `DELONIX_ORM_DSN` points at that database; no other service connects to it.
-fn service_compose_yaml(module: &str, port: u16) -> String {
+/// owns** (F5 — microservices decentralized data management). The service reads
+/// it from `<MODULE>_DATABASE_URL`, the name the project schema's
+/// `datasource <module>` gives it; a DORM service gets `DELONIX_ORM_DSN` too.
+fn service_compose_yaml(module: &str, port: u16, layer: DataLayer) -> String {
+    let env = module_database_env(module);
+    let dsn = format!("postgres://{module}:{module}@{module}-db:5432/{module}");
+    let dorm = if layer == DataLayer::Dorm {
+        format!(
+            "\x20     # DORM's runtime reads only DELONIX_ORM_DSN: the same database.\n\
+             \x20     {DORM_DSN_ENV}: {dsn}\n"
+        )
+    } else {
+        String::new()
+    };
     format!(
         "# `{module}` service — run with `delonix stack up` (or `docker compose up`)\n\
          # from this directory. This service OWNS its data: its OWN database, never\n\
@@ -848,10 +903,11 @@ fn service_compose_yaml(module: &str, port: u16) -> String {
          \x20   environment:\n\
          \x20     APP_ENV: production\n\
          \x20     SEIVA_HTTP_ADDR: 0.0.0.0:{port}\n\
-         \x20     # The service's OWN datasource — a separate database from every\n\
-         \x20     # other service. Turn on the `dorm` feature to persist to it; the\n\
-         \x20     # default in-memory adapter ignores it.\n\
-         \x20     DELONIX_ORM_DSN: postgres://{module}:{module}@{module}-db:5432/{module}\n\
+         \x20     # The service's OWN database — `datasource {module}` in the project\n\
+         \x20     # schema names it {env}. A separate database from every other\n\
+         \x20     # service; the default in-memory adapter ignores it.\n\
+         \x20     {env}: {dsn}\n\
+         {dorm}\
          \x20   depends_on:\n\
          \x20     - {module}-db\n\
          \x20   restart: unless-stopped\n\
@@ -867,20 +923,23 @@ fn service_compose_yaml(module: &str, port: u16) -> String {
 }
 
 /// The split service's README, spelling out that it owns its own data.
-fn service_readme(module: &str) -> String {
+fn service_readme(module: &str, layer: DataLayer) -> String {
+    let env = module_database_env(module);
+    let note = service_data_note(module, layer);
     format!(
         "# {module} service\n\n\
          A standalone Delonix Seiva service produced by `seiva module split {module}`.\n\
          It mounts ONLY the `{module}` module and **owns its own data** — a separate\n\
          database from the monolith and from every other service (microservices\n\
-         decentralized data management). The datasource is `DELONIX_ORM_DSN`, and the\n\
-         `compose.yaml` here brings this service up with its own `{module}-db`.\n\n\
-         Run with `delonix stack up` from this directory. The default build uses the\n\
-         in-memory adapter; turn on the `dorm` feature to persist to this service's\n\
-         OWN database. The module's `seed/` reference data loads into THIS service's\n\
-         store on boot, and `demo/` in dev (ADR 0022).\n\n\
-         `seiva module merge {module}` removes this service and returns the module to\n\
-         running inside the monolith.\n"
+         decentralized data management). The project schema records it as\n\
+         `datasource {module}`, read from `{env}`, and the `compose.yaml` here brings\n\
+         this service up with its own `{module}-db`.\n\n\
+         {note}\n\n\
+         Run with `delonix stack up` from this directory. The module's `seed/`\n\
+         reference data loads into THIS service's store on boot, and `demo/` in dev\n\
+         (ADR 0022).\n\n\
+         `seiva module merge {module}` removes this service, and its datasource from\n\
+         the project schema, and returns the module to running inside the monolith.\n"
     )
 }
 
@@ -1222,42 +1281,506 @@ pub fn append_namespace_block(schema: &str, module: &str) -> Result<String, Scaf
     ))
 }
 
+// =============================================================================
+// The project schema — Seiva's descriptor of the project's databases (ADR 0055)
+//
+// `schema/<project>.schema` describes, for EVERY data layer, the databases the
+// project reads (`datasource` blocks: `db` is the monolith's, one named like a
+// module is that module's own database once split) and the module namespaces.
+// The ORM consumes it — DORM gets a derived `data/dorm.schema` — but the ORM
+// does not define it, and `[data] layer` only says which tool `seiva db`
+// delegates to. Every transform below is pure and idempotent.
+// =============================================================================
+
+/// The environment variable the monolith's database is read from: the `url` of
+/// the `datasource db` a new project schema declares. ORM-neutral — the name
+/// sqlx, SeaORM and most database tooling already read.
+pub const PROJECT_DATABASE_ENV: &str = "DATABASE_URL";
+
+/// The only name DORM's runtime and CLI read their DSN from
+/// (`dorm_core::db::DSN_ENV`). A project schema written before ADR 0055 has no
+/// `url`; for a DORM project that absence meant this variable, so it stays the
+/// fallback: [`dorm_schema_from_project`] injects it, and `seiva upgrade` makes
+/// it explicit.
+pub const DORM_DSN_ENV: &str = "DELONIX_ORM_DSN";
+
+/// The environment variable a split module's own database is read from, as
+/// its `datasource <module>` names it: `<MODULE>_DATABASE_URL`
+/// (`order_items` → `ORDER_ITEMS_DATABASE_URL`). Pure.
+#[must_use]
+pub fn module_database_env(module: &str) -> String {
+    format!("{}_DATABASE_URL", module.to_ascii_uppercase())
+}
+
+/// A top-level `keyword name { … }` block of a schema file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SchemaBlock {
+    keyword: String,
+    name: String,
+    /// Where the block's first line starts (its indentation included).
+    start: usize,
+    /// Just past the closing `}` and the line break that ends it.
+    end: usize,
+    /// Just past the opening `{`.
+    body_start: usize,
+    /// At the closing `}`.
+    body_end: usize,
+}
+
+/// Byte offset just past the identifier starting at `i` (`i` itself if none).
+fn ident_end(bytes: &[u8], mut i: usize) -> usize {
+    while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+        i += 1;
+    }
+    i
+}
+
+/// Byte offset of the first non-whitespace byte at or after `i`.
+fn skip_ws(bytes: &[u8], mut i: usize) -> usize {
+    while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    i
+}
+
+/// If a comment starts at `i`, the offset just past it.
+fn skip_comment(bytes: &[u8], i: usize) -> Option<usize> {
+    match (bytes.get(i), bytes.get(i + 1)) {
+        (Some(b'/'), Some(b'/')) => Some(
+            bytes[i..]
+                .iter()
+                .position(|&b| b == b'\n')
+                .map_or(bytes.len(), |p| i + p),
+        ),
+        (Some(b'/'), Some(b'*')) => Some(
+            bytes[i + 2..]
+                .windows(2)
+                .position(|w| w == b"*/")
+                .map_or(bytes.len(), |p| i + 2 + p + 2),
+        ),
+        _ => None,
+    }
+}
+
+/// The offset of the `}` matching the `{` at `open`, skipping comments and
+/// string literals (a brace inside either does not count).
+fn matching_brace(bytes: &[u8], open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut i = open;
+    while i < bytes.len() {
+        if let Some(next) = skip_comment(bytes, i) {
+            i = next;
+            continue;
+        }
+        match bytes[i] {
+            b'"' => {
+                i += 1;
+                while i < bytes.len() && bytes[i] != b'"' {
+                    i += if bytes[i] == b'\\' { 2 } else { 1 };
+                }
+            }
+            b'{' => depth += 1,
+            b'}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+/// The top-level blocks of a schema, in order. Comments and anything that is
+/// not `keyword name { … }` are skipped, so a hand-edited schema (leading
+/// comments, empty namespaces, one-line blocks) is read as DORM reads it.
+fn schema_blocks(schema: &str) -> Vec<SchemaBlock> {
+    let bytes = schema.as_bytes();
+    let mut blocks = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if let Some(next) = skip_comment(bytes, i) {
+            i = next;
+            continue;
+        }
+        if !(bytes[i].is_ascii_alphabetic() || bytes[i] == b'_') {
+            i += 1;
+            continue;
+        }
+        let keyword_end = ident_end(bytes, i);
+        let name_start = skip_ws(bytes, keyword_end);
+        let name_end = ident_end(bytes, name_start);
+        let open = skip_ws(bytes, name_end);
+        let close = (name_end > name_start && bytes.get(open) == Some(&b'{'))
+            .then(|| matching_brace(bytes, open))
+            .flatten();
+        let Some(close) = close else {
+            i = keyword_end;
+            continue;
+        };
+        // The block owns its whole first line when only indentation precedes it.
+        let line_start = schema[..i].rfind('\n').map_or(0, |p| p + 1);
+        let start = if schema[line_start..i].trim().is_empty() {
+            line_start
+        } else {
+            i
+        };
+        let after = &schema[close + 1..];
+        let trailing = after.len() - after.trim_start_matches([' ', '\t', '\r']).len();
+        let end = if after[trailing..].starts_with('\n') {
+            close + 1 + trailing + 1
+        } else {
+            close + 1
+        };
+        blocks.push(SchemaBlock {
+            keyword: schema[i..keyword_end].to_owned(),
+            name: schema[name_start..name_end].to_owned(),
+            start,
+            end,
+            body_start: open + 1,
+            body_end: close,
+        });
+        i = close + 1;
+    }
+    blocks
+}
+
+fn find_block<'a>(blocks: &'a [SchemaBlock], keyword: &str, name: &str) -> Option<&'a SchemaBlock> {
+    blocks
+        .iter()
+        .find(|b| b.keyword == keyword && b.name == name)
+}
+
+/// The value of a `url = …` line, if `line` is one.
+fn url_value(line: &str) -> Option<&str> {
+    let rest = line.trim_start().strip_prefix("url")?;
+    if !rest.starts_with([' ', '\t', '=']) {
+        return None;
+    }
+    Some(rest.trim_start().strip_prefix('=')?.trim_start())
+}
+
+/// Removes `block` from `schema` with the blank line that separated it from what
+/// precedes it, so removing a block appended after a blank line restores the
+/// schema byte for byte.
+fn remove_block(schema: &str, block: &SchemaBlock) -> String {
+    let mut start = block.start;
+    if schema[..start].ends_with("\n\n") {
+        start -= 1;
+    }
+    format!("{}{}", &schema[..start], &schema[block.end..])
+}
+
+/// Inserts `line` (which ends in `\n`) as the last line of `block`'s body, just
+/// before its closing `}`.
+fn insert_in_block(schema: &str, block: &SchemaBlock, line: &str) -> String {
+    let line_start = schema[..block.body_end].rfind('\n').map_or(0, |p| p + 1);
+    let (at, lead) =
+        if line_start > block.body_start && schema[line_start..block.body_end].trim().is_empty() {
+            (line_start, "")
+        } else {
+            (block.body_end, "\n")
+        };
+    format!("{}{lead}{line}{}", &schema[..at], &schema[at..])
+}
+
+/// The environment variable a schema's `datasource <datasource>` reads its URL
+/// from (`url = env("VAR")`), or `None` when the block is absent, has no `url`
+/// (a schema from before ADR 0055) or gives the URL inline. Pure.
+#[must_use]
+pub fn schema_datasource_env(schema: &str, datasource: &str) -> Option<String> {
+    let blocks = schema_blocks(schema);
+    let block = find_block(&blocks, "datasource", datasource)?;
+    schema[block.body_start..block.body_end]
+        .lines()
+        .filter_map(url_value)
+        .find_map(|value| {
+            let name = value.strip_prefix("env(")?.trim_start().strip_prefix('"')?;
+            Some(name[..name.find('"')?].to_owned())
+        })
+}
+
+/// The `datasource db` block: the monolith's database, read from `env`.
+fn db_datasource_block(env: &str) -> String {
+    format!("datasource db {{\n  provider = \"postgresql\"\n  url      = env(\"{env}\")\n}}\n")
+}
+
+/// The `datasource <module>` block: the module's own database once split.
+fn service_datasource_block(module: &str) -> String {
+    format!(
+        "datasource {module} {{\n  \
+         // The `{module}` module's own database, since `seiva module split {module}`.\n  \
+         provider = \"postgresql\"\n  \
+         url      = env(\"{env}\")\n}}\n",
+        env = module_database_env(module),
+    )
+}
+
+/// Records a split module's own database in the project schema: appends
+/// `datasource <module> { provider = "postgresql"  url = env("<MODULE>_DATABASE_URL") }`
+/// after the last datasource (ADR 0055). Idempotent: a schema that already has
+/// the datasource comes back unchanged. A module named `db` is refused, as that
+/// datasource is the monolith's. Pure; [`remove_service_datasource`] undoes it.
+pub fn add_service_datasource(schema: &str, module: &str) -> Result<String, ScaffoldError> {
+    if module == "db" {
+        return Err(ScaffoldError::AlreadyPresent(
+            "datasource `db` (the monolith's database; a module named `db` cannot own one)"
+                .to_owned(),
+        ));
+    }
+    let blocks = schema_blocks(schema);
+    if find_block(&blocks, "datasource", module).is_some() {
+        return Ok(schema.to_owned());
+    }
+    let block = service_datasource_block(module);
+    let last = blocks
+        .iter()
+        .filter(|b| b.keyword == "datasource")
+        .map(|b| b.end)
+        .max();
+    Ok(match last {
+        Some(at) => {
+            let mut out = schema[..at].to_owned();
+            if !out.ends_with('\n') {
+                out.push('\n');
+            }
+            format!("{out}\n{block}{}", &schema[at..])
+        }
+        None => {
+            let sep = if schema.is_empty() || schema.ends_with('\n') {
+                ""
+            } else {
+                "\n"
+            };
+            format!("{schema}{sep}\n{block}")
+        }
+    })
+}
+
+/// Removes a merged module's `datasource <module>` from the project schema (the
+/// inverse of [`add_service_datasource`]). Idempotent: a schema without it, and
+/// the monolith's `datasource db`, are left alone. Pure.
+#[must_use]
+pub fn remove_service_datasource(schema: &str, module: &str) -> String {
+    if module == "db" {
+        return schema.to_owned();
+    }
+    match find_block(&schema_blocks(schema), "datasource", module) {
+        Some(block) => remove_block(schema, block),
+        None => schema.to_owned(),
+    }
+}
+
+/// The modules a `seiva.toml` registers (its `[modules.<name>]` tables), sorted.
+/// Empty when the manifest is unparseable or has none. Pure.
+#[must_use]
+pub fn registered_modules(manifest: &str) -> Vec<String> {
+    toml::from_str::<toml::Value>(manifest)
+        .ok()
+        .and_then(|v| {
+            v.get("modules")?
+                .as_table()
+                .map(|t| t.keys().cloned().collect())
+        })
+        .unwrap_or_default()
+}
+
+/// Whether a module's `module.toml` says it is split (`mode = "service"`). Pure.
+#[must_use]
+pub fn module_is_split(module_toml: &str) -> bool {
+    toml::from_str::<toml::Value>(module_toml)
+        .ok()
+        .and_then(|v| {
+            v.get("module")?
+                .get("mode")?
+                .as_str()
+                .map(|m| m == "service")
+        })
+        .unwrap_or(false)
+}
+
+/// The project's kind from `seiva.toml`'s `[project] kind`. A manifest without
+/// the key predates the other kinds and is an `api` project; an unknown value
+/// reads as `api` too. Pure.
+#[must_use]
+pub fn project_kind(manifest: &str) -> ProjectKind {
+    toml::from_str::<toml::Value>(manifest)
+        .ok()
+        .and_then(|v| {
+            v.get("project")?
+                .get("kind")?
+                .as_str()
+                .map(ToOwned::to_owned)
+        })
+        .and_then(|kind| ProjectKind::parse(&kind).ok())
+        .unwrap_or_default()
+}
+
+/// Brings a project schema up to ADR 0055, or creates it, from what the
+/// manifests say. Returns the new schema and one line per change (empty when it
+/// was already current). Pure and idempotent: its own output comes back
+/// unchanged.
+///
+/// - `existing = None` (the file is missing — real sqlx projects never had one):
+///   the template `seiva project new` writes is the starting point.
+/// - `datasource db` without a `url` gets one: `DELONIX_ORM_DSN` for a DORM
+///   project (what the absence meant, [`DORM_DSN_ENV`]) and `DATABASE_URL`
+///   otherwise. A schema with no `datasource db` gets the full block.
+/// - Each module in `modules` (the `[modules.*]` of seiva.toml, plus the split
+///   ones) without a `namespace` gets an empty one — no placeholder model, as
+///   its real models are unknown.
+/// - Each module in `split` (`mode = "service"` in its module.toml) without a
+///   datasource gets `datasource <module>` ([`add_service_datasource`]).
+///
+/// Nothing is removed: a namespace or datasource the manifests do not explain
+/// is the project's own.
+#[must_use]
+pub fn repair_project_schema(
+    existing: Option<&str>,
+    layer: DataLayer,
+    modules: &[String],
+    split: &[String],
+) -> (String, Vec<String>) {
+    let mut changes = Vec::new();
+    let mut out = match existing {
+        Some(schema) => schema.to_owned(),
+        None => {
+            changes.push("created (it was missing)".to_owned());
+            project_schema()
+        }
+    };
+
+    let blocks = schema_blocks(&out);
+    match find_block(&blocks, "datasource", "db") {
+        None => {
+            let block = db_datasource_block(PROJECT_DATABASE_ENV);
+            out = match blocks.first() {
+                Some(first) => format!("{}{block}\n{}", &out[..first.start], &out[first.start..]),
+                None => {
+                    let sep = if out.is_empty() || out.ends_with('\n') {
+                        ""
+                    } else {
+                        "\n"
+                    };
+                    format!("{out}{sep}{block}")
+                }
+            };
+            changes.push(format!(
+                "`datasource db` added, read from {PROJECT_DATABASE_ENV}"
+            ));
+        }
+        Some(db)
+            if !out[db.body_start..db.body_end]
+                .lines()
+                .any(|l| url_value(l).is_some()) =>
+        {
+            let env = if layer == DataLayer::Dorm {
+                DORM_DSN_ENV
+            } else {
+                PROJECT_DATABASE_ENV
+            };
+            out = insert_in_block(&out, db, &format!("  url      = env(\"{env}\")\n"));
+            changes.push(format!(
+                "`datasource db` names its database: url = env(\"{env}\")"
+            ));
+        }
+        Some(_) => {}
+    }
+
+    for module in modules {
+        if find_block(&schema_blocks(&out), "namespace", module).is_none() {
+            let sep = if out.ends_with('\n') { "" } else { "\n" };
+            out = format!(
+                "{out}{sep}\nnamespace {module} {{\n  // Models owned by the `{module}` module. Only identifiers cross module\n  // boundaries: no relation to another namespace's models.\n}}\n"
+            );
+            changes.push(format!("`namespace {module}` added (empty)"));
+        }
+    }
+
+    for module in split {
+        if let Ok(next) = add_service_datasource(&out, module) {
+            if next != out {
+                out = next;
+                changes.push(format!(
+                    "`datasource {module}` added, read from {}",
+                    module_database_env(module)
+                ));
+            }
+        }
+    }
+    (out, changes)
+}
+
+/// The DSN to export as `DELONIX_ORM_DSN` to a DORM tool Seiva spawns, so DORM
+/// reaches the database the project schema names (ADR 0055). DORM reads only
+/// `DELONIX_ORM_DSN`; the schema's `datasource db` says which variable holds the
+/// project's database. When it names another variable and that variable is
+/// set, its value is the DSN — the schema decides. `None` leaves DORM to its
+/// own lookup: no schema, a schema without a `url` (before ADR 0055: DORM's
+/// `DELONIX_ORM_DSN` is the fallback), one that names `DELONIX_ORM_DSN` itself,
+/// or a named variable that is unset. `var` reads the environment. Pure.
+pub fn dorm_dsn_bridge(
+    project_schema: Option<&str>,
+    var: impl Fn(&str) -> Option<String>,
+) -> Option<String> {
+    let name = schema_datasource_env(project_schema?, "db")?;
+    if name == DORM_DSN_ENV {
+        return None;
+    }
+    var(&name)
+}
+
 /// Adapts the Seiva project schema (`schema/<project>.schema`) into a schema the
 /// DORM data layer migrates from (`data/dorm.schema`). The two share a DSL — DORM
 /// supports `namespace` blocks natively (that is how it imposes the module
 /// boundary) — so the module `namespace`s and their models pass through verbatim.
-/// Two adjustments make it a valid DORM schema:
+/// The adjustments that make it a valid DORM schema for the monolith:
 ///
-/// 1. **The datasource URL.** DORM's migrate reads the DSN from the datasource's
-///    `url`; the project schema omits it (the DSN is environment-supplied), so a
-///    `url = env("DELONIX_ORM_DSN")` is injected when absent.
-/// 2. **`@version`.** The scaffold marks the optimistic-concurrency column with
+/// 1. **One datasource: `db`.** The project schema also describes each split
+///    module's own database (`datasource <module>`, ADR 0055); DORM's parser
+///    keeps a single datasource (the last one wins), and the monolith's data
+///    layer is `db`, so every other datasource is dropped. (A split service has
+///    no DORM sync of its own yet; when it does, it takes its `datasource
+///    <module>` and its namespace only.)
+/// 2. **The datasource URL.** A schema written before ADR 0055 has no `url`; for
+///    it `url = env("DELONIX_ORM_DSN")` is injected, what the absence meant. A
+///    `url` the schema gives is kept. (DORM itself reads its DSN only from
+///    `DELONIX_ORM_DSN`; `seiva db` exports it from the variable the schema
+///    names — see [`dorm_dsn_bridge`].)
+/// 3. **`@version`.** The scaffold marks the optimistic-concurrency column with
 ///    `@version`, which this DORM's schema parser does not accept yet; it is
 ///    dropped so the schema parses. The `version` column itself stays — only the
 ///    attribute is removed (the concurrency enforcement is a runtime concern).
-/// 3. **The datasource provider.** Set to `provider` (`"postgresql"`, `"mysql"`,
+/// 4. **The datasource provider.** Set to `provider` (`"postgresql"`, `"mysql"`,
 ///    `"sqlite"`) so DORM compiles the right dialect for the chosen backend.
 ///
 /// Pure, so `seiva db init`/`dev` can write the result and the transform is tested
 /// without a database.
 #[must_use]
 pub fn dorm_schema_from_project(project_schema: &str, provider: &str) -> String {
+    let mut out = project_schema.to_owned();
+    while let Some(other) = schema_blocks(&out)
+        .into_iter()
+        .find(|b| b.keyword == "datasource" && b.name != "db")
+    {
+        out = remove_block(&out, &other);
+    }
     // The project schema is authored for `postgresql`; retarget the datasource.
-    let mut out = project_schema.replace(
+    out = out.replace(
         "provider = \"postgresql\"",
         &format!("provider = \"{provider}\""),
     );
-    let anchor = "datasource db {\n";
-    if !out.contains("url ") && !out.contains("url=") {
-        if let Some(pos) = out.find(anchor) {
-            out.insert_str(
-                pos + anchor.len(),
-                "  url      = env(\"DELONIX_ORM_DSN\")\n",
-            );
+    if let Some(db) = find_block(&schema_blocks(&out), "datasource", "db") {
+        if !out[db.body_start..db.body_end]
+            .lines()
+            .any(|l| url_value(l).is_some())
+        {
+            out = insert_in_block(&out, db, &format!("  url      = env(\"{DORM_DSN_ENV}\")\n"));
         }
     }
-    out = out.replace("@version", "");
-    out
+    out.replace("@version", "")
 }
 
 // --- templates ---------------------------------------------------------------
@@ -2358,11 +2881,20 @@ fn interface_cargo_toml(module: &str) -> String {
     )
 }
 
+/// The project schema a new `api` project starts with (ADR 0055): Seiva's
+/// descriptor of the project's databases and module namespaces, whatever the
+/// data layer. `datasource db` is the monolith's database, read from the
+/// ORM-neutral [`PROJECT_DATABASE_ENV`].
 fn project_schema() -> String {
-    "// Project schema: one `namespace` block per in-process module, added by\n\
-     // `seiva module new`. Generated blocks are edited by their module owners only.\n\
-     datasource db {\n  provider = \"postgresql\"\n}\n"
-        .to_owned()
+    format!(
+        "// Project schema: the project's databases and its module namespaces, for\n\
+         // every data layer (ADR 0055). `datasource db` is the monolith's database;\n\
+         // `seiva module split <m>` adds `datasource <m>`, that module's own. One\n\
+         // `namespace` block per module, added by `seiva module new`; generated\n\
+         // blocks are edited by their module owners only.\n\
+         {}",
+        db_datasource_block(PROJECT_DATABASE_ENV)
+    )
 }
 
 /// The `seed/record.csv` reference-data fixture (ADR 0022). First column `id` is
@@ -3458,7 +3990,9 @@ mod tests {
             "the service must bring up its OWN database:\n{compose}"
         );
         assert!(
-            compose.contains("DELONIX_ORM_DSN: postgres://catalog:catalog@catalog-db:5432/catalog"),
+            compose.contains(
+                "CATALOG_DATABASE_URL: postgres://catalog:catalog@catalog-db:5432/catalog"
+            ),
             "the service must point at its own database, not the monolith's:\n{compose}"
         );
         let readme = contents(&files, "apps/catalog-service/README.md");
@@ -3668,12 +4202,30 @@ mod tests {
         assert!(append_namespace_block(&out, "notes").is_err());
     }
 
+    /// The project schema as `seiva project new` wrote it before ADR 0055: a
+    /// `datasource db` without a `url`.
+    const SCHEMA_BEFORE_0055: &str =
+        "// Project schema: one `namespace` block per in-process module, added by\n\
+         // `seiva module new`. Generated blocks are edited by their module owners only.\n\
+         datasource db {\n  provider = \"postgresql\"\n}\n";
+
+    /// The shape of a real consumer's schema (device-sentinel): leading
+    /// comments, no `url`, namespaces with models and namespaces holding only
+    /// comments — one of which mentions braces.
+    const SENTINEL_LIKE: &str = "// Esquema do projecto: um bloco `namespace` por módulo.\n\
+         //\n\
+         // As migrações continuam em ../migrations.\n\
+         datasource db {\n  provider = \"postgresql\"\n}\n\n\
+         namespace devices {\n  model Device {\n    id       Uuid     @id\n    hostname String\n    platform String    // windows | linux\n  }\n}\n\n\
+         namespace events {\n  // Lê a linha do tempo { telemetry, commands } das tabelas do backend.\n}\n";
+
     #[test]
     fn dorm_schema_adapts_the_project_schema() {
-        // A project schema with a module namespace (and the scaffold's `@version`).
-        let project = append_namespace_block(&project_schema(), "notes").unwrap();
+        // A schema from before ADR 0055 (no `url`), with a module namespace and
+        // the scaffold's `@version`.
+        let project = append_namespace_block(SCHEMA_BEFORE_0055, "notes").unwrap();
         let dorm = dorm_schema_from_project(&project, "postgresql");
-        // The datasource gains the env-driven URL DORM's migrate needs.
+        // The datasource gains the URL that absence meant: DORM's own variable.
         assert!(dorm.contains("url      = env(\"DELONIX_ORM_DSN\")"));
         // The module namespace and its model pass through (shared DSL).
         assert!(dorm.contains("namespace notes {"));
@@ -3690,5 +4242,340 @@ mod tests {
         let my = dorm_schema_from_project(&project, "mysql");
         assert!(my.contains("provider = \"mysql\""));
         assert!(!my.contains("provider = \"postgresql\""));
+    }
+
+    #[test]
+    fn dorm_schema_keeps_the_url_the_project_schema_gives() {
+        let project = append_namespace_block(&project_schema(), "notes").unwrap();
+        let dorm = dorm_schema_from_project(&project, "postgresql");
+        assert!(dorm.contains("url      = env(\"DATABASE_URL\")"), "{dorm}");
+        assert!(!dorm.contains("DELONIX_ORM_DSN"), "{dorm}");
+        assert_eq!(dorm.matches("url ").count(), 1, "{dorm}");
+    }
+
+    #[test]
+    fn dorm_schema_carries_exactly_the_monolith_datasource() {
+        // Two split modules: the project schema describes three databases.
+        let mut project = project_schema();
+        for module in ["orders", "billing"] {
+            project = append_namespace_block(&project, module).unwrap();
+        }
+        let project = add_service_datasource(&project, "orders").unwrap();
+        let project = add_service_datasource(&project, "billing").unwrap();
+        let count = |s: &str| {
+            schema_blocks(s)
+                .iter()
+                .filter(|b| b.keyword == "datasource")
+                .count()
+        };
+        assert_eq!(count(&project), 3, "{project}");
+
+        let dorm = dorm_schema_from_project(&project, "sqlite");
+        let datasources: Vec<String> = schema_blocks(&dorm)
+            .into_iter()
+            .filter(|b| b.keyword == "datasource")
+            .map(|b| b.name)
+            .collect();
+        // DORM's parser keeps one datasource (the last wins): it must be `db`.
+        assert_eq!(datasources, ["db"], "{dorm}");
+        assert!(!dorm.contains("ORDERS_DATABASE_URL") && !dorm.contains("BILLING_DATABASE_URL"));
+        assert!(dorm.contains("url      = env(\"DATABASE_URL\")"));
+        assert!(dorm.contains("provider = \"sqlite\""));
+        // The monolith still serves every module, split or not.
+        assert!(dorm.contains("namespace orders {") && dorm.contains("namespace billing {"));
+        assert!(!dorm.contains("@version"));
+    }
+
+    #[test]
+    fn a_new_project_schema_names_its_database_whatever_the_layer() {
+        for layer in [
+            DataLayer::Sqlx,
+            DataLayer::SeaOrm,
+            DataLayer::Dorm,
+            DataLayer::External,
+        ] {
+            let files = project_files_with_data("shop", ProjectKind::Api, layer).unwrap();
+            let schema = contents(&files, "schema/shop.schema");
+            assert_eq!(
+                schema_datasource_env(schema, "db").as_deref(),
+                Some(PROJECT_DATABASE_ENV),
+                "{layer:?}:\n{schema}"
+            );
+            assert!(!schema.contains("DELONIX_ORM_DSN"), "{layer:?}");
+        }
+    }
+
+    #[test]
+    fn schema_blocks_skip_comments_and_strings() {
+        let blocks = schema_blocks(SENTINEL_LIKE);
+        let names: Vec<(&str, &str)> = blocks
+            .iter()
+            .map(|b| (b.keyword.as_str(), b.name.as_str()))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("datasource", "db"),
+                ("namespace", "devices"),
+                ("namespace", "events")
+            ]
+        );
+        // The brace in the `events` comment does not end the block early.
+        assert!(SENTINEL_LIKE[blocks[2].start..blocks[2].end].ends_with("}\n"));
+        assert_eq!(blocks[2].end, SENTINEL_LIKE.len());
+
+        let tricky = "datasource db {\n  provider = \"post}gres\" // }\n  url = \"postgres://h/{x}\"\n}\nnamespace a {}";
+        let blocks = schema_blocks(tricky);
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[1].name, "a");
+        // The `}` in the comment and the ones in strings do not close `db` early.
+        assert!(tricky[blocks[0].body_start..blocks[0].body_end].contains("url = "));
+        // An unbalanced brace in a comment does not swallow the block either.
+        let commented = "datasource db {\n  // see {the docs\n  url = env(\"A_URL\")\n}\n";
+        assert_eq!(
+            schema_datasource_env(commented, "db").as_deref(),
+            Some("A_URL")
+        );
+        // An inline URL names no variable.
+        assert_eq!(schema_datasource_env(tricky, "db"), None);
+        assert_eq!(
+            schema_datasource_env("datasource db { url=env( \"X_URL\" ) }", "db").as_deref(),
+            Some("X_URL")
+        );
+        assert_eq!(schema_datasource_env(SENTINEL_LIKE, "db"), None);
+        assert_eq!(schema_datasource_env(SENTINEL_LIKE, "missing"), None);
+    }
+
+    #[test]
+    fn a_split_datasource_is_added_once_and_removed_exactly() {
+        let schema = append_namespace_block(&project_schema(), "order_items").unwrap();
+        let split = add_service_datasource(&schema, "order_items").unwrap();
+        assert!(split.contains("datasource order_items {"), "{split}");
+        assert_eq!(
+            schema_datasource_env(&split, "order_items").as_deref(),
+            Some("ORDER_ITEMS_DATABASE_URL")
+        );
+        // Grouped with the datasources, ahead of the namespaces.
+        assert!(
+            split.find("datasource order_items").unwrap()
+                < split.find("namespace order_items").unwrap()
+        );
+        // The monolith's datasource is untouched.
+        assert_eq!(
+            schema_datasource_env(&split, "db").as_deref(),
+            Some("DATABASE_URL")
+        );
+        // Idempotent both ways, and merge undoes split byte for byte.
+        assert_eq!(
+            add_service_datasource(&split, "order_items").unwrap(),
+            split
+        );
+        assert_eq!(remove_service_datasource(&split, "order_items"), schema);
+        assert_eq!(remove_service_datasource(&schema, "order_items"), schema);
+        // `db` is the monolith's: never added for a module, never removed.
+        assert!(add_service_datasource(&schema, "db").is_err());
+        assert_eq!(remove_service_datasource(&schema, "db"), schema);
+
+        // A schema with no datasource at all gets it appended.
+        let bare = "namespace a {\n}\n";
+        let added = add_service_datasource(bare, "a").unwrap();
+        assert!(added.starts_with(bare) && added.contains("datasource a {"));
+        assert_eq!(remove_service_datasource(&added, "a"), bare);
+
+        // Several splits, merged in any order, restore the original.
+        let two = add_service_datasource(&split, "billing").unwrap();
+        assert_eq!(
+            remove_service_datasource(&remove_service_datasource(&two, "order_items"), "billing"),
+            schema
+        );
+    }
+
+    #[test]
+    fn repair_creates_the_missing_schema_from_the_manifests() {
+        let modules = ["billing", "files", "tenancy"].map(str::to_owned);
+        let split = ["billing", "files"].map(str::to_owned);
+        let (schema, changes) = repair_project_schema(None, DataLayer::Sqlx, &modules, &split);
+        assert_eq!(changes[0], "created (it was missing)");
+        assert_eq!(changes.len(), 1 + 3 + 2, "{changes:?}");
+        assert_eq!(
+            schema_datasource_env(&schema, "db").as_deref(),
+            Some("DATABASE_URL")
+        );
+        assert_eq!(
+            schema_datasource_env(&schema, "billing").as_deref(),
+            Some("BILLING_DATABASE_URL")
+        );
+        assert_eq!(
+            schema_datasource_env(&schema, "files").as_deref(),
+            Some("FILES_DATABASE_URL")
+        );
+        assert_eq!(schema_datasource_env(&schema, "tenancy"), None);
+        for module in &modules {
+            assert!(
+                schema.contains(&format!("namespace {module} {{")),
+                "{schema}"
+            );
+        }
+        // No placeholder model: a repaired namespace's real models are unknown.
+        assert!(!schema.contains("model "), "{schema}");
+        // Idempotent: its own output is already current.
+        let (again, none) = repair_project_schema(Some(&schema), DataLayer::Sqlx, &modules, &split);
+        assert_eq!(again, schema);
+        assert!(none.is_empty(), "{none:?}");
+        // And DORM still gets a single, parseable datasource from it.
+        let dorm = dorm_schema_from_project(&schema, "postgresql");
+        let datasources = schema_blocks(&dorm)
+            .into_iter()
+            .filter(|b| b.keyword == "datasource")
+            .count();
+        assert_eq!(datasources, 1, "{dorm}");
+    }
+
+    #[test]
+    fn repair_makes_an_old_schema_explicit_without_changing_what_it_meant() {
+        // A DORM project's old schema meant DORM's variable.
+        let (dorm, changes) =
+            repair_project_schema(Some(SCHEMA_BEFORE_0055), DataLayer::Dorm, &[], &[]);
+        assert_eq!(
+            schema_datasource_env(&dorm, "db").as_deref(),
+            Some("DELONIX_ORM_DSN")
+        );
+        assert_eq!(changes.len(), 1, "{changes:?}");
+        // The DORM transform then leaves it alone: one url, the same variable.
+        let derived = dorm_schema_from_project(&dorm, "postgresql");
+        assert_eq!(derived.matches("DELONIX_ORM_DSN").count(), 1);
+
+        // A sqlx project's (device-sentinel's shape): DATABASE_URL, and nothing
+        // else moves — its comments and namespaces are kept byte for byte.
+        let modules = ["devices", "events"].map(str::to_owned);
+        let (sqlx, changes) =
+            repair_project_schema(Some(SENTINEL_LIKE), DataLayer::Sqlx, &modules, &[]);
+        assert_eq!(
+            changes,
+            ["`datasource db` names its database: url = env(\"DATABASE_URL\")"]
+        );
+        assert_eq!(
+            sqlx,
+            SENTINEL_LIKE.replace(
+                "  provider = \"postgresql\"\n}",
+                "  provider = \"postgresql\"\n  url      = env(\"DATABASE_URL\")\n}"
+            )
+        );
+        // A module the schema lacks gets an empty namespace; nothing is removed.
+        let more = ["devices", "events", "network"].map(str::to_owned);
+        let (with_network, changes) =
+            repair_project_schema(Some(&sqlx), DataLayer::Sqlx, &more, &[]);
+        assert_eq!(changes, ["`namespace network` added (empty)"]);
+        assert!(with_network.starts_with(&sqlx));
+
+        // No `datasource db` at all: the block is added ahead of the namespaces.
+        let (added, _) =
+            repair_project_schema(Some("namespace a {\n}\n"), DataLayer::Sqlx, &[], &[]);
+        assert!(added.starts_with("datasource db {"), "{added}");
+        assert!(added.ends_with("namespace a {\n}\n"));
+    }
+
+    #[test]
+    fn the_manifests_say_which_modules_exist_and_which_are_split() {
+        let manifest = "[project]\nname = \"p\"\n\n[data]\nlayer = \"sqlx\"\n\n\
+                        [modules.tenancy]\ndata = \"sqlx\"\n\n[modules.billing]\ndata = \"sqlx\"\n";
+        assert_eq!(registered_modules(manifest), ["billing", "tenancy"]);
+        assert!(registered_modules("[project]\nname = \"p\"\n").is_empty());
+        assert!(registered_modules("not toml [").is_empty());
+
+        assert!(module_is_split(
+            "[module]\nname = \"a\"\nmode = \"service\"\n"
+        ));
+        assert!(module_is_split(
+            "[module]\nport = 8081\nname = \"a\"\nmode = \"service\"\n"
+        ));
+        assert!(!module_is_split(&module_toml("a")));
+        assert!(!module_is_split("[module]\nname = \"a\"\n"));
+
+        assert_eq!(project_kind(manifest), ProjectKind::Api);
+        assert_eq!(
+            project_kind(&seiva_toml("w", ProjectKind::Worker)),
+            ProjectKind::Worker
+        );
+    }
+
+    #[test]
+    fn dorm_is_handed_the_database_the_schema_names() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            move |name: &str| {
+                pairs
+                    .iter()
+                    .find(|(k, _)| *k == name)
+                    .map(|(_, v)| (*v).to_owned())
+            }
+        };
+        let schema = project_schema();
+        // The schema names DATABASE_URL: DORM gets it as DELONIX_ORM_DSN...
+        assert_eq!(
+            dorm_dsn_bridge(Some(&schema), env(&[("DATABASE_URL", "postgres://a")])).as_deref(),
+            Some("postgres://a")
+        );
+        // ...even over a stale DELONIX_ORM_DSN: the schema decides.
+        assert_eq!(
+            dorm_dsn_bridge(
+                Some(&schema),
+                env(&[
+                    ("DATABASE_URL", "postgres://a"),
+                    ("DELONIX_ORM_DSN", "postgres://old")
+                ])
+            )
+            .as_deref(),
+            Some("postgres://a")
+        );
+        // Unset, or an old schema with no url, or no schema: DORM's own lookup.
+        assert_eq!(dorm_dsn_bridge(Some(&schema), env(&[])), None);
+        assert_eq!(
+            dorm_dsn_bridge(Some(SCHEMA_BEFORE_0055), env(&[("DATABASE_URL", "x")])),
+            None
+        );
+        assert_eq!(dorm_dsn_bridge(None, env(&[("DATABASE_URL", "x")])), None);
+        let explicit = "datasource db {\n  url = env(\"DELONIX_ORM_DSN\")\n}\n";
+        assert_eq!(
+            dorm_dsn_bridge(Some(explicit), env(&[("DELONIX_ORM_DSN", "x")])),
+            None
+        );
+    }
+
+    #[test]
+    fn a_split_service_reads_its_database_by_the_schema_name_for_every_layer() {
+        for layer in [
+            DataLayer::Sqlx,
+            DataLayer::SeaOrm,
+            DataLayer::Dorm,
+            DataLayer::External,
+        ] {
+            let files = service_files_for_layer("catalog", 8081, layer).unwrap();
+            let compose = contents(&files, "apps/catalog-service/compose.yaml");
+            let readme = contents(&files, "apps/catalog-service/README.md");
+            let dsn = "postgres://catalog:catalog@catalog-db:5432/catalog";
+            assert!(
+                compose.contains(&format!("      CATALOG_DATABASE_URL: {dsn}\n")),
+                "{layer:?}:\n{compose}"
+            );
+            assert!(readme.contains("`CATALOG_DATABASE_URL`"), "{layer:?}");
+            assert!(readme.contains("datasource catalog"), "{layer:?}");
+            if layer == DataLayer::Dorm {
+                // DORM's runtime reads only DELONIX_ORM_DSN: kept, same database.
+                assert!(compose.contains(&format!("      DELONIX_ORM_DSN: {dsn}\n")));
+                assert!(readme.contains("`dorm` feature"));
+            } else {
+                assert!(
+                    !compose.contains("DELONIX_ORM_DSN"),
+                    "{layer:?}:\n{compose}"
+                );
+                assert!(!readme.contains("dorm"), "{layer:?}:\n{readme}");
+                assert!(!service_data_note("catalog", layer).contains("dorm"));
+            }
+        }
+        // The default (and `service_files`) is the default layer, sqlx.
+        assert_eq!(
+            service_files_with_port("catalog", 8081).unwrap(),
+            service_files_for_layer("catalog", 8081, DataLayer::Sqlx).unwrap()
+        );
     }
 }
