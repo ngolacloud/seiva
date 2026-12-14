@@ -196,6 +196,7 @@ plugins:
             The contract and the macros: O contrato e as macros
             Evolution evidence: Evidência de evolução
             Release process: Processo de release
+            Stability and compatibility: Estabilidade e compatibilidade
             Contributing: Contribuir
             Documentation structure: Estrutura da documentação
             ADRs: ADRs
@@ -317,6 +318,7 @@ nav:
       - The contract and the macros: internals/the-contract-and-macros.md
       - Evolution evidence: internals/evolution-evidence.md
       - Release process: internals/release-process.md
+      - Stability and compatibility: stability.md
       - Contributing: internals/contributing.md
       - Documentation structure: STRUCTURE.md
       - ADRs:
