@@ -1458,7 +1458,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-auth-webauthn"
-version = "0.2.6"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -1477,7 +1477,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-ports"
-version = "0.2.6"
+version = "0.3.0"
 dependencies = [
  "async-trait",
 ]

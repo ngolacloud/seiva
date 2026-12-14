@@ -200,7 +200,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -679,7 +679,7 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "seiva"
-version = "0.2.6"
+version = "0.3.0"
 dependencies = [
  "inventory",
  "seiva-macros",
@@ -693,11 +693,11 @@ dependencies = [
 
 [[package]]
 name = "seiva-config"
-version = "0.2.6"
+version = "0.3.0"
 
 [[package]]
 name = "seiva-contract"
-version = "0.2.6"
+version = "0.3.0"
 dependencies = [
  "http",
  "seiva-ports",
@@ -707,21 +707,21 @@ dependencies = [
 
 [[package]]
 name = "seiva-cqrs"
-version = "0.2.6"
+version = "0.3.0"
 dependencies = [
  "seiva-ports",
 ]
 
 [[package]]
 name = "seiva-grpc"
-version = "0.2.6"
+version = "0.3.0"
 dependencies = [
  "seiva",
 ]
 
 [[package]]
 name = "seiva-http"
-version = "0.2.6"
+version = "0.3.0"
 dependencies = [
  "axum",
  "metrics",
@@ -745,7 +745,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-identity"
-version = "0.2.6"
+version = "0.3.0"
 dependencies = [
  "jsonwebtoken",
  "serde",
@@ -755,7 +755,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-macros"
-version = "0.2.6"
+version = "0.3.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -764,7 +764,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-openapi"
-version = "0.2.6"
+version = "0.3.0"
 dependencies = [
  "seiva",
  "serde",
@@ -773,14 +773,14 @@ dependencies = [
 
 [[package]]
 name = "seiva-ports"
-version = "0.2.6"
+version = "0.3.0"
 dependencies = [
  "async-trait",
 ]
 
 [[package]]
 name = "seiva-server"
-version = "0.2.6"
+version = "0.3.0"
 dependencies = [
  "axum",
  "seiva",
@@ -793,7 +793,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-testing"
-version = "0.2.6"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "seiva-ports",
@@ -801,7 +801,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-worker"
-version = "0.2.6"
+version = "0.3.0"
 dependencies = [
  "metrics",
  "seiva-ports",
@@ -1423,8 +1423,8 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[patch.unused]]
 name = "seiva-events"
-version = "0.2.6"
+version = "0.3.0"
 
 [[patch.unused]]
 name = "seiva-messaging"
-version = "0.2.6"
+version = "0.3.0"

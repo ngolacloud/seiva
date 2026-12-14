@@ -196,7 +196,7 @@ the `seiva-server` runtime, the scaffolder, and two reference modules (`notes`,
 excluded DORM-coupled crates and `apps/dorm-e2e`; wiring it into the framework's
 `dorm` feature is still to come.
 
-The library crates are **published on crates.io** (v0.2.6) under a dual
+The library crates are **published on crates.io** (v0.3.0) under a dual
 MIT/Apache licence. This is an early release: the API may still change before
 1.0, and the ecosystem is nascent — feedback and contributions are welcome (see
 [CONTRIBUTING.md](CONTRIBUTING.md)).

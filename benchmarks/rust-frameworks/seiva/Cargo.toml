@@ -14,7 +14,7 @@ members = [
 ]
 
 # INTERIM — remove once the framework crates are published to crates.io.
-# The manifests above depend on the framework by version (`= "0.2"`); until
+# The manifests above depend on the framework by version (`= "0.3"`); until
 # those versions exist on crates.io, this redirects them to a local
 # framework checkout so `cargo build` resolves standalone. Regenerate with
 # `SEIVA_FRAMEWORK_DIR=/path/to/seiva` to point elsewhere.

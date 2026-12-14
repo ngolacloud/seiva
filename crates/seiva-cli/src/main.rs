@@ -646,7 +646,7 @@ fn project_new(name: &str, kind: Option<&str>, data: Option<&str>, dry_run: bool
     }
     // Only a framework checkout gets a `[patch.crates-io]`, so that a framework
     // developer builds the generated project against the working tree. An
-    // installed CLI writes none: the `= "0.2"` dependencies resolve from
+    // installed CLI writes none: the `= "0.3"` dependencies resolve from
     // crates.io, where the framework crates are published.
     if let Some(framework_root) = &patch_root {
         let manifest = root.join("Cargo.toml");
