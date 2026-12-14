@@ -105,8 +105,12 @@ enum Command {
     /// key was missing, which is what it meant; `[server] port = 8080`), gives a
     /// port to every service split before ports existed and moves its
     /// `compose.yaml`/`Delonixfile` to it, and aligns the framework crates'
-    /// version requirements with this CLI's. Nothing changes what the project
-    /// does; `--dry-run` lists the changes without writing them.
+    /// version requirements with this CLI's. It also repairs the project schema
+    /// (ADR 0055): writes `schema/<project>.schema` when an `api` project lacks
+    /// it, gives an old `datasource db` its `url` (`DELONIX_ORM_DSN` for DORM,
+    /// what it meant; `DATABASE_URL` otherwise), and adds the namespaces and the
+    /// split modules' datasources the manifests say exist. Nothing changes what
+    /// the project does; `--dry-run` lists the changes without writing them.
     Upgrade {
         /// List the changes and write nothing.
         #[arg(long)]
@@ -358,8 +362,10 @@ enum ModuleAction {
     ///
     /// Scaffolds a standalone `apps/<name>-service` binary that mounts only this
     /// module, registers it in the workspace and sets `mode = "service"`. The
-    /// module still runs inside the monolith — this adds a deployment shape, it
-    /// moves no code.
+    /// service owns its database: the project schema gains `datasource <name>`,
+    /// read from `<NAME>_DATABASE_URL`, which its `compose.yaml` sets (ADR 0055).
+    /// The module still runs inside the monolith — this adds a deployment shape,
+    /// it moves no code.
     Split {
         /// A module of this project (TAB lists those not yet split).
         #[arg(add = ArgValueCandidates::new(complete::splittable_modules))]
@@ -370,7 +376,8 @@ enum ModuleAction {
     },
     /// Fold a split module's service back into the monolith.
     ///
-    /// Removes `apps/<name>-service`, drops its workspace member and resets
+    /// Removes `apps/<name>-service`, drops its workspace member and its
+    /// `datasource <name>` from the project schema, and resets
     /// `mode = "library"`. The module's five crates are untouched.
     Merge {
         /// A split module of this project (TAB lists those with a service).
@@ -459,13 +466,14 @@ enum DbAction {
     ///
     /// Delegates to the DORM CLI (`dorm db pull`): it reads the live PostgreSQL
     /// `public` schema and writes approximate `model` blocks you fold into your
-    /// modules' `namespace`s. The DSN comes from `--dsn` or the `DELONIX_ORM_DSN`
-    /// environment variable. Needs the `dorm` CLI on PATH (or `SEIVA_DORM_BIN`).
+    /// modules' `namespace`s. The DSN comes from `--dsn`, else the variable the
+    /// project schema's `datasource db` names (`DATABASE_URL`), else
+    /// `DELONIX_ORM_DSN`. Needs the `dorm` CLI on PATH (or `SEIVA_DORM_BIN`).
     Pull {
         /// Where to write the pulled schema (default `schema/<project>.pulled.schema`).
         #[arg(long)]
         out: Option<String>,
-        /// The database DSN to introspect (else `DELONIX_ORM_DSN`).
+        /// The database DSN to introspect (else the schema's `datasource db`).
         #[arg(long)]
         dsn: Option<String>,
     },
@@ -481,7 +489,7 @@ enum DbAction {
         /// Allow writes — create, edit and delete rows (off by default).
         #[arg(long)]
         write: bool,
-        /// The database DSN (else `DELONIX_ORM_DSN`).
+        /// The database DSN (else the schema's `datasource db`).
         #[arg(long)]
         dsn: Option<String>,
     },
@@ -809,6 +817,9 @@ fn register_module(root: &Path, name: &str, data: scaffold::DataLayer) -> Result
     let seiva = std::fs::read_to_string(root.join("seiva.toml"))
         .map_err(|e| format!("reading seiva.toml: {e}"))?;
     let project = project_name(&seiva).ok_or("could not read [project] name from seiva.toml")?;
+    // A project without its schema (real sqlx projects never had one) gets it
+    // first, describing the modules already registered (ADR 0055).
+    ensure_project_schema(root, Some(name))?;
     edit(root.join(format!("schema/{project}.schema")), &|s| {
         scaffold::append_namespace_block(s, name)
     })?;
@@ -833,6 +844,85 @@ fn project_name(seiva: &str) -> Option<String> {
         .lines()
         .find_map(|line| line.trim().strip_prefix("name = "))
         .map(|v| v.trim().trim_matches('"').to_owned())
+}
+
+/// The modules the project schema describes, and the split ones among them:
+/// seiva.toml's `[modules.*]` plus every module whose `module.toml` says
+/// `mode = "service"` (ADR 0055). Both sorted.
+fn schema_inventory(root: &Path, manifest: &str) -> (Vec<String>, Vec<String>) {
+    let mut split: Vec<String> = std::fs::read_dir(root.join("modules"))
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .filter(|e| {
+                    std::fs::read_to_string(e.path().join("module.toml"))
+                        .is_ok_and(|toml| scaffold::module_is_split(&toml))
+                })
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    split.sort();
+    let mut modules = scaffold::registered_modules(manifest);
+    modules.extend(split.iter().cloned());
+    modules.sort();
+    modules.dedup();
+    (modules, split)
+}
+
+/// Writes `schema/<project>.schema` when a module-hosting project lacks it
+/// (ADR 0055): the template, a namespace per module and a datasource per split
+/// module ([`scaffold::repair_project_schema`]). `exclude` leaves out the module
+/// being registered right now, whose namespace its registration adds. A project
+/// that has the file, or hosts no modules, is left alone. Returns the path
+/// written, if any.
+fn ensure_project_schema(root: &Path, exclude: Option<&str>) -> Result<Option<PathBuf>, String> {
+    let Ok(manifest) = std::fs::read_to_string(root.join("seiva.toml")) else {
+        return Ok(None);
+    };
+    let Some(project) = scaffold::project_name(&manifest) else {
+        return Ok(None);
+    };
+    let path = root.join(format!("schema/{project}.schema"));
+    if !scaffold::project_kind(&manifest).hosts_modules() || path.exists() {
+        return Ok(None);
+    }
+    let (mut modules, mut split) = schema_inventory(root, &manifest);
+    if let Some(name) = exclude {
+        modules.retain(|m| m != name);
+        split.retain(|m| m != name);
+    }
+    let layer = scaffold::project_data_layer(&manifest);
+    let (schema, _) = scaffold::repair_project_schema(None, layer, &modules, &split);
+    std::fs::create_dir_all(root.join("schema"))
+        .and_then(|()| std::fs::write(&path, schema))
+        .map_err(|e| format!("writing {}: {e}", path.display()))?;
+    eprintln!(
+        "seiva: wrote schema/{project}.schema, which was missing: the project's databases \
+         and module namespaces, whatever the data layer (ADR 0055)."
+    );
+    Ok(Some(path))
+}
+
+/// Records a split module's own database in the project schema (creating the
+/// schema if it is missing): `datasource <name>`, read from
+/// `<NAME>_DATABASE_URL`. Idempotent. Returns the schema's path for the report.
+fn record_service_datasource(root: &Path, name: &str) -> Result<String, String> {
+    ensure_project_schema(root, None)?;
+    let manifest = std::fs::read_to_string(root.join("seiva.toml"))
+        .map_err(|e| format!("reading seiva.toml: {e}"))?;
+    let project =
+        scaffold::project_name(&manifest).ok_or("could not read [project] name from seiva.toml")?;
+    let relative = format!("schema/{project}.schema");
+    let path = root.join(&relative);
+    let current =
+        std::fs::read_to_string(&path).map_err(|e| format!("reading {}: {e}", path.display()))?;
+    let next =
+        scaffold::add_service_datasource(&current, name).map_err(|e| format!("{relative}: {e}"))?;
+    if next != current {
+        std::fs::write(&path, next).map_err(|e| format!("writing {}: {e}", path.display()))?;
+    }
+    Ok(relative)
 }
 
 /// `seiva module split <name>`: promote a module to its own microservice by
@@ -862,6 +952,10 @@ fn module_split(name: &str, dry_run: bool) -> ExitCode {
         eprintln!("seiva: `{name}` is already split (apps/{name}-service exists).");
         return ExitCode::from(64);
     }
+    if name == "db" {
+        eprintln!("seiva: a module named `db` cannot be split: `datasource db` is the monolith's database in the project schema (ADR 0055).");
+        return ExitCode::from(64);
+    }
 
     let port = match scaffold::next_service_port(
         std::fs::read_to_string(root.join("seiva.toml"))
@@ -875,7 +969,8 @@ fn module_split(name: &str, dry_run: bool) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let files = match scaffold::service_files_with_port(name, port) {
+    let layer = project_layer();
+    let files = match scaffold::service_files_for_layer(name, port, layer) {
         Ok(files) => files,
         Err(err) => {
             eprintln!("seiva: {err}");
@@ -884,11 +979,19 @@ fn module_split(name: &str, dry_run: bool) -> ExitCode {
     };
     if dry_run {
         let created: Vec<String> = files.iter().map(|f| f.path.clone()).collect();
+        let project = std::fs::read_to_string(root.join("seiva.toml"))
+            .ok()
+            .and_then(|m| scaffold::project_name(&m))
+            .unwrap_or_else(|| "<project>".to_owned());
         print_dry_run(
             &created,
             &[
                 "Cargo.toml (workspace members)".to_owned(),
                 format!("modules/{name}/module.toml (mode = \"service\", port = {port})"),
+                format!(
+                    "schema/{project}.schema (datasource {name}, read from {})",
+                    scaffold::module_database_env(name)
+                ),
             ],
         );
         return ExitCode::SUCCESS;
@@ -921,10 +1024,22 @@ fn module_split(name: &str, dry_run: bool) -> ExitCode {
         eprintln!("seiva: {err}");
         return ExitCode::FAILURE;
     }
+    // The project schema records the service's own database (ADR 0055).
+    let schema = match record_service_datasource(root, name) {
+        Ok(schema) => schema,
+        Err(err) => {
+            eprintln!("seiva: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
     format_rust(root, files.iter().map(|f| f.path.clone()));
 
+    let env = scaffold::module_database_env(name);
     println!("Split module `{name}` into a service. Created apps/{name}-service (mounts only `{name}`), registered it in the workspace and set mode = \"service\" and port = {port} in modules/{name}/module.toml.");
-    println!("It OWNS its data: `apps/{name}-service/compose.yaml` brings it up with its own `{name}-db` and a per-service DELONIX_ORM_DSN (microservices decentralized data). The generated code starts on the in-memory adapter; enable the `dorm` feature to persist to that database — see its README.");
+    println!(
+        "It OWNS its data: `apps/{name}-service/compose.yaml` brings it up with its own `{name}-db`, read from {env} — recorded as `datasource {name}` in {schema} (microservices decentralized data). {}",
+        scaffold::service_data_note(name, layer)
+    );
     println!("Run the microservice: `seiva start --service {name}` (http://127.0.0.1:{port}). The monolith still serves `{name}` too; `seiva module merge {name}` undoes this.");
     ExitCode::SUCCESS
 }
@@ -1035,6 +1150,35 @@ fn upgrade(dry_run: bool) -> ExitCode {
         ));
     }
 
+    // The project schema (ADR 0055): Seiva's descriptor of the project's
+    // databases and module namespaces, for every data layer. Recreated when it
+    // is missing, made explicit when it predates the `url`, completed with the
+    // namespaces and split datasources the manifests say exist.
+    if scaffold::project_kind(&new_manifest).hosts_modules() {
+        if let Some(project) = scaffold::project_name(&new_manifest) {
+            let relative = format!("schema/{project}.schema");
+            let path = root.join(&relative);
+            let existing = match std::fs::read_to_string(&path) {
+                Ok(text) => Some(Some(text)),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => Some(None),
+                Err(err) => {
+                    eprintln!("seiva: reading {relative}: {err} (left alone)");
+                    None
+                }
+            };
+            if let Some(existing) = existing {
+                let (modules, split) = schema_inventory(root, &new_manifest);
+                let layer = scaffold::project_data_layer(&new_manifest);
+                let (schema, schema_changes) =
+                    scaffold::repair_project_schema(existing.as_deref(), layer, &modules, &split);
+                if !schema_changes.is_empty() {
+                    changes.extend(schema_changes.iter().map(|c| format!("{relative}: {c}")));
+                    writes.push((path, schema));
+                }
+            }
+        }
+    }
+
     if changes.is_empty() {
         println!("seiva upgrade: the project is already up to date.");
         return ExitCode::SUCCESS;
@@ -1047,6 +1191,12 @@ fn upgrade(dry_run: bool) -> ExitCode {
         return ExitCode::SUCCESS;
     }
     for (path, text) in &writes {
+        if let Some(dir) = path.parent() {
+            if let Err(err) = std::fs::create_dir_all(dir) {
+                eprintln!("seiva: creating {}: {err}", dir.display());
+                return ExitCode::FAILURE;
+            }
+        }
         if let Err(err) = std::fs::write(path, text) {
             eprintln!("seiva: writing {}: {err}", path.display());
             return ExitCode::FAILURE;
@@ -1127,7 +1277,24 @@ fn module_merge(name: &str) -> ExitCode {
         }
     }
 
-    println!("Merged `{name}` back into the monolith: removed apps/{name}-service, reset mode = \"library\" and freed its port. The module still serves inside apps/<project>-api.");
+    // Its own database leaves the project schema with it (ADR 0055).
+    let project = std::fs::read_to_string(root.join("seiva.toml"))
+        .ok()
+        .and_then(|m| scaffold::project_name(&m));
+    if let Some(project) = project {
+        let schema = root.join(format!("schema/{project}.schema"));
+        if let Ok(current) = std::fs::read_to_string(&schema) {
+            let next = scaffold::remove_service_datasource(&current, name);
+            if next != current {
+                if let Err(err) = std::fs::write(&schema, next) {
+                    eprintln!("seiva: writing {}: {err}", schema.display());
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+    }
+
+    println!("Merged `{name}` back into the monolith: removed apps/{name}-service and its `datasource {name}` from the project schema, reset mode = \"library\" and freed its port. The module still serves inside apps/<project>-api.");
     ExitCode::SUCCESS
 }
 
@@ -1955,6 +2122,9 @@ fn db_pull(out: Option<String>, dsn: Option<String>) -> ExitCode {
         return ExitCode::FAILURE;
     };
     let out = out.unwrap_or_else(|| format!("schema/{name}.pulled.schema"));
+    if let Err(err) = ensure_project_schema(Path::new("."), None) {
+        eprintln!("seiva: warning — {err}");
+    }
 
     // Non-DORM adapters introspect with their own tool (or not at all), never dorm.
     let layer = project_layer();
@@ -1965,7 +2135,7 @@ fn db_pull(out: Option<String>, dsn: Option<String>) -> ExitCode {
     let dorm = dorm_bin();
     let (program, args) = db_pull_plan(&dorm, &out, dsn.as_deref());
     eprintln!("seiva: introspecting via `{dorm} db pull` → {out} ...");
-    match std::process::Command::new(&program).args(&args).status() {
+    match dorm_command(&program).args(&args).status() {
         Ok(status) if status.success() => {
             println!(
                 "Pulled the schema into `{out}`. Review it and fold each `model` into \
@@ -2008,7 +2178,8 @@ fn dorm_studio_args(port: Option<u16>, write: bool, dsn: Option<&str>) -> Vec<St
 /// `seiva db studio`: serve the data admin — browse (and, with `--write`, edit)
 /// the database in a browser — by delegating to `dorm studio`. Native: it reads
 /// the live schema and needs no project build, so it runs anywhere with a DSN
-/// (`--dsn` or `DELONIX_ORM_DSN`). Serves on 127.0.0.1 until interrupted.
+/// (`--dsn`, the schema's `datasource db`, or `DELONIX_ORM_DSN`). Serves on
+/// 127.0.0.1 until interrupted.
 fn db_studio(port: Option<u16>, write: bool, dsn: Option<String>) -> ExitCode {
     let layer = project_layer();
     if layer != scaffold::DataLayer::Dorm {
@@ -2024,7 +2195,7 @@ fn db_studio(port: Option<u16>, write: bool, dsn: Option<String>) -> ExitCode {
             " (read-only)"
         }
     );
-    match std::process::Command::new(&dorm).args(&args).status() {
+    match dorm_command(&dorm).args(&args).status() {
         Ok(status) if status.success() => ExitCode::SUCCESS,
         Ok(status) => ExitCode::from(u8::try_from(status.code().unwrap_or(1)).unwrap_or(1)),
         Err(error) => {
@@ -2060,7 +2231,14 @@ fn dorm_checkout() -> Option<String> {
 fn require_project() -> Option<String> {
     match std::fs::read_to_string("seiva.toml") {
         Ok(manifest) => match scaffold::project_name(&manifest) {
-            Some(name) => Some(name),
+            Some(name) => {
+                // Every `seiva db` command finds the project schema in place
+                // (ADR 0055): a project that lacks it gets it written.
+                if let Err(err) = ensure_project_schema(Path::new("."), None) {
+                    eprintln!("seiva: warning — {err}");
+                }
+                Some(name)
+            }
             None => {
                 eprintln!("seiva: seiva.toml has no `[project] name`.");
                 None
@@ -2155,10 +2333,15 @@ fn db_init(dir: Option<String>, backend: String) -> ExitCode {
     } else if let Err(code) = run_dorm_in(&dir, &["generate".to_owned()]) {
         return code;
     }
+    let env = std::fs::read_to_string(format!("schema/{project}.schema"))
+        .ok()
+        .and_then(|s| scaffold::schema_datasource_env(&s, "db"))
+        .unwrap_or_else(|| scaffold::DORM_DSN_ENV.to_owned());
     println!(
         "Set up the DORM data layer in `{dir}/` ({backend}) from schema/{project}.schema. \
          Add models with `seiva module new`, then `seiva db dev <name>` to \
-         author+apply a migration (needs DELONIX_ORM_DSN for your {backend} database)."
+         author+apply a migration (needs {env} for your {backend} database: the \
+         variable `datasource db` names)."
     );
     ExitCode::SUCCESS
 }
@@ -2250,11 +2433,7 @@ fn dorm_provider_of(dir: &str) -> String {
 /// spawn failure or a non-zero exit to an `ExitCode` for the caller to return.
 fn run_dorm_in(dir: &str, args: &[String]) -> Result<(), ExitCode> {
     let dorm = dorm_bin();
-    match std::process::Command::new(&dorm)
-        .args(args)
-        .current_dir(dir)
-        .status()
-    {
+    match dorm_command(&dorm).args(args).current_dir(dir).status() {
         Ok(status) if status.success() => Ok(()),
         Ok(status) => Err(ExitCode::from(
             u8::try_from(status.code().unwrap_or(1)).unwrap_or(1),
@@ -2267,6 +2446,23 @@ fn run_dorm_in(dir: &str, args: &[String]) -> Result<(), ExitCode> {
             Err(ExitCode::FAILURE)
         }
     }
+}
+
+/// A `Command` for a DORM tool, handed the project's database (ADR 0055). DORM
+/// reads its DSN only from `DELONIX_ORM_DSN`; when the project schema's
+/// `datasource db` names another variable (`DATABASE_URL` for a new project)
+/// and it is set, its value is exported under DORM's name — the schema, not the
+/// ORM, says where the project's database is. See [`scaffold::dorm_dsn_bridge`].
+fn dorm_command(program: &str) -> std::process::Command {
+    let mut command = std::process::Command::new(program);
+    let schema = std::fs::read_to_string("seiva.toml")
+        .ok()
+        .and_then(|m| scaffold::project_name(&m))
+        .and_then(|p| std::fs::read_to_string(format!("schema/{p}.schema")).ok());
+    if let Some(dsn) = scaffold::dorm_dsn_bridge(schema.as_deref(), |v| std::env::var(v).ok()) {
+        command.env(scaffold::DORM_DSN_ENV, dsn);
+    }
+    command
 }
 
 /// The DORM migrate arguments for a Seiva `db` action. Pure, so the mapping is
@@ -2584,7 +2780,8 @@ fn require_data_layer() -> Result<(String, String), ExitCode> {
 
 /// `seiva db dev`: sync the project schema into the data layer, regenerate the
 /// models, then author+apply the next migration — the dev loop. The DSN comes
-/// from `DELONIX_ORM_DSN`.
+/// from the variable the schema's `datasource db` names, handed to DORM as
+/// `DELONIX_ORM_DSN` ([`dorm_command`]).
 fn db_dev(name: &str) -> ExitCode {
     let layer = project_layer();
     if layer != scaffold::DataLayer::Dorm {

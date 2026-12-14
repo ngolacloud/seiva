@@ -10,6 +10,23 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Upgrading
 
+- **The project schema describes the project's databases for every data layer (ADR
+  0055).** Run `seiva upgrade --dry-run`, then `seiva upgrade`. It writes
+  `schema/<project>.schema` when an `api` project lacks it (sqlx projects never had
+  one), with a `namespace` for each module in `[modules.*]` and a `datasource <m>` for
+  each split module (`mode = "service"`). An old `datasource db` with no `url` is made
+  explicit: `url = env("DELONIX_ORM_DSN")` on DORM, which is what it meant, and
+  `url = env("DATABASE_URL")` on any other layer. The environment variables are now:
+  `DATABASE_URL` for the monolith's database in a new project, whatever the layer;
+  `<MODULE>_DATABASE_URL` (`ORDERS_DATABASE_URL`) for a split module's own database,
+  which `seiva module split` writes into the schema and the service's `compose.yaml`;
+  and `DELONIX_ORM_DSN`, which DORM still reads. `seiva db` exports the variable the
+  schema's `datasource db` names as `DELONIX_ORM_DSN` for the DORM tools it runs, so a
+  DORM project can move to `DATABASE_URL` by editing that `url`. A split service of a
+  non-DORM project no longer gets `DELONIX_ORM_DSN`. Services split before this release
+  keep their `compose.yaml`; set `<MODULE>_DATABASE_URL` wherever you run them from the
+  project root.
+
 - **New projects default to sqlx; DORM is experimental.** `seiva project new` writes
   `[data] layer = "sqlx"` unless you pass `--data seaorm | dorm | external`. Nothing
   changes for an existing project: a `seiva.toml` that names its layer keeps it, and one
@@ -40,6 +57,20 @@ While the project is pre-1.0, the public API may change in a minor release.
   declare `rust-version = "1.94"`.
 
 ### Added
+
+- **The project schema, independent of the ORM (ADR 0055).** `seiva project new` names
+  the monolith's database in `schema/<project>.schema`
+  (`datasource db { url = env("DATABASE_URL") }`) for every data layer. `seiva module
+  split <m>` adds `datasource <m>` (read from `<M>_DATABASE_URL`) and `--dry-run` lists
+  that edit; `seiva module merge <m>` removes it. The service's `compose.yaml`, message
+  and README follow the project's layer, and only a DORM project is told about the
+  `dorm` feature. `seiva module new`, `module split` and the `seiva db` commands write
+  a missing schema instead of failing. `seiva upgrade` repairs an old one. New pure
+  functions in `seiva::scaffold`: `repair_project_schema`, `add_service_datasource`,
+  `remove_service_datasource`, `schema_datasource_env`, `dorm_dsn_bridge`,
+  `service_files_for_layer`, `service_data_note`, `module_database_env`,
+  `registered_modules`, `module_is_split`, `project_kind`, and the constants
+  `PROJECT_DATABASE_ENV` and `DORM_DSN_ENV`.
 
 - **Passkeys (ADR 0037, now Accepted, amended).** New crate `seiva-auth-webauthn`
   over `webauthn-rs` 0.6: the registration and authentication ceremonies behind two
@@ -202,6 +233,11 @@ While the project is pre-1.0, the public API may change in a minor release.
   that matters for a Rust framework is `benchmarks/rust-frameworks/` (under Added).
 
 ### Fixed
+
+- **`seiva module new` no longer fails on a project without `schema/`** (dxmentor,
+  dxexclusive and delonix-360 have none). **`data/dorm.schema` carries one
+  datasource**, `db`: DORM's parser keeps only the last one, so a split module's
+  datasource would have replaced the monolith's (ADR 0055).
 
 - **A freshly generated project failed its own gates.** `cargo fmt --check` refused the
   generated code (import order and line breaks depend on the names), and `seiva lint`

@@ -29,11 +29,16 @@ boot (fail-closed).
 
 See [Authentication](../topics/authentication.md).
 
-## Data layer (DORM)
+## Data layer
+
+The names come from the project schema's `datasource` blocks (ADR 0055), whatever
+the data layer.
 
 | Variable | Meaning |
 | --- | --- |
-| `DELONIX_ORM_DSN` | The database DSN the data layer connects to — a libpq string for PostgreSQL/CockroachDB (`host=… dbname=…`) or a URL for MySQL (`mysql://…`). Read by `seiva db dev`/`migrate` and the generated `data/dorm.schema` datasource. |
+| `DATABASE_URL` | The monolith's database: `datasource db` in a new project's `schema/<project>.schema`. sqlx, SeaORM and `seiva db init` (sqlx) read it; for DORM, `seiva db` hands it over as `DELONIX_ORM_DSN`. |
+| `<MODULE>_DATABASE_URL` | A split module's own database (`ORDERS_DATABASE_URL`): `datasource <module>`, which `seiva module split` writes into the schema and the service's `compose.yaml`. |
+| `DELONIX_ORM_DSN` | The only name DORM's runtime and CLI read their DSN from — a libpq string for PostgreSQL/CockroachDB (`host=… dbname=…`) or a URL for MySQL (`mysql://…`). It is also what a schema without a `url` (older projects) means. |
 
 See [the data layer](../topics/data-layer/index.md) and [multiple databases](../topics/data-layer/multiple-databases.md).
 

@@ -30,8 +30,10 @@ $ seiva db dev add_notes       # sync schema → generate → author + apply mig
 3. **migrate dev** — diffs the models against the recorded history in
    `data/migrations/`, writes the new migration, and applies it.
 
-It needs a database: set `DELONIX_ORM_DSN` (PostgreSQL, or any PG-wire engine such
-as CockroachDB — see [multiple databases](multiple-databases.md)).
+It needs a database: set the variable your schema's `datasource db` names
+(`DATABASE_URL` in a new project; `DELONIX_ORM_DSN` in a schema without a `url`).
+PostgreSQL, or any PG-wire engine such as CockroachDB — see
+[multiple databases](multiple-databases.md).
 
 ## Deploy
 

@@ -8,8 +8,10 @@
 Nothing in Seiva hard-codes a database. The data commands pass a DSN straight
 through to DORM, and the gateway's `connect` takes the DSN too:
 
-- `seiva db dev` / `migrate` read `DELONIX_ORM_DSN`;
-- `seiva db pull` / `studio` take `--dsn` (or `DELONIX_ORM_DSN`);
+- `seiva db dev` / `migrate` read the variable the project schema's `datasource db`
+  names (`DATABASE_URL` in a new project) and hand it to DORM as `DELONIX_ORM_DSN`;
+  a schema without a `url` means `DELONIX_ORM_DSN` itself;
+- `seiva db pull` / `studio` take `--dsn` (or the same variable);
 - the `seiva-data-dorm` gateway's `DormConfig.dsn` is the module's DSN.
 
 So which database a Seiva service talks to is a deployment choice (the DSN), not a
@@ -19,7 +21,17 @@ code choice. The *reach* of that choice is set by DORM's runtime.
 
 `seiva db init --backend <postgres|mysql|sqlite>` (default `postgres`) sets the
 DORM feature and the schema's `provider`; `seiva db dev`/`migrate` then target
-that backend, reading the DSN from `DELONIX_ORM_DSN`.
+that backend, reading the DSN from the variable `datasource db` names.
+
+## One database per split service
+
+The project schema lists every database the project reads, whatever the data layer
+(ADR 0055). `seiva module split orders` adds
+`datasource orders { provider = "postgresql"  url = env("ORDERS_DATABASE_URL") }`,
+and the service's `compose.yaml` sets `ORDERS_DATABASE_URL` to its own `orders-db`.
+On DORM it also sets `DELONIX_ORM_DSN` to the same database. `seiva module merge
+orders` removes the block. The DORM data layer of the monolith (`data/dorm.schema`)
+carries only `datasource db`, since DORM keeps a single datasource.
 
 ## What works today
 
