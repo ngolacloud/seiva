@@ -2385,12 +2385,89 @@ fn task(name: Option<&str>, args: &[String]) -> ExitCode {
 /// `seiva expand [ARGS]`: runs `cargo expand ARGS`, so a developer sees the code
 /// the Seiva macros generate. A missing `cargo-expand` is named with its install
 /// command instead of failing inside cargo.
+/// Whether a root `Cargo.toml` is a virtual workspace manifest: it declares a
+/// `[workspace]` and no `[package]` of its own, so no code lives at that path.
+/// Pure. `[workspace.package]` and `[package.metadata]` are not those sections.
+fn manifest_is_virtual(contents: &str) -> bool {
+    let declares = |section: &str| {
+        contents
+            .lines()
+            .any(|line| line.trim_start().starts_with(section))
+    };
+    declares("[workspace]") && !declares("[package]")
+}
+
+/// Whether `args` already point `cargo expand` at something. `-p x`, `-pfoo`,
+/// `--package x`, `--package=x` and an explicit `--manifest-path` all count; so
+/// does `--bin`/`--lib`/`--example`/`--test`, which cargo resolves to a package.
+fn expand_is_targeted(args: &[String]) -> bool {
+    args.iter().any(|arg| {
+        matches!(
+            arg.as_str(),
+            "-p" | "--package" | "--manifest-path" | "--bin" | "--lib" | "--example" | "--test"
+        ) || arg.starts_with("--package=")
+            || arg.starts_with("--manifest-path=")
+            || (arg.starts_with("-p") && arg.len() > 2)
+    })
+}
+
+/// Why `seiva expand` will not hand the job to `cargo expand`, or `None` when it
+/// can.
+///
+/// A Seiva project's root `Cargo.toml` is **always** a virtual workspace
+/// manifest, so a bare `seiva expand` could only ever answer with cargo's own
+/// `error: manifest path \`…/Cargo.toml\` is a virtual manifest, but this command
+/// requires running against an actual package in this workspace` — measured rc 1
+/// in every generated project, of every kind. «Virtual manifest» says nothing to
+/// someone who typed the command to see what the macros do, and the way out is
+/// never mentioned. The command's own `--help` only ever shows `-p` forms.
+///
+/// Pure. `project` is `None` outside a Seiva project, where this says nothing:
+/// another workspace's layout is not ours to explain.
+fn expand_refusal(
+    virtual_root: bool,
+    targeted: bool,
+    project: Option<&str>,
+    modules: &[String],
+) -> Option<String> {
+    let project = project?;
+    if targeted || !virtual_root {
+        return None;
+    }
+    let where_the_macros_are = match modules.first() {
+        Some(module) => format!(
+            "\n\x20 what `#[seiva::facade]` writes:  seiva expand -p {module}-facade\
+             \n\x20 what `#[seiva::controller]` writes:  seiva expand -p {module}-interface"
+        ),
+        None => "\n\x20 this project has no module yet: seiva module new <name>".to_owned(),
+    };
+    Some(format!(
+        "seiva: `cargo expand` needs a package, and this project's root Cargo.toml is a virtual \
+         workspace manifest — it carries no code of its own, so there is nothing there to \
+         expand.{where_the_macros_are}\n\
+         \x20 the composition root:  seiva expand -p {project}-api"
+    ))
+}
+
 fn expand(args: &[String]) -> ExitCode {
     if !has_cargo_subcommand("expand") {
         eprintln!(
             "seiva: `cargo expand` not found — install it with `cargo install cargo-expand`."
         );
         return ExitCode::FAILURE;
+    }
+    // Ask before delegating: the root manifest of a Seiva project carries no
+    // package, so cargo could only answer «virtual manifest». See
+    // `expand_refusal`.
+    let seiva_toml = std::fs::read_to_string("seiva.toml").unwrap_or_default();
+    if let Some(refusal) = expand_refusal(
+        manifest_is_virtual(&std::fs::read_to_string("Cargo.toml").unwrap_or_default()),
+        expand_is_targeted(args),
+        scaffold::project_name(&seiva_toml).as_deref(),
+        &scaffold::registered_modules(&seiva_toml),
+    ) {
+        eprintln!("{refusal}");
+        return ExitCode::from(64);
     }
     match std::process::Command::new("cargo")
         .arg("expand")
@@ -4959,6 +5036,96 @@ mod tests {
                 "`{kind}`: split advises `module new` while `module new` refuses it"
             );
         }
+    }
+
+    /// `seiva expand` must not hand a virtual workspace to `cargo expand` and let
+    /// cargo explain Seiva's own layout. Measured in every generated project, of
+    /// every kind: `seiva expand` answered `error: manifest path
+    /// \`…/Cargo.toml\` is a virtual manifest, but this command requires running
+    /// against an actual package in this workspace`, rc 1 — while the documented
+    /// form, `seiva expand -p <module>-facade`, works (rc 0).
+    #[test]
+    fn expand_refuses_a_virtual_workspace_instead_of_letting_cargo_explain_it() {
+        let modules = vec!["pedidos".to_owned(), "clientes".to_owned()];
+
+        // The bare form inside a project: refused, with the three ways in.
+        let refusal = expand_refusal(true, false, Some("loja"), &modules)
+            .expect("a bare expand in a virtual workspace is refused");
+        assert!(
+            refusal.contains("seiva expand -p pedidos-facade")
+                && refusal.contains("seiva expand -p pedidos-interface")
+                && refusal.contains("seiva expand -p loja-api"),
+            "the refusal shows what to expand, named for this project: {refusal}"
+        );
+        assert!(
+            !refusal.contains("virtual manifest,"),
+            "cargo's own wording is not what the user should read: {refusal}"
+        );
+
+        // A project with no module yet says so rather than inventing a crate.
+        let empty =
+            expand_refusal(true, false, Some("loja"), &[]).expect("still refused without modules");
+        assert!(
+            empty.contains("seiva module new <name>") && !empty.contains("-facade"),
+            "no module means no facade to name: {empty}"
+        );
+
+        // Nothing is refused once the arguments point somewhere, when the root
+        // really does carry a package, or outside a Seiva project.
+        assert_eq!(expand_refusal(true, true, Some("loja"), &modules), None);
+        assert_eq!(expand_refusal(false, false, Some("loja"), &modules), None);
+        assert_eq!(expand_refusal(true, false, None, &modules), None);
+
+        // What counts as pointing somewhere.
+        for args in [
+            vec!["-p", "pedidos-facade"],
+            vec!["-ppedidos-facade"],
+            vec!["--package", "pedidos-facade"],
+            vec!["--package=pedidos-facade"],
+            vec!["--manifest-path", "modules/pedidos/facade/Cargo.toml"],
+            vec!["--lib"],
+            vec!["--bin", "loja-api"],
+        ] {
+            let args: Vec<String> = args.into_iter().map(str::to_owned).collect();
+            assert!(
+                expand_is_targeted(&args),
+                "`{args:?}` names a target for cargo"
+            );
+        }
+        for args in [vec![], vec!["--color=always"], vec!["--ugly"]] {
+            let args: Vec<String> = args.into_iter().map(str::to_owned).collect();
+            assert!(!expand_is_targeted(&args), "`{args:?}` names nothing");
+        }
+
+        // The virtual-manifest reading, which is the whole premise.
+        assert!(manifest_is_virtual(
+            "[workspace]\nmembers = [\"apps/loja-api\"]\n\n[workspace.package]\nversion = \"0.1.0\"\n"
+        ));
+        assert!(!manifest_is_virtual(
+            "[package]\nname = \"thing\"\n\n[dependencies]\n"
+        ));
+        assert!(
+            !manifest_is_virtual("[workspace]\n\n[package]\nname = \"root\"\n"),
+            "a root that is both a workspace and a package carries code"
+        );
+        assert!(
+            manifest_is_virtual("[workspace]\n\n[package.metadata.docs]\nx = 1\n"),
+            "`[package.metadata.…]` is not a `[package]`"
+        );
+
+        // The ORDER: ask before spawning cargo.
+        let source = include_str!("main.rs");
+        let body = source
+            .split_once("\nfn expand(args:")
+            .expect("expand is in this file")
+            .1;
+        let body = body.split_once("\n/// ").expect("the next item").0;
+        let asks = body.find("expand_refusal(").expect("expand asks");
+        let spawns = body.find("Command::new(").expect("expand spawns cargo");
+        assert!(
+            asks < spawns,
+            "expand must ask before it spawns: ask at {asks}, spawn at {spawns}"
+        );
     }
 
     /// `seiva doctor` must not tell a project that a DORM gateway is linked.
