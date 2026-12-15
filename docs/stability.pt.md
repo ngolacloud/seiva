@@ -16,15 +16,24 @@ O que se promete antes do 1.0 é mais estreito, e cumpre-se:
   **Upgrading** no [CHANGELOG](https://github.com/ngolacloud/seiva/blob/main/CHANGELOG.md),
   com a migração, antes de sair.
 - **Uma quebra sobe a minor.** Pelas regras do Cargo, um crate `0.x` quebra ao
-  passar de `0.2` para `0.3`, nunca de `0.2.6` para `0.2.7`. O cargo aceita
+  passar de `0.3` para `0.4`, nunca de `0.3.0` para `0.3.1`. O cargo aceita
   patches dentro da mesma minor automaticamente, logo publicar uma quebra como
-  patch partia compilações sem que os seus donos fizessem nada. A release 0.3.0
-  existe porque o `seiva-webhooks` quebrou; foi medido, não adivinhado.
-- **A afirmação é verificada, não declarada.** O job `semver` do CI corre o
+  patch partia compilações sem que os seus donos fizessem nada. A release 0.4.0
+  existe porque o `JwtAuthenticator::new` do `seiva-identity` recebe um
+  `jsonwebtoken::jwk::JwkSet` e o crate não reexporta o `jsonwebtoken`: mover essa
+  dependência para a 10.4 mudou o tipo que quem chama tem de construir. O
+  `cargo-semver-checks` não acusa uma quebra desta forma — o caminho do tipo é o
+  mesmo e só a origem mudou —, por isso o minor subiu por leitura da assinatura.
+  Foi medido, não adivinhado.
+- **A afirmação é verificada onde uma ferramenta a consegue verificar.** O job
+  `semver` do CI corre o
   [`cargo-semver-checks`](https://github.com/obi1kenobi/cargo-semver-checks) em
-  cada pedido de integração, contra o commit que ele visa, para que uma quebra
-  não passe despercebida. Uma quebra deliberada só é aceite com a etiqueta
-  `semver-breaking`, que é o registo de que foi decidida.
+  cada pedido de integração, contra o commit que ele visa, para que uma quebra na
+  API do próprio crate não passe despercebida. Uma quebra deliberada só é aceite
+  com a etiqueta `semver-breaking`, que é o registo de que foi decidida. O que a
+  ferramenta não vê é o caso acima — a major de uma dependência pública a mexer
+  por baixo de uma assinatura inalterada —, por isso quem faz fé é o CHANGELOG e
+  não a ferramenta.
 
 Quando abre a linha 1.0, e com que critério, **não está decidido**. E não fica
 prometido aqui por omissão: até esta página dizer outra coisa, conte com as
@@ -34,13 +43,13 @@ regras `0.x` acima.
 
 | Mudança | Pré-1.0 (hoje) | A partir do 1.0 |
 | --- | --- | --- |
-| Mudança que quebra a API | minor (`0.2 → 0.3`) | major |
+| Mudança que quebra a API | minor (`0.3 → 0.4`) | major |
 | API nova, sem quebra | patch ou minor | minor |
 | Correcção sem mudança de API | patch | patch |
 | Subir a MSRV | minor | minor (ver abaixo) |
 
 Os crates versionam e saem **juntos**, numa só linha. Uma correcção num deles
-sobe todos, por isso `seiva-http = "0.3"` e `seiva-server = "0.3"` são sempre um
+sobe todos, por isso `seiva-http = "0.4"` e `seiva-server = "0.4"` são sempre um
 par testado em conjunto e nunca resolvem para uma combinação que ninguém provou.
 
 ## A superfície que se segura de propósito
@@ -68,7 +77,7 @@ O `seiva project new` gera **sqlx** a não ser que peça outra coisa, que é o
 caminho provado em produção.
 
 **Nove dos quarenta e quatro crates da árvore não estão no crates.io** — medido
-contra o registo a 2026-12-15, que tem 35 deles na `0.3.0` — e não carregam
+contra o registo a 2026-12-15, que tem 35 deles na `0.4.0` — e não carregam
 promessa nenhuma de compatibilidade. O que trava cada um não é a mesma coisa:
 
 - O `seiva-mcp` e o `seiva-rag-worker` dependem do DORM por **revisão de git**, e
@@ -123,7 +132,7 @@ segura — o registo de alterações di-lo, e diz porquê.
 ## Versões suportadas
 
 As correcções de segurança vão **só para a linha minor mais recente**; hoje, a
-**0.3.x**. Não há retroportes para linhas anteriores, nem estão planeados antes do
+**0.4.x**. Não há retroportes para linhas anteriores, nem estão planeados antes do
 1.0. Para comunicar uma vulnerabilidade:
 [SECURITY.md](https://github.com/ngolacloud/seiva/blob/main/SECURITY.md).
 

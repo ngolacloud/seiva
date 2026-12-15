@@ -16,15 +16,21 @@ What is promised pre-1.0 is narrower, and kept:
   **Upgrading** in the [CHANGELOG](https://github.com/ngolacloud/seiva/blob/main/CHANGELOG.md),
   with the migration, before it ships.
 - **A break raises the minor version.** Under Cargo's rules a `0.x` crate breaks
-  by going `0.2 → 0.3`, never `0.2.6 → 0.2.7`. Cargo takes patch upgrades within
+  by going `0.3 → 0.4`, never `0.3.0 → 0.3.1`. Cargo takes patch upgrades within
   a minor automatically, so shipping a break as a patch would break builds with
-  no action by their owners. The 0.3.0 release exists because
-  `seiva-webhooks` broke; it was measured, not guessed.
-- **The claim is checked, not asserted.** The `semver` CI job runs
+  no action by their owners. The 0.4.0 release exists because `JwtAuthenticator::new`
+  in `seiva-identity` takes a `jsonwebtoken::jwk::JwkSet` and the crate does not
+  re-export `jsonwebtoken`, so moving that dependency to 10.4 changed the type a
+  caller has to build. `cargo-semver-checks` reports nothing for a break of that
+  shape — the type path is unchanged and only its origin moved — so the minor was
+  raised by reading the signature. It was measured, not guessed.
+- **The claim is checked wherever a tool can check it.** The `semver` CI job runs
   [`cargo-semver-checks`](https://github.com/obi1kenobi/cargo-semver-checks) on
-  every pull request against the commit it targets, so a break cannot land
-  unnoticed. A deliberate break is allowed only by the `semver-breaking` label,
-  which is the record that it was decided.
+  every pull request against the commit it targets, so a break in a crate's own
+  API cannot land unnoticed. A deliberate break is allowed only by the
+  `semver-breaking` label, which is the record that it was decided. What the tool
+  does not see is the case above — a public dependency's major moving under an
+  unchanged signature — so the CHANGELOG, not the tool, is the record of record.
 
 When the 1.0 line opens, and on what criterion, is **not decided**. It is not
 promised here by implication: until this page says otherwise, plan around the
@@ -34,13 +40,13 @@ promised here by implication: until this page says otherwise, plan around the
 
 | Change | Pre-1.0 (today) | From 1.0 |
 | --- | --- | --- |
-| Breaking API change | minor (`0.2 → 0.3`) | major |
+| Breaking API change | minor (`0.3 → 0.4`) | major |
 | New API, no break | patch or minor | minor |
 | Fix with no API change | patch | patch |
 | Raising the MSRV | minor | minor (see below) |
 
 The crates version and release **together** on one line. A fix in one crate
-bumps them all, so `seiva-http = "0.3"` and `seiva-server = "0.3"` are always a
+bumps them all, so `seiva-http = "0.4"` and `seiva-server = "0.4"` are always a
 matched set and never resolve to a pair that was not tested together.
 
 ## The surface that is held stable on purpose
@@ -68,7 +74,7 @@ the guarantees above.
 is the production-proven path.
 
 **Nine of the forty-four crates in the tree are not on crates.io** — measured
-against the registry on 2026-12-15, which holds 35 of them at `0.3.0` — and they
+against the registry on 2026-12-15, which holds 35 of them at `0.4.0` — and they
 carry no compatibility promise at all. What keeps each one off is not the same
 thing:
 
@@ -122,7 +128,7 @@ changelog says so and says why.
 
 ## Supported versions
 
-Security fixes go to the **latest minor line only**; today **0.3.x**. There are
+Security fixes go to the **latest minor line only**; today **0.4.x**. There are
 no backports to earlier lines, and none are planned pre-1.0. Reporting a
 vulnerability: [SECURITY.md](https://github.com/ngolacloud/seiva/blob/main/SECURITY.md).
 

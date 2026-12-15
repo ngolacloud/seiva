@@ -15,7 +15,7 @@ keeps the whole exchange, the fix and the eventual advisory in one place.
 
 A report is most useful when it carries:
 
-- the crate and version (`seiva-http 0.3.0`), or the commit;
+- the crate and version (`seiva-http 0.4.0`), or the commit;
 - what an attacker gains, in one sentence;
 - the smallest input or sequence that shows it — a failing test against
   `seiva-testing`'s in-memory doubles is ideal;
@@ -67,7 +67,7 @@ on; and findings from a scanner with no demonstrated impact.
 
 ## Supported versions
 
-Pre-1.0, security fixes go to the latest minor line only. Today that is **0.3.x**;
+Pre-1.0, security fixes go to the latest minor line only. Today that is **0.4.x**;
 earlier lines get no backports. [Stability and compatibility](docs/stability.md)
 explains what the version number promises.
 
