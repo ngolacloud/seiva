@@ -2536,6 +2536,19 @@ fn resource_of(pascal: &str) -> String {
     crate::contract::resource_segment(pascal)
 }
 
+/// The route prefix segment a module named `module` (validated snake_case) will
+/// mount on: its facade trait name, through the authoritative pluralisation rule.
+/// `order_items` → `orderitems`, `category` → `categories`.
+///
+/// Public because the CLI has to answer "does this new module collide with one the
+/// project already has?" **before** writing anything, and it must answer it with
+/// the same rule the runtime applies — two facades on one `(version, resource)`
+/// make `Router::merge` panic as the composition root mounts them.
+#[must_use]
+pub fn module_resource_segment(module: &str) -> String {
+    resource_of(&to_pascal_case(module))
+}
+
 fn facade_lib(module: &str, pascal: &str) -> String {
     let resource = resource_of(pascal);
     format!(

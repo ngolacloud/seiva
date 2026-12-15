@@ -24,3 +24,7 @@ benchmarks/production/results/
 # Python bytecode (the MkDocs hooks in docs_ext/ compile on every `mkdocs build`).
 __pycache__/
 *.py[co]
+
+# Gate output written at the repository root while running fmt/clippy/test/doc/deny
+# locally (no `.log` file is versioned).
+*.log
