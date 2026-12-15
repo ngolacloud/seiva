@@ -10,8 +10,8 @@ opcional — um projecto gerado corre em memória até activares a camada de dad
 
 ## Instalar a CLI
 
-A CLI `seiva` é uma ferramenta global, por isso instala-a com o Cargo (até os
-crates estarem publicados, a partir do workspace):
+A CLI `seiva` é uma ferramenta global, por isso instala-a com o Cargo — está
+publicada no crates.io, e um checkout instala o mesmo binário:
 
 ```console
 $ cargo install seiva-cli                     # a partir de um checkout: cargo install --path crates/seiva-cli
