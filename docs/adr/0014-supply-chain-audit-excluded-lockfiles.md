@@ -1,6 +1,6 @@
 # ADR 0014 — Supply-chain audit of the excluded, DORM-coupled lockfiles
 
-- Status: Accepted
+- Status: Accepted (amended 2026-12-15: the audit covers every lockfile outside the workspace, not only DORM's; see "Amendment")
 - Date: 2026-11-05
 - Deciders: NgolaCloud
 - Follows: ADR 0004 (DORM gateway)
@@ -65,3 +65,63 @@ crates are not built or audited at all — unchanged from before, but worth stat
   license allow-list curation, a separate follow-up. Advisories first.
 - **Ignore the advisories without a config / silently.** Rejected outright by §9
   ("Ausência de advisory não prova segurança", exceptions need expiry).
+
+## Amendment (2026-12-15): the audit covers every lockfile outside the workspace
+
+The Decision above closed the DORM-coupled lockfiles. The mandate it quotes — §9's
+"extend the audit to the excluded lockfiles" — is plural, and a measurement on
+2026-12-15 found it was executed for one group only. Of the **22** `Cargo.lock`
+files tracked in this repository, **13 were audited** (the workspace itself under
+`deny.toml`, the five crates whose own job runs the full `check`, and the seven in
+this ADR's `dorm-gateway` loop) and **nine were not**: the seven benchmark
+lockfiles and the two non-DORM data adapters, `seiva-data-sqlx` and
+`seiva-data-seaorm`. **`seiva-data-sqlx` is published on crates.io** — it is one of
+the 35 crates released at 0.4.0 — and its dependency tree had no advisory gate
+anywhere.
+
+What the gap cost, measured rather than assumed. Auditing the nine surfaced four
+advisories this repository's own gates could not see, and **only one of the four
+had a Dependabot alert**:
+
+| Advisory | Package | Pulled by | Alert? |
+| --- | --- | --- | --- |
+| RUSTSEC-2026-0594 (CVE-2026-140014) | `cookie 0.16.2` | `actix-web 4.22.0` (`^0.16`) | yes |
+| RUSTSEC-2026-0258 (DoS, empty DATA frames) | `h2 0.3.27` | `actix-http 3.22.4` (`^0.3.27`) | **no** |
+| RUSTSEC-2024-0449 (unmaintained) | `unsafe-libyaml 0.2.11` | `serde_yaml_ng 0.10.0` (loco) | **no** |
+| RUSTSEC-2026-0543 (unmaintained) | `chrono 0.4.45` | `loco-rs`/`loco-gen 1.4.0` | **no** |
+
+The fourth took a second measurement to see, and the reason is worth recording: the
+first pass ran `cargo deny --config deny.toml` against these lockfiles, and
+`deny.toml` already ignores the chrono advisory for its own, unrelated reason — the
+optional kafka backend. Borrowing a policy borrowed its exceptions, and the finding
+stayed hidden until the gate was run with the config it actually ships with. A gate
+is only measured once it runs the command it will run in CI.
+
+The h2 denial of service is the case that settles the question: the two scanners
+have complementary blind spots. GHSA-only advisories are invisible to
+`cargo-deny` (`seiva-identity`'s `jsonwebtoken` bump, 0.4.0, is the mirror image),
+and a RustSec advisory in a lockfile nobody audits is invisible to both. Neither
+tool is a substitute for the other.
+
+The two adapters measured **clean** (`rc 0`) under the strict workspace policy, so
+the gate costs them nothing but keeps a regression from landing silently.
+
+**The extension.** `cargo deny ... check advisories` now also runs:
+
+- **per adapter, in the `adapters` job that owns it**, with a per-adapter config:
+  `seiva-data-dorm` keeps `deny.excluded.toml` (DORM's tree *is* the debt tracked
+  there), while `seiva-data-sqlx` and `seiva-data-seaorm` take the strict
+  workspace `deny.toml`. The gate belongs to the job that owns the adapter:
+  leaning on `dorm-gateway` to cover one of the three is how this gap opened.
+- **over the seven benchmark lockfiles, in the `audit` job**, which already has
+  `cargo-deny` installed, with a new `deny.benchmarks.toml`. Its four ignores
+  follow this ADR's own exceptions policy — pulling crate, owner, review date —
+  and each carries the **proof** that the fix is unreachable here:
+  `cargo update --precise` is refused for `cookie` (`actix-web` requires `^0.16`)
+  and for `h2` (`actix-http` requires `^0.3.27`), and `unsafe-libyaml` has
+  `patched = []`, so no release fixes it. The benchmark projects are fixtures:
+  never published, never run in production, each serving one JSON route.
+
+Licences and bans stay out of scope for the benchmarks, for the reason this ADR
+already gave for DORM's tree: a third-party framework this repository does not
+ship would need its own allow-list curation. Advisories first.

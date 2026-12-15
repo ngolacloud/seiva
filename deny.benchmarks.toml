@@ -1,0 +1,77 @@
+# cargo-deny — the RustSec advisory gate for the BENCHMARK lockfiles (ADR 0014).
+#
+# The benchmark projects are cargo workspaces of their OWN, outside this one:
+# `benchmarks/hot-path` and the six comparison projects under
+# `benchmarks/rust-frameworks/`. The workspace `deny.toml` sees only the
+# workspace graph and `deny.excluded.toml` covers the DORM-coupled crates, so
+# until 2026-12-15 these seven lockfiles passed through NO security gate at all.
+# What that cost, measured: three advisories were invisible to this repository's
+# own gates, and only ONE of the three had a Dependabot alert.
+#
+# These are FIXTURES — compiled to measure a competitor's throughput, never
+# published, never run in production, and they serve one JSON route each. The
+# policy is therefore `advisories` only (`yanked = "deny"`): a licence or wildcard
+# rule would be meaningless for a third-party framework this repository does not
+# ship. ADR 0014's reasoning for the excluded lockfiles applies unchanged.
+#
+# EXCEPTIONS POLICY, as in `deny.excluded.toml`: every ignore names the crate that
+# pulls the dependency, WHO owns the fix, the proof that the fix is unreachable
+# here, and the date it was reviewed. An undated or unexplained ignore is a
+# review-blocker. Review by: 2026-03-31.
+[advisories]
+version = 2
+yanked = "deny"
+ignore = [
+    # RUSTSEC-2026-0594 (CVE-2026-140014, GHSA-8wcq-xq25-7fhm) — cookie 0.16.2:
+    # a private-cookie nonce can repeat across a fork, in `PrivateJar::add` and
+    # `add_original`; fixed in 0.18.3. Pulled ONLY by the actix comparison, and
+    # only transitively: `bench-actix` declares no cookie dependency. The fix is
+    # unreachable — `cargo update -p cookie --precise 0.18.3` is refused with
+    # "failed to select a version for the requirement `cookie = \"^0.16\"`,
+    # required by package `actix-web v4.22.0`". The fixture signs no cookies.
+    # Owner: actix-web. Reviewed 2026-12-15; remove once actix-web takes
+    # cookie >= 0.18.3. The loco and rocket comparisons already carry 0.18.3.
+    { id = "RUSTSEC-2026-0594", reason = "cookie 0.16.2 via actix-web 4.22 (^0.16, fix unreachable); fixture signs no cookies; fix in actix-web" },
+    # RUSTSEC-2026-0258 — h2 0.3.27: a peer can send unbounded empty DATA frames,
+    # a denial of service; fixed in 0.4.16. Pulled ONLY by the actix comparison,
+    # transitively, and the fix is unreachable — `cargo update -p h2 --precise
+    # 0.4.16` is refused with "failed to select a version for the requirement
+    # `h2 = \"^0.3.27\"`, required by package `actix-http v3.22.4`". The fixture
+    # is driven by a local load generator on loopback, never by a remote peer.
+    # NOTE: this one had NO Dependabot alert — it is the advisory this gate adds
+    # that the other scanner missed, and the reason the gate is worth its minute.
+    # Owner: actix-http/actix-web. Reviewed 2026-12-15; remove once actix-http
+    # takes h2 >= 0.4.16.
+    { id = "RUSTSEC-2026-0258", reason = "h2 0.3.27 DoS via actix-http 3.22.4 (^0.3.27, fix unreachable); fixture is driven on loopback; fix in actix-http" },
+    # RUSTSEC-2024-0449 — unsafe-libyaml 0.2.11 is unmaintained. NOT a
+    # vulnerability: the advisory carries `patched = []`, so no fixed release
+    # exists and no `cargo update` can clear it. Pulled ONLY by the loco
+    # comparison, through `serde_yaml_ng 0.10.0`, to parse loco's own static
+    # config file — never untrusted input. Owner: serde_yaml_ng / loco.
+    # Reviewed 2026-12-15; remove once loco moves off serde_yaml_ng, or
+    # serde_yaml_ng off unsafe-libyaml.
+    # RUSTSEC-2026-0543 — chrono 0.4.45 is unmaintained. NOT a vulnerability:
+    # `patched = []`, so no release clears it, and the advisory's own remedy is to
+    # move to `time`/`jiff`. Pulled ONLY by the loco comparison, by `loco-rs` and
+    # `loco-gen` 1.4.0 themselves. The workspace `deny.toml` carries the same
+    # advisory for its own reason (the optional kafka backend via rskafka), which
+    # is why the first measurement of this lockfile under `deny.toml` showed
+    # nothing: the ignore there masked it. This file does not inherit that.
+    # Owner: loco-rs. Reviewed 2026-12-15; remove once loco-rs moves off chrono.
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained (no fixed release) via loco-rs/loco-gen 1.4.0 in the loco comparison" },
+    { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml unmaintained (no fixed release) via serde_yaml_ng in the loco comparison; parses the fixture's own config only" },
+]
+
+# Only `check advisories` uses this file (see the `audit` job in ci.yml); the
+# sections below exist so cargo-deny does not fall back to its own defaults and
+# report a config it cannot find.
+[licenses]
+version = 2
+allow = ["MIT", "Apache-2.0"]
+
+[bans]
+multiple-versions = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "allow"
