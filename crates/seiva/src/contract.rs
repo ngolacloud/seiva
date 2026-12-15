@@ -155,6 +155,56 @@ pub fn route_collisions(facades: &[FacadeDescriptor]) -> Vec<String> {
     collisions
 }
 
+/// A human-readable report of the route-prefix collisions among `facades`, or
+/// `None` when they are collision free.
+///
+/// [`route_collisions`] answers *whether* two facades collide; this answers
+/// *which*, because `v1/accounts` on its own does not tell the reader that the
+/// facades `Account` and `Accounts` both pluralise to it. Call it in the
+/// composition root **before** the module routers are merged: `Router::merge`
+/// panics while mounting, so a check that only runs inside a serve function
+/// never gets to speak.
+#[must_use]
+pub fn route_collision_report(facades: &[FacadeDescriptor]) -> Option<String> {
+    use std::collections::BTreeMap;
+    let mut by_mount: BTreeMap<(String, String), BTreeMap<&str, usize>> = BTreeMap::new();
+    for facade in facades {
+        *by_mount
+            .entry((facade.version.to_owned(), facade.resource_segment()))
+            .or_default()
+            .entry(facade.name)
+            .or_insert(0) += 1;
+    }
+    let lines: Vec<String> = by_mount
+        .into_iter()
+        .filter(|(_, names)| names.values().sum::<usize>() > 1)
+        .map(|((version, resource), names)| {
+            let listed: Vec<String> = names
+                .into_iter()
+                .map(|(name, count)| {
+                    if count > 1 {
+                        format!("{name} (registered {count} times)")
+                    } else {
+                        name.to_owned()
+                    }
+                })
+                .collect();
+            format!("  /{version}/{resource} <- {}", listed.join(", "))
+        })
+        .collect();
+    if lines.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "two or more facades mount on the same route prefix, so `Router::merge` \
+         panics while the composition root mounts the modules:\n{}\n  \
+         the segment is the facade name lowercased and pluralised, so distinct \
+         names collide (`Account` and `Accounts` both give `accounts`): rename \
+         one of the facades, or give it its own contract version.",
+        lines.join("\n")
+    ))
+}
+
 /// A facade's registration in the link-time inventory.
 ///
 /// `#[seiva::facade]` emits one `inventory::submit!` of this per facade, so
@@ -280,4 +330,84 @@ pub struct ToolDescriptor {
     pub effect: ToolEffect,
     /// What it does, for the model.
     pub description: &'static str,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{route_collision_report, route_collisions, FacadeDescriptor};
+
+    fn facade(name: &'static str, version: &'static str) -> FacadeDescriptor {
+        FacadeDescriptor {
+            name,
+            version,
+            methods: &[],
+        }
+    }
+
+    #[test]
+    fn collision_free_facades_report_nothing() {
+        let facades = [facade("Notes", "v1"), facade("Inventory", "v1")];
+        assert_eq!(route_collision_report(&facades), None);
+        assert!(route_collisions(&facades).is_empty());
+    }
+
+    #[test]
+    fn the_report_names_the_facades_that_share_a_prefix() {
+        // `Account` and `Accounts` both pluralise to `accounts`: the pair that
+        // `route_collisions` can only report as the opaque string `v1/accounts`.
+        let facades = [
+            facade("Account", "v1"),
+            facade("Accounts", "v1"),
+            facade("Notes", "v1"),
+        ];
+        let report = route_collision_report(&facades).expect("the pair collides");
+        assert!(
+            report.contains("/v1/accounts <- Account, Accounts"),
+            "the report names both facades and their mount:\n{report}"
+        );
+        assert!(
+            !report.contains("Notes"),
+            "a facade that does not collide is not named:\n{report}"
+        );
+        assert!(
+            report.contains("rename"),
+            "the report says what to do about it:\n{report}"
+        );
+        assert_eq!(route_collisions(&facades), vec!["v1/accounts".to_owned()]);
+    }
+
+    #[test]
+    fn the_same_prefix_under_two_versions_is_no_collision() {
+        let facades = [facade("Notes", "v1"), facade("Notes", "v2")];
+        assert_eq!(route_collision_report(&facades), None);
+    }
+
+    #[test]
+    fn a_facade_linked_twice_is_reported_with_its_count() {
+        let facades = [facade("Notes", "v1"), facade("Notes", "v1")];
+        let report = route_collision_report(&facades).expect("two registrations collide");
+        assert!(
+            report.contains("Notes (registered 2 times)"),
+            "a duplicate registration says so rather than listing the name twice:\n{report}"
+        );
+    }
+
+    #[test]
+    fn every_colliding_mount_gets_its_own_line() {
+        let facades = [
+            facade("Account", "v1"),
+            facade("Accounts", "v1"),
+            facade("Inventory", "v2"),
+            facade("Inventories", "v2"),
+        ];
+        let report = route_collision_report(&facades).expect("two pairs collide");
+        assert!(
+            report.contains("/v1/accounts <- Account, Accounts"),
+            "{report}"
+        );
+        assert!(
+            report.contains("/v2/inventories <- Inventories, Inventory"),
+            "the `y` -> `ies` rule collides the same way:\n{report}"
+        );
+    }
 }

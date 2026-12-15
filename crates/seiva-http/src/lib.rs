@@ -182,6 +182,19 @@ pub fn route_collisions() -> Vec<String> {
     seiva::contract::route_collisions(&seiva::contract::registered_facades())
 }
 
+/// The same collisions as [`route_collisions`], rendered as one actionable
+/// message that **names the colliding facades**, or `None` when the linked
+/// facades are collision free.
+///
+/// The composition root calls this **before** it merges the module routers:
+/// `Router::merge` panics as the modules are mounted, so a check that runs
+/// later — inside a serve function, which only sees the already-built router —
+/// is never reached (see [`seiva::contract::route_collision_report`]).
+#[must_use]
+pub fn route_collision_report() -> Option<String> {
+    seiva::contract::route_collision_report(&seiva::contract::registered_facades())
+}
+
 /// Builds the framework router with the **default** security posture
 /// ([`HttpSecurity::default`]: secure response headers on, same-origin only — no
 /// CORS). Equivalent to [`router_with_security`] with the default configuration;
