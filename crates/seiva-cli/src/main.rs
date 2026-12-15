@@ -1795,9 +1795,60 @@ fn emit_project_openapi(name: &str, compact: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// Why running `app` with `SEIVA_EMIT` would not print a contract document, if
+/// it would not. Pure: the caller reads the manifest and the app's `main.rs`.
+///
+/// Only the `api` composition root implements the `SEIVA_EMIT` branch — the
+/// `worker`, `gateway` and `event` templates do not (measured: 3 mentions in
+/// `app_main_rs`, 0 in the other three). Their binaries run until SIGTERM, so
+/// `seiva routes` and `seiva openapi` used to **hang for ever** on three of the
+/// four kinds, after printing only «building `wk-api` to read this project's
+/// facades ...». Measured on a `worker` project from the published 0.3.0 CLI:
+/// killed at 120 s with no output, the app process still looping.
+///
+/// A split service emits: it is a module of an `api` project and its template
+/// carries the branch.
+fn emit_refusal(
+    kind: scaffold::ProjectKind,
+    split_service: bool,
+    app: &str,
+    main_rs: Option<&str>,
+) -> Option<String> {
+    if !split_service && !kind.hosts_modules() {
+        return Some(format!(
+            "a `{}` project emits no contract — only an `api` project hosts facades \
+             (ADR 0024), and this one's binary runs until SIGTERM, so reading it would \
+             hang instead of printing anything.",
+            kind.as_str()
+        ));
+    }
+    // An `api` project generated before the branch existed would hang the same way.
+    match main_rs {
+        Some(source) if !source.contains("SEIVA_EMIT") => Some(format!(
+            "apps/{app}/src/main.rs does not read `SEIVA_EMIT`, so running it would hang \
+             instead of printing the contract. Copy the `SEIVA_EMIT` branch from a project \
+             created by this version (`seiva project new`)."
+        )),
+        _ => None,
+    }
+}
+
 /// Builds and runs `app` with `SEIVA_EMIT=openapi` and returns the document it
 /// prints. Cargo's and the app's stderr pass through, so a build error shows.
 fn project_openapi_json(app: &str) -> Result<String, ExitCode> {
+    // Ask BEFORE building: the binary of a kind that does not emit never
+    // returns, and `cargo run` would wait for it until the user gives up.
+    let manifest = std::fs::read_to_string("seiva.toml").unwrap_or_default();
+    let main_rs = std::fs::read_to_string(format!("apps/{app}/src/main.rs")).ok();
+    if let Some(reason) = emit_refusal(
+        scaffold::project_kind(&manifest),
+        app.ends_with("-service"),
+        app,
+        main_rs.as_deref(),
+    ) {
+        eprintln!("seiva: {reason}");
+        return Err(ExitCode::FAILURE);
+    }
     eprintln!("seiva: building `{app}` to read this project's facades ...");
     let output = match std::process::Command::new("cargo")
         .args(["run", "--quiet", "--bin", app])
@@ -4110,6 +4161,64 @@ mod tests {
         assert!(is_framework_checkout(&checkout));
 
         let _ = std::fs::remove_dir_all(&work);
+    }
+
+    /// `seiva routes` and `seiva openapi` must refuse a project they cannot read,
+    /// instead of hanging on its binary.
+    ///
+    /// Measured with the published 0.3.0 CLI on a `worker` project: both printed
+    /// «building `wk-api` to read this project's facades ...» and never came
+    /// back — killed at 120 s, with the app still looping. Only `app_main_rs`
+    /// implements the `SEIVA_EMIT` branch (3 mentions; `worker_main_rs`,
+    /// `gateway_main_rs` and `event_main_rs` have 0), so this bites three of the
+    /// four kinds.
+    #[test]
+    fn a_project_that_cannot_emit_its_contract_is_refused_before_it_is_run() {
+        use scaffold::ProjectKind::{Api, Event, Gateway, Worker};
+        let emits = "if let Ok(kind) = std::env::var(\"SEIVA_EMIT\") {";
+
+        for kind in [Worker, Gateway, Event] {
+            let reason = emit_refusal(kind, false, "wk-api", Some("fn main() {}"))
+                .expect("a kind whose template never emits must be refused");
+            assert!(
+                reason.contains(kind.as_str()) && reason.contains("hang"),
+                "{kind:?}: {reason}"
+            );
+            // Even with the branch somehow present, the kind decides: it hosts no
+            // facades, so there is no contract to ask for.
+            assert!(emit_refusal(kind, false, "wk-api", Some(emits)).is_some());
+            // A split service always emits: it is a module of an api project.
+            assert_eq!(emit_refusal(kind, true, "notes-service", Some(emits)), None);
+        }
+
+        assert_eq!(emit_refusal(Api, false, "demo-api", Some(emits)), None);
+        // An api project generated before the branch existed hangs the same way.
+        let old = emit_refusal(Api, false, "demo-api", Some("fn main() {}"))
+            .expect("a main that ignores SEIVA_EMIT must be refused");
+        assert!(
+            old.contains("apps/demo-api/src/main.rs") && old.contains("SEIVA_EMIT"),
+            "{old}"
+        );
+        // No main.rs to read: let cargo say what is wrong, not this guard.
+        assert_eq!(emit_refusal(Api, false, "demo-api", None), None);
+
+        // And the question is asked before anything is built or run.
+        let body = {
+            let source = include_str!("main.rs");
+            let start = source
+                .find("\nfn project_openapi_json(")
+                .expect("the helper is here");
+            let rest = &source[start + 1..];
+            &rest[..rest.find("\nfn ").unwrap_or(rest.len())]
+        };
+        let asks_at = body.find("emit_refusal(").expect("the helper asks");
+        let runs_at = body
+            .find("Command::new(\"cargo\")")
+            .expect("the helper runs cargo");
+        assert!(
+            asks_at < runs_at,
+            "the refusal must come before the build: ask at {asks_at}, run at {runs_at}"
+        );
     }
 
     /// Every project generated before 0.3.0 by a CLI installed from crates.io
