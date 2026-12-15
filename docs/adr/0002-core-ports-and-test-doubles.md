@@ -1,6 +1,6 @@
 # ADR 0002 — Core ports and in-memory test doubles
 
-- Status: Accepted (the `UnitOfWork` shape amended by ADR 0004)
+- Status: Accepted (amended 2026-12-15: the transaction boundary shipped scope-based, not handle-based — see "Amendment")
 - Date: 2026-11-03
 - Deciders: NgolaCloud
 - Follows: ADR 0001
@@ -121,3 +121,35 @@ against a boundary that does not churn.
 - **A concrete error enum on the ports.** Rejected: it would force an error
   taxonomy onto the boundary and leak implementation detail (which backend
   failed) into the application layer. `BoxError` keeps the boundary neutral.
+
+## Amendment (measured 2026-12-15)
+
+Three of this Decision's claims about the transaction boundary no longer describe
+what shipped. The departure is deliberate and is documented **in the code**
+(`crates/seiva-ports/src/lib.rs:186-198`); it was never carried back here, so an
+ADR reader was sent looking for names that do not exist.
+
+| this ADR says | what shipped |
+| --- | --- |
+| a `UnitOfWorkFactory` port | **no such trait.** `UnitOfWork` is the whole boundary |
+| `begin()` → `commit()`/`rollback()` | one method, `transaction(scope, body)`: the data layer commits if the body returns `Ok` and rolls back if it returns `Err` |
+| `on_commit` registers a post-commit callback | **no such hook.** To act only after a successful commit (the outbox-relay wake), act on the `Ok` the call returns |
+| the founding double is `InMemoryUnitOfWorkFactory` | the double is `InMemoryUnitOfWork` (`crates/seiva-testing/src/lib.rs:154`) |
+
+**Why handle-based gave way to scope-based.** The reason is recorded at
+`crates/seiva-ports/src/lib.rs:195-198`: the DORM executor is closure-scoped
+(`db::atomic`), so a `commit()` called later could not drive a closure that had
+already returned. A handle-based boundary was therefore not implementable over
+the gateway this framework actually has.
+
+**What the ADR's table also understates.** `transaction` takes a **required**
+`Scope` argument (SG1), so every transaction names the tenant it runs for and the
+caller cannot forget to choose. `InMemoryUnitOfWork` records both the outcome and
+the `Scope` of each transaction, so a test can assert that a handler scoped its
+work to the right tenant — the tenant-isolation guarantee ADR 0029 then gates.
+
+**Still deferred, as this ADR said they were:** `OutboxStore` and `JobStore` do
+not exist (`JobStore` belongs to the unbuilt ADR 0034). `Connection` does exist.
+The rest of the founding set — `Clock`/`FixedClock`,
+`IdGenerator`/`SequenceIdGenerator`, `EventPublisher`/`RecordingEventPublisher`,
+`PortResult`/`BoxError`, `Id` — is built as described.

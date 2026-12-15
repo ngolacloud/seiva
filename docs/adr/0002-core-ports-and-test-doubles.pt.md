@@ -1,6 +1,6 @@
 # ADR 0002 — Portas do núcleo e duplos de teste em memória
 
-- Estado: Aceite (a forma do `UnitOfWork` emendada pela ADR 0004)
+- Estado: Aceite (emendado a 2026-12-15: a fronteira de transacção foi entregue baseada em âmbito, não em handle — ver «Emenda»)
 - Data: 2026-11-03
 - Decisores: NgolaCloud
 - Segue: ADR 0001
@@ -131,3 +131,37 @@ codificado contra uma fronteira que não oscila.
   erros sobre a fronteira e deixaria escapar detalhe de implementação (qual
   backend falhou) para a camada de aplicação. `BoxError` mantém a fronteira
   neutra.
+
+## Emenda (medida a 2026-12-15)
+
+Três afirmações desta Decisão sobre a fronteira de transacção já não descrevem o
+que foi entregue. O desvio é deliberado e está documentado **no código**
+(`crates/seiva-ports/src/lib.rs:186-198`); nunca foi trazido de volta para aqui,
+pelo que quem lesse o ADR era mandado procurar nomes que não existem.
+
+| o que este ADR diz | o que foi entregue |
+| --- | --- |
+| um porto `UnitOfWorkFactory` | **não existe tal traço.** O `UnitOfWork` é toda a fronteira |
+| `begin()` → `commit()`/`rollback()` | um método, `transaction(scope, body)`: a camada de dados confirma se o corpo devolver `Ok` e reverte se devolver `Err` |
+| o `on_commit` regista uma chamada pós-confirmação | **não existe tal gancho.** Para agir só depois de uma confirmação bem sucedida (o acordar do relé do outbox), age-se sobre o `Ok` que a chamada devolve |
+| o dobrador fundador é o `InMemoryUnitOfWorkFactory` | o dobrador é o `InMemoryUnitOfWork` (`crates/seiva-testing/src/lib.rs:154`) |
+
+**Porque é que o baseado em handle deu lugar ao baseado em âmbito.** A razão está
+registada em `crates/seiva-ports/src/lib.rs:195-198`: o executor do DORM é de
+âmbito por closure (`db::atomic`), pelo que um `commit()` chamado mais tarde não
+conseguiria accionar uma closure que já tinha regressado. Uma fronteira baseada em
+handle não era, portanto, implementável sobre a gateway que esta framework tem
+mesmo.
+
+**O que a tabela do ADR também fica aquém de dizer.** O `transaction` recebe um
+argumento `Scope` **obrigatório** (SG1), pelo que cada transacção nomeia o
+inquilino para que corre e o chamador não se pode esquecer de escolher. O
+`InMemoryUnitOfWork` regista tanto o desfecho como o `Scope` de cada transacção,
+pelo que um teste consegue afirmar que um handler deu à sua obra o âmbito do
+inquilino certo — a garantia de isolamento que o ADR 0029 depois põe em portão.
+
+**Continuam adiados, como este ADR dizia que estavam:** o `OutboxStore` e o
+`JobStore` não existem (o `JobStore` pertence ao ADR 0034, por construir). O
+`Connection` existe. O resto do conjunto fundador — `Clock`/`FixedClock`,
+`IdGenerator`/`SequenceIdGenerator`, `EventPublisher`/`RecordingEventPublisher`,
+`PortResult`/`BoxError`, `Id` — está construído como descrito.
