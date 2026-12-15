@@ -36,10 +36,12 @@ inventory = "0.3"
 seiva-worker = { workspace = true }
 
 [features]
-# DORM wired in by default, but as a feature so a project whose every module
-# uses an external data layer can switch it off and pull in no ORM at all. The
-# gateway crate that the feature will pull in (`seiva-data-dorm`) does not exist
-# yet; the flag is declared here now so the boundary is visible from day one.
+# The DORM boundary, as a feature, so a project whose every module uses another
+# data layer can switch it off. It pulls in nothing: the gateway crate
+# (`seiva-data-dorm`) is workspace-excluded and unpublished, and a project that
+# wants DORM depends on it directly, not through this crate (ADR 0001, decision
+# 5). The flag makes the boundary visible and gates code written against it; it
+# is not, and must not be reported as, a linked data layer.
 default = ["dorm"]
 dorm = []
 
