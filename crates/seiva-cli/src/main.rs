@@ -741,6 +741,43 @@ fn module_refusal(manifest: &str) -> Option<String> {
     ))
 }
 
+/// Why a module named `name` cannot be added to a project whose `seiva.toml` is
+/// `manifest`, or `None` when it can. Two reasons, both fatal and both knowable
+/// before a single file is written:
+///
+/// - the project already registers a module with that exact name, and `module new`
+///   would overwrite its five crates without a word;
+/// - the name's route prefix is already taken by another module. The segment is the
+///   facade name lowercased and pluralised, so **distinct** names collide:
+///   `account` and `accounts` both mount on `/v1/accounts`. The scaffold accepted
+///   both, `seiva check` passed all four steps, and the app then panicked at boot
+///   inside `Router::merge` with axum's own "Overlapping method route".
+///
+/// Pure, and it asks [`scaffold::module_resource_segment`] — the same rule the
+/// runtime applies — rather than a second guess at pluralisation.
+fn collision_refusal(manifest: &str, name: &str) -> Option<String> {
+    let modules = scaffold::registered_modules(manifest);
+    if modules.iter().any(|module| module == name) {
+        return Some(format!(
+            "seiva: this project already has a module named `{name}`.\n\
+             \x20 to change it, edit modules/{name}/ — `module new` would overwrite its crates\n\
+             \x20 to give its facade its own service, use: seiva module split {name}"
+        ));
+    }
+    let segment = scaffold::module_resource_segment(name);
+    let other = modules
+        .into_iter()
+        .find(|module| scaffold::module_resource_segment(module) == segment)?;
+    Some(format!(
+        "seiva: `{name}` and the existing module `{other}` would both mount on \
+         `/<version>/{segment}`, and two facades on one route prefix make the \
+         composition root panic as it mounts them.\n\
+         \x20 the segment is the facade name lowercased and pluralised, so distinct \
+         names collide\n\
+         \x20 pick another name, or rename `{other}` first"
+    ))
+}
+
 fn module_new(name: &str, data: &str, data_explicit: bool, admin: bool, dry_run: bool) -> ExitCode {
     if let Err(err) = scaffold::validate_name(name) {
         eprintln!("seiva: {err}");
@@ -756,6 +793,12 @@ fn module_new(name: &str, data: &str, data_explicit: bool, admin: bool, dry_run:
     // Refuse HERE, before a single file is written: see `module_refusal`.
     let manifest = std::fs::read_to_string(root.join("seiva.toml")).unwrap_or_default();
     if let Some(refusal) = module_refusal(&manifest) {
+        eprintln!("{refusal}");
+        return ExitCode::FAILURE;
+    }
+    // And refuse a name already taken, or one that would land on a route prefix
+    // the project already mounts: both before any write (see `collision_refusal`).
+    if let Some(refusal) = collision_refusal(&manifest, name) {
         eprintln!("{refusal}");
         return ExitCode::FAILURE;
     }
@@ -4465,6 +4508,81 @@ mod tests {
             refusal_at < writes_at,
             "module_new must refuse before it writes: guard at {refusal_at}, write at {writes_at}"
         );
+    }
+
+    /// A second module whose route prefix is already taken must be refused BEFORE
+    /// anything is written. `account` and `accounts` both pluralise to `accounts`:
+    /// the scaffold accepted both, `seiva check` reported «all 4 steps passed», and
+    /// `seiva start` then died with rc 101 inside `Router::merge` —
+    /// «Overlapping method route. Handler for `GET /v1/accounts` already exists»,
+    /// which names neither module. Measured on a generated `api` project.
+    #[test]
+    fn module_new_refuses_a_name_whose_route_prefix_is_already_taken() {
+        let api = "[project]\nname = \"shop\"\nkind = \"api\"\n";
+        let with_account = format!("{api}\n[modules.account]\ndata = \"sqlx\"\n");
+
+        // An empty project takes any valid name.
+        assert!(collision_refusal(api, "account").is_none());
+        assert!(collision_refusal(api, "accounts").is_none());
+        // A module that mounts somewhere else is fine next to `account`.
+        assert!(collision_refusal(&with_account, "notes").is_none());
+
+        // The collision itself: distinct names, one prefix.
+        let refusal = collision_refusal(&with_account, "accounts")
+            .expect("`accounts` collides with the existing `account`");
+        assert!(
+            refusal.contains("accounts") && refusal.contains("`account`"),
+            "the refusal names both modules: {refusal}"
+        );
+        assert!(
+            refusal.contains("/<version>/accounts"),
+            "and the prefix they would share: {refusal}"
+        );
+        assert!(
+            !refusal.contains("Overlapping method route"),
+            "the point is to never reach axum's message: {refusal}"
+        );
+
+        // The exact name again is a different refusal: it would overwrite.
+        let taken = collision_refusal(&with_account, "account")
+            .expect("a module that already exists is refused");
+        assert!(
+            taken.contains("already has a module named `account`") && taken.contains("split"),
+            "the refusal says what to do instead of overwriting: {taken}"
+        );
+
+        // The rule is the runtime's own, not a second guess: `y` -> `ies`.
+        assert_eq!(scaffold::module_resource_segment("category"), "categories");
+        assert_eq!(
+            scaffold::module_resource_segment("order_items"),
+            "orderitems"
+        );
+        let with_category = format!("{api}\n[modules.category]\ndata = \"sqlx\"\n");
+        assert!(
+            collision_refusal(&with_category, "categories").is_some(),
+            "`category` and `categories` share `/v1/categories`"
+        );
+
+        // The ORDER, which is the defect: the guard has to come before the first
+        // write, and before the dry-run report that promises one.
+        let source = include_str!("main.rs");
+        let body = source
+            .split_once("\nfn module_new(")
+            .expect("module_new is in this file")
+            .1;
+        let body = body.split_once("\nfn ").expect("the next item").0;
+        let guard_at = body
+            .find("collision_refusal(")
+            .expect("module_new calls the guard");
+        for later in ["write_files(", "print_dry_run("] {
+            let at = body
+                .find(later)
+                .unwrap_or_else(|| panic!("module_new reaches `{later}`"));
+            assert!(
+                guard_at < at,
+                "the guard must precede `{later}`: guard at {guard_at}, it at {at}"
+            );
+        }
     }
 
     /// `seiva doctor` must not tell a project that a DORM gateway is linked.
