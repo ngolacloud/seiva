@@ -1,120 +1,130 @@
-# Publicação dos crates — estado e caminho
+# Estado da publicação
 
-Para um projecto gerado por `seiva project new` compilar **standalone** (fora da
-árvore do framework), os crates `seiva-*`/`delonix-seiva` têm de estar
-disponíveis por versão (crates.io). O scaffold **já emite deps por versão**
-(`delonix-seiva = { version = "0.1", … }`, `seiva-http = "0.1"`, …; as camadas
-intra-projecto ficam `path`), por isso só falta **publicar** os crates para um
-projecto gerado compilar sozinho.
+Para um projecto gerado pelo `seiva project new` compilar **standalone** — fora da
+árvore do próprio framework — cada crate `seiva-*` que ele nomeia tem de resolver
+por versão a partir do crates.io. O scaffold emite requisitos por versão
+(`seiva = "0.3"`, `seiva-http = "0.3"`, …; as camadas do próprio projecto ficam
+`path`), por isso o que conta é se o registo os tem.
 
-## Estado de publish-readiness (medido 2026-11-04)
+## Estado, medido a 2026-12-15
 
-**Prontos (`cargo package` passa):** `seiva-ports`, `seiva-config`, `seiva-auth`,
-`seiva-webhooks`, `seiva-macros`, `seiva-cqrs`, `seiva-openapi`, `delonix-seiva`,
-`seiva-testing`. Metadata completa; deps internas já carregam `version` via
-`[workspace.dependencies]`.
+**35 crates estão no crates.io na `0.3.0`**, sob a licença dupla MIT/Apache.
+Medido contra o próprio registo (`GET /api/v1/crates?q=seiva`), e não contra uma
+lista mantida à mão:
 
-**DESBLOQUEADOS nesta campanha** (demo extraída → `cargo package` passa):
-- `seiva-http`: removido o demo `notes_router`/`notes-facade`; fica só com
-  problem/valid/guard/health/security/rate_limit/docs + o builder de router. Os
-  testes exercem os primitivos com uma rota inline (sem exemplo).
-- `seiva-server`: `serve()` serve a superfície do framework; o `accounts` passou
-  a `[dev-dependencies]` + testes (composição demo-free em produção).
+```
+cargo-seiva  seiva  seiva-agent  seiva-ai-gateway  seiva-auth  seiva-cli
+seiva-client  seiva-config  seiva-console-admin  seiva-contract  seiva-cqrs
+seiva-data-sqlx  seiva-events  seiva-grpc  seiva-http  seiva-identity
+seiva-kms  seiva-llm  seiva-macros  seiva-mcp-server  seiva-messaging
+seiva-observability  seiva-openapi  seiva-ports  seiva-rag
+seiva-ratelimit-redis  seiva-realtime  seiva-resilience  seiva-server
+seiva-sql-ambient-tx  seiva-storage  seiva-testing  seiva-webhook-delivery
+seiva-webhooks  seiva-worker
+```
 
-**Não publicáveis por intenção:** os crates acoplados ao DORM
-(`seiva-data-dorm`, `seiva-outbox-relay`, `seiva-rag-worker`, `seiva-mcp`),
-excluídos do workspace.
+Um projecto gerado compila, portanto, só a partir do crates.io — sem
+`[patch.crates-io]`, sem git. O workflow
+[`adoption-canary`](https://github.com/ngolacloud/seiva/blob/main/.github/workflows/adoption-canary.yml)
+prova-o todas as semanas de fora da árvore: instala o `seiva-cli` do registo, gera
+um projecto, afirma que o manifesto não traz secção de patch, e compila-o.
 
-**`seiva-grpc` — RESOLVIDO (decisão a):** o módulo gerado já **não** depende de
-`seiva-grpc`; o `interface` gerado só gera o documento OpenAPI (`seiva-openapi`).
-A geração proto fica como ferramenta de CLI (`seiva proto`), a partir do mesmo
-descritor. `seiva-grpc` continua `publish = false` sem bloquear o projecto gerado,
-cujo grafo é agora inteiramente publicável.
+## Fora do crates.io
 
-**`seiva-cli` — marcado `publish = false` (decisão b):** depende dos exemplos
-pelos comandos-demo; instala-se via `cargo install --git …/seiva seiva-cli` até
-esses comandos serem extraídos. Projetos gerados **não** dependem do CLI, por
-isso isto não os afecta. Publicá-lo em crates.io fica para quando os comandos-
-demo saírem (decisão de produto, abaixo).
+Nove dos 44 crates da árvore não estão lá, e a razão não é a mesma:
 
-**O único passo que falta para o projecto gerado compilar sozinho:** publicar os
-11 crates de biblioteca (owner-only). O scaffold já referencia a versão.
+| Crate | Porquê |
+| --- | --- |
+| `seiva-mcp`, `seiva-rag-worker` | Dependem do DORM por **revisão de git**, e o crates.io recusa isso à partida |
+| `seiva-data-dorm`, `seiva-outbox-relay` | `publish = false`: a fronteira do DORM, mantida fora da superfície publicada ([ADR 0004](adr/0004-dorm-data-layer-gateway.md)) |
+| `seiva-data-seaorm` | `publish = false`, ao contrário do irmão de sqlx. O `--data seaorm` regista a camada e o projecto compila, mas o adaptador de referência não se instala a partir do registo |
+| `seiva-controller-test` | `publish = false`: um crate de prova para a macro `#[seiva::controller]`, não um produto |
+| `seiva-auth-webauthn`, `seiva-llm-reqwest`, `seiva-rag-pgvector` | Publicáveis, apenas nunca publicados. Cada um está fora do workspace por omissão — uma dependência MPL-2.0 e Rust 1.89, no primeiro; uma pilha HTTP/TLS pesada e um cliente de Postgres, nos outros — e compila num job de CI próprio |
 
-**Decisão de produto diferida (não bloqueia nada do acima):**
-- `seiva-cli` depende dos exemplos (`notes-facade`, `accounts-*`) porque os
-  comandos-demo `user create`/`openapi`/`proto` operam sobre eles. Decisão de
-  produto: esses comandos são demo-only (extrair para exemplos/testes), feature-
-  gated, ou removidos do CLI shippable? **Nota:** os projectos gerados **não**
-  dependem do `seiva-cli` (é instalado como binário), por isso isto não bloqueia o
-  projecto gerado — só a publicação do próprio CLI em crates.io (instala via
-  `cargo install --git` entretanto).
+## A ordem de publicação
 
-## O que falta (release pass dedicado)
+Publica-se de baixo para cima, um crate de cada vez, esperando que cada um se
+propague no índice antes do seguinte. A ordem deriva-se do grafo, não de uma lista
+num documento — **as dependências declaradas para os testes contam**, e é por isso
+que o `seiva-testing` tem de vir antes dos onze crates cujos testes o usam.
 
-1. **Decidir `seiva-grpc`** (publicar vs tirar do módulo gerado) e **`seiva-cli`**
-   (destino dos comandos-demo), conforme acima.
-2. ~~Extrair as demos de `seiva-http`/`seiva-server`~~ ✅ feito nesta campanha.
-   Resta (opcional) a divisão `seiva-runtime` demo-free vs demo, se se quiser um
-   binário de exemplo `accounts-server` separado.
-3. **(histórico) `seiva-cli`**: o caminho `user create`/`openapi`/`proto` deixa de depender dos
-     exemplos (ou move a demonstração para um exemplo).
-2. **Decisão de distribuição (do dono):** crates.io (deps por `version`) **ou**
-   git tag (`{ git = "…seiva", tag = "v0.1.0" }`). Recomendo **crates.io** para o
-   getting-started de 5 min ser `cargo add`/scaffold sem git.
-3. **Scaffold:** substituir `FRAMEWORK_CRATES` (path placeholder) pela forma
-   escolhida em (2) — deps por `version` (crates.io) ou `git`+`tag`.
-4. **Publicar** por ordem topológica (owner-only, precisa de conta crates.io e é
-   irreversível):
-   `seiva-ports` → `seiva-macros` → `seiva-testing` → `seiva-messaging` →
-   `delonix-seiva` → `seiva-openapi` → `seiva-auth` → `seiva-config` →
-   `seiva-webhooks` → `seiva-cqrs` → `seiva-http` → `seiva-server` → `seiva-cli`.
-   (`cargo publish -p <crate>` por crate, de baixo para cima.)
+Ordena topologicamente os membros publicáveis do workspace pelo array
+`dependencies` do `cargo metadata --format-version 1` (que também lista as
+dependências de tipo `dev`). A ordem que vale hoje:
 
-## `seiva-grpc`, `seiva-sql-ambient-tx` e `seiva-data-sqlx` publicáveis (2026-12-01)
+```
+seiva-auth → seiva-config → seiva-identity → seiva-kms → seiva-macros →
+seiva-messaging → seiva-observability → seiva-ports → seiva-resilience →
+seiva-client → seiva-contract → seiva-llm → seiva-ratelimit-redis →
+seiva-realtime → seiva-sql-ambient-tx → seiva-storage → seiva-webhooks →
+seiva-worker → seiva-testing → seiva → seiva-ai-gateway → seiva-cqrs →
+cargo-seiva → seiva-events → seiva-grpc → seiva-openapi → seiva-cli →
+seiva-http → seiva-webhook-delivery → seiva-console-admin → seiva-mcp-server →
+seiva-server → seiva-agent → seiva-rag
+```
 
-Os três deixaram de ter `publish = false`. O projecto gerado não precisa deles,
-mas um projecto real que usa o adaptador sqlx (`seiva module new --data sqlx`)
-ou gera o seu `.proto` dentro da app depende de `seiva-data-sqlx` e de
-`seiva-grpc`. Sem eles no crates.io, esse projecto tinha de fixar **todos** os
-crates seiva por `git`+`tag` num `[patch.crates-io]`: uma mistura (crates.io
-para os publicados, git só para estes) não compila, porque o `seiva-data-sqlx`
-vindo do git traz as suas próprias cópias de `seiva-ports`, `seiva` e
-`seiva-worker`, e um trait de uma cópia não é o da outra.
+O `seiva-data-sqlx` está fora do workspace
+([ADR 0030](adr/0030-pluggable-data-layer.md)), por isso publica-se por caminho —
+`cargo publish --manifest-path crates/seiva-data-sqlx/Cargo.toml` — depois de o
+`seiva-ports` e o `seiva-sql-ambient-tx` da mesma versão estarem no índice.
 
-O que mudou: metadados de pacote (descrição, keywords, repositório, autores) e
-`version` em todas as dependências internas por `path`. O `seiva-data-sqlx`
-continua **fora** do workspace (ADR 0030), por isso publica-se com
-`cargo publish --manifest-path crates/seiva-data-sqlx/Cargo.toml`, depois do
-`seiva-ports` e do `seiva-sql-ambient-tx` da mesma versão estarem no índice.
+## O que um bump de versão tem de tocar
 
-**Prova:** com o `seiva-grpc` e o `seiva-sql-ambient-tx` empacotados junto dos
-crates internos de que dependem, o `cargo package` (com verificação) passa; o
-`seiva-data-sqlx` empacota e verifica contra o `seiva-ports` e o
-`seiva-sql-ambient-tx` locais. Publicar exige que a mesma versão dos crates de
-que dependem já esteja no crates.io.
+Um bump não é só o campo `version`:
 
-## Lockfiles a actualizar numa release
+- **Os dezasseis lockfiles fora da raiz.** Cada crate e cada app excluídos do
+  workspace têm o seu `Cargo.lock`, e os jobs de CI que os compilam correm com
+  `--locked`: `apps/ai-gateway`, `apps/admin-data-e2e`, `apps/dorm-e2e`,
+  `apps/seiva-jobs`, `apps/webhook-delivery-e2e`, `benchmarks/hot-path`,
+  `crates/seiva-auth-webauthn`, `crates/seiva-data-dorm`,
+  `crates/seiva-data-seaorm`, `crates/seiva-data-sqlx`,
+  `crates/seiva-llm-reqwest`, `crates/seiva-mcp`, `crates/seiva-outbox-relay`,
+  `crates/seiva-rag-pgvector`, `crates/seiva-rag-worker` e
+  `benchmarks/rust-frameworks/seiva`. Deixa o cargo reconciliar cada um
+  (`cargo metadata --manifest-path <dir>/Cargo.toml`) — nunca se edita um lockfile
+  à mão, e muito menos com procurar-e-substituir sobre um número de versão: um
+  crate de terceiros pode ter o mesmo número.
+- **Os requisitos de versão no projecto de benchmark gerado**
+  (`benchmarks/rust-frameworks/seiva`), que pede o framework por requisito
+  (`"0.3"`) com um `[patch.crates-io]` local. Um bump de minor que deixe o
+  requisito para trás faz o patch deixar de casar, e o cargo vai buscar a versão
+  antiga ao crates.io sem dizer nada.
+- **O `FRAMEWORK_VERSION`** em `crates/seiva/src/scaffold.rs`, o requisito que o
+  scaffold emite, e o manifesto da extensão da consola
+  (`crates/seiva-console-admin/seiva-extension.toml`). Os testes do scaffold
+  derivam do `FRAMEWORK_VERSION`, por isso um bump que se esqueça de um destes
+  rebenta a suite.
 
-Os crates excluídos do workspace têm o seu próprio `Cargo.lock`, e os jobs de CI
-que os compilam correm com `--locked` (exceptuam-se `llm-reqwest`, `ai-gateway` e
-`rag-pgvector`, que ainda não o usam). Um bump de versão tem de actualizar, além do da raiz, estes
-dezasseis lockfiles: `apps/ai-gateway`, `apps/admin-data-e2e`, `apps/dorm-e2e`,
-`apps/seiva-jobs`, `apps/webhook-delivery-e2e`, `benchmarks/hot-path`,
-`crates/seiva-auth-webauthn`, `crates/seiva-data-dorm`, `crates/seiva-data-seaorm`, `crates/seiva-data-sqlx`,
-`crates/seiva-llm-reqwest`, `crates/seiva-mcp`, `crates/seiva-outbox-relay`,
-`crates/seiva-rag-pgvector`, `crates/seiva-rag-worker` e
-`benchmarks/rust-frameworks/seiva`. Este último foi gerado pelo `seiva project new`
-e pede o framework por requisito (`"0.2"`) com um `[patch.crates-io]` local: um bump
-de minor também tem de mudar esses requisitos nos manifestos, senão o patch deixa de
-casar e o cargo vai buscar a versão antiga ao crates.io. Muda-se só a versão dos pacotes seiva locais (sem
-`source`); depois, cada um tem de passar com
-`cargo metadata --manifest-path <dir>/Cargo.toml --locked`. Uma dependência nova
-num crate seiva também entra nestes lockfiles: deixar o cargo reconciliá-los
-(`cargo metadata --manifest-path <dir>/Cargo.toml`), confirmar que nenhuma versão
-de terceiros muda, e correr o `cargo deny` do job `dorm-gateway`.
+Depois do bump, e antes de publicar, prova-se o empacotamento: o
+`cargo package -p <crate>` resolve as dependências internas por versão, por isso
+só passa quando a versão da árvore já é a que vai ser publicada.
+
+## Uma quebra sobe o minor
+
+Antes da 1.0, uma quebra na API de um crate publicado move `0.2 → 0.3`, nunca
+`0.2.6 → 0.2.7`: o cargo actualiza um patch sozinho, por isso uma quebra enviada
+como patch parte todas as compilações a jusante que pediram `"0.2"`. O job
+`semver` corre o `cargo-semver-checks` em cada pull request contra a sua própria
+base, e a etiqueta `semver-breaking` é o registo de que a quebra foi decidida; a
+secção «Upgrading» do CHANGELOG diz como migrar.
+
+## Histórico
+
+- **2026-11-05** — os primeiros 12 crates de biblioteca publicados na `0.1.0`.
+- **2026-11-16** — `seiva-cli` destravado: os comandos de demonstração passaram
+  para trás de uma feature `demo` desligada por omissão, e as dependências de
+  exemplo não publicáveis saíram do manifesto, porque o `cargo publish` exige
+  `version` em toda a dependência `path`, optional ou não.
+- **2026-12-01** — o `seiva-grpc`, o `seiva-sql-ambient-tx` e o `seiva-data-sqlx`
+  passaram a publicáveis, e um projecto que usa o adaptador de sqlx deixou de ter
+  de fixar tudo por git.
+- **2026-12-14** — `0.3.0`: 35 crates. O bump de minor foi forçado, não escolhido
+  — o `cargo-semver-checks` mediu uma quebra de nível major no `seiva-webhooks`
+  (o número de parâmetros de um método de trait, um campo de struct, uma variante
+  de enum), vinda da vedação de reclamações do livro de webhooks
+  ([ADR 0050](adr/0050-webhook-ledger-claim-fencing.md)).
 
 ## Nota
 
-A publicação em si (`cargo publish`) é externa e irreversível e exige a conta
-crates.io do dono — não é feita automaticamente. Este documento é o pré-requisito
-e o plano; os passos 1–3 são trabalho de código, o passo 4 é operação do dono.
+O `cargo publish` é externo, irreversível e exige a conta crates.io do dono. Não
+está automatizado, e nada na CI o faz.
