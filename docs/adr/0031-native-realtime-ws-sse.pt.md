@@ -1,6 +1,6 @@
 # ADR 0031 — Real-time nativo: um hub WebSocket + SSE de 1ª classe como primitiva do framework, neutro ao protocolo e multi-pod
 
-- Status: Proposto
+- Status: Aceite (2026-12-15; construído em parte — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0006 (identidade e autenticação), ADR 0012 (saúde e limites cloud-native), ADR 0019 (autorização fail-closed), ADR 0021 (barramento de eventos in-process e coreografia), ADR 0026 (controlo de carga por rota)
@@ -127,3 +127,21 @@ runtime é ligado à biblioteca. As pontes Redis/NATS são features opcionais.
 - **Não** substitui um edge dedicado para fan-out extremo (milhões de subscritores):
   este é o chão de real-time in-process, com uma ponte pub/sub para escala
   horizontal normal — não um barramento de mensagens global.
+
+## Estado da implementação (medido a 2026-12-15)
+
+O `seiva-realtime` está publicado na 0.4.0 e tem 17 testes.
+
+**Construído.** O `Hub` com difusão por `Topic` e limite `max_connections`
+(`hub.rs`); o upgrade para WebSocket e o fluxo SSE sobre
+`axum::response::sse` com `KeepAlive` (`ws.rs`); o `RealtimeAuth` a resolver um
+`Principal` antes de o socket ser aceite, e a verificação de `Origin` (`auth.rs`,
+`lib.rs`); o `Frame` como carga opaca que o hub nunca interpreta (`frame.rs`); a
+costura `BroadcastBackend` (`lib.rs`) com o adaptador de difusão por Redis
+(`redis_bridge.rs`).
+
+**Por construir.** O `PresenceBackend` da Decisão acima: a presença fica para o
+produto, e a documentação do próprio crate di-lo («Signalling, chat and presence
+are the product's policy», em `lib.rs`). O adaptador NATS a reaproveitar o
+`seiva-messaging` existe apenas como menção num comentário (`bridge.rs`); o Redis
+é o único backend de difusão entregue.

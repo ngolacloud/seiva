@@ -1,6 +1,6 @@
 # ADR 0032 — `seiva-storage`: um port `ObjectStore` plugável com adapters S3/MinIO e local-fs, por streaming e consciente do tenant
 
-- Status: Proposto
+- Status: Aceite (2026-12-15; construído em parte — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0002 (ports do núcleo), ADR 0019 (autorização fail-closed), ADR 0026 (controlo de carga por rota), ADR 0030 (camada de dados plugável)
@@ -121,3 +121,23 @@ runtime são puxados só pela feature `s3`, pelo que o build default fica leve.
 - **Não** se torna um CDN nem um edge de entrega de media: para assets públicos quentes
   um deployment continua a pôr uma cache à frente do store. Esta é a capacidade de
   objectos in-process, não uma rede de entrega.
+
+## Estado da implementação (medido a 2026-12-15)
+
+O `seiva-storage` está publicado na 0.4.0 e tem 24 testes.
+
+**Construído.** A porta `ObjectStore` com `put`/`get` em fluxo, `head`, `delete`,
+`list` e o ciclo multipart (`store.rs`); o `ObjectMeta` com content-type e
+tamanho validados (`meta.rs`); a resolução de chaves com prefixo de tenant e
+fail-closed (`key.rs`); o `LocalFsObjectStore` confinado ao caminho (`local.rs`);
+o decorador de `seiva-resilience` (`resilient.rs`); o URL pré-assinado, que na
+porta se chama `presign` e não o par `presign_get`/`presign_put` nomeado acima.
+
+**Por construir.** O `S3ObjectStore`, e com ele a feature `s3`: não há
+`aws-sdk-s3` em lado nenhum do repositório e o
+`crates/seiva-storage/Cargo.toml` não declara sequer uma secção `[features]`.
+Um serviço que precise hoje de S3 ou MinIO tem de implementar o `ObjectStore` por
+sua conta. A `description` do crate publicado está correcta — reivindica o
+adaptador local, o multipart e os URLs pré-assinados, não o S3 —, mas o
+comentário de cabeçalho do manifesto dizia que o adaptador de fornecedor «lives
+behind a feature»; passa a «belongs behind» na mesma mudança desta nota.

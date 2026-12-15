@@ -1,6 +1,6 @@
 # ADR 0034 — `seiva-jobs`: uma fila de jobs durável com leases por cima do loop do `seiva-worker`
 
-- Status: Proposto
+- Status: Proposto (nada construído até 2026-12-15 — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0011 (idempotência durável), ADR 0012 (saúde e limites cloud-native), ADR 0021 (barramento de eventos in-process e coreografia), ADR 0028 (segurança de concorrência do worker)
@@ -126,3 +126,24 @@ features opcionais, pelo que o build default não liga nenhum backend de fila.
 - **Não** substitui uma plataforma de processamento de streams para pipelines de eventos de
   alto throughput: esta é uma fila de tarefas durável para o trabalho assíncrono do próprio
   produto, sobre a base de dados que ele já corre — não um Kafka.
+
+## Estado da implementação (medido a 2026-12-15)
+
+**Nada desta Decisão está construído.** Não existe traço `JobQueue`, nem
+`DormJobQueue`, nem `RedisJobQueue`, nem coluna `lease_expires_at`,
+`max_attempts`, `run_at` ou `owner` — medido no repositório inteiro, e não
+inferido da ausência de uma pasta.
+
+O `apps/seiva-jobs` existe e a documentação dele abre com «the composition root
+for the ADR 0034 webhook delivery job», mas o que lá está é o caminho de entrega
+do **ADR 0033**: `DormDeliveryLedger`, `ReqwestSender`, `StaticSecrets` e
+`run_delivery_worker`. Vários comentários noutros sítios
+(`crates/seiva-webhook-delivery`, `crates/seiva-webhooks/src/delivery/mod.rs`, o
+`Cargo.toml` do workspace) chamam igualmente «the ADR 0034 job» a esse caminho.
+Querem dizer o *conceito* de trabalho; a fila que este ADR especifica não é o que
+corre. O que corre é o ciclo partilhado do `seiva::worker` (ADR 0028) sobre o
+lease `claim_due` do próprio livro de entregas — ver o «Estado da implementação»
+do ADR 0033.
+
+O estado fica, portanto, **Proposto**: o desenho está por executar, e quem vir o
+`apps/seiva-jobs` na árvore não deve concluir o contrário.

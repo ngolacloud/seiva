@@ -6,8 +6,9 @@
 # ambient `Scope` — fail-closed on a missing scope (ADR 0019), so a blob keyed
 # only by a product-chosen name can never cross tenants. The default adapter
 # `LocalFsObjectStore` is a directory tree confined to its tenant prefix
-# (rejecting `..`, absolute paths and symlink escape); the vendor S3 adapter
-# lives behind a feature so the core links no AWS SDK.
+# (rejecting `..`, absolute paths and symlink escape); a vendor S3 adapter
+# BELONGS behind a feature so the core links no AWS SDK, and is not built yet
+# (ADR 0032, "Implementation status").
 #
 # DORM-FREE and zero-cost when unused: `tokio` enters with NO runtime feature
 # (only `io-util` + `fs` for the streaming local adapter), so the default build

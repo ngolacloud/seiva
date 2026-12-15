@@ -1,6 +1,6 @@
 # ADR 0033 — A durable, retrying webhook delivery engine on top of the existing `seiva-webhooks` signing
 
-- Status: Proposed
+- Status: Accepted (2026-12-15; built, with one substitution — see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0011 (durable idempotency), ADR 0021 (in-process event bus and choreography), ADR 0026 (per-route load control), ADR 0034 (durable job queue)
@@ -119,3 +119,26 @@ existing primitives; `seiva-webhooks` stays the signing library, untouched.
   and the signer the framework already has.
 
 [Standard Webhooks]: https://www.standardwebhooks.com/
+
+## Implementation status (measured 2026-12-15)
+
+`seiva-webhooks` (28 tests) and `seiva-webhook-delivery` are published at 0.4.0,
+and `apps/webhook-delivery-e2e` proves the path end to end in CI.
+
+**Built.** `DeliveryEngine::tick` and the durable `DeliveryLedger` with the
+`pending` / `in_flight` / `delivered` / `failed` / `dead` states,
+`next_attempt_at` and the `claim_due` lease that lets N replicas drain one table
+safely (`crates/seiva-webhooks/src/delivery/`); `RetryPolicy` backoff and the
+`CircuitBreaker`, reused from `seiva-resilience` (`delivery/engine.rs`); the
+`DormDeliveryLedger`, `ReqwestSender` and `StaticSecrets` production bindings
+(`apps/seiva-jobs`).
+
+**The substitution.** The Decision says "Delivery is a job on `seiva-jobs`
+(ADR 0034)". ADR 0034's job queue **does not exist** — no `JobQueue` trait, no
+`DormJobQueue`, no `RedisJobQueue`, no `lease_expires_at` column. Delivery runs
+instead on the shared `seiva::worker` loop (ADR 0028), with durability and
+at-most-one-claim coming from the delivery ledger's own `claim_due` lease rather
+than from a generic queue. The design's guarantees hold; the dependency named in
+the Decision was substituted, not implemented. Several comments in the code call
+this "the ADR 0034 job", which reads as though the queue existed — they mean the
+job *concept*, running on `seiva-worker`.
