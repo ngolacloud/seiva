@@ -3094,9 +3094,112 @@ fn studio_plan(layer: scaffold::DataLayer) -> DbPlan {
 /// Executes a [`DbPlan`]: spawns the native tool in the project root, or prints the
 /// advice. A spawn failure or non-zero exit maps to a matching `ExitCode`; advice
 /// returns `64` (nothing done — the user must act), never the DORM path.
+/// Whether `seiva db <action>` reaches the database itself, and so needs a URL.
+///
+/// Deliberately a list of the actions that do, not of the ones that do not: a new
+/// action is unguarded until someone says otherwise, which is the safe default.
+/// `dev` is the one that looks like it belongs here and does not — `sqlx migrate
+/// add` only writes a file, and `seiva db dev <name>` really does work with no
+/// database in sight (measured: rc 0, `Creating migrations/<ts>_<name>.up.sql`).
+fn db_action_needs_database_url(action: &str) -> bool {
+    matches!(action, "init" | "status" | "migrate" | "rollback" | "reset")
+}
+
+/// Why `seiva db <action>` will not reach the adapter's native tool, or `None`
+/// when it can. Pure; `project` only names the example URL.
+///
+/// Both refusals used to arrive as the tool's own words, about a project it knows
+/// nothing about. `seiva db init` answered `error: \`--database-url\` or
+/// \`DATABASE_URL\` must be set` — advertising a flag that `seiva db init` itself
+/// rejects with `unexpected argument '--database-url'` and rc 2 — while a
+/// generated project mentions `DATABASE_URL` in no file at all: not the README,
+/// not `seiva.toml`, not `compose.yaml`, and there is no `.env`. With the URL in
+/// place, `seiva db status` then answered `error: while resolving migrations:
+/// error canonicalizing path migrations`, where the honest answer is that the
+/// project has no migration yet.
+fn db_prerequisite_refusal(
+    action: &str,
+    project: &str,
+    url_set: bool,
+    migrations_missing: bool,
+) -> Option<String> {
+    if db_action_needs_database_url(action) && !url_set {
+        let url = format!("postgres://seiva:seiva@127.0.0.1:5432/{project}");
+        return Some(format!(
+            "seiva: no database URL — the adapter's tool reads `DATABASE_URL`, nothing here sets \
+             it, and `seiva db {action}` takes no flag for it.\n\
+             \x20 for this shell:  export DATABASE_URL={url}\n\
+             \x20 or once, for good:  echo 'DATABASE_URL={url}' >> .env\n\
+             \x20 no server yet:  docker run --rm -d -p 5432:5432 -e POSTGRES_USER=seiva \
+             -e POSTGRES_PASSWORD=seiva -e POSTGRES_DB={project} postgres:17\n\
+             \x20 none of this is needed to run the project: a scaffolded module keeps its \
+             repository in memory until you wire a database"
+        ));
+    }
+    if migrations_missing {
+        return Some(format!(
+            "seiva: no `migrations/` here — `seiva db {action}` has no migration chain to read \
+             yet.\n\
+             \x20 author the first one:  seiva db dev <name>"
+        ));
+    }
+    None
+}
+
+/// Whether `.env` contents assign `DATABASE_URL`. Pure: a commented-out line does
+/// not count, `export ` in front does, and a name that merely contains it
+/// (`SHADOW_DATABASE_URL`, `DATABASE_URL_REPLICA`) does not.
+fn dotenv_assigns_database_url(contents: &str) -> bool {
+    contents.lines().any(|line| {
+        let line = line.trim_start();
+        let line = line.strip_prefix("export ").unwrap_or(line);
+        line.strip_prefix("DATABASE_URL")
+            .is_some_and(|rest| rest.trim_start().starts_with('='))
+    })
+}
+
+/// Whether a database URL will actually reach the adapter's tool: either the
+/// environment, or a `.env` that assigns it — the file `sqlx` and `sea-orm-cli`
+/// load themselves, searched from the working directory upwards the way `dotenvy`
+/// searches it, so a project whose `.env` sits at the workspace root is not
+/// refused.
+fn database_url_is_set() -> bool {
+    if std::env::var_os("DATABASE_URL").is_some() {
+        return true;
+    }
+    let mut here = std::env::current_dir().ok();
+    while let Some(dir) = here {
+        if std::fs::read_to_string(dir.join(".env"))
+            .is_ok_and(|contents| dotenv_assigns_database_url(&contents))
+        {
+            return true;
+        }
+        here = dir.parent().map(Path::to_path_buf);
+    }
+    false
+}
+
 fn run_db_plan(plan: DbPlan, action: &str) -> ExitCode {
     match plan {
         DbPlan::Spawn { program, args } => {
+            // Ask what the tool is about to need, BEFORE handing it the job: its
+            // own complaint names flags this CLI does not take, and a project
+            // this CLI has not told it about. See `db_prerequisite_refusal`.
+            let project = std::fs::read_to_string("seiva.toml")
+                .ok()
+                .and_then(|manifest| scaffold::project_name(&manifest))
+                .unwrap_or_else(|| "app".to_owned());
+            // The migration chain is only checked where its location is known:
+            // `sqlx` reads `./migrations`, and `seiva db dev` is what fills it.
+            let migrations_missing = program == "sqlx"
+                && matches!(action, "status" | "migrate" | "rollback")
+                && !Path::new("migrations").is_dir();
+            if let Some(refusal) =
+                db_prerequisite_refusal(action, &project, database_url_is_set(), migrations_missing)
+            {
+                eprintln!("{refusal}");
+                return ExitCode::from(64);
+            }
             eprintln!("seiva: {action} via `{program} {}` ...", args.join(" "));
             match std::process::Command::new(&program).args(&args).status() {
                 Ok(status) if status.success() => ExitCode::SUCCESS,
@@ -4381,6 +4484,95 @@ mod tests {
                 "{function}: ask at {asks}, spawn at {spawns}"
             );
         }
+    }
+
+    /// `seiva db` must not hand the job to the adapter's tool and let the tool
+    /// speak for Seiva. Measured on a generated `api` project with the sqlx
+    /// default: `seiva db init`, `status`, `migrate` and `rollback` all answered
+    /// `error: \`--database-url\` or \`DATABASE_URL\` must be set` — a flag
+    /// `seiva db init --database-url …` rejects with rc 2 — while the generated
+    /// project names `DATABASE_URL` in no file at all. With a `.env` in place,
+    /// `status` answered `error: while resolving migrations: error canonicalizing
+    /// path migrations`, meaning only that no migration had been authored yet.
+    #[test]
+    fn db_asks_for_what_the_adapter_will_need_before_handing_over_the_job() {
+        // `dev` is the regression guard: it needs NO database (sqlx migrate add
+        // only writes a file) and was measured working without one.
+        assert!(!db_action_needs_database_url("dev"));
+        assert_eq!(db_prerequisite_refusal("dev", "loja", false, false), None);
+        for action in ["init", "status", "migrate", "rollback", "reset"] {
+            assert!(
+                db_action_needs_database_url(action),
+                "`seiva db {action}` reaches the database"
+            );
+            let refusal = db_prerequisite_refusal(action, "loja", false, false)
+                .unwrap_or_else(|| panic!("`{action}` without a URL must refuse"));
+            assert!(
+                refusal.contains("DATABASE_URL=postgres://seiva:seiva@127.0.0.1:5432/loja"),
+                "the refusal shows a URL naming this project: {refusal}"
+            );
+            assert!(
+                refusal.contains("takes no flag for it"),
+                "and says the flag the tool advertises is not ours: {refusal}"
+            );
+            assert!(
+                refusal.contains("in memory"),
+                "and that a project runs without a database at all: {refusal}"
+            );
+        }
+
+        // With a URL, the missing chain is its own answer — and it points at the
+        // command that fills it, not at `canonicalizing path`.
+        let refusal = db_prerequisite_refusal("status", "loja", true, true)
+            .expect("no migrations is a refusal of its own");
+        assert!(
+            refusal.contains("no `migrations/` here") && refusal.contains("seiva db dev <name>"),
+            "the refusal names the gap and the command that fills it: {refusal}"
+        );
+        assert!(
+            !refusal.contains("canonicalizing"),
+            "the tool's own wording must not be what the user reads: {refusal}"
+        );
+        // Everything in place: nothing is refused.
+        assert_eq!(db_prerequisite_refusal("status", "loja", true, false), None);
+
+        // The `.env` reading, which is what keeps a configured project working:
+        // sqlx loads that file itself, so finding the assignment there counts.
+        assert!(dotenv_assigns_database_url("DATABASE_URL=postgres://x\n"));
+        assert!(dotenv_assigns_database_url(
+            "  export DATABASE_URL = postgres://x\n"
+        ));
+        assert!(dotenv_assigns_database_url(
+            "APP_ENV=dev\nDATABASE_URL=postgres://x\n"
+        ));
+        assert!(!dotenv_assigns_database_url(
+            "# DATABASE_URL=postgres://x\n"
+        ));
+        assert!(!dotenv_assigns_database_url(
+            "SHADOW_DATABASE_URL=postgres://x\n"
+        ));
+        assert!(!dotenv_assigns_database_url(
+            "DATABASE_URL_REPLICA=postgres://x\n"
+        ));
+        assert!(!dotenv_assigns_database_url("APP_ENV=dev\n"));
+
+        // The ORDER: ask before spawning the tool, not after it has spoken.
+        let source = include_str!("main.rs");
+        let body = source
+            .split_once("\nfn run_db_plan(")
+            .expect("run_db_plan is in this file")
+            .1;
+        let body = body.split_once("\n/// ").expect("the next item").0;
+        let asks = body
+            .find("db_prerequisite_refusal(")
+            .expect("run_db_plan asks");
+        let spawns = body
+            .find("Command::new(")
+            .expect("run_db_plan spawns the tool");
+        assert!(
+            asks < spawns,
+            "run_db_plan must ask before it spawns: ask at {asks}, spawn at {spawns}"
+        );
     }
 
     /// `seiva start` must not spend a whole build to discover the port is taken.
