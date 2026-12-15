@@ -3,12 +3,12 @@
 Para um projecto gerado pelo `seiva project new` compilar **standalone** — fora da
 árvore do próprio framework — cada crate `seiva-*` que ele nomeia tem de resolver
 por versão a partir do crates.io. O scaffold emite requisitos por versão
-(`seiva = "0.3"`, `seiva-http = "0.3"`, …; as camadas do próprio projecto ficam
+(`seiva = "0.4"`, `seiva-http = "0.4"`, …; as camadas do próprio projecto ficam
 `path`), por isso o que conta é se o registo os tem.
 
 ## Estado, medido a 2026-12-15
 
-**35 crates estão no crates.io na `0.3.0`**, sob a licença dupla MIT/Apache.
+**35 crates estão no crates.io na `0.4.0`**, sob a licença dupla MIT/Apache.
 Medido contra o próprio registo (`GET /api/v1/crates?q=seiva`), e não contra uma
 lista mantida à mão:
 
@@ -86,7 +86,7 @@ Um bump não é só o campo `version`:
   crate de terceiros pode ter o mesmo número.
 - **Os requisitos de versão no projecto de benchmark gerado**
   (`benchmarks/rust-frameworks/seiva`), que pede o framework por requisito
-  (`"0.3"`) com um `[patch.crates-io]` local. Um bump de minor que deixe o
+  (`"0.4"`) com um `[patch.crates-io]` local. Um bump de minor que deixe o
   requisito para trás faz o patch deixar de casar, e o cargo vai buscar a versão
   antiga ao crates.io sem dizer nada.
 - **O `FRAMEWORK_VERSION`** em `crates/seiva/src/scaffold.rs`, o requisito que o
@@ -101,9 +101,9 @@ só passa quando a versão da árvore já é a que vai ser publicada.
 
 ## Uma quebra sobe o minor
 
-Antes da 1.0, uma quebra na API de um crate publicado move `0.2 → 0.3`, nunca
-`0.2.6 → 0.2.7`: o cargo actualiza um patch sozinho, por isso uma quebra enviada
-como patch parte todas as compilações a jusante que pediram `"0.2"`. O job
+Antes da 1.0, uma quebra na API de um crate publicado move `0.3 → 0.4`, nunca
+`0.3.0 → 0.3.1`: o cargo actualiza um patch sozinho, por isso uma quebra enviada
+como patch parte todas as compilações a jusante que pediram `"0.3"`. O job
 `semver` corre o `cargo-semver-checks` em cada pull request contra a sua própria
 base, e a etiqueta `semver-breaking` é o registo de que a quebra foi decidida; a
 secção «Upgrading» do CHANGELOG diz como migrar.
@@ -123,6 +123,14 @@ secção «Upgrading» do CHANGELOG diz como migrar.
   (o número de parâmetros de um método de trait, um campo de struct, uma variante
   de enum), vinda da vedação de reclamações do livro de webhooks
   ([ADR 0050](adr/0050-webhook-ledger-claim-fencing.md)).
+- **2026-12-15** — `0.4.0`: 35 crates. Forçado outra vez, e desta vez por uma
+  quebra que a ferramenta não vê: o `JwtAuthenticator::new` do `seiva-identity`
+  recebe um `jsonwebtoken::jwk::JwkSet`, o crate não reexporta o `jsonwebtoken`, e
+  a dependência passou da 9.3.1 para a 10.4 por causa da
+  [GHSA-h395-gr6q-cpjc](https://github.com/advisories/GHSA-h395-gr6q-cpjc) — logo
+  quem constrói o seu JWKS com a 9 deixa de compilar, enquanto o caminho do tipo na
+  assinatura fica igual. Todo o resto da release é correcção; a secção «Upgrading»
+  do CHANGELOG diz quem tem de agir.
 
 ## Nota
 
