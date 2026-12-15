@@ -3308,14 +3308,18 @@ fn doctor_findings() -> Vec<Finding> {
 
     // --- This binary ---
     add("binary", "version", Health::Ok, seiva::VERSION.to_owned());
+    // The flag, not a link. Saying "linked" here contradicted the `data layer`
+    // row above it for every sqlx project, and claimed a gateway that no binary
+    // carries: `seiva-data-dorm` is workspace-excluded, unpublished, and reached
+    // by a project directly (ADR 0001, decision 5).
     add(
         "binary",
-        "dorm gateway",
+        "dorm feature",
         Health::Ok,
         if seiva::DORM_ENABLED {
-            "linked (feature `dorm`)"
+            "on (marks the boundary; no gateway linked)"
         } else {
-            "not linked"
+            "off"
         }
         .to_owned(),
     );
@@ -3396,10 +3400,16 @@ fn long_version_text() -> String {
     } else {
         ", modified"
     };
-    let data_layer = if seiva::DORM_ENABLED {
-        "DORM linked (feature `dorm`)"
+    // The `dorm` feature, named for what it is. It used to be labelled `data
+    // layer` and read "DORM linked", which told every user their data layer was
+    // DORM: wrong twice over, because the default scaffold is sqlx and because
+    // nothing DORM is linked by this crate on either setting (ADR 0001,
+    // decision 5). The off branch was wrong too — "external only" skipped sqlx
+    // and SeaORM, which work with the feature off.
+    let dorm_feature = if seiva::DORM_ENABLED {
+        "on (boundary only; no gateway linked)"
     } else {
-        "external only (feature `dorm` off)"
+        "off"
     };
     let demo = if cfg!(feature = "demo") {
         "on (built-in openapi facade + user create)"
@@ -3412,9 +3422,9 @@ fn long_version_text() -> String {
          commit: {hash}{since}{dirty} · built: {date} · rustc {rustc} · MIT OR Apache-2.0\n\
          \n\
          this build:\n\
-         \x20 data layer      {data_layer}\n\
+         \x20 dorm feature    {dorm_feature}\n\
          \x20 demo commands   {demo}\n\
-         \x20 scaffolds       new projects on seiva = \"{framework}\"\n\
+         \x20 scaffolds       new projects on seiva = \"{framework}\", data layer sqlx\n\
          \n\
          how a Seiva project is shaped:\n\
          \x20 modules that own their data, each five crates: facade (the versioned\n\
@@ -4031,6 +4041,66 @@ mod tests {
         assert!(is_framework_checkout(&checkout));
 
         let _ = std::fs::remove_dir_all(&work);
+    }
+
+    /// `seiva doctor` must not tell a project that a DORM gateway is linked.
+    /// It said `dorm gateway: linked (feature `dorm`)` on every default build,
+    /// directly under `data layer: sqlx`, which contradicted it — and claimed a
+    /// gateway that no binary carries, because the `dorm` feature of the `seiva`
+    /// crate pulls in nothing at all. Both halves are pinned here: the feature
+    /// really is empty, and the report does not promise a link.
+    #[test]
+    fn the_dorm_feature_links_nothing_and_doctor_does_not_claim_it_does() {
+        // Half one, the root fact: the feature list is empty. If a later change
+        // makes it pull the gateway in, this fails and the wording below has to
+        // be revisited with it, instead of quietly going stale again.
+        let manifest =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../seiva/Cargo.toml"))
+                .expect("read the seiva manifest");
+        assert!(
+            manifest.contains("\ndorm = []"),
+            "the `dorm` feature of the `seiva` crate must link nothing; \
+             if it now pulls the gateway in, fix `seiva doctor`'s wording too"
+        );
+
+        // Half two: the reported line. Whatever the feature is set to, no row
+        // may read as "a DORM gateway is linked into this binary".
+        let findings = doctor_findings();
+        let dorm = findings
+            .iter()
+            .find(|f| f.group == "binary" && f.name == "dorm feature")
+            .expect("doctor reports the dorm feature under `binary`");
+        assert!(
+            !dorm.detail.starts_with("linked"),
+            "doctor claimed a linked gateway: {}",
+            dorm.detail
+        );
+        if seiva::DORM_ENABLED {
+            assert!(
+                dorm.detail.contains("no gateway linked"),
+                "with the feature on, doctor must say no gateway is linked: {}",
+                dorm.detail
+            );
+        } else {
+            assert_eq!(dorm.detail, "off");
+        }
+
+        // Half three: the `--version` card, which said it louder. Its row was
+        // labelled `data layer` and read "DORM linked", so every user was told
+        // their data layer was DORM while the default scaffold is sqlx.
+        let card = long_version_text();
+        assert!(
+            !card.contains("DORM linked"),
+            "the --version card claimed a linked DORM data layer:\n{card}"
+        );
+        assert!(
+            !card.contains("data layer      "),
+            "the --version card must not label the dorm feature as the data layer:\n{card}"
+        );
+        assert!(
+            card.contains("dorm feature"),
+            "the --version card must name the feature it reports:\n{card}"
+        );
     }
 
     // `user create` behaviour is covered by the `demo` module's own tests
