@@ -1192,7 +1192,11 @@ pub struct ExtensionManifest {
 /// The first-party admin console's integration contract.
 pub const CONSOLE_ADMIN_EXTENSION: ExtensionManifest = ExtensionManifest {
     crate_name: "seiva-console-admin",
-    version_req: "0.3",
+    // The framework's own requirement, never a second copy of the number: a bump
+    // that updated `FRAMEWORK_VERSION` and left a literal here wrote
+    // `seiva-console-admin = "0.3"` into a 0.4 project (caught by
+    // `ext_add_is_explicit_and_idempotent`, which compares against the constant).
+    version_req: FRAMEWORK_VERSION,
     // Mounts into `modules` BEFORE `router_with_modules` layers them, so /admin is
     // covered by authn/security-headers/rate-limit (see the composition point).
     mount_stmt: "let modules = seiva_console_admin::mount(modules);",
@@ -2369,7 +2373,7 @@ fn module_toml(module: &str) -> String {
 /// framework by version, so a project compiles standalone once the crates are
 /// published; it is not tied to a local framework checkout. Public so the CLI's
 /// `--version` card can say what a scaffold emits.
-pub const FRAMEWORK_VERSION: &str = "0.3";
+pub const FRAMEWORK_VERSION: &str = "0.4";
 
 /// The framework crates a generated project names as dependencies
 /// (`seiva = "0.3"`, …). Every other framework crate they pull in is

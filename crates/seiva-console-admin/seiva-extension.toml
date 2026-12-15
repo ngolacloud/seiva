@@ -21,7 +21,7 @@ requires_seiva = "0.3"
 # Added to the composition root's [dependencies] at the managed
 # `# seiva:extension-deps` anchor.
 crate = "seiva-console-admin"
-version = "0.3"
+version = "0.4"
 
 [compose]
 # Inserted in the composition root's main.rs at the managed `// seiva:extensions`

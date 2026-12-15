@@ -934,7 +934,7 @@ dependencies = [
 
 [[package]]
 name = "seiva"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "inventory",
  "seiva-macros",
@@ -948,7 +948,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-contract"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "http",
  "seiva-ports",
@@ -958,7 +958,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-cqrs"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "seiva-ports",
 ]
@@ -978,7 +978,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-http"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "axum",
  "metrics",
@@ -1002,7 +1002,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-identity"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "jsonwebtoken",
  "serde",
@@ -1012,7 +1012,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-macros"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1021,7 +1021,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-openapi"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "seiva",
  "serde",
@@ -1030,14 +1030,14 @@ dependencies = [
 
 [[package]]
 name = "seiva-ports"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "async-trait",
 ]
 
 [[package]]
 name = "seiva-worker"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "metrics",
  "seiva-ports",
