@@ -2425,6 +2425,92 @@ pub fn workspace_patch_section(framework_root: &str) -> String {
     out
 }
 
+/// The framework checkout a generated workspace's `[patch.crates-io]` points at,
+/// read from its `seiva` entry: `/home/x/seiva/crates/seiva` yields
+/// `/home/x/seiva`. `None` when the manifest has no such section, or when the
+/// section is not the one [`workspace_patch_section`] writes (a hand-written
+/// patch, or one carrying entries that are not framework crates, is left alone).
+///
+/// The caller decides what the root means: a path that is no longer a checkout
+/// is a dead patch, and `cargo build` refuses the project before it compiles a
+/// line. Pure.
+#[must_use]
+pub fn framework_patch_root(manifest: &str) -> Option<String> {
+    let (section, _) = managed_patch_section(manifest)?;
+    section.iter().find_map(|line| {
+        let (name, path) = patch_entry(line)?;
+        (name == "seiva").then(|| path.trim_end_matches("/crates/seiva").to_owned())
+    })
+}
+
+/// The same manifest without its managed `[patch.crates-io]` section, comment
+/// block included, or `None` when there is none to remove. Pure; pair it with
+/// [`framework_patch_root`], which says what the section points at.
+#[must_use]
+pub fn strip_framework_patch(manifest: &str) -> Option<String> {
+    let (_, span) = managed_patch_section(manifest)?;
+    let lines: Vec<&str> = manifest.split_inclusive('\n').collect();
+    let mut out = String::with_capacity(manifest.len());
+    for (i, line) in lines.iter().enumerate() {
+        if !span.contains(&i) {
+            out.push_str(line);
+        }
+    }
+    // The section was appended after a blank line; do not leave it dangling.
+    while out.ends_with("\n\n") {
+        out.pop();
+    }
+    Some(out)
+}
+
+/// The managed patch section as (its entry lines, the line span to remove: the
+/// `[patch.crates-io]` header, its entries, and the comment block above it).
+/// `None` unless every entry in the section is a [`FRAMEWORK_CRATES`] path
+/// entry — anything else is somebody's own patch, which is not ours to touch.
+fn managed_patch_section(manifest: &str) -> Option<(Vec<&str>, std::ops::Range<usize>)> {
+    let lines: Vec<&str> = manifest.split_inclusive('\n').collect();
+    let header = lines
+        .iter()
+        .position(|line| line.trim_end() == "[patch.crates-io]")?;
+    let end = lines
+        .iter()
+        .enumerate()
+        .skip(header + 1)
+        .find(|(_, line)| line.starts_with('['))
+        .map_or(lines.len(), |(i, _)| i);
+
+    let mut entries = Vec::new();
+    for line in &lines[header + 1..end] {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let (name, _) = patch_entry(line)?;
+        if !FRAMEWORK_CRATES.contains(&name) {
+            return None;
+        }
+        entries.push(*line);
+    }
+    if entries.is_empty() {
+        return None;
+    }
+
+    // Take the comment block that introduces the section with it.
+    let mut start = header;
+    while start > 0 && lines[start - 1].trim_start().starts_with('#') {
+        start -= 1;
+    }
+    Some((entries, start..end))
+}
+
+/// `seiva = { path = "/x/crates/seiva" }` as (`seiva`, `/x/crates/seiva`), for a
+/// line of a patch section. `None` for any other shape.
+fn patch_entry(line: &str) -> Option<(&str, &str)> {
+    let (name, rest) = line.split_once('=')?;
+    let path = rest.split_once("path = \"")?.1.split('"').next()?;
+    Some((name.trim(), path))
+}
+
 /// Converts a validated snake_case name to PascalCase for the facade trait and
 /// its generated descriptor/router names (`order_items` → `OrderItems`).
 fn to_pascal_case(snake: &str) -> String {
@@ -4623,6 +4709,55 @@ mod tests {
         assert_eq!(
             service_files_with_port("catalog", 8081).unwrap(),
             service_files_for_layer("catalog", 8081, DataLayer::Sqlx).unwrap()
+        );
+    }
+
+    /// The patch section a generated workspace carries can be read back and
+    /// removed, and only the one the CLI writes is ours to remove.
+    ///
+    /// Why it matters: a CLI installed from crates.io used to write this section
+    /// pointing INTO the registry, where no checkout exists, and `cargo build`
+    /// then refuses the project outright. `seiva upgrade` repairs such a project,
+    /// which it can only do if it can tell the section apart from a patch the
+    /// user wrote.
+    #[test]
+    fn the_managed_patch_section_is_read_back_and_removed() {
+        let base = "[workspace]\nresolver = \"2\"\nmembers = [\"apps/demo-api\"]\n";
+        let manifest = format!("{base}{}", workspace_patch_section("/home/x/seiva"));
+
+        assert_eq!(
+            framework_patch_root(&manifest).as_deref(),
+            Some("/home/x/seiva"),
+            "the root is read from the `seiva` entry, without its `/crates/seiva`"
+        );
+        let stripped = strip_framework_patch(&manifest).expect("the section is removable");
+        assert_eq!(
+            stripped, base,
+            "nothing but the section and its comment goes"
+        );
+        assert!(
+            framework_patch_root(&stripped).is_none() && strip_framework_patch(&stripped).is_none(),
+            "a manifest without the section has nothing to read or remove"
+        );
+
+        // A patch of the user's own: not ours, in whole or in part.
+        let mine = format!("{base}\n[patch.crates-io]\nserde = {{ path = \"/home/x/serde\" }}\n");
+        assert!(
+            framework_patch_root(&mine).is_none() && strip_framework_patch(&mine).is_none(),
+            "a patch naming a crate that is not the framework's is left alone"
+        );
+        let mixed = format!("{manifest}serde = {{ path = \"/home/x/serde\" }}\n");
+        assert!(
+            strip_framework_patch(&mixed).is_none(),
+            "one foreign entry in the section is enough to leave the whole of it alone"
+        );
+
+        // A table after the section: only the section goes.
+        let after = format!("{manifest}\n[profile.release]\nlto = true\n");
+        let stripped = strip_framework_patch(&after).expect("the section is removable");
+        assert!(
+            stripped.contains("[profile.release]") && !stripped.contains("[patch.crates-io]"),
+            "{stripped}"
         );
     }
 }
