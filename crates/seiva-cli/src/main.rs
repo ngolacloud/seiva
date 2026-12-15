@@ -1045,6 +1045,32 @@ fn record_service_datasource(root: &Path, name: &str) -> Result<String, String> 
 /// `mode = "service"` in the module's `module.toml`. The module keeps running
 /// inside the monolith too — this adds a second deployment shape, it moves no
 /// code. Idempotent-friendly: refuses to clobber an existing service binary.
+/// What to tell someone who asked to split a module that is not there.
+///
+/// The advice used to be «Create it with `seiva module new <name>`» whatever the
+/// project was. In a `worker`, `gateway` or `event` project that is a command
+/// `seiva module new` refuses itself (ADR 0024: only `api` hosts business
+/// modules), so the refusal walked the reader straight into a second refusal — a
+/// wall this CLI had built. Measured on a generated `worker`: both
+/// `seiva module split notes` and `seiva generate service notes` gave the advice,
+/// and `seiva module new notes` then turned it down. Pure.
+fn missing_module_refusal(manifest: &str, name: &str) -> String {
+    let kind = scaffold::project_kind(manifest);
+    if kind.hosts_modules() {
+        return format!(
+            "seiva: no module `{name}` here (looked for modules/{name}/interface). \
+             Create it with `seiva module new {name}`."
+        );
+    }
+    let kind = kind.as_str();
+    format!(
+        "seiva: a `{kind}` project hosts no business modules (ADR 0024), so it has no \
+         `{name}` to split — only an `api` project does.\n\
+         \x20 to split a module, work in an api project: seiva project new <name> --kind api\n\
+         \x20 a `{kind}` project is already its own deployable service: run it with `seiva start`"
+    )
+}
+
 fn module_split(name: &str, dry_run: bool) -> ExitCode {
     if let Err(err) = scaffold::validate_name(name) {
         eprintln!("seiva: {err}");
@@ -1059,7 +1085,9 @@ fn module_split(name: &str, dry_run: bool) -> ExitCode {
     }
     let module_dir = root.join(format!("modules/{name}"));
     if !module_dir.join("interface").is_dir() {
-        eprintln!("seiva: no module `{name}` here (looked for modules/{name}/interface). Create it with `seiva module new {name}`.");
+        // The advice depends on the project: see `missing_module_refusal`.
+        let manifest = std::fs::read_to_string(root.join("seiva.toml")).unwrap_or_default();
+        eprintln!("{}", missing_module_refusal(&manifest, name));
         return ExitCode::FAILURE;
     }
     if root.join(scaffold::service_member_path(name)).exists() {
@@ -4874,6 +4902,61 @@ mod tests {
             assert!(
                 guard_at < at,
                 "the guard must precede `{later}`: guard at {guard_at}, it at {at}"
+            );
+        }
+    }
+
+    /// A refusal must not advise a command this same CLI refuses. In a `worker`,
+    /// `gateway` or `event` project, `seiva module split <name>` (and its alias
+    /// `seiva generate service <name>`) answered «no module `notes` here … Create
+    /// it with `seiva module new notes`» — and `seiva module new notes` there
+    /// answers «a `worker` project does not host business modules» (ADR 0024).
+    /// Measured on a generated `worker`: both commands gave the advice, rc 1.
+    #[test]
+    fn a_refusal_never_advises_a_command_this_cli_refuses() {
+        let manifest = |kind: &str| format!("[project]\nname = \"app\"\nkind = \"{kind}\"\n");
+
+        // In an `api` project the advice is the right one and stays.
+        let api = missing_module_refusal(&manifest("api"), "notes");
+        assert!(
+            api.contains("seiva module new notes"),
+            "an api project really can create it: {api}"
+        );
+        // And a manifest written before the key existed defaults to `api`.
+        assert!(
+            missing_module_refusal("[project]\nname = \"app\"\n", "notes")
+                .contains("seiva module new notes")
+        );
+
+        for kind in ["worker", "gateway", "event"] {
+            let refusal = missing_module_refusal(&manifest(kind), "notes");
+            assert!(
+                !refusal.contains("seiva module new"),
+                "a `{kind}` project must not be told to run a command it refuses: {refusal}"
+            );
+            assert!(
+                refusal.contains(kind) && refusal.contains("ADR 0024"),
+                "the refusal names the kind and the rule: {refusal}"
+            );
+            assert!(
+                refusal.contains("--kind api"),
+                "and where splitting does apply: {refusal}"
+            );
+            assert!(
+                refusal.contains("seiva start"),
+                "and that this project is already a service of its own: {refusal}"
+            );
+        }
+
+        // The two refusals agree: what `module split` sends you to, `module new`
+        // accepts. Neither points at a wall the other has built.
+        for kind in ["api", "worker", "gateway", "event"] {
+            let advises_new =
+                missing_module_refusal(&manifest(kind), "notes").contains("seiva module new");
+            let new_refuses = module_refusal(&manifest(kind)).is_some();
+            assert!(
+                !(advises_new && new_refuses),
+                "`{kind}`: split advises `module new` while `module new` refuses it"
             );
         }
     }
