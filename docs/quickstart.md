@@ -1,126 +1,187 @@
 # Quickstart
 
-This walks from an empty checkout to a running Seiva service. Everything here
-builds **without** DORM — the scaffold's default data layer is sqlx, and the
-module adapters stay in-memory until you wire a database.
+From nothing to a running Seiva service. Everything here builds **without** DORM:
+the scaffold's default data layer is sqlx, and a module's repository stays
+in-memory until you wire a database, so there is nothing to install but Rust.
 
-Prerequisites: a recent stable Rust toolchain (`rustup`), and this workspace
-checked out.
+Prerequisites: a recent stable Rust toolchain (`rustup`). Every output below was
+measured on a freshly scaffolded project.
 
-## 1. Build and meet the CLI
-
-Install the `seiva` binary from the workspace:
+## 1. Install the CLI and check the environment
 
 ```console
-$ cargo install --path crates/seiva-cli
+$ cargo install seiva-cli --locked
 $ seiva doctor
-Delonix Seiva
-  framework version : 0.1.0
-  data layer        : DORM (feature `dorm` on)
+toolchain
+  ok    rustc            rustc 1.99.1 (58cf8f9c3 2026-10-13)
+  ok    rustfmt          rustfmt 1.10.0-stable (58cf8f9c35 2026-10-13)
+  ok    clippy           clippy 0.1.99 (58cf8f9c35 2026-10-13)
+project
+  warn  seiva.toml       none here — not inside a Seiva project
+tools
+  warn  cargo-watch      not found (optional) — hot-reload in `seiva start`: cargo install cargo-watch
+  ok    cargo-expand     cargo-expand 1.0.129
+  ok    containers       delonix: delonix 0.2.1
+environment
+  ok    APP_ENV          unset
 ```
 
-The CLI ships with the `dorm` feature on by default; build it with
-`--no-default-features` and `doctor` reports `external (feature `dorm` off)`.
-(Or run without installing: `cargo run -q -p seiva-cli --bin seiva -- doctor`.)
+`doctor` reports four sections: the **toolchain** it needs, the **project** it is
+standing in, the optional **tools** it can use, and the **environment** variables
+that change how a run behaves. Outside a project the `seiva.toml` line warns —
+that is expected here; it turns `ok` from step 2 on. Working from a checkout
+instead of crates.io? `cargo install --path crates/seiva-cli` installs the same
+binary.
 
-`seiva --help` lists every command; the ones exercised below are `project`,
-`module`, `openapi`, `proto` and `user`.
+`seiva --help` groups every command: **Project** (`project`, `module`, `generate`,
+`upgrade`, `ext`), **Development** (`start`, `task`, `db`, `user`), **Contract**
+(`openapi`, `routes`, `proto`, `expand`), **Quality** (`lint`, `check`, `doctor`)
+and **Tooling**. This page uses `project`, `module`, `routes`, `proto`, `openapi`,
+`start`, `lint` and `check`.
 
-## 2. See the generated contracts
-
-The CLI prints the gRPC and OpenAPI documents generated from the built-in
-demonstration facade — the same generators a real module uses:
-
-```console
-$ seiva proto
-syntax = "proto3";
-package seiva.notes.v1;
-service Notes {
-  rpc Create(CreateRequest) returns (CreateResponse);
-}
-...
-
-$ seiva openapi | head
-{
-  "openapi": "3.1.0",
-  ...
-}
-```
-
-## 3. Create a user through the accounts module
-
-`seiva user create` runs the real `accounts` module use case: it reads the
-password from **stdin** (never the command line), hashes it with Argon2id,
-enforces the domain rules and emits the `accounts.user_created` event. The output
-carries the id and username — never the password or its hash.
-
-```console
-$ printf 'correct horse battery staple\n' | seiva user create --username alice
-seiva: event emitted — accounts.user_created
-{
-  "id": "1793783057320429770",
-  "username": "alice"
-}
-```
-
-Persistence is in-memory for the command's lifetime; it becomes durable once a
-DORM repository is wired behind the `dorm` feature.
-
-## 4. Scaffold a project and a module
+## 2. Scaffold a project and a module
 
 ```console
 $ seiva project new shop
+Created `shop` (kind: api). Next: cd shop && seiva module new <name>   # add a module, then `seiva start`
+
+Tip: choose the shape that fits your service with `--kind` (ADR 0024):
+  api      an HTTP+gRPC server that hosts your modules (the default)
+  worker   a background service for jobs/schedules (no HTTP surface)
+  gateway  an HTTP edge/BFF that aggregates upstream services
+  event    an event-processor that drains the event bus and reacts
+
 $ cd shop
 $ seiva module new catalog
+Created module `catalog` (facade v1, 5 layers). Registered in the workspace, seiva.toml and schema, and wired into the composition root. Data layer: sqlx — `seiva db init`, `db dev <name>` and `db migrate` drive its native tool.
 ```
 
 Names are lowercase snake_case (`shop`, `order_items`). `project new` lays out
 `modules/`, `apps/shop-api`, `schema/`, `shared/kernel` and `seiva.toml`.
-`seiva module new` then emits the five layers wired to the framework:
-`#[seiva::facade]` on the contract, `#[seiva::controller]` on a concrete
-interface adapter (the `axum` router), and interface helpers that generate the
-module's OpenAPI and `.proto` from its descriptor. The default repository is
-in-memory, so the generated project compiles with no database.
+`seiva module new` then writes the five layers wired to the framework:
+`#[seiva::facade]` on the contract, `#[seiva::controller]` on the interface
+adapter (the axum router), and the interface helpers that generate the module's
+OpenAPI and `.proto` from its descriptor. The repository is in-memory, so the
+project compiles and runs with no database.
 
-## 5. Run the server
+Only an `api` project hosts business modules — in a `worker`, `gateway` or
+`event` project `module new` refuses and says so, naming the command that does
+apply. A name whose route prefix is already taken is refused too: `account` and
+`accounts` would both mount on `/v1/accounts`.
 
-The `seiva-server` runtime boots the HTTP app (controllers + `/openapi.json` +
-`/health`) and the worker host, reading its configuration 12-factor:
+## 3. Read the contracts the facade generates
 
-```console
-$ SEIVA_HTTP_ADDR=127.0.0.1:8080 cargo run -q -p seiva-server --bin seiva-server
-```
-
-Configuration precedence for the bind address: `SEIVA_HTTP_ADDR` (full
-`host:port`) › `PORT` (bare port, bound on `0.0.0.0`) › `127.0.0.1:8080`.
-`APP_ENV=production` turns on the production-safety guard (dev shortcuts such as
-`SEIVA_EXPOSE_ERROR_DETAILS` are then rejected at startup).
-
-In another shell, the unguarded endpoints respond immediately:
+One trait drives the HTTP routes, the OpenAPI document and the proto. Ask the
+project what it exposes:
 
 ```console
-$ curl -s localhost:8080/health/ready        # 200 once Ready, 503 while Starting
-$ curl -s localhost:8080/openapi.json | head  # the generated OpenAPI 3.1 document
+$ seiva routes
+seiva: building `shop-api` to read this project's facades ...
+METHOD  PATH           ACCESS          OPERATION
+GET     /v1/catalogs   catalog.read    catalog_list
+POST    /v1/catalogs   catalog.create  catalog_create
+GET     /health/live   public          liveness probe
+GET     /health/ready  public          readiness probe
+GET     /openapi.json  public          OpenAPI document
+GET     /docs          public          Swagger UI
+GET     /redoc         public          ReDoc
+GET     /scalar        public          Scalar
 ```
 
-A facade route such as `POST /v1/notes` is guarded by its declared permission
-(`notes.create`): a caller without it gets an RFC 9457 `403`. Send `SIGTERM`
-(or Ctrl-C) and the server flips health to `Draining` and drains in-flight
-requests before exiting.
+The `ACCESS` column is the permission the route requires — declared once on the
+facade method, never in the router.
 
-## 6. Keep the architecture honest
+```console
+$ seiva proto
+syntax = "proto3";
 
-Run the fitness functions locally — the same checks CI enforces:
+package seiva.catalog.v1;
+
+// Generated by seiva-grpc from the `Catalog` facade descriptor (version v1).
+// Do not edit by hand; regenerate from the facade contract.
+
+service Catalog {
+  // requires: catalog.create
+  rpc Create(CreateRequest) returns (CreateResponse);
+  // requires: catalog.read
+  rpc List(ListRequest) returns (ListResponse);
+}
+
+$ seiva openapi | head -4
+{
+  "components": {
+    "schemas": {
+      "Problem": {
+```
+
+These three commands **build the project** to read the facades its modules
+register at link time, so the first run of each pays a compile. They need a
+project: run outside one and they exit `1`, saying so. (A standalone build
+carries no facade of its own; `cargo install seiva-cli --features demo` adds a
+built-in demonstration facade, and with it the `seiva user` commands, for trying
+the generators without scaffolding anything.)
+
+## 4. Run it
+
+```console
+$ seiva start
+seiva: starting `shop-api` in development ...
+seiva: serving on http://127.0.0.1:8080
+```
+
+`seiva start` sets `APP_ENV=development` and runs the project's own binary. With
+`cargo watch` installed it rebuilds and restarts on change; without it the command
+says so once and runs a plain `cargo run`. If the address is already taken it
+refuses on the spot — naming what holds it — instead of paying for a build first.
+
+In another shell:
+
+| Request | Answer |
+| --- | --- |
+| `curl -s -o /dev/null -w '%{http_code}' localhost:8080/health/live` | `200` |
+| `… /health/ready` | `200` once Ready, `503` while Starting or Draining |
+| `… /openapi.json` | `200` — the generated OpenAPI 3.1 document |
+| `… /docs` | `200` — Swagger UI (also `/redoc`, `/scalar`) |
+| `… /v1/catalogs` | `403` — guarded, and no caller is authenticated yet |
+
+That `403` is the point: a facade route is denied by default. The route requires
+`catalog.read`, no authentication is configured, so the answer is an RFC 9457
+problem document rather than data. Set `SEIVA_OIDC_JWKS_FILE`, `_ISSUER` and
+`_AUDIENCE` to verify Bearer JWTs; a missing or malformed key set fails the boot
+rather than admitting everyone.
+
+Bind address precedence: `--port` › `SEIVA_HTTP_ADDR` (full `host:port`) › `PORT`
+(bare port) › the project's configured port. `APP_ENV=production` turns on the
+production-safety guard, so development shortcuts such as
+`SEIVA_EXPOSE_ERROR_DETAILS` are rejected at startup. On `SIGTERM` (or Ctrl-C)
+readiness turns `503` at once and in-flight requests drain before the process
+exits.
+
+## 5. Keep the architecture honest
 
 ```console
 $ seiva lint
+seiva lint: contract check passed for 1 module(s).
+
+$ seiva check
+
+  fmt      ok
+  clippy   ok
+  lint     ok
+  test     ok
+seiva check: all 4 steps passed.
 ```
 
-They verify the layer dependency rule and the module zero-trust contract, so a
-violation fails fast instead of shipping.
+`lint` runs the fitness functions — the layer dependency rule and the module
+zero-trust contract. `check` runs every gate a pull request should pass and
+reports them together, so a violation fails locally instead of in CI.
 
 ## Next
 
+- [Your first day](first-day.md) — what the first ten minutes actually cost,
+  measured.
+- [The tutorial](getting-started/shop/part-1-the-modular-monolith.md) — the same
+  `shop` project, built out module by module.
 - [Architecture guide](architecture.md) — the layering, the contract, and every
   crate's role.
 - DORM is public ([ngolacloud/dorm](https://github.com/ngolacloud/dorm),

@@ -1,128 +1,193 @@
 # Quickstart
 
-Isto percorre o caminho de um checkout vazio até um serviço Seiva a correr. Tudo
-aqui compila **sem** o DORM — a camada de dados por omissão do scaffold é o sqlx, e
-os adaptadores dos módulos ficam em memória até ligares uma base de dados.
+Do nada até um serviço Seiva a correr. Tudo aqui compila **sem** o DORM: a camada
+de dados por omissão do scaffold é o sqlx e o repositório de um módulo fica em
+memória até ligares uma base de dados, por isso não há nada a instalar além do
+Rust.
 
-Pré-requisitos: uma toolchain Rust estável recente (`rustup`), e este workspace em
-checkout.
+Pré-requisitos: uma toolchain Rust estável recente (`rustup`). Todas as saídas
+abaixo foram medidas num projecto acabado de gerar.
 
-## 1. Compilar e conhecer a CLI
-
-Instala o binário `seiva` a partir do workspace:
+## 1. Instalar a CLI e verificar o ambiente
 
 ```console
-$ cargo install --path crates/seiva-cli
+$ cargo install seiva-cli --locked
 $ seiva doctor
-Delonix Seiva
-  framework version : 0.1.0
-  data layer        : DORM (feature `dorm` on)
+toolchain
+  ok    rustc            rustc 1.99.1 (58cf8f9c3 2026-10-13)
+  ok    rustfmt          rustfmt 1.10.0-stable (58cf8f9c35 2026-10-13)
+  ok    clippy           clippy 0.1.99 (58cf8f9c35 2026-10-13)
+project
+  warn  seiva.toml       none here — not inside a Seiva project
+tools
+  warn  cargo-watch      not found (optional) — hot-reload in `seiva start`: cargo install cargo-watch
+  ok    cargo-expand     cargo-expand 1.0.129
+  ok    containers       delonix: delonix 0.2.1
+environment
+  ok    APP_ENV          unset
 ```
 
-A CLI vem com a feature `dorm` activa por omissão; compila-a com
-`--no-default-features` e o `doctor` reporta `external (feature `dorm` off)`.
-(Ou corre sem instalar: `cargo run -q -p seiva-cli --bin seiva -- doctor`.)
+O `doctor` reporta quatro secções: a **toolchain** de que precisa, o **projecto**
+onde está, as **ferramentas** opcionais que sabe usar, e as variáveis de
+**ambiente** que mudam o comportamento de uma execução. Fora de um projecto a
+linha do `seiva.toml` avisa — é o esperado aqui, e passa a `ok` a partir do passo
+2. A trabalhar a partir de um checkout em vez do crates.io? O
+`cargo install --path crates/seiva-cli` instala o mesmo binário.
 
-`seiva --help` lista todos os comandos; os exercitados abaixo são `project`,
-`module`, `openapi`, `proto` e `user`.
+O `seiva --help` agrupa todos os comandos: **Project** (`project`, `module`,
+`generate`, `upgrade`, `ext`), **Development** (`start`, `task`, `db`, `user`),
+**Contract** (`openapi`, `routes`, `proto`, `expand`), **Quality** (`lint`,
+`check`, `doctor`) e **Tooling**. Esta página usa o `project`, o `module`, o
+`routes`, o `proto`, o `openapi`, o `start`, o `lint` e o `check`.
 
-## 2. Ver os contratos gerados
+## 2. Gerar um projecto e um módulo
 
-A CLI imprime os documentos gRPC e OpenAPI gerados a partir da fachada de
-demonstração embutida — os mesmos geradores que um módulo real usa:
+```console
+$ seiva project new shop
+Created `shop` (kind: api). Next: cd shop && seiva module new <name>   # add a module, then `seiva start`
+
+Tip: choose the shape that fits your service with `--kind` (ADR 0024):
+  api      an HTTP+gRPC server that hosts your modules (the default)
+  worker   a background service for jobs/schedules (no HTTP surface)
+  gateway  an HTTP edge/BFF that aggregates upstream services
+  event    an event-processor that drains the event bus and reacts
+
+$ cd shop
+$ seiva module new catalog
+Created module `catalog` (facade v1, 5 layers). Registered in the workspace, seiva.toml and schema, and wired into the composition root. Data layer: sqlx — `seiva db init`, `db dev <name>` and `db migrate` drive its native tool.
+```
+
+Os nomes são snake_case minúsculo (`shop`, `order_items`). O `project new` dispõe
+`modules/`, `apps/shop-api`, `schema/`, `shared/kernel` e `seiva.toml`. O
+`seiva module new` escreve depois as cinco camadas já ligadas à framework:
+`#[seiva::facade]` no contrato, `#[seiva::controller]` no adaptador de interface
+(o router axum), e os auxiliares de interface que geram o OpenAPI e o `.proto` do
+módulo a partir do descritor. O repositório é em memória, por isso o projecto
+compila e corre sem base de dados nenhuma.
+
+Só um projecto `api` aloja módulos de negócio — num `worker`, `gateway` ou `event`
+o `module new` recusa e di-lo, nomeando o comando que ali se aplica. Um nome cujo
+prefixo de rota já esteja tomado também é recusado: `account` e `accounts`
+montariam ambos em `/v1/accounts`.
+
+## 3. Ler os contratos que a fachada gera
+
+Um `trait` comanda as rotas HTTP, o documento OpenAPI e o proto. Pergunta ao
+projecto o que é que ele expõe:
+
+```console
+$ seiva routes
+seiva: building `shop-api` to read this project's facades ...
+METHOD  PATH           ACCESS          OPERATION
+GET     /v1/catalogs   catalog.read    catalog_list
+POST    /v1/catalogs   catalog.create  catalog_create
+GET     /health/live   public          liveness probe
+GET     /health/ready  public          readiness probe
+GET     /openapi.json  public          OpenAPI document
+GET     /docs          public          Swagger UI
+GET     /redoc         public          ReDoc
+GET     /scalar        public          Scalar
+```
+
+A coluna `ACCESS` é a permissão que a rota exige — declarada uma vez no método da
+fachada, nunca no router.
 
 ```console
 $ seiva proto
 syntax = "proto3";
-package seiva.notes.v1;
-service Notes {
+
+package seiva.catalog.v1;
+
+// Generated by seiva-grpc from the `Catalog` facade descriptor (version v1).
+// Do not edit by hand; regenerate from the facade contract.
+
+service Catalog {
+  // requires: catalog.create
   rpc Create(CreateRequest) returns (CreateResponse);
+  // requires: catalog.read
+  rpc List(ListRequest) returns (ListResponse);
 }
-...
 
-$ seiva openapi | head
+$ seiva openapi | head -4
 {
-  "openapi": "3.1.0",
-  ...
-}
+  "components": {
+    "schemas": {
+      "Problem": {
 ```
 
-## 3. Criar um utilizador através do módulo accounts
+Estes três comandos **compilam o projecto** para ler as fachadas que os seus
+módulos registam no link, por isso a primeira execução de cada um paga uma
+compilação. E precisam de um projecto: corridos fora de um saem com `1` e dizem-no.
+(Uma instalação avulsa não traz fachada nenhuma; o
+`cargo install seiva-cli --features demo` acrescenta uma fachada de demonstração
+embutida, e com ela os comandos `seiva user`, para experimentar os geradores sem
+gerar nada.)
 
-`seiva user create` corre o caso de uso real do módulo `accounts`: lê a password
-a partir do **stdin** (nunca da linha de comandos), faz o seu hash com Argon2id,
-impõe as regras de domínio e emite o evento `accounts.user_created`. A saída
-carrega o id e o username — nunca a password nem o seu hash.
+## 4. Pôr a correr
 
 ```console
-$ printf 'correct horse battery staple\n' | seiva user create --username alice
-seiva: event emitted — accounts.user_created
-{
-  "id": "1793783057320429770",
-  "username": "alice"
-}
+$ seiva start
+seiva: starting `shop-api` in development ...
+seiva: serving on http://127.0.0.1:8080
 ```
 
-A persistência é em memória durante o tempo de vida do comando; torna-se durável
-assim que um repositório DORM for ligado por trás da feature `dorm`.
+O `seiva start` põe `APP_ENV=development` e corre o binário do próprio projecto.
+Com o `cargo watch` instalado recompila e reinicia a cada alteração; sem ele o
+comando di-lo uma vez e corre um `cargo run` simples. Se o endereço já estiver
+tomado, recusa no momento — dizendo quem o segura — em vez de pagar primeiro uma
+compilação inteira.
 
-## 4. Esqueletizar um projecto e um módulo
+Noutro terminal:
 
-```console
-$ seiva project new shop
-$ cd shop
-$ seiva module new catalog
-```
+| Pedido | Resposta |
+| --- | --- |
+| `curl -s -o /dev/null -w '%{http_code}' localhost:8080/health/live` | `200` |
+| `… /health/ready` | `200` com o serviço pronto, `503` enquanto arranca ou drena |
+| `… /openapi.json` | `200` — o documento OpenAPI 3.1 gerado |
+| `… /docs` | `200` — Swagger UI (também `/redoc` e `/scalar`) |
+| `… /v1/catalogs` | `403` — rota guardada, e ainda não há chamador autenticado |
 
-Os nomes são em snake_case minúsculo (`shop`, `order_items`). `project new`
-organiza `modules/`, `apps/shop-api`, `schema/`, `shared/kernel` e `seiva.toml`.
-`seiva module new` emite depois as cinco camadas ligadas à framework:
-`#[seiva::facade]` no contrato, `#[seiva::controller]` num adaptador de interface
-concreto (o router `axum`), e helpers de interface que geram o OpenAPI e o
-`.proto` do módulo a partir do seu descritor. O repositório por omissão é em
-memória, por isso o projecto gerado compila sem base de dados.
+Esse `403` é o ponto: uma rota de fachada é negada por omissão. A rota exige
+`catalog.read`, não há autenticação configurada, e por isso a resposta é um
+documento de problema RFC 9457 em vez de dados. Define `SEIVA_OIDC_JWKS_FILE`,
+`_ISSUER` e `_AUDIENCE` para verificar Bearer JWTs; um conjunto de chaves em falta
+ou malformado faz o arranque falhar em vez de admitir toda a gente.
 
-## 5. Correr o servidor
+Precedência do endereço: `--port` › `SEIVA_HTTP_ADDR` (`host:porto` completo) ›
+`PORT` (só o porto) › o porto configurado no projecto. O `APP_ENV=production` liga
+a guarda de segurança de produção, por isso atalhos de desenvolvimento como o
+`SEIVA_EXPOSE_ERROR_DETAILS` são recusados no arranque. Com `SIGTERM` (ou Ctrl-C)
+a prontidão passa a `503` de imediato e os pedidos em curso drenam antes de o
+processo sair.
 
-O runtime `seiva-server` arranca a app HTTP (controllers + `/openapi.json` +
-`/health`) e o host de workers, lendo a sua configuração 12-factor:
-
-```console
-$ SEIVA_HTTP_ADDR=127.0.0.1:8080 cargo run -q -p seiva-server --bin seiva-server
-```
-
-Precedência de configuração para o endereço de bind: `SEIVA_HTTP_ADDR` (completo
-`host:port`) › `PORT` (porta nua, ligada em `0.0.0.0`) › `127.0.0.1:8080`.
-`APP_ENV=production` activa a guarda de segurança de produção (atalhos de dev como
-`SEIVA_EXPOSE_ERROR_DETAILS` são então rejeitados no arranque).
-
-Noutra shell, os endpoints não guardados respondem de imediato:
-
-```console
-$ curl -s localhost:8080/health/ready        # 200 once Ready, 503 while Starting
-$ curl -s localhost:8080/openapi.json | head  # the generated OpenAPI 3.1 document
-```
-
-Uma rota de fachada como `POST /v1/notes` é guardada pela sua permissão declarada
-(`notes.create`): um chamador sem ela recebe um `403` RFC 9457. Envia `SIGTERM`
-(ou Ctrl-C) e o servidor comuta a saúde para `Draining` e drena os pedidos em
-curso antes de terminar.
-
-## 6. Manter a arquitectura honesta
-
-Corre as fitness functions localmente — as mesmas verificações que o CI impõe:
+## 5. Manter a arquitectura honesta
 
 ```console
 $ seiva lint
+seiva lint: contract check passed for 1 module(s).
+
+$ seiva check
+
+  fmt      ok
+  clippy   ok
+  lint     ok
+  test     ok
+seiva check: all 4 steps passed.
 ```
 
-Verificam a regra de dependência entre camadas e o contrato de zero-trust do
-módulo, por isso uma violação falha cedo em vez de ser entregue.
+O `lint` corre as funções de aptidão — a regra de dependência entre camadas e o
+contrato de confiança zero dos módulos. O `check` corre todos os portões que um
+pull request deve passar e reporta-os em conjunto, para uma violação falhar
+localmente em vez de falhar na CI.
 
 ## A seguir
 
-- [Guia de arquitectura](architecture.md) — a estratificação, o contrato, e o
-  papel de cada crate.
+- [O teu primeiro dia](first-day.md) — quanto custaram mesmo os primeiros dez
+  minutos, medido.
+- [O tutorial](getting-started/shop/part-1-the-modular-monolith.md) — o mesmo
+  projecto `shop`, construído módulo a módulo.
+- [Guia de arquitectura](architecture.md) — as camadas, o contrato e o papel de
+  cada crate.
 - O DORM é público ([ngolacloud/dorm](https://github.com/ngolacloud/dorm),
-  Apache-2.0, `dorm-core` no crates.io) e não precisa de credenciais; vê a
-  secção "DORM: experimental, opcional e isolado" do guia de arquitectura.
+  Apache-2.0, `dorm-core` no crates.io) e não precisa de credenciais; ver «DORM:
+  experimental, optional, and isolated» no guia de arquitectura.

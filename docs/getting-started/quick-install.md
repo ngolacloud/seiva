@@ -10,8 +10,8 @@ project runs in-memory until you enable the data layer.
 
 ## Install the CLI
 
-The `seiva` CLI is a global tool, so install it with Cargo (until the crates are
-published, from the workspace):
+The `seiva` CLI is a global tool, so install it with Cargo — it is published on
+crates.io, and a checkout installs the same binary:
 
 ```console
 $ cargo install seiva-cli                     # from a checkout: cargo install --path crates/seiva-cli
