@@ -8,6 +8,35 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ## [Unreleased]
 
+### Upgrading
+
+- **`seiva-identity` now builds on `jsonwebtoken` 10.4, not 9.** The API this crate
+  uses is unchanged, but `JwtAuthenticator::new(jwks, …)` takes a
+  `jsonwebtoken::jwk::JwkSet`, so a caller that parses its JWKS with `jsonwebtoken`
+  9 and passes the result no longer compiles: move that dependency to
+  `jsonwebtoken = "10.4"` as well. `JwtAuthenticator::from_jwks_json` takes a
+  string and is unaffected. `cargo-semver-checks` does not report this — the type's
+  path is the same and only its origin moved — so it is recorded here instead.
+  Note that from 10.x the crypto backend is a required feature choice; Seiva picks
+  `aws_lc_rs` (see Security).
+
+### Security
+
+- **`seiva-identity`: the JWT library is pinned at or above the release that fixed a
+  potential authorization bypass.** `jsonwebtoken` 9.3.1 carries
+  [GHSA-h395-gr6q-cpjc](https://github.com/advisories/GHSA-h395-gr6q-cpjc) — a type
+  confusion that can bypass authorization — fixed in 10.3.0, and the crate that
+  validates every Bearer depended on it. `cargo deny` does not see the advisory:
+  RustSec has no entry, and it surfaced through the GitHub advisory database once
+  private vulnerability reporting and Dependabot were enabled on the repository.
+  The dependency moves to 10.4 with the **`aws_lc_rs`** backend — from 10.x the
+  crate no longer bundles `ring` and the backend is a required choice; without one
+  it compiles and panics at the first verification. `rust_crypto`, the pure-Rust
+  alternative, pulls `rsa 0.9.10` with RUSTSEC-2023-0071 (Marvin: key recovery
+  through a timing side-channel) and RUSTSEC-2026-0387, against exactly the RSA
+  path the allowlist uses; AWS-LC adds nothing new to the locked graph. A unit test
+  now fails if the requirement drops below 10.3 or names no backend.
+
 ## [0.3.0] - 2026-12-14
 
 ### Upgrading
