@@ -87,6 +87,13 @@ Use the issue templates. A good bug report includes the Seiva version (or commit
 the Rust version (`rustc --version`), what you expected, what happened, and a
 minimal reproduction.
 
+## How the project is run
+
+Who decides what, how a decision is recorded, and the maintainer count:
+[GOVERNANCE.md](GOVERNANCE.md). What a version number promises:
+[Stability and compatibility](docs/stability.md). A vulnerability goes to
+[SECURITY.md](SECURITY.md), never to a public issue or pull request.
+
 ## Licence
 
 By contributing, you agree that your contributions are licensed under the same

@@ -201,6 +201,13 @@ MIT/Apache licence. This is an early release: the API may still change before
 1.0, and the ecosystem is nascent — feedback and contributions are welcome (see
 [CONTRIBUTING.md](CONTRIBUTING.md)).
 
+Before you bet on it, read what the version number does and does not promise:
+**[Stability and compatibility](docs/stability.md)** (what SemVer covers, the
+measured MSRV, which surfaces are experimental),
+**[Governance](GOVERNANCE.md)** (who decides, and the maintainer count stated
+plainly) and **[Security](SECURITY.md)** (how to report a vulnerability, and what
+happens next).
+
 See [`docs/adr/`](docs/adr/) for the design decisions and
 [`docs/progress.md`](docs/progress.md) for the roadmap state.
 
