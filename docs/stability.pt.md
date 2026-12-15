@@ -67,10 +67,28 @@ esquema e as migrações como sujeitas a mudar sem as garantias acima.
 O `seiva project new` gera **sqlx** a não ser que peça outra coisa, que é o
 caminho provado em produção.
 
-Três crates da árvore **não estão publicados** e não carregam promessa nenhuma de
-compatibilidade: `seiva-auth-webauthn`, `seiva-llm-reqwest` e
-`seiva-rag-pgvector`. Depender deles é depender de uma revisão de git, e aceitar
-que ela se mexe.
+**Nove dos quarenta e quatro crates da árvore não estão no crates.io** — medido
+contra o registo a 2026-12-15, que tem 35 deles na `0.3.0` — e não carregam
+promessa nenhuma de compatibilidade. O que trava cada um não é a mesma coisa:
+
+- O `seiva-mcp` e o `seiva-rag-worker` dependem do DORM por **revisão de git**, e
+  o crates.io recusa isso à partida.
+- O `seiva-data-dorm`, o `seiva-outbox-relay`, o `seiva-data-seaorm` e o
+  `seiva-controller-test` trazem `publish = false`. Os dois primeiros são a
+  fronteira do DORM; o último é um crate de prova para a macro
+  `#[seiva::controller]`, não um produto.
+- O `seiva-auth-webauthn`, o `seiva-llm-reqwest` e o `seiva-rag-pgvector` podiam
+  ser publicados e simplesmente não foram. Estão fora do workspace por omissão
+  (uma dependência MPL-2.0 e Rust 1.89, no primeiro; uma pilha HTTP/TLS pesada e
+  um cliente de Postgres, nos outros), e cada um compila num job de CI próprio.
+
+Há uma consequência que vale a pena dizer por extenso. O
+`seiva project new --data seaorm` funciona e o projecto compila, porque o
+scaffold só regista a camada no `seiva.toml` — mas o adaptador de referência do
+SeaORM, o `seiva-data-seaorm`, não se instala a partir do crates.io, enquanto o
+irmão `seiva-data-sqlx` instala. Até isso mudar, «primeira classe» no
+[ADR 0030](adr/0030-pluggable-data-layer.pt.md) quer dizer *na árvore e sob CI*,
+não *no crates.io*.
 
 As etiquetas de maturidade por crate, para o resto do workspace, não estão
 fechadas. Até estarem, leia cada crate publicado como pré-1.0, pelas regras do
