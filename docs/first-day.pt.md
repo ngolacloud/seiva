@@ -5,7 +5,7 @@ Django, Rails, Express, Laravel — e quer orientar-se no Seiva num dia de
 trabalho. Mapeia cada hábito comum para o seu equivalente no Seiva, diz o que já
 funciona hoje, e é honesta sobre o que ainda falta.
 
-> **Estado: medido contra a 0.3.0 a 2026-12-15**, com o CLI instalado do
+> **Estado: medido contra a 0.4.0 a 2026-12-15**, com o CLI instalado do
 > crates.io para um `CARGO_HOME` limpo (`cargo install seiva-cli --locked`). Cada
 > ✅ abaixo foi corrido e teve o código de saída lido; um ⏳ está desenhado e não
 > está ligado ponta-a-ponta.
@@ -25,21 +25,34 @@ funciona hoje, e é honesta sobre o que ainda falta.
 ## Os primeiros dez minutos
 
 ```bash
-cargo install seiva-cli --locked   # ✅ 61 s para um CARGO_HOME limpo
+cargo install seiva-cli --locked   # ✅ 66 s para um CARGO_HOME limpo
 seiva project new demo             # ✅ workspace: seiva.toml, apps/demo-api, shared/kernel, modules/
 cd demo
 seiva module new notes             # ✅ as cinco camadas: facade, domain, application, infrastructure, interface
-cargo build                        # ✅ 69 s, directamente do crates.io — sem patch, sem git
-cargo test                         # ✅ 9 s
+cargo build                        # ✅ 251 s a frio, directamente do crates.io — sem patch, sem git
+cargo test                         # ✅ 18 s
 seiva lint                         # ✅ a fitness function: recusa dependências proibidas entre camadas
-seiva openapi                      # ✅ imprime o OpenAPI 3.1 das fachadas ligadas
+seiva openapi                      # ✅ imprime o OpenAPI 3.1 deste projecto, lido das fachadas dele
 seiva start                        # ✅ serve em 127.0.0.1:8080 (hot-reload quando há `cargo watch`)
 ```
 
-Com o servidor de pé, o `GET /health/live` responde `200`, o `GET /openapi.json`
-responde `200`, e o `http://localhost:8080/docs` é a referência interactiva. Os
-tempos acima foram medidos a 2026-12-14, com cache fria, numa máquina só: leia-os
-como ordem de grandeza, não como benchmark.
+Com o servidor de pé, o `GET /health/live` e o `GET /health/ready` respondem
+`200`, o `GET /openapi.json` responde `200` com `openapi: 3.1.0`, e o `/docs`, o
+`/redoc` e o `/scalar` são as referências interactivas. O `GET /v1/notes`
+responde `403` `problem+json`: a guarda nega por omissão, e ainda ninguém se
+autenticou.
+
+O `seiva openapi`, o `seiva routes` e o `seiva proto` constroem o projecto e
+correm o composition root dele para ler as **suas próprias** fachadas, por isso o
+primeiro deles paga um build; depois do `cargo build` acima, cada um responde em
+cerca de um segundo.
+
+Os tempos foram medidos a 2026-12-15, numa máquina só: leia-os como ordem de
+grandeza, não como benchmark. A maior parte dos 251 s do primeiro build é
+descarregar e compilar a árvore de dependências — uma reconstrução com o registo
+já em cache leva 87 s, e **64 desses 87 s são o `aws-lc-sys`**, a biblioteca de
+cripto em C por trás do backend que a `jsonwebtoken` 10 obriga um projecto a
+escolher e que o Seiva fixa em `aws_lc_rs`. É compilada uma vez e fica em cache.
 
 Um *módulo* é um módulo de **negócio**, e só um projecto `api` aloja um
 ([ADR 0024](adr/0024-project-kinds.md)). Um projecto criado com
@@ -77,7 +90,6 @@ Um *módulo* é um módulo de **negócio**, e só um projecto `api` aloja um
 | Lacuna | Estado |
 | --- | --- |
 | Um mapa de erros por campo no `Valid<T>` — hoje uma recusa carrega uma mensagem só. O `ValidationError` é `#[non_exhaustive]`, portanto o mapa entra sem quebrar nada | ⏳ desenhado |
-| O `seiva openapi` introspeccionar as fachadas do **teu** projecto: o runtime descobre-as em tempo de link, por isso o CLI isolado só vê o que ele próprio linka | limitação inerente, documentada |
 | Etiquetas de maturidade por crate, para o workspace | ⏳ por fechar |
 
 ## Leitura a seguir
