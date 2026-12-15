@@ -1,6 +1,6 @@
 # ADR 0045 — Um cliente HTTP de saída guardado: protecção de egress / SSRF para webhooks, mail e OIDC
 
-- Status: Proposto
+- Estado: Proposto
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0012 (saúde e limites cloud-native), ADR 0026 (controlo de carga por rota), ADR 0033 (motor de entrega de webhooks)

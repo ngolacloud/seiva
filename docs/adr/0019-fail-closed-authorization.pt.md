@@ -1,6 +1,6 @@
 # ADR 0019 — A autorização é fail-closed: cada método do facade declara a sua política
 
-- Status: Aceite
+- Estado: Aceite
 - Data: 2026-11-08
 - Decisores: NgolaCloud
 - Segue: ADR 0005, ADR 0006

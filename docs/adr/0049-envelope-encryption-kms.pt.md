@@ -1,6 +1,6 @@
 # ADR 0049 — `seiva-kms`: cifra por envelope com a chave num guardião, e segredos presos ao seu contexto
 
-- Status: Aceite
+- Estado: Aceite
 - Data: 2026-11-27
 - Decisores: NgolaCloud
 - Segue: ADR 0002 (portos do núcleo e duplos de teste), ADR 0012 (sondas de saúde cloud-native), ADR 0047 (TLS mútuo, o precedente de uma capacidade partilhada que passa para o Seiva)

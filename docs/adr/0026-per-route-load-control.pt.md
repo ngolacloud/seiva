@@ -1,6 +1,6 @@
 # ADR 0026 — Controlo de carga por rota: um timeout (504) e backpressure por concorrência (503) como primitivo composável do framework
 
-- Status: Aceite
+- Estado: Aceite
 - Data: 2026-11-15
 - Decisores: NgolaCloud
 - Segue: ADR 0015 (rate limit distribuído), ADR 0019 (autorização fail-closed)

@@ -1,6 +1,6 @@
 # ADR 0048 — Gateway de IA e harness de LLM: um só caminho controlado entre um produto e qualquer modelo
 
-- Status: Aceite (2026-12-15; construído — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-15; construído — ver «Estado da implementação»)
 - Data: 2026-11-27
 - Decisores: NgolaCloud
 - Segue: ADR 0006 (identidade), ADR 0013 / 0043 (auditoria), ADR 0015 (rate limit distribuído), ADR 0019 (autorização fail-closed), ADR 0020 (pipeline behaviors), ADR 0025 (WireSchema), ADR 0027 (observabilidade), ADR 0038 (servidor OAuth 2.1), ADR 0045 (guarda de egress)

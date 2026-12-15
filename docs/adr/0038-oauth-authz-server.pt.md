@@ -1,6 +1,6 @@
 # ADR 0038 — `seiva-oauth`: um authorization server OAuth 2.1 (o Seiva hoje só verifica JWTs)
 
-- Status: Proposto
+- Estado: Proposto
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0005 (autorização ao nível do objecto / BOLA), ADR 0006 (identidade e autenticação), ADR 0019 (autorização fail-closed), ADR 0035 (refresh tokens rotativos)

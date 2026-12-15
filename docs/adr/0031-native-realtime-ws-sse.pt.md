@@ -1,6 +1,6 @@
 # ADR 0031 — Real-time nativo: um hub WebSocket + SSE de 1ª classe como primitiva do framework, neutro ao protocolo e multi-pod
 
-- Status: Aceite (2026-12-15; construído em parte — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-15; construído em parte — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0006 (identidade e autenticação), ADR 0012 (saúde e limites cloud-native), ADR 0019 (autorização fail-closed), ADR 0021 (barramento de eventos in-process e coreografia), ADR 0026 (controlo de carga por rota)

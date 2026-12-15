@@ -1,6 +1,6 @@
 # ADR 0034 — `seiva-jobs`: uma fila de jobs durável com leases por cima do loop do `seiva-worker`
 
-- Status: Proposto (nada construído até 2026-12-15 — ver «Estado da implementação»)
+- Estado: Proposto (nada construído até 2026-12-15 — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0011 (idempotência durável), ADR 0012 (saúde e limites cloud-native), ADR 0021 (barramento de eventos in-process e coreografia), ADR 0028 (segurança de concorrência do worker)

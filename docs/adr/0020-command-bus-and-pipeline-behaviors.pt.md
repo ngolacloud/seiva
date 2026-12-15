@@ -1,6 +1,6 @@
 # ADR 0020 — O bus de comandos/queries liga-se ao pipeline com behaviors componíveis (opt-in)
 
-- Status: Aceite
+- Estado: Aceite
 - Data: 2026-11-08
 - Decisores: NgolaCloud
 - Segue: ADR 0002 (ports), ADR 0003 (camadas de módulo), ADR 0006 (identidade), ADR 0011 (idempotência durável), ADR 0019 (autorização fail-closed)

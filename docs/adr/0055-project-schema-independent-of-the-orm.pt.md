@@ -1,6 +1,6 @@
 # ADR 0055 — O esquema do projecto descreve as bases de dados do projecto em qualquer camada de dados; o ORM consome-o, não o define
 
-- Status: Aceite
+- Estado: Aceite
 - Data: 2026-12-14
 - Decisores: NgolaCloud
 - Segue: ADR 0004 (o gateway da camada de dados DORM), ADR 0030 (a camada de dados intercambiável)

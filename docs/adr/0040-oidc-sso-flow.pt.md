@@ -1,6 +1,6 @@
 # ADR 0040 — O fluxo de login OIDC completo com rotação automática de JWKS (estende o `seiva-identity`)
 
-- Status: Proposto
+- Estado: Proposto
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0006 (identidade e autenticação), ADR 0019 (autorização fail-closed), ADR 0038 (authorization server OAuth 2.1)
