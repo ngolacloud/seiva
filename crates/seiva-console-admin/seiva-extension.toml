@@ -15,7 +15,7 @@ name = "seiva-console-admin"
 summary = "The optional admin console at /admin (ADR 0008/0009)."
 
 # Minimum framework version this extension integrates against.
-requires_seiva = "0.3"
+requires_seiva = "0.4"
 
 [dependency]
 # Added to the composition root's [dependencies] at the managed
