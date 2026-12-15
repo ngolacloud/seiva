@@ -9,7 +9,7 @@ que queres e precisas da forma exacta.
   `MethodDescriptor`, `Param`, e o inventário em tempo de link
 - [Wire schema](wire-schema.md) — o trait `WireSchema`, o derive, o inventário de
   esquemas
-- [Os crates](crates/index.md) — o que cada crate `seiva-*` / `delonix-seiva` detém
+- [Os crates](crates/index.md) — o que cada crate `seiva-*` / `seiva` detém
 
 A API completa ao nível dos tipos é gerada por `cargo doc --workspace --no-deps`
 (cada item público está documentado; o rustdoc é a fonte da verdade para as
