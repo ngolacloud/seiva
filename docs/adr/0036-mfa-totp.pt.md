@@ -121,3 +121,19 @@ pelo subject (ADR 0015). O crate não liga runtime e é zero-cost quando não us
   passkey/WebAuthn (ADR 0037) compõe-se com ele (o TOTP é o fallback quando uma
   passkey não está disponível), atrás do mesmo `Principal` e da mesma costura de
   step-up.
+
+## Estado da implementação (medido a 2026-12-15)
+
+**Nada desta Decisão está construído.** Medido pelo nome no repositório inteiro:
+não há `MfaPolicy`, nem `MfaSecretStore`, nem `BackupCodeStore`, nem
+`verify_step_up`, nem `skew_window` — nem código de TOTP em sítio nenhum.
+
+Duas coisas ao lado podem confundir-se com isto. O `crates/seiva-auth` tem os
+`PasswordHashers` e os primitivos de permissão — o **primeiro** factor, não um
+segundo. E o `crates/seiva-auth-webauthn` está construído e tem portão na CI, mas
+isso é o **ADR 0037** (passkeys): uma passkey substitui a palavra-passe, não dá a
+inscrição TOTP, os códigos de recuperação nem a re-verificação step-up deste ADR.
+
+Ou seja, o segundo factor que o Seiva entrega hoje é uma passkey, não um código de
+segredo partilhado, e nada re-verifica uma operação sensível. O estado fica
+**Proposto**.

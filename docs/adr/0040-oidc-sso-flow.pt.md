@@ -132,3 +132,18 @@ o IdP, fechando o ciclo para o SSO de 1ª parte.
 - **Não** torna o Seiva num IdP — isso é o authorization server do ADR 0038; este ADR
   é o **relying party** que consome qualquer IdP OIDC (incluindo o do próprio Seiva) e
   finalmente fecha a lacuna de rotação de JWKS que o ADR 0006 abriu.
+
+## Estado da implementação (medido a 2026-12-15)
+
+**Nada desta Decisão está construído.** Não há `DiscoveryClient`, nem `JwksCache`,
+nem `JwksSource`, nem `JwkSet`, nem `begin_login`/`complete_login`, nem busca de
+`jwks_uri` — medido pelo nome no repositório inteiro.
+
+O que existe e se pode confundir com isto: o `JwtAuthenticator` do
+`crates/seiva-identity` verifica um JWT contra uma chave **configurada
+estaticamente**. Não descobre os metadados de um emissor, não busca nem guarda em
+cache um JWKS, não roda por `kid` e não corre nenhuma perna de código de
+autorização — ou seja, hoje não se liga um IdP externo a uma aplicação Seiva sem
+escrever esse código à mão.
+
+O estado fica **Proposto**.

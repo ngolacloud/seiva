@@ -120,3 +120,17 @@ closing the loop for first-party SSO.
 - It does **not** turn Seiva into an IdP — that is ADR 0038's authorization server;
   this ADR is the **relying party** that consumes any OIDC IdP (including Seiva's
   own) and finally closes the JWKS-rotation gap ADR 0006 opened.
+
+## Implementation status (measured 2026-12-15)
+
+**Nothing in this Decision is built.** No `DiscoveryClient`, no `JwksCache`, no
+`JwksSource`, no `JwkSet`, no `begin_login`/`complete_login`, no `jwks_uri`
+fetch — measured by name across the whole repository.
+
+What exists and may be mistaken for it: `crates/seiva-identity`'s
+`JwtAuthenticator` verifies a JWT against a **statically configured** key. It
+does not discover an issuer's metadata, does not fetch or cache a JWKS, does not
+rotate on `kid`, and runs no authorization-code leg — so an external IdP cannot
+be wired to a Seiva app today without writing that code by hand.
+
+The status stays **Proposed**.

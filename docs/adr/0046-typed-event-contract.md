@@ -1,6 +1,6 @@
 # ADR 0046 — A domain event is a published contract: a typed, versioned, schema-bearing event instead of an ad-hoc JSON blob
 
-- Status: Proposed
+- Status: Accepted (2026-12-15; built in part — see "Implementation status")
 - Date: 2026-11-15
 - Deciders: NgolaCloud
 - Follows: ADR 0007 (WireSchema contract fidelity), ADR 0021 (in-process event bus and choreography), ADR 0003 (module layering)
@@ -167,3 +167,44 @@ the module's asynchronous boundary.
 ---
 
 *Part of the [Seiva documentation](../index.md).*
+
+## Implementation status (measured 2026-12-15)
+
+**The contract half of this Decision is built; the generation half is not.**
+Measured symbol by symbol in `crates/seiva/src/event.rs` (359 lines), whose own
+header names this ADR.
+
+Built:
+
+- [`DomainEvent`](../../crates/seiva/src/event.rs) — the trait a payload
+  implements to declare its versioned `TOPIC`, bounded on `WireSchema +
+  serde::Serialize` so the body carries a published schema like a facade DTO.
+- `EventContract` with `schema()` and `version()`, `EventRegistration`,
+  `register_event!` and `registered_events()` — the link-time catalogue, built on
+  the same mechanism as `registered_facades` / `registered_seeds`.
+- `event_registry_conflicts()` and `unversioned_event_topics()` — the two
+  diagnostics the Decision asks for.
+- `encode()` and `publish_event()` — the typed publish over the **unchanged**
+  `EventPublisher` byte port, so ADR 0021's transport is untouched.
+- Four tests in the module cover the catalogue, the version lint, duplicate
+  topics and the typed publish path.
+
+Not built — the part the Decision's "Enforcement" section names:
+
+- `#[derive(Event)]` and the scaffold emitting the typed shape. The module's own
+  header records these as deliberately out of the first slice.
+- The migration of the existing `json!` events, and a `seiva events` subcommand.
+- The fitness `generated_event_matches_its_registered_schema`. **No example or
+  scaffolded module registers an event**: `register_event!`, `publish_event` and
+  `DomainEvent` have zero uses in `examples/`, and `event_registry_conflicts()` /
+  `unversioned_event_topics()` are called by nothing but the module's own tests,
+  which register their own fixtures. So the two diagnostics are public functions
+  that no gate runs over the repository's real events. That is not an oversight
+  to patch with a vacuous test — over an empty registry such a test would pass by
+  default and prove nothing. It becomes meaningful once the scaffold emits a
+  typed event, which is the next slice.
+
+The status therefore becomes **Accepted (2026-12-15; built in part — see
+"Implementation status")**: the Published Language exists and a module can use
+it today by hand, but nothing yet obliges it to, and gap A2 is narrowed rather
+than closed.

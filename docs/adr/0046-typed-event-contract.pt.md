@@ -1,6 +1,6 @@
 # ADR 0046 — Um evento de domínio é um contrato publicado: um evento tipado, versionado e com esquema, em vez de um blob JSON ad-hoc
 
-- Estado: Proposto
+- Estado: Aceite (2026-12-15; construído em parte — ver «Estado da implementação»)
 - Data: 2026-11-15
 - Decisores: NgolaCloud
 - Segue: ADR 0007 (fidelidade de contrato WireSchema), ADR 0021 (bus de eventos in-process e coreografia), ADR 0003 (camadas do módulo)
@@ -172,3 +172,46 @@ Published Language da fronteira assíncrona do módulo.
 ---
 
 *Parte da [documentação do Seiva](../index.md).*
+
+## Estado da implementação (medido a 2026-12-15)
+
+**A metade do contrato desta Decisão está construída; a da geração não.** Medido
+símbolo a símbolo no `crates/seiva/src/event.rs` (359 linhas), cujo próprio
+cabeçalho nomeia este ADR.
+
+Construído:
+
+- [`DomainEvent`](../../crates/seiva/src/event.rs) — o traço que uma carga
+  implementa para declarar o seu `TOPIC` versionado, limitado a `WireSchema +
+  serde::Serialize` para que o corpo traga um esquema publicado como um DTO de
+  facade.
+- `EventContract` com `schema()` e `version()`, `EventRegistration`,
+  `register_event!` e `registered_events()` — o catálogo em tempo de ligação,
+  assente no mesmo mecanismo dos `registered_facades` / `registered_seeds`.
+- `event_registry_conflicts()` e `unversioned_event_topics()` — os dois
+  diagnósticos que a Decisão pede.
+- `encode()` e `publish_event()` — a publicação tipada sobre o porto de bytes
+  `EventPublisher` **inalterado**, pelo que o transporte do ADR 0021 fica
+  intocado.
+- Quatro testes no módulo cobrem o catálogo, o lint de versão, os tópicos
+  duplicados e o caminho da publicação tipada.
+
+Por construir — a parte que a secção «Enforcement» da Decisão nomeia:
+
+- O `#[derive(Event)]` e o scaffold a emitir a forma tipada. O cabeçalho do
+  próprio módulo regista-os como deliberadamente fora da primeira fatia.
+- A migração dos eventos `json!` existentes e um subcomando `seiva events`.
+- A fitness `generated_event_matches_its_registered_schema`. **Nenhum exemplo ou
+  módulo gerado regista um evento**: o `register_event!`, o `publish_event` e o
+  `DomainEvent` têm zero usos em `examples/`, e o `event_registry_conflicts()` /
+  `unversioned_event_topics()` não são chamados por nada a não ser pelos testes do
+  próprio módulo, que registam os seus próprios fixtures. Ou seja, os dois
+  diagnósticos são funções públicas que portão nenhum corre sobre os eventos reais
+  do repositório. Isto não é um descuido a tapar com um teste vazio — sobre um
+  registo vazio esse teste passava por omissão e não provava nada. Passa a ter
+  sentido quando o scaffold emitir um evento tipado, que é a fatia seguinte.
+
+O estado passa, portanto, a **Aceite (2026-12-15; construído em parte — ver
+«Estado da implementação»)**: a Published Language existe e um módulo pode usá-la
+hoje à mão, mas nada ainda o obriga, e a lacuna A2 fica estreitada em vez de
+fechada.

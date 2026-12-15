@@ -113,3 +113,19 @@ features opcionais, para que um serviço só com inbox in-app não ligue nenhum.
 - O delonix-meet colapsa a sua ligação de notificações por-funcionalidade em
   mappers de evento + preferências, e ganha browser push de graça; toda a
   plataforma futura ganha um hub de notificações ao depender de um crate.
+
+## Estado da implementação (medido a 2026-12-15)
+
+**Nada desta Decisão está construído.** Não há tipo `Notification`, nem
+`NotificationStore`, nem `PushSubscriptionStore`, nem `NotificationPreferences`,
+nem coluna `read_at`, nem cifra `aes128gcm` de Web Push — medido pelo nome no
+repositório inteiro.
+
+O `Topic` existe, e este ADR nomeia-o, mas é o tópico de pub/sub do
+`crates/seiva-realtime/src/frame.rs` (**ADR 0031**). É coisa de outra natureza: o
+tempo real entrega a um socket que está **ligado agora**, ao passo que este ADR
+trata de alcançar um utilizador que não está — uma notificação guardada e um
+endpoint de push que sobrevive à sessão. O tempo real estar construído não torna
+as notificações construídas.
+
+O estado fica **Proposto**.

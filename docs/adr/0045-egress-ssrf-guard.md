@@ -113,3 +113,18 @@ calls links none of it.
 - Every outbound path in Seiva — webhooks, mail, notifications, OIDC, product fetch
   — becomes SSRF-safe by construction through one injected client, and delonix-meet
   retires its ad-hoc checks for a single reviewed guard.
+
+## Implementation status (measured 2026-12-15)
+
+**Nothing in this Decision is built.** No `EgressPolicy`, and a search of
+`crates/seiva-client` for `ssrf`, `egress`, a private-address check or the
+link-local literals (`169.254`, `fd00:ec2::254`) returns **zero** hits.
+
+`crates/seiva-client` exists — it is the inter-service client this ADR would
+guard, and it already carries the resilience guardrails (timeout, retry, circuit
+breaker). What it does not carry is an egress guard: a URL it is handed is
+resolved and called, so a host or redirect pointing at a loopback, a private
+range or the cloud metadata endpoint is not refused. Any `reqwest::Client` built
+elsewhere in the framework is likewise unguarded.
+
+The status stays **Proposed**.
