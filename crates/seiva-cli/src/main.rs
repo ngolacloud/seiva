@@ -711,6 +711,36 @@ fn append_patch_section(manifest: &Path, framework_root: &str) -> std::io::Resul
     std::fs::write(manifest, cargo)
 }
 
+/// Why `seiva module new` must refuse this project, if it must, as the message
+/// to print. `None` means go ahead.
+///
+/// Only the `api` kind hosts business modules (ADR 0024), which is also why only
+/// it gets `schema/<project>.schema` and `modules/`. Without this check the
+/// command wrote the five module crates and only THEN failed, trying to read a
+/// project schema that the kind never has:
+///
+/// ```text
+/// seiva: module files written, but registration failed:
+///        reading ./schema/app.schema: No such file or directory (os error 2)
+/// ```
+///
+/// That left the project half-modified and blamed a missing file for what is a
+/// shape decision. Pure, so the refusal is tested over every kind without a
+/// project on disk or a change of working directory.
+fn module_refusal(manifest: &str) -> Option<String> {
+    let kind = scaffold::project_kind(manifest);
+    if kind.hosts_modules() {
+        return None;
+    }
+    let kind = kind.as_str();
+    Some(format!(
+        "seiva: a `{kind}` project does not host business modules — only `api` does \
+         (ADR 0024).\n\
+         \x20 to add one, create an api project: seiva project new <name> --kind api\n\
+         \x20 a `{kind}` project is extended in apps/<project>-api/src/main.rs"
+    ))
+}
+
 fn module_new(name: &str, data: &str, data_explicit: bool, admin: bool, dry_run: bool) -> ExitCode {
     if let Err(err) = scaffold::validate_name(name) {
         eprintln!("seiva: {err}");
@@ -721,6 +751,12 @@ fn module_new(name: &str, data: &str, data_explicit: bool, admin: bool, dry_run:
         eprintln!(
             "seiva: no seiva.toml here — run this inside a project (see `seiva project new`)."
         );
+        return ExitCode::FAILURE;
+    }
+    // Refuse HERE, before a single file is written: see `module_refusal`.
+    let manifest = std::fs::read_to_string(root.join("seiva.toml")).unwrap_or_default();
+    if let Some(refusal) = module_refusal(&manifest) {
+        eprintln!("{refusal}");
         return ExitCode::FAILURE;
     }
     // Without `--data` the module inherits the project's layer; an explicit one
@@ -4031,6 +4067,57 @@ mod tests {
         assert!(is_framework_checkout(&checkout));
 
         let _ = std::fs::remove_dir_all(&work);
+    }
+
+    /// `seiva module new` in a worker, gateway or event project must refuse
+    /// BEFORE it writes anything. It used to write the five module crates and
+    /// only then fail with «module files written, but registration failed:
+    /// reading ./schema/app.schema: No such file or directory», leaving the
+    /// project half-modified and blaming a missing file for a shape decision
+    /// (ADR 0024: only `api` hosts business modules). Measured with the
+    /// published 0.3.0 CLI on all three kinds.
+    #[test]
+    fn module_new_refuses_a_kind_that_hosts_no_modules_before_writing() {
+        let manifest = |kind: &str| format!("[project]\nname = \"app\"\nkind = \"{kind}\"\n");
+
+        // The decision, over every kind the CLI accepts.
+        assert!(module_refusal(&manifest("api")).is_none());
+        for kind in ["worker", "gateway", "event"] {
+            let refusal = module_refusal(&manifest(kind))
+                .unwrap_or_else(|| panic!("a `{kind}` project must be refused"));
+            assert!(
+                refusal.contains(kind) && refusal.contains("--kind api"),
+                "the refusal must name the kind and the way out: {refusal}"
+            );
+            assert!(
+                !refusal.contains("No such file"),
+                "a shape decision must not be reported as a missing file: {refusal}"
+            );
+        }
+        // A manifest that names no kind defaults to `api`, so it is allowed —
+        // an old project written before the key existed keeps working.
+        assert!(module_refusal("[project]\nname = \"app\"\n").is_none());
+
+        // The ORDER, which is the actual defect: the refusal has to come before
+        // the first write. Asserted on position in `module_new`'s own source,
+        // because a guard moved below the write would still pass every check
+        // above while leaving exactly the same half-written project.
+        let source = include_str!("main.rs");
+        let body = source
+            .split_once("\nfn module_new(")
+            .expect("module_new is in this file")
+            .1;
+        let body = body.split_once("\nfn ").expect("the next item").0;
+        let refusal_at = body
+            .find("module_refusal(")
+            .expect("module_new calls the guard");
+        let writes_at = body
+            .find("write_files(")
+            .expect("module_new writes the files");
+        assert!(
+            refusal_at < writes_at,
+            "module_new must refuse before it writes: guard at {refusal_at}, write at {writes_at}"
+        );
     }
 
     // `user create` behaviour is covered by the `demo` module's own tests
