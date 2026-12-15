@@ -21,9 +21,25 @@ categories = ["authentication"]
 # pulled from a decoded claims object.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# The audited JWT library (on `ring`): JWKS parsing, RS256/ES256 verification and
+# The audited JWT library: JWKS parsing, RS256/ES256 verification and
 # `exp`/`aud`/`iss` validation. We never hand-roll token crypto (ADR 0006).
-jsonwebtoken = "9"
+#
+# 10.4 is a floor, not a preference: 9.3.1 carries GHSA-h395-gr6q-cpjc, a type
+# confusion that can bypass authorization, fixed in 10.3.0. `cargo deny` does not
+# see it — RustSec has no entry — so it surfaced through the GitHub advisory
+# database (Dependabot), which is why that channel is on.
+#
+# From 10.x the crate no longer bundles `ring` and the crypto backend is a
+# REQUIRED choice; without one it compiles and panics at the first verification
+# ("Could not automatically determine the process-level CryptoProvider").
+# `aws_lc_rs` over `rust_crypto`, measured: the pure-Rust backend pulls
+# `rsa 0.9.10`, which carries RUSTSEC-2023-0071 (Marvin: key recovery through a
+# timing side-channel) and RUSTSEC-2026-0387 (further timing variability) —
+# against exactly the RSA path this crate's allowlist uses. AWS-LC adds nothing
+# new to the graph: `aws-lc-rs`/`aws-lc-sys` are already locked. `use_pem` is the
+# default feature that `default-features = false` would otherwise drop; the test
+# fixtures load a PEM key.
+jsonwebtoken = { version = "10.4", default-features = false, features = ["aws_lc_rs", "use_pem"] }
 # The static `TokenAuthenticator` indexes principals by the SHA-256 digest of the
 # bearer token, never the token in clear: a timing side-channel over the lookup
 # reveals only digest bytes (pre-image-resistant), and no secret sits in memory.
