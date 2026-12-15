@@ -1,6 +1,10 @@
 //! An [`Authenticator`] that verifies an OIDC/JWT bearer against a JWKS.
 //!
-//! It verifies with the audited [`jsonwebtoken`] crate (on `ring`): the signing
+//! It verifies with the audited [`jsonwebtoken`] crate, on **AWS-LC** (the
+//! `aws_lc_rs` backend; from 10.x the crate no longer bundles `ring` and the
+//! backend is a required choice — the pure-Rust one is `rsa 0.9`, which carries
+//! RUSTSEC-2023-0071 and RUSTSEC-2026-0387, both timing attacks against exactly
+//! the RSA path this allowlist uses). The signing
 //! algorithm is an allowlist of **RS256 and ES256 only** — never a shared-secret
 //! `HS*`, never `alg: none` — and `iss`, `aud`, `exp` and `nbf` are all checked.
 //! A token that fails any step yields no [`Principal`] (ADR 0006).
@@ -322,5 +326,48 @@ mod tests {
         let token = sign(Algorithm::RS256, Some("test-key-1"), &claims);
         let p = authenticator().authenticate(&token).expect("valid");
         assert!(p.has("notes.read") && p.has("notes.delete"));
+    }
+
+    /// The token library is pinned at or above the version that fixed
+    /// GHSA-h395-gr6q-cpjc (type confusion → authorization bypass), and the
+    /// crypto backend is named explicitly.
+    ///
+    /// Neither half is caught by anything else. `cargo deny` reads RustSec, which
+    /// has no entry for that advisory, so a requirement loosened back to `"10"`
+    /// would resolve 10.0–10.2 — still vulnerable — with every gate green. And a
+    /// requirement that drops the backend feature COMPILES: the panic
+    /// ("Could not automatically determine the process-level CryptoProvider")
+    /// only happens at the first verification, in production.
+    #[test]
+    fn the_token_library_is_pinned_above_the_advisory_and_names_its_backend() {
+        let manifest = include_str!("../Cargo.toml");
+        let line = manifest
+            .lines()
+            .find(|l| l.starts_with("jsonwebtoken = "))
+            .expect("seiva-identity depends on jsonwebtoken");
+
+        // Either form: `jsonwebtoken = "10.4"` or
+        // `jsonwebtoken = { version = "10.4", … }`.
+        let after = line
+            .split("version = \"")
+            .nth(1)
+            .or_else(|| line.split("= \"").nth(1));
+        let req = after
+            .and_then(|rest| rest.split('"').next())
+            .expect("the dependency carries an explicit version requirement");
+        let mut parts = req.split('.');
+        let major: u32 = parts.next().unwrap_or("0").parse().unwrap_or(0);
+        let minor: u32 = parts.next().unwrap_or("0").parse().unwrap_or(0);
+        assert!(
+            (major, minor) >= (10, 3),
+            "jsonwebtoken {req} is below 10.3, which fixed GHSA-h395-gr6q-cpjc \
+             (type confusion → authorization bypass): {line}"
+        );
+
+        assert!(
+            line.contains("aws_lc_rs") || line.contains("rust_crypto"),
+            "from 10.x the crypto backend is a required choice; without one this \
+             crate compiles and panics at the first verification: {line}"
+        );
     }
 }
