@@ -6,9 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 While the project is pre-1.0, the public API may change in a minor release.
 
-## [Unreleased]
+## [0.4.0] - 2026-12-15
 
 ### Upgrading
+
+- **This release raises the minor because of the `seiva-identity` change below, not
+  because the framework grew.** Pre-1.0 a break moves `0.3 → 0.4`
+  ([publishing](docs/publishing.md)): shipped as `0.3.1`, cargo would have upgraded
+  every downstream `seiva-identity = "0.3"` automatically into an API that needs a
+  different `jsonwebtoken`. Everything else here is a fix; a project that does not
+  build a `JwkSet` itself can move to `0.4` without touching a line.
 
 - **`seiva-identity` now builds on `jsonwebtoken` 10.4, not 9.** The API this crate
   uses is unchanged, but `JwtAuthenticator::new(jwks, …)` takes a
@@ -37,6 +44,34 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **`seiva upgrade` left behind a `[patch.crates-io]` pointing at a framework
   checkout that is no longer there**, so every project upgraded away from a local
   checkout reported `done.` and then failed to build.
+- **`seiva routes`, `seiva openapi` and `seiva proto` hung for ever in three of the
+  four project kinds.** Only an `api` composition root answers `SEIVA_EMIT`; in a
+  `worker`, `gateway` or `event` project the commands built the binary, ran it, and
+  waited on a work loop that never returns (killed at 120 s). They now refuse,
+  saying the kind emits no contract and why.
+- **`seiva module new` accepted a name whose route prefix was already taken, and
+  silently overwrote an existing module.** `account` and `accounts` both mount on
+  `/v1/accounts`: the scaffold wrote five crates, `seiva check` passed all four
+  steps, and the app then panicked at boot. Re-running `seiva module new <existing>`
+  overwrote that module's crates without a word. Both are refused before any write.
+- **`seiva start` spent a whole build to discover the address was taken.** It
+  announced `serving on http://127.0.0.1:8080`, compiled the project, and only then
+  failed to bind. It now measures the address first and names what holds it.
+- **`seiva db` let the adapter's own tool speak for Seiva.** `db init`, `status`,
+  `migrate` and `rollback` answered `error: --database-url or DATABASE_URL must be
+  set` — a flag `seiva db init` itself rejects — while a generated project names
+  `DATABASE_URL` in no file at all; with the URL set, `db status` answered `error:
+  while resolving migrations: error canonicalizing path migrations`, meaning only
+  that no migration had been authored. Both now say what to set, to what, and that
+  a scaffolded module needs no database at all. `seiva db dev`, which needs none, is
+  untouched.
+- **A refusal advised a command this CLI refuses.** In a `worker`, `gateway` or
+  `event` project, `seiva module split <name>` (and `seiva generate service <name>`)
+  said «Create it with `seiva module new <name>`», which ADR 0024 turns down there.
+- **`seiva expand` handed a virtual workspace to `cargo expand`.** A Seiva project's
+  root `Cargo.toml` carries no package, so the bare command could only ever answer
+  cargo's `is a virtual manifest` error. It now names what to expand: the module's
+  facade, its interface, or the composition root.
 - **`seiva start` printed an address for project kinds that serve no HTTP.** A
   `worker` or `event` project announced `http://127.0.0.1:8080` and nothing ever
   listened there; it now says so and explains that `--port` has no effect.
@@ -825,7 +860,8 @@ dual MIT/Apache licence.
   store, in-process event choreography.
 - Two reference five-layer modules (`notes`, `accounts`) and a shop tutorial.
 
-[Unreleased]: https://github.com/ngolacloud/seiva/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/ngolacloud/seiva/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/ngolacloud/seiva/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/ngolacloud/seiva/compare/v0.2.6...v0.3.0
 [0.2.6]: https://github.com/ngolacloud/seiva/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/ngolacloud/seiva/compare/v0.2.4...v0.2.5
