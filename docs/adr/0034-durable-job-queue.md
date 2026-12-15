@@ -1,6 +1,6 @@
 # ADR 0034 — `seiva-jobs`: a durable job queue with leases on top of the `seiva-worker` loop
 
-- Status: Proposed
+- Status: Proposed (nothing built as of 2026-12-15 — see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0011 (durable idempotency), ADR 0012 (cloud-native health and limits), ADR 0021 (in-process event bus and choreography), ADR 0028 (worker concurrency safety)
@@ -125,3 +125,23 @@ are optional features, so the default build links no queue backend.
 - It does **not** replace a stream-processing platform for high-throughput event pipelines:
   this is a durable task queue for a product's own asynchronous work, on the database it
   already runs — not a Kafka.
+
+## Implementation status (measured 2026-12-15)
+
+**Nothing in this Decision is built.** There is no `JobQueue` trait, no
+`DormJobQueue`, no `RedisJobQueue`, no `lease_expires_at`, `max_attempts`,
+`run_at` or `owner` column — measured across the whole repository, not inferred
+from a missing directory.
+
+`apps/seiva-jobs` exists and its own documentation opens with "the composition
+root for the ADR 0034 webhook delivery job", but what it contains is the
+**ADR 0033** delivery path: `DormDeliveryLedger`, `ReqwestSender`,
+`StaticSecrets` and `run_delivery_worker`. Several comments elsewhere
+(`crates/seiva-webhook-delivery`, `crates/seiva-webhooks/src/delivery/mod.rs`,
+the workspace `Cargo.toml`) likewise call that path "the ADR 0034 job". They
+mean the job *concept*; the queue this ADR specifies is not what runs. What runs
+is the shared `seiva::worker` loop (ADR 0028) over the delivery ledger's own
+`claim_due` lease — see ADR 0033's "Implementation status".
+
+The status therefore stays **Proposed**: the design is unexecuted, and a reader
+who sees `apps/seiva-jobs` in the tree should not conclude otherwise.

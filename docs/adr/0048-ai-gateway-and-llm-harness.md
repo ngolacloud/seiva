@@ -1,6 +1,6 @@
 # ADR 0048 — AI gateway and LLM harness: one controlled path between a product and any model
 
-- Status: Proposed
+- Status: Accepted (2026-12-15; built — see "Implementation status")
 - Date: 2026-11-27
 - Deciders: NgolaCloud
 - Follows: ADR 0006 (identity), ADR 0013 / 0043 (audit), ADR 0015 (distributed rate limit), ADR 0019 (fail-closed authorization), ADR 0020 (pipeline behaviors), ADR 0025 (WireSchema), ADR 0027 (observability), ADR 0038 (OAuth 2.1 server), ADR 0045 (egress guard)
@@ -368,3 +368,22 @@ the companion list for agents that plan and use tools.
 ---
 
 *Part of the [Seiva documentation](../index.md).*
+
+## Implementation status (measured 2026-12-15)
+
+Spread across `seiva-ai-gateway` (79 tests), `seiva-llm` (55), `seiva-agent`,
+`seiva-mcp-server` and `seiva-rag`, all published at 0.4.0.
+
+**Built.** The `ChatModel` and `Embedder` ports with the Anthropic and Gemini
+model families (`seiva-llm/src/model.rs`); `CredentialSource`
+(`seiva-llm/src/credentials.rs`); the gateway stages — `Guardrail`
+(`guard.rs`), the `Detector` masking pass (`mask.rs`), `BudgetStore`
+(`budget.rs`), the `AuditSink` and the `in_country` / `abroad` residency
+decision (`gateway.rs`, `lib.rs`); the agent loop's extension traits `Tool`
+(`seiva-agent/src/tool.rs`) and `Hook` (`seiva-agent/src/agent.rs`); the MCP
+client's server allowlist and the hash-pinned tool description that blocks a
+rug pull (`seiva-agent/src/mcp.rs`).
+
+**Not built, and owned elsewhere.** The `client_credentials` path for a service
+calling the gateway depends on ADR 0038's authorization server, which is still
+Proposed and unbuilt; the gateway API key is the path that works today.
