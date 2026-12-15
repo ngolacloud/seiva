@@ -133,6 +133,22 @@ jobs:
         run: cargo deny check
       - name: cargo-deny — all features (incl. optional broker backends)
         run: cargo deny --all-features check
+      # The benchmark projects are cargo workspaces of their OWN, outside this
+      # one, so neither check above sees their lockfiles and no other job covers
+      # them: until 2026-12-15 these seven passed through no security gate at
+      # all, and a MEDIUM advisory in the actix comparison was visible only to
+      # Dependabot. They are fixtures — never published, never run in production
+      # — so the policy is advisories only, with its own dated exception file.
+      - name: cargo-deny — advisories for the benchmark lockfiles
+        run: |
+          set -euo pipefail
+          for dir in benchmarks/hot-path benchmarks/rust-frameworks/*; do
+            [ -f "$dir/Cargo.lock" ] || continue
+            echo "::group::deny $dir"
+            cargo deny --manifest-path "$dir/Cargo.toml" \
+              --config deny.benchmarks.toml check advisories
+            echo "::endgroup::"
+          done
 
   # Documentation builds with intra-doc links treated as errors, matching DORM's
   # gate: a redundant or dangling `[`link`]` fails here rather than shipping.
@@ -187,10 +203,15 @@ jobs:
         include:
           - adapter: dorm
             manifest: crates/seiva-data-dorm/Cargo.toml
+            # DORM's tree IS the debt tracked in `deny.excluded.toml`; the strict
+            # workspace policy would fail on advisories whose fix is DORM's.
+            deny_config: deny.excluded.toml
           - adapter: sqlx
             manifest: crates/seiva-data-sqlx/Cargo.toml
+            deny_config: deny.toml
           - adapter: seaorm
             manifest: crates/seiva-data-seaorm/Cargo.toml
+            deny_config: deny.toml
     steps:
       - uses: actions/checkout@v7
       - name: Install the toolchain
@@ -205,6 +226,17 @@ jobs:
       - name: Test (live round-trips via the Postgres service)
         # Serialize: the live tests each create/drop shared tables on one Postgres.
         run: cargo test --manifest-path "${{ matrix.manifest }}" --all-features --locked -- --test-threads=1
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      # Each adapter is EXCLUDED from the workspace, so `cargo deny check` in the
+      # `audit` job never sees its dependency tree. `seiva-data-sqlx` is
+      # PUBLISHED, and until 2026-12-15 its tree had no advisory gate anywhere.
+      # The gate belongs to the job that owns the adapter: leaning on another job
+      # to cover one of the three is how the blind spot opened.
+      - name: cargo-deny — advisories for this adapter's own lockfile
+        run: cargo deny --manifest-path "${{ matrix.manifest }}" --config "${{ matrix.deny_config }}" check advisories
 
   # The ADR 0033 delivery end-to-end proof: the REAL reqwest/TLS `HttpSender`
   # adapter + an e2e that enqueues via the subscriber and delivers over a LOCAL
