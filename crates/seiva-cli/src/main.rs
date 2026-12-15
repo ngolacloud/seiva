@@ -2123,6 +2123,37 @@ fn start_banner(kind: scaffold::ProjectKind, split_service: bool, addr: Option<&
     }
 }
 
+/// Why `seiva start` will not try `addr`, or `None` when it is free.
+///
+/// Without this the CLI printed «serving on http://127.0.0.1:8080», then spent a
+/// whole `cargo build` — minutes, on a first build — and died with the server's
+/// own `{"level":"ERROR", ... "failed to bind the HTTP listener: Address already
+/// in use (os error 98)"}`. The address is knowable before anything is compiled,
+/// and a busy port is the single most ordinary way a first run fails. Pure:
+/// `in_use` is measured by [`addr_in_use`].
+fn busy_addr_refusal(addr: &str, in_use: bool) -> Option<String> {
+    if !in_use {
+        return None;
+    }
+    let port = addr.rsplit(':').next().unwrap_or(addr);
+    Some(format!(
+        "seiva: {addr} is already in use — something else is listening there, so the app would \
+         compile and then fail to bind.\n\
+         \x20 see what holds it: ss -ltnp 'sport = :{port}'\n\
+         \x20 or serve somewhere else: seiva start --port <n>"
+    ))
+}
+
+/// Whether `addr` is taken, measured by binding it and dropping the listener at
+/// once. Only "address in use" counts: a permission error, or an address this
+/// machine cannot bind at all, is the server's to report with its own context.
+fn addr_in_use(addr: &str) -> bool {
+    matches!(
+        std::net::TcpListener::bind(addr),
+        Err(error) if error.kind() == std::io::ErrorKind::AddrInUse
+    )
+}
+
 fn start(watch: bool, no_watch: bool, port: Option<u16>, service: Option<&str>) -> ExitCode {
     let manifest = match std::fs::read_to_string("seiva.toml") {
         Ok(contents) => contents,
@@ -2180,6 +2211,21 @@ fn start(watch: bool, no_watch: bool, port: Option<u16>, service: Option<&str>) 
         configured_port,
     );
 
+    let kind = scaffold::project_kind(&manifest);
+    let serves_http = service.is_some() || kind.serves_http();
+    // Measure the address BEFORE the build: `cargo run` compiles the whole
+    // project and only then binds, so a busy port used to cost a full build and
+    // surface as a raw JSON error line, under a URL this command had already
+    // promised. See `busy_addr_refusal`.
+    if serves_http {
+        if let Some(addr) = addr.as_deref() {
+            if let Some(refusal) = busy_addr_refusal(addr, addr_in_use(addr)) {
+                eprintln!("{refusal}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+
     let hot_reload = match resolve_reload(watch, no_watch, has_cargo_watch()) {
         Ok(reload) => reload,
         Err(message) => {
@@ -2201,8 +2247,6 @@ fn start(watch: bool, no_watch: bool, port: Option<u16>, service: Option<&str>) 
 
     let mut command = std::process::Command::new(&program);
     command.args(&args).env("APP_ENV", "development");
-    let kind = scaffold::project_kind(&manifest);
-    let serves_http = service.is_some() || kind.serves_http();
     println!("{}", start_banner(kind, service.is_some(), addr.as_deref()));
     if serves_http {
         if let Some(addr) = &addr {
@@ -4335,6 +4379,63 @@ mod tests {
             assert!(
                 asks < spawns,
                 "{function}: ask at {asks}, spawn at {spawns}"
+            );
+        }
+    }
+
+    /// `seiva start` must not spend a whole build to discover the port is taken.
+    ///
+    /// Measured on a generated `api` project with another process holding
+    /// `127.0.0.1:8094`: the command printed «seiva: serving on
+    /// http://127.0.0.1:8094», compiled, and then emitted the server's raw JSON
+    /// line — `failed to bind the HTTP listener: Address already in use (os error
+    /// 98)` — before exiting 1. The address was knowable before a single crate
+    /// was compiled, and a busy port is the most ordinary way a first run fails.
+    #[test]
+    fn start_measures_the_address_before_it_spends_a_build() {
+        use std::net::TcpListener;
+
+        // The decision is pure.
+        assert_eq!(busy_addr_refusal("127.0.0.1:8080", false), None);
+        let refusal = busy_addr_refusal("127.0.0.1:8080", true).expect("a taken address refuses");
+        assert!(
+            refusal.contains("127.0.0.1:8080") && refusal.contains("sport = :8080"),
+            "the refusal names the address and how to see what holds it: {refusal}"
+        );
+        assert!(refusal.contains("--port"), "and the way out: {refusal}");
+
+        // The measurement is real: a live listener makes its own address busy,
+        // and releasing it frees the address again.
+        let held = TcpListener::bind("127.0.0.1:0").expect("the test can take a port");
+        let addr = held
+            .local_addr()
+            .expect("the listener has an address")
+            .to_string();
+        assert!(addr_in_use(&addr), "{addr} is held by this test");
+        drop(held);
+        assert!(
+            !addr_in_use(&addr),
+            "{addr} is free once the listener is dropped"
+        );
+
+        // The ORDER, which is the defect: ask before spawning cargo, and before
+        // the banner that promises the URL.
+        let source = include_str!("main.rs");
+        let body = source
+            .split_once("\nfn start(watch:")
+            .expect("start is in this file")
+            .1;
+        let body = body.split_once("\n/// ").expect("the next item").0;
+        let asks = body
+            .find("addr_in_use(")
+            .expect("start measures the address");
+        for later in ["start_banner(", "command.status()"] {
+            let at = body
+                .find(later)
+                .unwrap_or_else(|| panic!("start reaches `{later}`"));
+            assert!(
+                asks < at,
+                "start must measure before `{later}`: ask at {asks}, it at {at}"
             );
         }
     }
