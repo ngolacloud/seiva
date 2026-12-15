@@ -1,6 +1,6 @@
 # ADR 0001 — Delonix Seiva foundations
 
-- Status: Accepted
+- Status: Accepted (amended 2026-12-15: the crate was renamed and two sub-decisions are unbuilt — see "Implementation status")
 - Date: 2026-11-03
 - Deciders: NgolaCloud
 
@@ -83,3 +83,49 @@ module's outbox targets it. The messaging clients come from `seiva-messaging`
   everything" property. Allowed as an opt-in for `.proto`-owned integrations.
 - **Kafka as the default bus.** Rejected as the default: heavier to operate for
   the common case. Kept behind a feature.
+
+## Implementation status (measured 2026-12-15)
+
+Decisions 1 and 3 of this ADR no longer describe what shipped. Measured against
+the tree, not inferred.
+
+**The crate is `seiva`, not `delonix-seiva`.** The umbrella crate was renamed by
+commit `fbad8d5` ("refactor(seiva)!: rename umbrella crate delonix-seiva ->
+seiva"); `crates/seiva/Cargo.toml` reads `name = "seiva"`. The old name is not
+merely stale: **`delonix-seiva` is still on crates.io, at 0.1.0, with a single
+version**, so the name in this ADR resolves to an abandoned pre-rename crate
+rather than to nothing. A reader who follows it builds a framework four minor
+versions behind and is told nothing. The repository, the CLI name and the
+DORM-direction rule are unchanged and correct.
+
+**The DORM dependency's conditional has resolved.** This ADR says Seiva depends on
+DORM by git with a pinned revision *while DORM has not published the library API*,
+and by the published crates once it has. DORM has published:
+`crates/seiva-data-dorm/Cargo.toml` names `dorm-core = "0.6"` and
+`dorm-outbox = "0.1"` by version, from crates.io — no git, no path. The
+compatibility matrix this ADR promises exists, at
+`docs/internals/evolution-evidence.md`; it was stale and is corrected in the same
+change as this section.
+
+**Decision 2 is built except for the part that makes a contract change
+reviewable.** `crates/seiva-grpc` generates the proto3 artefacts from a facade
+descriptor, `seiva proto` prints the document and the composition root emits it
+under `SEIVA_EMIT=proto`. But **no `.proto` is committed anywhere**: `git ls-files
+'*.proto'` returns zero in this repository, and `seiva project new` writes none
+(and writes no CI workflow either). So the property this Decision claims — "the
+generated `.proto` is committed and reviewable so a contract change is visible in
+review" — does not hold: the document is *generatable on demand*, not *diffable in
+a pull request*.
+
+**Decision 3's default and its per-module scope are not built.**
+`crates/seiva-messaging/Cargo.toml` ships `default = []`, with `nats`, `amqp` and
+`kafka` as three **equal opt-in features**; a build that names none pulls no
+client library. There is no NATS JetStream default, and nothing declares a bus per
+module: neither `seiva.toml` nor `module.toml` has a bus or broker key, and the
+scaffold writes none. (The "event bus" the scaffold does wire is ADR 0021's
+in-process bus, a different thing.) The three backends exist and are tested; what
+is absent is the *default* and the *per-module declaration*.
+
+The ADR stays **Accepted**: decision 1's repository rule, the DORM direction and
+the Rust-first contract origin all hold. The four corrections above are what a
+reader must not be misled about.
