@@ -1972,6 +1972,14 @@ fn app_main_rs(name: &str) -> String {
          \x20           return ExitCode::FAILURE;\n\
          \x20       }}\n\
          \x20   }};\n\
+         \x20   // Two facades that mount on the same `(version, resource)` make the\n\
+         \x20   // `Router::merge` calls below panic as the modules go in — before any\n\
+         \x20   // serve function sees the router — so the check belongs HERE, ahead of\n\
+         \x20   // the merges, and it names the facades that collide.\n\
+         \x20   if let Some(report) = seiva_http::route_collision_report() {{\n\
+         \x20       tracing::error!(\"seiva: {{report}}\");\n\
+         \x20       return ExitCode::FAILURE;\n\
+         \x20   }}\n\
          \x20   // Module routers are merged here, BEFORE the framework layers wrap them —\n\
          \x20   // `router_with_modules` merges then layers, so authn, security headers\n\
          \x20   // and the rate limit apply to module routes too. `seiva module new`\n\
@@ -3711,6 +3719,42 @@ mod tests {
         );
         // Still no infrastructure dependency (the layering rule holds).
         assert!(!interface.contains("notes_infrastructure"));
+    }
+
+    /// Regression: two facades that pluralise to the same `(version, resource)`
+    /// used to reach `Router::merge` and panic with axum's own
+    /// "Overlapping method route" while the modules were being mounted. The
+    /// composition root now reports the collision BEFORE the first merge, so the
+    /// guard has to sit above the merge anchor — below it, it never runs.
+    #[test]
+    fn the_composition_root_reports_a_route_collision_before_it_merges() {
+        let main = app_main_rs("shop");
+        let guard = main
+            .find("route_collision_report()")
+            .expect("the generated root checks for route collisions");
+        let anchor = main
+            .find(MODULE_MERGES_ANCHOR)
+            .expect("the generated root carries the module-merge anchor");
+        assert!(
+            guard < anchor,
+            "the collision check must run before the merges, not after:\n{main}"
+        );
+        assert!(
+            main[guard..].contains("return ExitCode::FAILURE"),
+            "a collision fails the boot instead of only logging:\n{main}"
+        );
+
+        // And it stays above the merges once modules are wired in.
+        let wired = wire_module_in_main(&main, "account").unwrap();
+        let wired = wire_module_in_main(&wired, "accounts").unwrap();
+        let guard = wired.find("route_collision_report()").unwrap();
+        let first_merge = wired
+            .find("modules.merge(")
+            .expect("the wired root merges the module routers");
+        assert!(
+            guard < first_merge,
+            "wiring modules must not push the check below the first merge:\n{wired}"
+        );
     }
 
     /// Fitness (ADR 0022): wiring a module into the composition root inserts the

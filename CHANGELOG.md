@@ -20,6 +20,32 @@ While the project is pre-1.0, the public API may change in a minor release.
   Note that from 10.x the crypto backend is a required feature choice; Seiva picks
   `aws_lc_rs` (see Security).
 
+### Fixed
+
+- **A route-prefix collision now fails the boot with the names of the facades that
+  collide, instead of panicking inside axum.** Two facades whose names pluralise to
+  the same `(version, resource)` — `Account` and `Accounts` both give `accounts` —
+  made the composition root's `Router::merge` panic with axum's own "Overlapping
+  method route" message, which names neither module nor cause. The guard that
+  existed for this lived in `serve_router_with_drain`, which only ever receives the
+  already-built router, so it could never run first. New
+  `seiva::contract::route_collision_report` (and `seiva_http::route_collision_report`
+  over the link-time inventory) renders the collision as one actionable message, and
+  the generated composition root calls it **before** the merges. Generated projects
+  get the guard from `seiva project new`; an existing project adds the four lines
+  above its first `modules.merge(`.
+- **`seiva upgrade` left behind a `[patch.crates-io]` pointing at a framework
+  checkout that is no longer there**, so every project upgraded away from a local
+  checkout reported `done.` and then failed to build.
+- **`seiva start` printed an address for project kinds that serve no HTTP.** A
+  `worker` or `event` project announced `http://127.0.0.1:8080` and nothing ever
+  listened there; it now says so and explains that `--port` has no effect.
+- **`seiva module new` scaffolded five crates in a project kind that hosts no
+  modules before failing (ADR 0024).** It refuses up front, naming the kind and the
+  command that does apply.
+- **`seiva doctor` and `seiva --version` claimed a linked DORM gateway that was not
+  linked.**
+
 ### Security
 
 - **`seiva-identity`: the JWT library is pinned at or above the release that fixed a

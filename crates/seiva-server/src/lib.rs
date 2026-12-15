@@ -605,9 +605,12 @@ pub async fn serve_router_with_drain(
     drain: Duration,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> Result<(), ServeError> {
-    // Fail fast on a route-prefix collision (two facades pluralising to the same
-    // `(version, resource)`): a clear startup error beats the bare `Router::merge`
-    // panic that would otherwise fire while mounting the modules.
+    // Last line of defence on a route-prefix collision (two facades pluralising to
+    // the same `(version, resource)`). It is only ever reached for a router built
+    // WITHOUT merging the colliding facades' routers — `Router::merge` panics
+    // while mounting them, long before this function receives the router — so the
+    // composition root checks `seiva_http::route_collision_report()` before the
+    // merges; this check stands for the hand-written roots that do not.
     let collisions = seiva_http::route_collisions();
     if !collisions.is_empty() {
         return Err(ServeError::RouteCollision(collisions));
