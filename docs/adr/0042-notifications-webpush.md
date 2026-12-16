@@ -108,3 +108,19 @@ optional features, so a service with only an in-app inbox links neither.
 - delonix-meet collapses its per-feature notification wiring into event mappers +
   preferences, and gains browser push for free; every future platform gets a
   notification hub by depending on one crate.
+
+## Implementation status (measured 2026-12-15)
+
+**Nothing in this Decision is built.** No `Notification` type, no
+`NotificationStore`, no `PushSubscriptionStore`, no `NotificationPreferences`, no
+`read_at` column, no `aes128gcm` Web Push encryption — measured by name across
+the whole repository.
+
+`Topic` does exist, which this ADR names, but it is
+`crates/seiva-realtime/src/frame.rs`'s pub/sub topic (**ADR 0031**). That is a
+different thing in kind: realtime delivers to a socket that is **connected right
+now**, whereas this ADR is about reaching a user who is not — a stored
+notification and a push endpoint that survives the session. Realtime being built
+does not make notifications built.
+
+The status stays **Proposed**.

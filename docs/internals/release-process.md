@@ -9,7 +9,7 @@ ports is a deliberate, documented major change.
 
 ## Publishing the crates
 
-A generated project depends on the framework by version (`delonix-seiva = "0.1"`,
+A generated project depends on the framework by version (`seiva = "0.4"`,
 …) and compiles standalone via an interim `[patch.crates-io]` until the crates are
 on crates.io. Publishing (owner-only, `cargo publish`) in dependency order
 (`seiva-ports` → `seiva-macros` → … → `seiva-cli`) is what drops the patch for end

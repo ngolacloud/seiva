@@ -119,3 +119,16 @@ sees the synced directory in the console.
 - It does **not** make Seiva an identity provider: SCIM is the *inbound* sink that
   lets an external IdP own the directory, complementing the OIDC login flow
   (ADR 0040) on the authentication side.
+
+## Implementation status (measured 2026-12-15)
+
+**Nothing in this Decision is built.** A case-insensitive search for `scim`
+across `crates/`, `apps/` and `examples/` returns **zero** hits: no `/scim/v2`
+routes, no `DirectorySink`, no `schemas`/`externalId`/`meta` envelope, no
+`filter` parser, no `PATCH` operation handling.
+
+`AdminResource` does exist, which this ADR names — but it is
+`crates/seiva/src/admin.rs`'s admin-console resource (ADR 0024), the thing this
+ADR would *reuse*, not SCIM provisioning itself.
+
+The status stays **Proposed**.

@@ -10,7 +10,7 @@ documentada.
 
 ## Publicar os crates
 
-Um projecto gerado depende do framework por versão (`delonix-seiva = "0.1"`, …) e
+Um projecto gerado depende do framework por versão (`seiva = "0.4"`, …) e
 compila de forma autónoma através de um `[patch.crates-io]` provisório até os
 crates estarem no crates.io. Publicar (só o dono, `cargo publish`) por ordem de
 dependência (`seiva-ports` → `seiva-macros` → … → `seiva-cli`) é o que retira o

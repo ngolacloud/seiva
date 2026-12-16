@@ -144,10 +144,13 @@ The runtime a module installs — the "main":
 
 ## Fitness functions (`seiva lint`)
 
-`delonix-seiva`'s `lint` module encodes the architecture as checks: the layer
-dependency rule and the module `[[uses]]`/`[[allow]]` zero-trust contract. They
-run in the CLI and are unit-tested in CI, so a drift from the rules fails the
-build rather than shipping.
+`cargo-seiva`'s `lint_project` encodes the architecture as four checks, in the
+order it runs them: the module `[[uses]]`/`[[allow]]` zero-trust contract, the
+layer dependency rule, data-layer neutrality (no ORM or adapter crate named by a
+pure layer, ADR 0030) and the tenant-scope policy (no unmarked literal
+`Scope::Global` in a module's application or domain layer, ADR 0029). They run in
+the CLI and are unit-tested in CI, so a drift from the rules fails the build
+rather than shipping.
 
 ## DORM: experimental, optional, and isolated
 

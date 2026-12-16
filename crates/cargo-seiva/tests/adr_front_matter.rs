@@ -14,7 +14,7 @@
 //! a wrong key, an unknown status word, a status that does not match its
 //! translation, or a date that does not match.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// The status vocabulary, English to Portuguese. A page may qualify the word with a
@@ -27,6 +27,18 @@ const STATUS: [(&str, &str); 4] = [
     ("Rejected", "Recusado"),
     ("Superseded", "Substituído"),
 ];
+
+/// The code identifiers a line names in backticks. These are language-independent:
+/// `Scope::Global` is spelled the same in both pages, so a symbol present in one
+/// title and absent from the other means the two titles describe different things.
+fn backticked(line: &str) -> BTreeSet<String> {
+    // Odd fields of a split on the backtick are the quoted spans.
+    line.split('`')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_owned)
+        .collect()
+}
 
 fn adr_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/adr")
@@ -112,6 +124,26 @@ fn every_adr_pair_agrees_on_status_and_date() {
                      this page must say `- {want}:`"
                 ));
             }
+        }
+
+        // The titles must name the same code. The ADR 0029 drift was invisible to a
+        // status check alone: both pages carried a plausible status, but the English
+        // title named `Scope::Global` and the Portuguese one did not, because the
+        // two pages described different decisions. Comparing the backticked symbols
+        // of the two H1 lines catches that with no false positives.
+        let (en_title, pt_title) = (
+            en.lines().next().unwrap_or_default(),
+            pt.lines().next().unwrap_or_default(),
+        );
+        let (en_syms, pt_syms) = (backticked(en_title), backticked(pt_title));
+        if en_syms != pt_syms {
+            let only_en: Vec<_> = en_syms.difference(&pt_syms).collect();
+            let only_pt: Vec<_> = pt_syms.difference(&en_syms).collect();
+            problems.push(format!(
+                "{name}: the two titles name different code — only in English: {only_en:?}, \
+                 only in Portuguese: {only_pt:?}. A title that names different symbols is \
+                 usually a page left behind when the other was rewritten."
+            ));
         }
 
         // Read the status under either key, so that a page with the wrong key still

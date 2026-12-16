@@ -8,7 +8,7 @@ crate detém.
 
 | Crate | Detém |
 | --- | --- |
-| `delonix-seiva` | O ponto de entrada de que as apps a jusante dependem: o descritor `contract` + `schema` (`WireSchema`), as macros `facade`/`controller`/`WireSchema` (reexportadas), o runtime de workers, e uma reexportação das portas. |
+| `seiva` | O ponto de entrada de que as apps a jusante dependem: o descritor `contract` + `schema` (`WireSchema`), as macros `facade`/`controller`/`WireSchema` (reexportadas), o runtime de workers, e uma reexportação das portas. |
 | `seiva-ports` | A fronteira só-de-traits contra a qual a camada de aplicação codifica: `UnitOfWork`, `EventPublisher`, `Clock`, `IdGenerator`. Sem runtime, sem dependências. |
 | `seiva-macros` | As macros procedurais: `#[facade]`, `#[controller]`, `#[derive(WireSchema)]`. |
 | `seiva-http` | O transporte HTTP: `router`/`router_with_modules`, a pilha de camadas (request-id, cabeçalhos de segurança, autenticação, rate limit, CORS), o `Problem` da RFC 9457, `Valid<T>`, a guarda de permissões + `Scoped<T>`, saúde, `/docs`. (Sem `/admin`: isso é a extensão opcional `seiva-console-admin`.) |

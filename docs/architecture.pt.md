@@ -149,10 +149,14 @@ O runtime que um módulo instala — o "main":
 
 ## Fitness functions (`seiva lint`)
 
-O módulo `lint` do `delonix-seiva` codifica a arquitectura como verificações: a
-regra de dependência entre camadas e o contrato de zero-trust `[[uses]]`/`[[allow]]`
-do módulo. Correm na CLI e são testadas unitariamente no CI, por isso um desvio das
-regras falha o build em vez de ser entregue.
+O `lint_project` do `cargo-seiva` codifica a arquitectura em quatro verificações,
+pela ordem por que as corre: o contrato de zero-trust `[[uses]]`/`[[allow]]` do
+módulo, a regra de dependência entre camadas, a neutralidade da camada de dados
+(nenhum crate de ORM ou adaptador nomeado por uma camada pura, ADR 0030) e a
+política de âmbito de inquilino (nenhum `Scope::Global` literal sem marcador na
+camada de aplicação ou de domínio de um módulo, ADR 0029). Correm na CLI e são
+testadas unitariamente no CI, por isso um desvio das regras falha o build em vez de
+ser entregue.
 
 ## DORM: experimental, opcional e isolado
 

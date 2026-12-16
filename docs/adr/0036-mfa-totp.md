@@ -112,3 +112,18 @@ subject (ADR 0015). The crate links no runtime and is zero-cost when unused.
 - The crate is the first in an identity-factor family: the passkey/WebAuthn factor
   (ADR 0037) composes with it (TOTP is the fallback when a passkey is unavailable),
   behind the same `Principal` and step-up seam.
+
+## Implementation status (measured 2026-12-15)
+
+**Nothing in this Decision is built.** Measured by name across the whole
+repository: no `MfaPolicy`, no `MfaSecretStore`, no `BackupCodeStore`, no
+`verify_step_up`, no `skew_window` — and no TOTP code anywhere.
+
+Two things nearby could be mistaken for it. `crates/seiva-auth` holds
+`PasswordHashers` and the permission primitives — the **first** factor, not a
+second one. And `crates/seiva-auth-webauthn` is built and gated in CI, but that
+is **ADR 0037** (passkeys): a passkey replaces the password, it does not give
+this ADR's TOTP enrolment, backup codes or step-up re-verification.
+
+So the second factor Seiva ships today is a passkey, not a shared-secret code,
+and nothing re-verifies a sensitive operation. The status stays **Proposed**.

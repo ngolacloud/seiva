@@ -127,3 +127,19 @@ suportados por DORM atrás da feature `dorm`.
   sem directório embutido): este é o authorization server de 1ª parte para os
   clientes próprios de uma plataforma Seiva, com o login OIDC como relying-party
   (ADR 0040) a cobrir a identidade externa.
+
+## Estado da implementação (medido a 2026-12-15)
+
+**Nada desta Decisão está construído.** Não há `ClientStore`, nem
+`SigningKeyStore`, nem `code_challenge`/`code_verifier` (PKCE), nem concessão
+`authorization_code` ou `client_credentials`, nem rotação de `kid` — medido pelo
+nome no repositório inteiro.
+
+O Seiva hoje **consome** um token (o `JwtAuthenticator` do
+`crates/seiva-identity` verifica um bearer contra uma chave configurada); não
+**emite** nenhum, e não há servidor de autorização, registo de clientes nem
+rotação de chaves. O «Estado da implementação» do próprio ADR 0048 regista a
+mesma fronteira do outro lado: o caminho `client_credentials` da gateway de IA
+fica adiado exactamente por este ADR estar por construir.
+
+O estado fica **Proposto**.

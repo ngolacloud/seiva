@@ -930,10 +930,18 @@ mod registry_tests {
         assert_eq!(body["resources"].as_array().unwrap().len(), 0);
     }
 
-    // ADR 0016 drift guard: the vendored dxjs bundle must match its recorded
-    // SHA-256. `cargo test` is the CI check — if the bundle is re-vendored, the
-    // recorded hash in `assets/dx.js.sha256` must be updated in the same change,
+    // ADR 0016 drift guard: BOTH vendored payloads must match their recorded
+    // SHA-256. `cargo test` is the CI check — if either is re-vendored, the
+    // recorded hash in `assets/<name>.sha256` must be updated in the same change,
     // so the served payload can never drift from a recorded, reviewable value.
+    //
+    // The stylesheet was unguarded until 2026-12-15: it is `include_str!`d and
+    // served byte-for-byte from the same vendoring step as the script, and it is
+    // the LARGER of the two (65 KiB against 32 KiB), yet only the script had a
+    // recorded hash. A re-vendor could change every shipped byte of the console's
+    // CSS with nothing to review it against — and `style-src 'self'` does not make
+    // stylesheet drift harmless, because the console renders authenticated admin
+    // data and CSS can exfiltrate it through attribute selectors and `url()`.
     #[test]
     fn dx_bundle_matches_its_recorded_sha256() {
         let recorded = include_str!("../assets/dx.js.sha256").trim();
@@ -942,6 +950,17 @@ mod registry_tests {
             recorded,
             "vendored dxjs bundle drifted from assets/dx.js.sha256 — re-vendor from the \
              dxjs repo (examples/seiva-console) and update the recorded hash (ADR 0016)"
+        );
+    }
+
+    #[test]
+    fn dx_stylesheet_matches_its_recorded_sha256() {
+        let recorded = include_str!("../assets/dx.css.sha256").trim();
+        assert_eq!(
+            sha256_b64(ADMIN_DX_CSS),
+            recorded,
+            "vendored dxjs stylesheet drifted from assets/dx.css.sha256 — re-vendor from \
+             the dxjs repo (examples/seiva-console) and update the recorded hash (ADR 0016)"
         );
     }
 }

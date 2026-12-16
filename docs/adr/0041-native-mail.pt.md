@@ -122,3 +122,16 @@ biblioteca. O `lettre` e as verificações DNS são features opcionais.
 - O delonix-meet apaga a sua ligação `lettre` feita à mão e os envios inline,
   mantendo só o seu texto de email e identidades de remetente como política; toda a
   plataforma futura ganha mail transaccional ao depender de um crate.
+
+## Estado da implementação (medido a 2026-12-15)
+
+**Nada desta Decisão está construído.** Não há porto `Mailer`, nem `SmtpMailer`,
+nem `ConsoleMailer`, nem `MemoryMailer`, nem `SendMail`, nem tipo de mensagem
+`Mail` — e o `lettre`, o crate sobre o qual este ADR assentaria, aparece **zero**
+vezes no `Cargo.lock`, pelo que nem sequer é dependência transitiva.
+
+Uma aplicação Seiva não consegue, portanto, enviar correio pela framework de todo:
+nem correio de reposição de palavra-passe, nem correio de notificação, nem um
+mailer em memória para testes.
+
+O estado fica **Proposto**.

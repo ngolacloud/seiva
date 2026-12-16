@@ -120,3 +120,19 @@ saída não liga nada disto.
   produto — torna-se seguro-quanto-a-SSRF por construção através de um cliente
   injectado, e o delonix-meet reforma as suas verificações ad-hoc por um único guard
   revisto.
+
+## Estado da implementação (medido a 2026-12-15)
+
+**Nada desta Decisão está construído.** Não há `EgressPolicy`, e uma pesquisa no
+`crates/seiva-client` por `ssrf`, `egress`, uma verificação de endereço privado ou
+os literais de link-local (`169.254`, `fd00:ec2::254`) devolve **zero**
+ocorrências.
+
+O `crates/seiva-client` existe — é o cliente entre serviços que este ADR
+protegeria, e já traz as guardas de resiliência (timeout, repetição, disjuntor).
+O que não traz é guarda de saída: um URL que lhe entreguem é resolvido e chamado,
+pelo que um host ou um redireccionamento apontado ao loopback, a uma gama privada
+ou ao endpoint de metadados da nuvem não é recusado. Qualquer `reqwest::Client`
+construído noutro ponto da framework está igualmente desprotegido.
+
+O estado fica **Proposto**.

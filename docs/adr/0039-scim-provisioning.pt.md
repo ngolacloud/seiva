@@ -126,3 +126,17 @@ que um operador veja o directório sincronizado na consola.
 - **Não** torna o Seiva um identity provider: o SCIM é o sumidouro *de entrada* que
   deixa um IdP externo ser dono do directório, complementando o fluxo de login OIDC
   (ADR 0040) no lado da autenticação.
+
+## Estado da implementação (medido a 2026-12-15)
+
+**Nada desta Decisão está construído.** Uma pesquisa por `scim`, sem distinguir
+maiúsculas, em `crates/`, `apps/` e `examples/` devolve **zero** ocorrências: não
+há rotas `/scim/v2`, nem `DirectorySink`, nem envelope
+`schemas`/`externalId`/`meta`, nem leitor de `filter`, nem tratamento da operação
+`PATCH`.
+
+O `AdminResource` existe, e este ADR nomeia-o — mas é o recurso do console de
+administração do `crates/seiva/src/admin.rs` (ADR 0024), aquilo que este ADR
+*reutilizaria*, não o aprovisionamento SCIM em si.
+
+O estado fica **Proposto**.

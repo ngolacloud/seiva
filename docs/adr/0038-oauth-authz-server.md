@@ -124,3 +124,19 @@ adapters behind the `dorm` feature.
   built-in directory): this is the first-party authorization server for a Seiva
   platform's own clients, with OIDC relying-party login (ADR 0040) covering
   external identity.
+
+## Implementation status (measured 2026-12-15)
+
+**Nothing in this Decision is built.** No `ClientStore`, no `SigningKeyStore`, no
+`code_challenge`/`code_verifier` (PKCE), no `authorization_code` or
+`client_credentials` grant, no `kid` rotation — measured by name across the whole
+repository.
+
+Seiva today **consumes** a token (`crates/seiva-identity`'s `JwtAuthenticator`
+verifies a bearer against a configured key); it does not **issue** one, and there
+is no authorization server, no client registry and no key rotation. ADR 0048's
+own "Implementation status" records the same boundary from the other side: the AI
+gateway's `client_credentials` path is deferred precisely because this ADR is
+unbuilt.
+
+The status stays **Proposed**.

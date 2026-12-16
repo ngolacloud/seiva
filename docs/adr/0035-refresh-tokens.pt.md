@@ -126,3 +126,19 @@ Os adapters do store são features opcionais; só-local em memória é o default
 - A *verificação* de tokens contra um IdP externo (ADR 0006) fica inalterada; isto
   acrescenta o lado **emissor** para plataformas que são o seu próprio IdP, atrás
   do mesmo `Principal`.
+
+## Estado da implementação (medido a 2026-12-15)
+
+**Nada desta Decisão está construído.** Medido pelo nome no repositório inteiro,
+e não inferido da ausência de uma pasta: não existe tipo `RefreshToken`, nem
+`RefreshPolicy`, nem `family_id`, nem coluna `issued_at` / `expires_at` /
+`device` de token de renovação, nem caminho `issue` que cunhe um.
+
+O que existe e se pode confundir com isto: o `crates/seiva-identity` tem o
+[`Authenticator`](../../crates/seiva-identity/src/lib.rs) e o `JwtAuthenticator`
+(`jwt.rs`) — a metade do token de **acesso** sobre a qual este ADR assenta. Um
+chamador apresenta um token bearer e ele é verificado; nada emite, roda, detecta
+reutilização ou revoga um token de renovação, pelo que hoje uma sessão dura
+exactamente o tempo do seu token de acesso.
+
+O estado fica, portanto, **Proposto**.

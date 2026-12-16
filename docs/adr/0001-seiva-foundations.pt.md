@@ -1,6 +1,6 @@
 # ADR 0001 — Fundações do Delonix Seiva
 
-- Estado: Aceite
+- Estado: Aceite (emendado a 2026-12-15: o crate foi renomeado e duas sub-decisões não estão construídas — ver «Estado da implementação»)
 - Data: 2026-11-03
 - Decisores: NgolaCloud
 
@@ -86,3 +86,49 @@ desse módulo aponta para ele. Os clientes de mensagens vêm de `seiva-messaging
   `.proto`.
 - **Kafka como barramento por omissão.** Rejeitada como omissão: mais pesado de
   operar para o caso comum. Mantido por trás de uma feature.
+
+## Estado da implementação (medido a 2026-12-15)
+
+As decisões 1 e 3 deste ADR já não descrevem o que foi entregue. Medido contra a
+árvore, não inferido.
+
+**O crate é o `seiva`, não o `delonix-seiva`.** O crate chapéu foi renomeado pelo
+commit `fbad8d5` («refactor(seiva)!: rename umbrella crate delonix-seiva ->
+seiva»); o `crates/seiva/Cargo.toml` diz `name = "seiva"`. O nome antigo não está
+apenas desactualizado: **o `delonix-seiva` continua no crates.io, em 0.1.0, com uma
+única versão**, pelo que o nome deste ADR resolve para um crate abandonado de antes
+do rename, e não para coisa nenhuma. Quem o seguir compila uma framework quatro
+versões menores atrás e não é avisado de nada. O repositório, o nome do CLI e a
+regra do sentido da dependência do DORM mantêm-se e estão certos.
+
+**A condição da dependência do DORM resolveu-se.** Este ADR diz que o Seiva depende
+do DORM por git com revisão fixa *enquanto o DORM não publicar a API de
+biblioteca*, e pelos crates publicados assim que publicar. O DORM publicou: o
+`crates/seiva-data-dorm/Cargo.toml` nomeia `dorm-core = "0.6"` e
+`dorm-outbox = "0.1"` por versão, do crates.io — sem git e sem path. A matriz de
+compatibilidade que este ADR promete existe, em
+`docs/internals/evolution-evidence.md`; estava desactualizada e é corrigida na
+mesma mudança desta secção.
+
+**A decisão 2 está construída, excepto a parte que torna uma mudança de contrato
+revisível.** O `crates/seiva-grpc` gera os artefactos proto3 a partir de um
+descritor de facade, o `seiva proto` imprime o documento e a raiz de composição
+emite-o sob `SEIVA_EMIT=proto`. Mas **não há nenhum `.proto` commitado**: o
+`git ls-files '*.proto'` devolve zero neste repositório, e o `seiva project new`
+não escreve nenhum (nem escreve fluxo de CI). Ou seja, a propriedade que esta
+Decisão afirma — «o `.proto` gerado é commitado e revisível, para que uma mudança
+de contrato seja visível em revisão» — não se verifica: o documento é *gerável a
+pedido*, não *comparável num pull request*.
+
+**A omissão da decisão 3 e o seu âmbito por módulo não estão construídos.** O
+`crates/seiva-messaging/Cargo.toml` entrega `default = []`, com `nats`, `amqp` e
+`kafka` como três features **de adesão em pé de igualdade**; uma compilação que não
+nomeie nenhuma não puxa cliente nenhum. Não existe omissão NATS JetStream, e nada
+declara um bus por módulo: nem o `seiva.toml` nem o `module.toml` têm chave de bus
+ou de broker, e o scaffold não escreve nenhuma. (O «event bus» que o scaffold liga
+é o bus em processo do ADR 0021, coisa diferente.) Os três backends existem e têm
+testes; o que falta é a *omissão* e a *declaração por módulo*.
+
+O ADR fica **Aceite**: a regra do repositório da decisão 1, o sentido da
+dependência do DORM e a origem do contrato em Rust mantêm-se todos. As quatro
+correcções acima são aquilo sobre que um leitor não pode ser induzido em erro.
