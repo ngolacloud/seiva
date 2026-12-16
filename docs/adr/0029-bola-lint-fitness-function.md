@@ -8,7 +8,7 @@
 ## Context
 
 SG1 gave Seiva a strong tenant-isolation primitive. A data-layer session is opened
-for an **explicit** [`Scope`](../../crates/seiva-ports/src/lib.rs): either
+for an **explicit** [`Scope`](https://github.com/ngolacloud/seiva/blob/main/crates/seiva-ports/src/lib.rs): either
 `Scope::Tenant(TenantId)` — which makes `dorm_core`'s `scope.rs` inject a
 `tenant = <current>` predicate on every read and force the `tenant` column on every
 insert, so a forgotten filter cannot cross tenants — or the deliberate, **audited**

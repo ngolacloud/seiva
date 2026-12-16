@@ -6,7 +6,7 @@ the **secure path on** — token authentication, a tenant-scoped read/write thro
 limiter — and reports latency percentiles, throughput and status codes. A smaller
 binary is a build property; this measures the running service doing real work.
 
-The harness is [`benchmarks/production/run.sh`](../../../benchmarks/production/run.sh).
+The harness is [`benchmarks/production/run.sh`](https://github.com/ngolacloud/seiva/blob/main/benchmarks/production/run.sh).
 It builds the `admin-data-e2e` service (the `Catalog` CRUD module from ADR 0009's
 addendum: five operations over a `catalog_items` table via `DormUnitOfWork`), runs
 **two replicas as two processes sharing one PostgreSQL** (the shared-state replica
@@ -102,7 +102,7 @@ and no *shared* rate budget — the in-process limiter counts per process, so tw
 replicas behind a round-robin balancer would each admit a full budget (≈2× the
 intended ceiling). The containerised deployment closes exactly that gap.
 
-[`benchmarks/production/delonix/`](../../../benchmarks/production/delonix/) brings
+[`benchmarks/production/delonix/`](https://github.com/ngolacloud/seiva/tree/main/benchmarks/production/delonix/) brings
 up, with **`delonix compose up`** (no Docker daemon), a five-service stack:
 PostgreSQL 16 + Redis 7 + **two** `admin-data-e2e` replicas + an **HAProxy** load
 balancer (`option forwardfor`, round-robin, `/health/ready` checks). Each replica

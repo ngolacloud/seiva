@@ -135,7 +135,7 @@ e não inferido da ausência de uma pasta: não existe tipo `RefreshToken`, nem
 `device` de token de renovação, nem caminho `issue` que cunhe um.
 
 O que existe e se pode confundir com isto: o `crates/seiva-identity` tem o
-[`Authenticator`](../../crates/seiva-identity/src/lib.rs) e o `JwtAuthenticator`
+[`Authenticator`](https://github.com/ngolacloud/seiva/blob/main/crates/seiva-identity/src/lib.rs) e o `JwtAuthenticator`
 (`jwt.rs`) — a metade do token de **acesso** sobre a qual este ADR assenta. Um
 chamador apresenta um token bearer e ele é verificado; nada emite, roda, detecta
 reutilização ou revoga um token de renovação, pelo que hoje uma sessão dura

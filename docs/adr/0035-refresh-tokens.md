@@ -127,7 +127,7 @@ type, no `RefreshPolicy`, no `family_id`, no refresh-token `issued_at` /
 `expires_at` / `device` column, and no `issue` path that mints one.
 
 What exists and may be mistaken for it: `crates/seiva-identity` holds
-[`Authenticator`](../../crates/seiva-identity/src/lib.rs) and
+[`Authenticator`](https://github.com/ngolacloud/seiva/blob/main/crates/seiva-identity/src/lib.rs) and
 `JwtAuthenticator` (`jwt.rs`) — the **access**-token half this ADR builds on. A
 caller presents a bearer token and it is verified; nothing issues, rotates,
 reuses-detects or revokes a refresh token, so a session today lives exactly as

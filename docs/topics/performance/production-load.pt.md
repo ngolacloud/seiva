@@ -7,7 +7,7 @@ segurança na resposta e o limitador de taxa por-IP — e reporta percentis de
 latência, throughput e códigos de estado. Um binário mais pequeno é uma propriedade
 de build; isto mede o serviço em execução a fazer trabalho real.
 
-O harness é [`benchmarks/production/run.sh`](../../../benchmarks/production/run.sh).
+O harness é [`benchmarks/production/run.sh`](https://github.com/ngolacloud/seiva/blob/main/benchmarks/production/run.sh).
 Constrói o serviço `admin-data-e2e` (o módulo CRUD `Catalog` do adendo da ADR 0009:
 cinco operações sobre uma tabela `catalog_items` via `DormUnitOfWork`), corre **duas
 réplicas como dois processos a partilhar um PostgreSQL** (o modelo de réplica de
@@ -110,7 +110,7 @@ em-processo conta por processo, por isso duas réplicas atrás de um balanceador
 round-robin admitiriam cada uma um orçamento completo (≈2× o tecto pretendido). O
 deployment containerizado fecha exactamente essa lacuna.
 
-[`benchmarks/production/delonix/`](../../../benchmarks/production/delonix/) levanta,
+[`benchmarks/production/delonix/`](https://github.com/ngolacloud/seiva/tree/main/benchmarks/production/delonix/) levanta,
 com **`delonix compose up`** (sem daemon Docker), uma pilha de cinco serviços:
 PostgreSQL 16 + Redis 7 + **duas** réplicas `admin-data-e2e` + um balanceador de
 carga **HAProxy** (`option forwardfor`, round-robin, verificações `/health/ready`).

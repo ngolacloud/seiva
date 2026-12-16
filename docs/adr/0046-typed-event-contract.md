@@ -176,7 +176,7 @@ header names this ADR.
 
 Built:
 
-- [`DomainEvent`](../../crates/seiva/src/event.rs) — the trait a payload
+- [`DomainEvent`](https://github.com/ngolacloud/seiva/blob/main/crates/seiva/src/event.rs) — the trait a payload
   implements to declare its versioned `TOPIC`, bounded on `WireSchema +
   serde::Serialize` so the body carries a published schema like a facade DTO.
 - `EventContract` with `schema()` and `version()`, `EventRegistration`,
