@@ -1,6 +1,6 @@
 # ADR 0056 — O Seiva é uma framework de plataforma cloud-native: o ORM passa a nativo (`seiva-orm`), a fronteira de crates é redesenhada, e o git passa a componente de primeira classe
 
-- Estado: Aceite (2026-12-16; nada construído — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-16; construído em parte — ver «Estado da implementação»)
 - Data: 2026-12-16
 - Decisores: NgolaCloud
 - Substitui: ADR 0030 (a camada de dados plugável)
@@ -68,7 +68,7 @@ Cada crate do DORM cai num de três sítios. Nada é deitado fora sem uma linha 
 | `dorm-sqlite` | `seiva-orm-sqlite` | o executor SQLite |
 | `dorm-eventstore` | `seiva-eventstore` | event sourcing; o Seiva não tem nenhum hoje |
 | `dorm-outbox` | `seiva-orm-outbox` | o **armazém** do outbox; o `seiva-outbox-relay` continua o relay |
-| `dorm-jobs` | `seiva-jobs` | **é** o ADR 0034, construído: SKIP LOCKED, leases que expiram, backoff, dead-letter |
+| `dorm-jobs` | um **backend** atrás do `seiva-jobs` | reclama com `SKIP LOCKED`, com backoff e dead-letter — mas **sem recuperação de lease**; ver a correcção abaixo |
 | `dorm-rag` | funde no `seiva-rag` | ambos indexam pgvector; ganham o chunker e o embedder do DORM |
 | `dorm-mcp` | funde no `seiva-mcp-server` | o embrulho desaparece com a fronteira |
 | `dorm-messaging` | funde no `seiva-messaging` | um envelope CloudEvents, não dois |
@@ -80,6 +80,36 @@ Cada crate do DORM cai num de três sítios. Nada é deitado fora sem uma linha 
 
 O `DELONIX_ORM_DSN` é lido pelo `dorm-core` publicado, por isso continua aceite durante
 uma versão menor, e o `SEIVA_ORM_DSN` passa a ser o nome que a documentação ensina.
+
+**Correcção a esta tabela, medida a 2026-12-16 lendo o SQL.** A linha acima dizia
+primeiro «**é** o ADR 0034, construído: SKIP LOCKED, leases que expiram, backoff,
+dead-letter». Duas das quatro coisas estão erradas, e o erro importava: era a razão
+para renomear o crate em vez de o pôr atrás de um porto.
+
+O `dorm-jobs` tem 335 linhas, um teste `live` que precisa de um DSN e **nenhum
+consumidor em toda a árvore do dorm**. Reclama mesmo com `FOR UPDATE SKIP LOCKED`,
+gasta a tentativa no claim, recua e manda para a fila de mortos quando
+`attempts >= max_attempts`. Mas:
+
+- **Não há leases que expiram.** O `dequeue` só selecciona `state = 'pending'`, e o
+  `locked_at` é escrito pelo `dequeue` e lido **em lado nenhum** — aparece na DDL e
+  nessa escrita, e em nenhum `WHERE`. Um trabalhador que morre a meio deixa o trabalho
+  em `running` para sempre. A propriedade do ADR 0034 é «pelo menos uma vez, nunca
+  preso»; isto é preso.
+- **O estrago sobrevive ao trabalho.** O índice único parcial cobre
+  `state IN ('pending', 'running')`, por isso um trabalho entalado em `running`
+  **bloqueia para sempre qualquer enfileiramento futuro com a mesma `unique_key`**. Um
+  trabalhador que morre envenena essa chave em silêncio para toda a vida da base de
+  dados.
+- **Não há vedação.** O `complete(id)` e o `fail(id)` usam só o id e nunca verificam o
+  `locked_by`.
+- O par `acquire_lease`/`release_lease` é um lease **nomeado** — um mutex de líder na
+  sua própria tabela — e não um visibility timeout por trabalho. Foi o nome que
+  convidou ao engano.
+
+Logo, o `dorm-jobs` é **candidato a backend** do porto `seiva-jobs`, e não um
+substituto dele, e o defeito do trabalho preso é trabalho que este ADR herda em vez
+de evitar.
 
 ### D2 — O que é o `seiva-core`, e a regra que o mantém honesto
 
@@ -170,20 +200,62 @@ continua publicado, por isso uma equipa que traga a sua própria camada de consu
 continua servida — mas o Seiva passa a entregar um ORM, a dizê-lo, e a deixar de
 apresentar um omisso que não se consegue instalar.
 
-O ADR 0034 é substituído pela chegada do `dorm-jobs` como `seiva-jobs`; o gateway do ADR
+O ADR 0034 **não** é substituído pelo `dorm-jobs` — ver a correcção do D1; o gateway do ADR
 0004 passa a costura interna em vez de fronteira entre repositórios. Os dois precisam da
 sua própria entrada de estado, não de uma redefinição em silêncio.
 
 Os 62 ADRs do próprio DORM não viajam. As decisões que ainda obrigam passam a ADRs aqui,
 por número, e o resto fica arquivado com o repositório.
 
-## Estado da implementação (medido a 2026-12-16)
+## Estado da implementação (medido a 2026-12-16, a substituir a entrada anterior)
 
-**Nada desta Decisão está construído.** A medição por trás do Contexto é real e
-reproduzível; a Decisão não está começada. O `crates/seiva-orm` não existe, o `seiva db`
-continua a invocar o `dorm`, o `seiva module split` continua a ser a única grafia, não há
-`seiva-git` nem `examples/ngolacloud-mini`.
+**As duas regras de publicação do D3 estão construídas como portão. Mais nada
+desta Decisão está.** A ordem é deliberada: mover 33 951 linhas por dezasseis
+crates sem um portão na fronteira dos crates é exactamente como o acidente que
+este ADR corrige aconteceu da primeira vez.
 
-O que já aponta neste sentido, e está construído: o schema do projecto do ADR 0055 (o ORM
-consome-o), as fitness functions do `seiva lint` que o D2 reutiliza, e a adoption canary
-que o D6 estende.
+### Construído
+
+- **O portão de publicação do D3** — o `check_publication_rules` no `cargo-seiva`,
+  com o `crates/cargo-seiva/tests/publication_rules.rs` a corrê-lo sobre os
+  quarenta e seis crates em cada passagem do CI. Um crate publicado não pode
+  depender de um caminho `publish = false` nem de uma revisão git. A árvore de hoje
+  passa nas duas; o `seiva-mcp` e o `seiva-rag-worker` dependem mesmo do `dorm` por
+  revisão git e são eles próprios `publish = false`, por isso estão correctamente
+  limpos — que é precisamente o argumento do ADR sobre o `seiva-data-dorm` ter sido
+  marcado à mão.
+- **O portão tem uma fixture que distingue**, e não só uma árvore limpa: um
+  workspace construído à mão com cada violação, mais as duas formas que **não**
+  podem ser acusadas (um crate não publicável, que pode depender do que quiser, e um
+  crate publicado cuja *dev*-dependency não é publicável, coisa que o `cargo
+  publish` não repara). Sem ela, o teste provaria só que hoje está limpo, o que uma
+  função que devolve lista vazia também prova.
+- **Um caminho que não resolve é acusado, não saltado.** Um portão que ignora em
+  silêncio o que não consegue resolver deixa de funcionar na primeira vez que uma
+  pasta muda de sítio.
+- **Uma correcção medida ao D1**, acima: o `dorm-jobs` não tem recuperação de
+  lease, por isso é candidato a backend do porto `seiva-jobs` (ADR 0034, construído
+  a 2026-12-16) e não um substituto dele.
+
+### Por construir
+
+- **D1 — nada se mexeu.** Não há `seiva-orm`, nem `seiva-orm-derive`, nem
+  `seiva-orm-schema`; o `seiva db` continua a chamar um binário externo para cada
+  camada de dados, por isso o passo 3 do fluxo que a própria CLI imprime continua a
+  falhar numa máquina limpa. O `SEIVA_ORM_DSN` não é lido em lado nenhum.
+- **D2 — o `seiva-core` não existe**, e o portão para ele ainda não pode ser
+  escrito: uma função de aptidão sobre um conjunto vazio é um no-op, e seria pior do
+  que não haver portão, porque dá verde. A regra está escrita; o crate que ela julga
+  tem de existir primeiro.
+- **D4 — o verbo não mudou.** O `seiva module split` continua a ser o comando e a
+  sua ajuda continua a gastar uma frase a desfazer a palavra; o `seiva service add`
+  não existe.
+- **D5 — o `seiva-git` não existe.** Sem porto, sem adaptador `seiva-git-gix`, sem
+  duplo em memória.
+- **D6 — o `examples/ngolacloud-mini` não existe**, e o portão que exigiria que uma
+  capacidade nova lá aparecesse também não. As três fatias fundidas hoje (ADR 0038,
+  0034, 0036) saíram todas sem lhe tocar, que é a regra que este ADR vai aplicar
+  retroactivamente.
+
+O estado é **Aceite (2026-12-16; construído em parte — ver «Estado da
+implementação»)**.

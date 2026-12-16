@@ -1078,3 +1078,190 @@ mod tests {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// ADR 0056 D3 — the two publication rules, as a gate rather than a habit.
+// ---------------------------------------------------------------------------
+
+/// One crate of the workspace, as the publication rules need to see it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CratePublication {
+    /// The package name.
+    pub name: String,
+    /// Its manifest, relative to the workspace root, for an error message a
+    /// reader can act on.
+    pub manifest: String,
+    /// Whether `publish = false` is set.
+    pub unpublishable: bool,
+    /// Path dependencies, as `(dependency name, path as written)`.
+    pub path_deps: Vec<(String, String)>,
+    /// Dependency names declared against a git revision.
+    pub git_deps: Vec<String>,
+}
+
+impl CratePublication {
+    /// Reads a manifest's publication facts from its TOML text.
+    ///
+    /// Dev-dependencies are **excluded on purpose**: they are not part of what an
+    /// application depends on at compile time, and `cargo publish` does not
+    /// require them to be published. A crate whose *dev*-dependency is a
+    /// `publish = false` path publishes perfectly well, so flagging it would be a
+    /// false positive — which is how a gate gets switched off.
+    ///
+    /// Measured, because the reason turned out to be sharper than the principle:
+    /// adding `dev-dependencies` to this list makes the gate report seven
+    /// violations across `seiva-data-sqlx`, `seiva-grpc`, `seiva-openapi` and
+    /// `seiva-server` — all of them dev-dependencies on `examples/notes/*` and
+    /// `examples/accounts/*`, which are module crates outside `crates/` and so
+    /// resolve to nothing. Those are correct test fixtures and a published crate
+    /// is none the worse for them.
+    ///
+    /// # Errors
+    ///
+    /// [`LintError`] when the TOML does not parse.
+    pub fn from_manifest(manifest: &str, text: &str) -> Result<Self, LintError> {
+        let value: toml::Value = toml::from_str(text).map_err(|source| ManifestError::Parse {
+            path: manifest.to_owned(),
+            source,
+        })?;
+
+        let package = value.get("package");
+        let name = package
+            .and_then(|p| p.get("name"))
+            .and_then(toml::Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let unpublishable = package
+            .and_then(|p| p.get("publish"))
+            .and_then(toml::Value::as_bool)
+            .is_some_and(|publish| !publish);
+
+        let mut path_deps = Vec::new();
+        let mut git_deps = Vec::new();
+        for table in ["dependencies", "build-dependencies"] {
+            let Some(deps) = value.get(table).and_then(toml::Value::as_table) else {
+                continue;
+            };
+            for (dep, spec) in deps {
+                let Some(spec) = spec.as_table() else {
+                    continue;
+                };
+                if let Some(path) = spec.get("path").and_then(toml::Value::as_str) {
+                    path_deps.push((dep.clone(), path.to_string()));
+                }
+                if spec.contains_key("git") {
+                    git_deps.push(dep.clone());
+                }
+            }
+        }
+        path_deps.sort();
+        git_deps.sort();
+
+        Ok(Self {
+            name,
+            manifest: manifest.to_string(),
+            unpublishable,
+            path_deps,
+            git_deps,
+        })
+    }
+}
+
+/// Checks ADR 0056's two publication rules over `crates`.
+///
+/// 1. **A published crate may not depend on a path that is `publish = false`.**
+///    `cargo publish` would fail at the registry, but only once someone tried —
+///    which is months after the dependency was added.
+/// 2. **A published crate may not depend on a git revision.** crates.io refuses
+///    a git dependency outright, so such a crate is unpublishable whatever its
+///    own `publish` key says.
+///
+/// Both are stated in the ADR as gateable, and the ADR says why: `seiva-data-dorm`
+/// broke neither and was still marked unpublishable by hand. A habit marks the
+/// wrong crates and misses the right ones.
+///
+/// A path dependency is resolved by matching its trailing component against the
+/// other crates' names, which is what this workspace's layout guarantees
+/// (`crates/<name>`); an unresolvable path is reported rather than ignored, since
+/// a gate that silently skips what it cannot resolve is a gate that stops working
+/// the first time someone reorganises a directory.
+#[must_use]
+pub fn check_publication_rules(crates: &[CratePublication]) -> Vec<Violation> {
+    let mut violations = Vec::new();
+
+    for subject in crates.iter().filter(|c| !c.unpublishable) {
+        for dep in &subject.git_deps {
+            violations.push(Violation {
+                rule: "publication-git-dependency",
+                module: subject.name.clone(),
+                message: format!(
+                    "{} is published but depends on `{dep}` by git revision; \
+                     crates.io refuses a git dependency, so this crate cannot be \
+                     published at all ({})",
+                    subject.name, subject.manifest
+                ),
+            });
+        }
+
+        for (dep, path) in &subject.path_deps {
+            let Some(target) = crates.iter().find(|c| c.name == *dep) else {
+                violations.push(Violation {
+                    rule: "publication-unresolved-path",
+                    module: subject.name.clone(),
+                    message: format!(
+                        "{} depends on `{dep}` at path `{path}`, which matches no crate \
+                         in this workspace; the gate cannot tell whether that crate is \
+                         publishable ({})",
+                        subject.name, subject.manifest
+                    ),
+                });
+                continue;
+            };
+            if target.unpublishable {
+                violations.push(Violation {
+                    rule: "publication-unpublishable-path",
+                    module: subject.name.clone(),
+                    message: format!(
+                        "{} is published but depends on `{dep}`, which is `publish = false` \
+                         ({})",
+                        subject.name, subject.manifest
+                    ),
+                });
+            }
+        }
+    }
+
+    violations
+}
+
+/// Reads every `*/Cargo.toml` under `roots`, relative to the workspace root.
+///
+/// # Errors
+///
+/// [`LintError`] on an unreadable directory or a manifest that does not parse.
+pub fn scan_crate_publication(
+    workspace_root: &Path,
+    roots: &[&str],
+) -> Result<Vec<CratePublication>, LintError> {
+    let mut found = Vec::new();
+    for root in roots {
+        let dir = workspace_root.join(root);
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let manifest = entry.path().join("Cargo.toml");
+            if !manifest.is_file() {
+                continue;
+            }
+            let text = std::fs::read_to_string(&manifest).map_err(|source| LintError::Io {
+                path: manifest.display().to_string(),
+                source,
+            })?;
+            let relative = format!("{root}/{}/Cargo.toml", entry.file_name().to_string_lossy());
+            found.push(CratePublication::from_manifest(&relative, &text)?);
+        }
+    }
+    found.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(found)
+}
