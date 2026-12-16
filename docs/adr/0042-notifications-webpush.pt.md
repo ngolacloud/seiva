@@ -1,6 +1,6 @@
 # ADR 0042 — Notificações nativas: um hub multi-canal com in-app, Web Push e email, alimentado pelo barramento de eventos
 
-- Estado: Aceite (2026-12-16; desenho acordado, nada construído ainda — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-16; construído em parte — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0021 (barramento de eventos in-process e coreografia), ADR 0031 (real-time nativo), ADR 0034 (fila de trabalhos durável + leases), ADR 0041 (mail nativo)
@@ -114,19 +114,68 @@ features opcionais, para que um serviço só com inbox in-app não ligue nenhum.
   mappers de evento + preferências, e ganha browser push de graça; toda a
   plataforma futura ganha um hub de notificações ao depender de um crate.
 
-## Estado da implementação (medido a 2026-12-15)
+## Estado da implementação (medido a 2026-12-16)
 
-**Nada desta Decisão está construído.** Não há tipo `Notification`, nem
-`NotificationStore`, nem `PushSubscriptionStore`, nem `NotificationPreferences`,
-nem coluna `read_at`, nem cifra `aes128gcm` de Web Push — medido pelo nome no
-repositório inteiro.
+**Construído em parte.** A caixa de entrada, as preferências e o fan-out estão no
+workspace como `seiva-notifications`, com um canal de email a sério. O Web Push
+não.
 
-O `Topic` existe, e este ADR nomeia-o, mas é o tópico de pub/sub do
-`crates/seiva-realtime/src/frame.rs` (**ADR 0031**). É coisa de outra natureza: o
-tempo real entrega a um socket que está **ligado agora**, ao passo que este ADR
-trata de alcançar um utilizador que não está — uma notificação guardada e um
-endpoint de push que sobrevive à sessão. O tempo real estar construído não torna
-as notificações construídas.
+O que está construído:
 
-O estado passa a **Aceite** (2026-12-16): o desenho é a direcção acordada, e nada
-dele está construído ainda.
+- **`Notification` e `NotificationStore`** — a caixa de entrada com escopo de
+  tenant: `list` (mais recente primeiro, página tectada), `unread_count`,
+  `mark_read`. Todo o método recebe um `Scope` **e a dupla aplica-o**: o id de
+  outro tenant, e o id de outro destinatário dentro do mesmo tenant, respondem
+  exactamente o que um id inexistente responde, pelo que a recusa não é um
+  oráculo sobre que ids existem. O `mark_read` é idempotente e **não** mexe no
+  carimbo, senão uma auditoria de quando o utilizador viu o aviso relata o
+  segundo separador do browser. O `Debug` da `Notification` imprime o envelope e
+  nunca o `data`, que é a carga do produto — um token de convite, o total de uma
+  factura.
+- **`NotificationPreferences`, `ChannelDefaults` e `resolve_channels`** — por
+  utilizador, por tipo, por canal. O override explícito do utilizador ganha nos
+  **dois** sentidos; o default do tipo decide quando não há override; o
+  `Channel::InApp` entra sempre. A resolução é **fail-closed**: uma leitura de
+  preferências que falhe devolve o erro em vez de mandar correio a toda a gente.
+  O default conservador é só in-app, para ninguém ser mailado por acidente.
+- **`fan_out`** — guarda uma vez e enfileira um job de entrega por cada canal
+  aceite, na fila do ADR 0034. O `Channel::InApp` nunca é enfileirado: guardá-lo
+  é entregá-lo. Um canal sem adaptador é **recusado**, não saltado — ver
+  `SupportedChannels`.
+- **Segurança em replay** — o `NewNotification::dedupe_key` recebe o id do evento
+  do produtor. O store passa a devolver a primeira notificação em vez de escrever
+  uma segunda, pelo que o id é estável e a chave do job do fan-out também.
+  Delimitada a `(tenant, destinatário, chave)`, nunca global.
+- **O canal de email** (feature `email`) sobre o ADR 0041 — um `JobHandler` que
+  lê a notificação **com o escopo do próprio job, não o do payload**, a renderiza
+  pelo `MailRenderer` do produto, e *enfileira* a mensagem, para os retries de
+  SMTP continuarem a ser assunto da fila de correio.
+- 24 testes e um doc test, incluindo o `seiva_worker::run_worker` verdadeiro a
+  levar três eventos até três mensagens entregues — os jobs de notificação e os
+  jobs de correio que eles enfileiram, drenados por uma só passagem.
+
+O que **não** está construído, e o que isso significa para uma composição tal
+como está:
+
+- **Não há adaptador de Web Push.** Nem `PushSubscriptionStore`, nem cifragem de
+  carga `aes128gcm` do RFC 8291, nem assinatura VAPID do RFC 8292, nem purga em
+  `410 Gone`. É deliberado: um `Channel::WebPush` que enfileirasse uma carga por
+  cifrar seria pior do que não haver Web Push nenhum. Até a fatia chegar, o
+  `fan_out` **recusa** uma entrega de Web Push, para um produto não poder julgar
+  que alcança browsers quando não alcança.
+- **Não há publicação in-app num `Topic`** de real-time (ADR 0031). Um leitor que
+  volte vê a notificação; um leitor com socket aberto não a vê chegar.
+- **Não há store durável.** O único `NotificationStore` é a dupla em memória
+  atrás da feature `testing`, pelo que uma caixa de entrada não sobrevive a um
+  reinício — a mesma lacuna que o estado do ADR 0034 regista para a fila por
+  baixo.
+- **Não há superfície HTTP**: nem `/notifications`, nem endpoint de marcar como
+  lida, nem endpoints de preferências. Os portos existem; nada os serve.
+- Os **mapeadores de evento→notificação** e os templates são política do produto
+  por desenho, mas ainda não há subscritor de `seiva-events` a ligar um mapeador
+  ao `fan_out`, pelo que um produtor não chega a este hub sem o produto escrever
+  esse subscritor.
+
+O estado passa, portanto, a **Aceite, construído em parte**: a caixa de entrada,
+o encaminhamento e o canal de email são reais e estão provados; o Web Push, o
+push in-app ao vivo, a durabilidade e os endpoints não.
