@@ -1,0 +1,393 @@
+//! In-memory doubles for the queue and the handlers.
+//!
+//! The queue here implements the **whole** lifecycle a SQL backend must, lease
+//! recovery and claim fencing included, so a test proves the contract and not
+//! just the happy path. What it does not implement is durability: everything is
+//! gone when the process ends, which is why the `testing` feature is off by
+//! default.
+//!
+//! One lock covers the read *and* the write in every method. A backend meets the
+//! same requirement with one conditional statement whose affected-row count it
+//! checks; splitting it into a read and a later write is the bug the fencing
+//! token exists to catch, and a double that split it would never catch it.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
+
+use async_trait::async_trait;
+use seiva_ports::{Clock, Id, Scope};
+
+use crate::{
+    check_claim_arguments, check_new_job, idempotency_scope, ClaimToken, Enqueued, JobHandler,
+    JobQueue, JobResult, JobStatus, LeasedJob, NewJob, StatusCounts,
+};
+
+/// A stored job, as a backend's row would hold it.
+#[derive(Clone, Debug)]
+struct Row {
+    id: Id,
+    kind: String,
+    payload: Vec<u8>,
+    scope: Scope,
+    status: JobStatus,
+    attempt: u32,
+    max_attempts: u32,
+    run_at: SystemTime,
+    claim: ClaimToken,
+    lease_expires_at: Option<SystemTime>,
+    last_error: Option<String>,
+}
+
+#[derive(Default)]
+struct State {
+    rows: Vec<Row>,
+    keys: HashMap<(String, String), Id>,
+    next_claim: u64,
+    next_id: u128,
+}
+
+/// A queue that forgets everything on drop.
+///
+/// Deterministic by construction: ids are a counter, not random, and time comes
+/// from the injected [`Clock`], so a test advances a `FixedClock` to expire a
+/// lease instead of sleeping.
+pub struct InMemoryJobQueue<C> {
+    state: Mutex<State>,
+    clock: C,
+}
+
+impl<C: Clock> InMemoryJobQueue<C> {
+    /// An empty queue reading time from `clock`.
+    #[must_use]
+    pub fn new(clock: C) -> Self {
+        Self {
+            state: Mutex::new(State::default()),
+            clock,
+        }
+    }
+
+    /// How many jobs the queue holds, in any state.
+    ///
+    /// # Panics
+    ///
+    /// If the lock is poisoned.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.lock().rows.len()
+    }
+
+    /// Whether the queue is empty.
+    ///
+    /// # Panics
+    ///
+    /// If the lock is poisoned.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The status of the job with `id`, if it is there.
+    ///
+    /// # Panics
+    ///
+    /// If the lock is poisoned.
+    #[must_use]
+    pub fn status(&self, id: Id) -> Option<JobStatus> {
+        self.lock()
+            .rows
+            .iter()
+            .find(|row| row.id == id)
+            .map(|row| row.status)
+    }
+
+    /// Which attempt the job with `id` is on.
+    ///
+    /// # Panics
+    ///
+    /// If the lock is poisoned.
+    #[must_use]
+    pub fn attempt(&self, id: Id) -> Option<u32> {
+        self.lock()
+            .rows
+            .iter()
+            .find(|row| row.id == id)
+            .map(|row| row.attempt)
+    }
+
+    /// The error recorded when the job with `id` was dead-lettered.
+    ///
+    /// # Panics
+    ///
+    /// If the lock is poisoned.
+    #[must_use]
+    pub fn last_error(&self, id: Id) -> Option<String> {
+        self.lock()
+            .rows
+            .iter()
+            .find(|row| row.id == id)
+            .and_then(|row| row.last_error.clone())
+    }
+
+    /// When the job with `id` next becomes due.
+    ///
+    /// # Panics
+    ///
+    /// If the lock is poisoned.
+    #[must_use]
+    pub fn due_at(&self, id: Id) -> Option<SystemTime> {
+        self.lock()
+            .rows
+            .iter()
+            .find(|row| row.id == id)
+            .map(|row| row.run_at)
+    }
+
+    /// A count per status, for asserting on a whole queue rather than a row.
+    ///
+    /// # Panics
+    ///
+    /// If the lock is poisoned.
+    #[must_use]
+    pub fn counts(&self) -> StatusCounts {
+        let mut counts = StatusCounts::new();
+        for row in &self.lock().rows {
+            *counts.entry(row.status.as_str()).or_insert(0) += 1;
+        }
+        counts
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state
+            .lock()
+            .expect("the in-memory job queue is poisoned")
+    }
+}
+
+impl<C: Clock> InMemoryJobQueue<C> {
+    /// Whether `row` may be claimed now: due and pending, or an orphan whose lease
+    /// has lapsed. The orphan arm is the lease's whole purpose — without it a
+    /// crashed worker's job is stuck `in_flight` forever.
+    fn claimable(row: &Row, now: SystemTime) -> bool {
+        match row.status {
+            JobStatus::Pending => row.run_at <= now,
+            JobStatus::InFlight => row.lease_expires_at.is_some_and(|expires| expires <= now),
+            JobStatus::Done | JobStatus::Dead => false,
+        }
+    }
+
+    /// Finds the row `job` claims, **only if** it still holds that claim's token.
+    /// A stale claim resolves to `None`, which every write reports as `false`.
+    fn fenced<'a>(state: &'a mut State, job: &LeasedJob) -> Option<&'a mut Row> {
+        state
+            .rows
+            .iter_mut()
+            .find(|row| row.id == job.id() && row.claim == job.claim())
+    }
+}
+
+#[async_trait]
+impl<C: Clock> JobQueue for InMemoryJobQueue<C> {
+    async fn enqueue(&self, new: NewJob) -> JobResult<Enqueued> {
+        check_new_job(&new)?;
+        let now = self.clock.now();
+        let mut state = self.lock();
+
+        if let Some(key) = new.key() {
+            let scoped = (idempotency_scope(new.scope()), key.to_string());
+            if let Some(existing) = state.keys.get(&scoped) {
+                return Ok(Enqueued::Duplicate(*existing));
+            }
+            let id = next_id(&mut state);
+            state.keys.insert(scoped, id);
+            push(&mut state, &new, id, now);
+            return Ok(Enqueued::Accepted(id));
+        }
+
+        let id = next_id(&mut state);
+        push(&mut state, &new, id, now);
+        Ok(Enqueued::Accepted(id))
+    }
+
+    async fn claim(
+        &self,
+        kinds: &[&str],
+        limit: usize,
+        lease: Duration,
+    ) -> JobResult<Vec<LeasedJob>> {
+        check_claim_arguments(limit, lease)?;
+        if kinds.is_empty() {
+            return Ok(Vec::new());
+        }
+        let now = self.clock.now();
+        let mut state = self.lock();
+        let mut leased = Vec::new();
+
+        for index in 0..state.rows.len() {
+            if leased.len() == limit {
+                break;
+            }
+            if !kinds.contains(&state.rows[index].kind.as_str())
+                || !Self::claimable(&state.rows[index], now)
+            {
+                continue;
+            }
+
+            state.next_claim += 1;
+            let token = ClaimToken::new(state.next_claim);
+            let expires = now + lease;
+            let row = &mut state.rows[index];
+            // The attempt is spent at claim time, not at ack time: a worker that
+            // crashes mid-handle must not get its attempt back, or a job that
+            // reliably crashes its worker is retried forever and never
+            // dead-lettered.
+            row.attempt += 1;
+            row.status = JobStatus::InFlight;
+            row.claim = token;
+            row.lease_expires_at = Some(expires);
+            leased.push(LeasedJob::new(
+                row.id,
+                row.kind.clone(),
+                row.payload.clone(),
+                row.scope.clone(),
+                row.attempt,
+                row.max_attempts,
+                token,
+                expires,
+            ));
+        }
+
+        Ok(leased)
+    }
+
+    async fn ack(&self, job: &LeasedJob) -> JobResult<bool> {
+        let mut state = self.lock();
+        let Some(row) = Self::fenced(&mut state, job) else {
+            return Ok(false);
+        };
+        row.status = JobStatus::Done;
+        row.lease_expires_at = None;
+        Ok(true)
+    }
+
+    async fn retry(&self, job: &LeasedJob, delay: Duration) -> JobResult<bool> {
+        let now = self.clock.now();
+        let mut state = self.lock();
+        let Some(row) = Self::fenced(&mut state, job) else {
+            return Ok(false);
+        };
+        row.status = JobStatus::Pending;
+        row.run_at = now + delay;
+        row.lease_expires_at = None;
+        // The claim is released, so the worker that just retried cannot also ack
+        // the job it handed back.
+        row.claim = ClaimToken::UNCLAIMED;
+        Ok(true)
+    }
+
+    async fn fail(&self, job: &LeasedJob, error: &str) -> JobResult<bool> {
+        let mut state = self.lock();
+        let Some(row) = Self::fenced(&mut state, job) else {
+            return Ok(false);
+        };
+        row.status = JobStatus::Dead;
+        row.lease_expires_at = None;
+        row.last_error = Some(error.to_string());
+        Ok(true)
+    }
+}
+
+fn next_id(state: &mut State) -> Id {
+    state.next_id += 1;
+    Id(state.next_id.to_be_bytes())
+}
+
+fn push(state: &mut State, new: &NewJob, id: Id, now: SystemTime) {
+    state.rows.push(Row {
+        id,
+        kind: new.kind().trim().to_string(),
+        payload: new.payload().to_vec(),
+        scope: new.scope().clone(),
+        status: JobStatus::Pending,
+        attempt: 0,
+        max_attempts: new.attempt_budget(),
+        run_at: new.due_at().unwrap_or(now),
+        claim: ClaimToken::UNCLAIMED,
+        lease_expires_at: None,
+        last_error: None,
+    });
+}
+
+/// Decides what a [`RecordingHandler`] answers for a given job.
+pub type Outcome = dyn Fn(&LeasedJob) -> Result<(), crate::HandlerError> + Send + Sync;
+
+/// A handler that records every job it ran and answers with a fixed outcome.
+pub struct RecordingHandler {
+    seen: Mutex<Vec<(Id, u32)>>,
+    outcome: Box<Outcome>,
+}
+
+impl RecordingHandler {
+    /// A handler that always succeeds.
+    #[must_use]
+    pub fn succeeding() -> Arc<Self> {
+        Self::with(|_| Ok(()))
+    }
+
+    /// A handler that always fails retryably.
+    #[must_use]
+    pub fn failing(message: &'static str) -> Arc<Self> {
+        Self::with(move |_| Err(crate::HandlerError::retryable(message)))
+    }
+
+    /// A handler that always fails permanently.
+    #[must_use]
+    pub fn poisoned(message: &'static str) -> Arc<Self> {
+        Self::with(move |_| Err(crate::HandlerError::permanent(message)))
+    }
+
+    /// A handler whose outcome `outcome` decides per job.
+    #[must_use]
+    pub fn with(
+        outcome: impl Fn(&LeasedJob) -> Result<(), crate::HandlerError> + Send + Sync + 'static,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            seen: Mutex::new(Vec::new()),
+            outcome: Box::new(outcome),
+        })
+    }
+
+    /// The `(id, attempt)` of every job this handler ran, in order.
+    ///
+    /// # Panics
+    ///
+    /// If the lock is poisoned.
+    #[must_use]
+    pub fn seen(&self) -> Vec<(Id, u32)> {
+        self.seen
+            .lock()
+            .expect("the recording handler is poisoned")
+            .clone()
+    }
+
+    /// How many jobs this handler ran.
+    ///
+    /// # Panics
+    ///
+    /// If the lock is poisoned.
+    #[must_use]
+    pub fn runs(&self) -> usize {
+        self.seen().len()
+    }
+}
+
+#[async_trait]
+impl JobHandler for RecordingHandler {
+    async fn handle(&self, job: &LeasedJob) -> Result<(), crate::HandlerError> {
+        self.seen
+            .lock()
+            .expect("the recording handler is poisoned")
+            .push((job.id(), job.attempt()));
+        (self.outcome)(job)
+    }
+}

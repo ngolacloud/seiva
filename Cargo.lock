@@ -3967,6 +3967,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "seiva-jobs"
+version = "0.4.0"
+dependencies = [
+ "async-trait",
+ "seiva-jobs",
+ "seiva-ports",
+ "seiva-testing",
+ "seiva-worker",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "seiva-kms"
 version = "0.4.0"
 dependencies = [
