@@ -19,6 +19,12 @@
 //!   revocation; the key is stored only as its SHA-256 digest (hash at rest).
 //! - [`JwtAuthenticator`] — verifies an OIDC/JWT against an injected JWKS
 //!   (RS256 / ES256, `iss`/`aud`/`exp`/`nbf`), mapping its claims to a principal.
+//!
+//! # Sessions
+//!
+//! [`RefreshTokens`] issues and rotates refresh tokens with one-time use and
+//! reuse detection, so a stolen refresh token takes its own session down instead
+//! of becoming a standing credential (ADR 0035).
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
@@ -26,8 +32,10 @@
 use std::collections::BTreeSet;
 
 pub mod jwt;
+pub mod refresh;
 
 pub use jwt::JwtAuthenticator;
+pub use refresh::{IssuedPair, RefreshError, RefreshPolicy, RefreshTokens};
 
 /// The authenticated caller: who they are, the tenant their requests are scoped
 /// to (if any), and the permissions they hold.

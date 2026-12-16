@@ -1344,7 +1344,9 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 name = "seiva-identity"
 version = "0.4.0"
 dependencies = [
+ "getrandom 0.3.4",
  "jsonwebtoken",
+ "seiva-ports",
  "serde",
  "serde_json",
  "sha2 0.10.9",

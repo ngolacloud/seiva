@@ -589,6 +589,80 @@ pub fn inbox_key(consumer: &str, event_id: &str) -> String {
     format!("inbox:{consumer}:{event_id}")
 }
 
+/// A refresh-token record as the store holds it (ADR 0035).
+///
+/// The plaintext secret is **never** here: the record carries `token_hash`, the
+/// lowercase-hex SHA-256 of the presented secret, so a dump of this table hands an
+/// attacker nothing that can be presented. Lookup is by that hash over an indexed
+/// column — one indexed read per refresh, not a scan.
+///
+/// `rotated_to` is the one-time-use marker and the theft signal in one field:
+/// `None` means the token is live, `Some(successor)` means it was already spent.
+/// A second presentation of a spent token is a **reuse**, and the whole
+/// `family_id` is revoked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefreshTokenRecord {
+    /// This token's own identifier.
+    pub id: Id,
+    /// The session this token belongs to. Every successor minted by a rotation
+    /// stays in the same family, so revoking the family logs the session out
+    /// however many times it has rotated.
+    pub family_id: Id,
+    /// Lowercase-hex SHA-256 of the secret. The indexed lookup column.
+    pub token_hash: String,
+    /// The subject the token authenticates.
+    pub subject: String,
+    /// The tenant the session is scoped to, if any.
+    pub tenant: Option<String>,
+    /// An opaque device or session binding, if the caller supplied one.
+    pub device: Option<String>,
+    /// When this token was minted.
+    pub issued_at: SystemTime,
+    /// When this token stops being accepted.
+    pub expires_at: SystemTime,
+    /// The absolute end of the session: a rotation past this moment is refused
+    /// even when the presented token is still within its own `expires_at`.
+    pub family_expires_at: SystemTime,
+    /// `Some(successor)` once this token has been spent by a rotation.
+    pub rotated_to: Option<Id>,
+    /// Set by a revocation. A revoked token is refused whether or not it was
+    /// already rotated.
+    pub revoked: bool,
+}
+
+/// Where refresh-token records live (ADR 0035).
+///
+/// The framework codes against this port; an adapter persists the records. Every
+/// method is idempotent in the sense a logout needs: revoking an already-revoked
+/// family is a success that revokes nothing.
+///
+/// An implementation **must** index `token_hash`, and **must not** store the
+/// plaintext secret anywhere.
+#[async_trait]
+pub trait RefreshTokenStore: Send + Sync {
+    /// Persist a freshly minted record.
+    async fn insert(&self, record: &RefreshTokenRecord) -> PortResult<()>;
+
+    /// Find the record whose secret hashes to `token_hash`. `None` is the
+    /// ordinary "unknown token" answer, not an error.
+    async fn find_by_hash(&self, token_hash: &str) -> PortResult<Option<RefreshTokenRecord>>;
+
+    /// Mark `id` as spent by the rotation that minted `successor`.
+    ///
+    /// This is the step that makes reuse detectable, so an implementation must
+    /// apply it atomically with respect to a concurrent `find_by_hash` — two
+    /// requests presenting the same live token must not both see it live.
+    async fn mark_rotated(&self, id: Id, successor: Id) -> PortResult<()>;
+
+    /// Revoke every token in `family_id`. Returns how many records changed, so a
+    /// caller can tell a real logout from a no-op.
+    async fn revoke_family(&self, family_id: Id) -> PortResult<u64>;
+
+    /// Revoke every token of `subject`, across all their families: the
+    /// "sign me out everywhere" action. Returns how many records changed.
+    async fn revoke_all_for_subject(&self, subject: &str) -> PortResult<u64>;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

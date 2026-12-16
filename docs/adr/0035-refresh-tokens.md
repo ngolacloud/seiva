@@ -1,6 +1,6 @@
 # ADR 0035 — Rotating, revocable refresh tokens with reuse detection
 
-- Status: Accepted (2026-12-16; design agreed, nothing built yet — see "Implementation status")
+- Status: Accepted (2026-12-16; built in part — see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0006 (identity and authentication), ADR 0019 (fail-closed authorization)
@@ -119,19 +119,50 @@ The store adapters are optional features; local-only in-memory is the default.
   the **issuer** side for platforms that are their own IdP, behind the same
   `Principal`.
 
-## Implementation status (measured 2026-12-15)
+## Implementation status (measured 2026-12-16, replacing the 2026-12-15 entry)
 
-**Nothing in this Decision is built.** Measured by name across the whole
-repository, not inferred from a missing directory: there is no `RefreshToken`
-type, no `RefreshPolicy`, no `family_id`, no refresh-token `issued_at` /
-`expires_at` / `device` column, and no `issue` path that mints one.
+**The refresh half is built; the access-token pairing and a persistent store are
+not.** `crates/seiva-identity/src/refresh.rs` (381 lines) over a port in
+`crates/seiva-ports`, with eleven tests. The 2026-12-15 entry said nothing was
+built, and it was right at the time: this entry replaces it rather than amends it.
 
-What exists and may be mistaken for it: `crates/seiva-identity` holds
-[`Authenticator`](https://github.com/ngolacloud/seiva/blob/main/crates/seiva-identity/src/lib.rs) and
-`JwtAuthenticator` (`jwt.rs`) — the **access**-token half this ADR builds on. A
-caller presents a bearer token and it is verified; nothing issues, rotates,
-reuses-detects or revokes a refresh token, so a session today lives exactly as
-long as its access token.
+### Built
 
-The status is now **Accepted** (2026-12-16): the design is the agreed direction,
-and none of it is built yet.
+- **`RefreshTokenRecord` + `RefreshTokenStore`** — the port, in `seiva-ports`
+  beside the other store ports. Lookup is `find_by_hash` over the lowercase-hex
+  SHA-256, so the plaintext secret is in no column and verification is one
+  indexed read. `mark_rotated` is documented as the step an adapter must apply
+  atomically against a concurrent `find_by_hash`.
+- **`RefreshTokens::issue`** — opens a family, mints a 256-bit secret from the
+  OS CSPRNG (`getrandom`, not a seeded generator), returns it once.
+- **`rotate`** — one-time use with reuse detection. A spent token presented a
+  second time revokes the whole family, successor included; a test asserts the
+  victim's live token dies with it, because that is the correct answer when you
+  cannot tell thief from victim.
+- **`revoke` / `revoke_all`** — logout and sign-out-everywhere, idempotent: a
+  second call reports `0` changed and is still a success.
+- **`RefreshPolicy`** — access TTL, refresh TTL, an absolute session cap and
+  `rotation_mandatory`. A token's expiry is clamped to the cap, so an endlessly
+  rotated session cannot outlive it.
+- **`InMemoryRefreshTokenStore`** in `seiva-testing`, joining the other doubles.
+
+A design defect surfaced while testing and is fixed here: with the expiry clamped
+to the session cap, both fire at the same instant, so whichever check runs first
+is the only reason a caller ever sees. `SessionExpired` was unreachable. The cap
+is now read **before** the token's own expiry, because "authenticate again" is the
+actionable answer and "rotate again" is not.
+
+### Not built
+
+- **The access token is not minted here.** This crate verifies JWTs and holds no
+  signing key, so `IssuedPair` carries `access_expires_at` and the caller mints
+  the token with its own signer. The Decision's "pairs it with a short-lived
+  access JWT" is therefore half kept.
+- **No persistent adapter.** The in-memory double is the only implementation; the
+  DORM-backed store behind a `dorm` feature that the Decision names does not
+  exist, so nothing survives a restart yet.
+- **No transport.** No HTTP route, no `seiva-http` wiring, no CLI surface: a
+  product must call `RefreshTokens` itself.
+
+The status is **Accepted (2026-12-16; built in part — see "Implementation
+status")**.
