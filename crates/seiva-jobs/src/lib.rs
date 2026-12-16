@@ -139,7 +139,7 @@ impl fmt::Display for ClaimToken {
 /// A job to enqueue.
 ///
 /// The payload is opaque bytes. This crate never parses it, never logs it and
-/// never puts it in a `Debug` rendering — see [`Job::payload`] and the `Debug`
+/// never puts it in a `Debug` rendering — see [`LeasedJob::payload`] and the `Debug`
 /// implementations below. The queue is a mechanism; the payload is the product's
 /// policy, and may well be personal data.
 #[derive(Clone)]
