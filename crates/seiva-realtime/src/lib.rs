@@ -50,6 +50,7 @@ mod auth;
 mod bridge;
 mod frame;
 mod hub;
+pub mod presence;
 
 #[cfg(feature = "ws")]
 mod ws;
@@ -62,7 +63,8 @@ pub use auth::{
 };
 pub use bridge::{BridgeError, BroadcastBackend, NoBridge};
 pub use frame::{ConnectionId, Frame, RealtimeMessage, Topic};
-pub use hub::{ConnectionSink, Delivery, Hub, HubConfig};
+pub use hub::{ConnectionSink, Delivery, Hub, HubBuilder, HubConfig};
+pub use presence::{merge_rosters, NoPresence, PresenceBackend, PresenceEntry, PresenceError};
 
 #[cfg(feature = "ws")]
 pub use ws::{serve_sse, serve_ws, Inbound, WsConfig};

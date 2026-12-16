@@ -22,7 +22,7 @@
 //! shared across tenants, as before; with them, the product must check that a
 //! caller may subscribe to the topics it asks for.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -31,6 +31,7 @@ use tokio::sync::{mpsc, Notify, OwnedSemaphorePermit, Semaphore};
 
 use crate::auth::Authenticated;
 use crate::bridge::{BroadcastBackend, NoBridge};
+use crate::presence::{merge_rosters, NoPresence, PresenceBackend, PresenceEntry, PresenceError};
 use crate::{ConnectionId, Frame, RealtimeError, Topic};
 
 /// The sentinel tenant bucket for a [`Scope::Global`](seiva_ports::Scope::Global)
@@ -94,6 +95,10 @@ pub struct ConnectionSink {
 /// One live connection as the hub holds it.
 struct ConnEntry {
     tx: mpsc::Sender<Frame>,
+    /// The authenticated subject this connection belongs to. `register` already
+    /// received it; keeping it is what lets the hub answer *who* is on a topic
+    /// and not merely how many sockets are.
+    subject: String,
     shed: Arc<Notify>,
     /// The topics this connection is in, so deregistration cleans the reverse map.
     topics: Mutex<HashSet<Topic>>,
@@ -111,6 +116,7 @@ struct Inner {
     /// tenant bucket → live connection count, for the per-tenant cap.
     tenants: DashMap<String, usize>,
     bridge: Arc<dyn BroadcastBackend>,
+    presence: Arc<dyn PresenceBackend>,
     permits: Arc<Semaphore>,
     next_id: AtomicU64,
     /// Topics are filed per tenant ([`Hub::tenant_scoped`]).
@@ -189,18 +195,31 @@ impl Hub {
     }
 
     fn build(config: HubConfig, bridge: Arc<dyn BroadcastBackend>, tenant_scoped: bool) -> Self {
-        let permits = Arc::new(Semaphore::new(config.max_connections));
-        Self {
-            inner: Arc::new(Inner {
-                config,
-                connections: DashMap::new(),
-                topics: DashMap::new(),
-                tenants: DashMap::new(),
-                bridge,
-                permits,
-                next_id: AtomicU64::new(1),
-                tenant_scoped,
-            }),
+        HubBuilder {
+            config,
+            bridge,
+            presence: Arc::new(NoPresence),
+            tenant_scoped,
+        }
+        .build()
+    }
+
+    /// Build a hub a piece at a time: the bridge, the presence backend and
+    /// whether topics are filed per tenant.
+    ///
+    /// The named constructors above are the common shorthands. The builder
+    /// exists because the options multiply: with a bridge and a presence backend
+    /// and the tenant switch there is no sensible set of constructors, and a
+    /// deployment that wants cross-pod presence but no cross-pod fan-out — a
+    /// dashboard showing who is online, with the frames staying local — is not a
+    /// strange thing to want.
+    #[must_use]
+    pub fn builder() -> HubBuilder {
+        HubBuilder {
+            config: HubConfig::default(),
+            bridge: Arc::new(NoBridge),
+            presence: Arc::new(NoPresence),
+            tenant_scoped: false,
         }
     }
 
@@ -249,6 +268,7 @@ impl Hub {
             id,
             ConnEntry {
                 tx,
+                subject: identity.principal.subject.clone(),
                 shed: Arc::clone(&shed),
                 topics: Mutex::new(HashSet::new()),
                 tenant_key,
@@ -455,6 +475,183 @@ impl Hub {
         self.inner.topics.get(topic).map_or(0, |set| set.len())
     }
 
+    /// Subscribe `id` to `topic` **and** tell the presence backend, so the other
+    /// pods see this person arrive.
+    ///
+    /// The synchronous [`subscribe`](Hub::subscribe) is the local-only form and
+    /// stays the cheap path for a single-replica service; this is the one to call
+    /// when a [`PresenceBackend`] is wired. Returns `false` if the id is unknown,
+    /// in which case nothing is reported: a connection that is not here is not
+    /// present anywhere.
+    ///
+    /// # Errors
+    ///
+    /// [`PresenceError`] if the backend rejects the write. The local
+    /// subscription has already happened and is **kept**: the frames are the
+    /// point and the roster is the decoration, so a presence backend being down
+    /// must not cost a client its messages. The caller logs the error; the
+    /// other pods' view of this person is what was lost.
+    pub async fn join(
+        &self,
+        id: ConnectionId,
+        topic: impl Into<Topic>,
+    ) -> Result<bool, PresenceError> {
+        let topic = topic.into();
+        if !self.subscribe(id, topic.clone()) {
+            return Ok(false);
+        }
+        let Some((subject, filed)) = self.filed_for(id, topic) else {
+            return Ok(false);
+        };
+        self.inner.presence.joined(&filed, &subject).await?;
+        Ok(true)
+    }
+
+    /// Unsubscribe `id` from `topic` **and** tell the presence backend.
+    ///
+    /// The synchronous [`unsubscribe`](Hub::unsubscribe) is the local-only form.
+    ///
+    /// # Errors
+    ///
+    /// [`PresenceError`] if the backend rejects the write. The local
+    /// unsubscription has already happened: a departure the other pods did not
+    /// hear about leaves a ghost in **their** roster, not in this one.
+    pub async fn leave(
+        &self,
+        id: ConnectionId,
+        topic: impl Into<Topic>,
+    ) -> Result<bool, PresenceError> {
+        let topic = topic.into();
+        // Read the subject and the filed key first. Either order works today —
+        // `unsubscribe` drops the topic membership and leaves the connection
+        // entry standing — so this is not load-bearing, and a probe that swaps
+        // the two kills no test. It is written this way because the thing being
+        // reported is the state as it was, and reading it after the change would
+        // start depending on `unsubscribe` never touching the entry.
+        let before = self.filed_for(id, topic.clone());
+        if !self.unsubscribe(id, topic) {
+            return Ok(false);
+        }
+        if let Some((subject, filed)) = before {
+            self.inner.presence.departed(&filed, &subject).await?;
+        }
+        Ok(true)
+    }
+
+    /// Close `id` **and** report its departure from every topic it was in.
+    ///
+    /// The synchronous [`deregister`](Hub::deregister) is the local-only form,
+    /// and is what the slow-consumer path uses: shedding happens inside a
+    /// synchronous fan-out and cannot await.
+    ///
+    /// # Errors
+    ///
+    /// The **first** [`PresenceError`] a topic's report produced. Every topic is
+    /// reported before the error is returned, so one unreachable write does not
+    /// leave the rest of this person's rooms showing them as present.
+    pub async fn close(&self, id: ConnectionId) -> Result<(), PresenceError> {
+        let was = self.inner.connections.get(&id).map(|entry| {
+            let topics = entry
+                .topics
+                .lock()
+                .expect("topics mutex poisoned")
+                .iter()
+                .cloned()
+                .collect::<Vec<_>>();
+            (entry.subject.clone(), topics)
+        });
+        self.deregister(id);
+        let Some((subject, topics)) = was else {
+            return Ok(());
+        };
+        let mut first_error = None;
+        for topic in topics {
+            if let Err(e) = self.inner.presence.departed(&topic, &subject).await {
+                first_error.get_or_insert(e);
+            }
+        }
+        match first_error {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
+    }
+
+    /// The connection's subject and the key `topic` is filed under for it.
+    fn filed_for(&self, id: ConnectionId, topic: Topic) -> Option<(String, Topic)> {
+        let entry = self.inner.connections.get(&id)?;
+        let filed = self.file_under(&entry.tenant_key, topic);
+        Some((entry.subject.clone(), filed))
+    }
+
+    /// Who **this pod** sees on `topic` (the filed key: see
+    /// [`scoped_topic`](Hub::scoped_topic) on a tenant-scoped hub).
+    ///
+    /// One entry per subject, not per connection: a person on two devices is one
+    /// entry with `connections == 2`. The entries carry the subject and the
+    /// count and nothing else of the principal — see the
+    /// [presence module](crate::presence) for why.
+    ///
+    /// Sorted by subject, so two reads of an unchanged topic give the same
+    /// answer and a client is not asked to re-sort a roster it just rendered.
+    #[must_use]
+    pub fn local_roster(&self, topic: &Topic) -> Vec<PresenceEntry> {
+        let Some(members) = self.inner.topics.get(topic) else {
+            return Vec::new();
+        };
+        let mut by_subject: BTreeMap<String, usize> = BTreeMap::new();
+        for id in members.iter() {
+            if let Some(entry) = self.inner.connections.get(id) {
+                *by_subject.entry(entry.subject.clone()).or_insert(0) += 1;
+            }
+        }
+        drop(members);
+        by_subject
+            .into_iter()
+            .map(|(subject, connections)| PresenceEntry::new(subject, connections))
+            .collect()
+    }
+
+    /// Who `scope` sees on its own `topic`: the tenant-aware form of
+    /// [`local_roster`](Hub::local_roster), as
+    /// [`publish_to`](Hub::publish_to) is of [`publish`](Hub::publish).
+    ///
+    /// On a [tenant-scoped](Hub::tenant_scoped) hub two tenants using the same
+    /// room label have **separate** rosters. On a shared hub they do not, which
+    /// is the same caveat the crate already documents for subscription: a shared
+    /// hub needs globally unique topics.
+    #[must_use]
+    pub fn roster_for(
+        &self,
+        scope: &seiva_ports::Scope,
+        topic: impl Into<Topic>,
+    ) -> Vec<PresenceEntry> {
+        let topic = self.scoped_topic(scope, topic);
+        self.local_roster(&topic)
+    }
+
+    /// Who the whole fleet sees on `scope`'s `topic`: this pod's roster merged
+    /// with the presence backend's view of the others, one entry per subject.
+    ///
+    /// With the default [`NoPresence`] backend this is
+    /// [`roster_for`](Hub::roster_for) — a single-replica service pays nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`PresenceError`] if the backend cannot be read. The local roster is not
+    /// returned instead: a partial roster presented as the whole one tells a
+    /// client that somebody is absent, which is worse than telling it the
+    /// question could not be answered.
+    pub async fn roster(
+        &self,
+        scope: &seiva_ports::Scope,
+        topic: impl Into<Topic>,
+    ) -> Result<Vec<PresenceEntry>, PresenceError> {
+        let topic = self.scoped_topic(scope, topic);
+        let local = self.local_roster(&topic);
+        let remote = self.inner.presence.remote_roster(&topic).await?;
+        Ok(merge_rosters(local, remote))
+    }
+
     /// The number of distinct topics with at least one subscriber.
     #[must_use]
     pub fn topic_count(&self) -> usize {
@@ -465,6 +662,68 @@ impl Hub {
     #[must_use]
     pub fn tenant_connection_count(&self, tenant: &str) -> usize {
         self.inner.tenants.get(tenant).map_or(0, |c| *c)
+    }
+}
+
+/// Assembles a [`Hub`] one option at a time.
+///
+/// See [`Hub::builder`]. Every option has a default that costs nothing: no
+/// bridge, no presence backend, topics shared rather than filed per tenant.
+pub struct HubBuilder {
+    config: HubConfig,
+    bridge: Arc<dyn BroadcastBackend>,
+    presence: Arc<dyn PresenceBackend>,
+    tenant_scoped: bool,
+}
+
+impl HubBuilder {
+    /// Set the limits.
+    #[must_use]
+    pub fn config(mut self, config: HubConfig) -> Self {
+        self.config = config;
+        self
+    }
+
+    /// Fan a published frame out to the other pods.
+    #[must_use]
+    pub fn bridge(mut self, bridge: Arc<dyn BroadcastBackend>) -> Self {
+        self.bridge = bridge;
+        self
+    }
+
+    /// Aggregate presence across pods.
+    #[must_use]
+    pub fn presence(mut self, presence: Arc<dyn PresenceBackend>) -> Self {
+        self.presence = presence;
+        self
+    }
+
+    /// File every topic under the connection's tenant, so naming another
+    /// tenant's topic reads nothing. **Required** when a bridge is set: a shared
+    /// topic key crossing the pod boundary crosses the tenant boundary with it.
+    #[must_use]
+    pub fn tenant_scoped(mut self, tenant_scoped: bool) -> Self {
+        self.tenant_scoped = tenant_scoped;
+        self
+    }
+
+    /// Build the hub.
+    #[must_use]
+    pub fn build(self) -> Hub {
+        let permits = Arc::new(Semaphore::new(self.config.max_connections));
+        Hub {
+            inner: Arc::new(Inner {
+                config: self.config,
+                connections: DashMap::new(),
+                topics: DashMap::new(),
+                tenants: DashMap::new(),
+                bridge: self.bridge,
+                presence: self.presence,
+                permits,
+                next_id: AtomicU64::new(1),
+                tenant_scoped: self.tenant_scoped,
+            }),
+        }
     }
 }
 

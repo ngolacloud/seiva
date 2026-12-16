@@ -119,9 +119,9 @@ runtime is linked into the library. The Redis/NATS bridges are optional features
   subscribers): this is the in-process real-time floor, with a pub/sub bridge for
   normal horizontal scale — not a global message bus.
 
-## Implementation status (measured 2026-12-15)
+## Implementation status (measured 2026-12-17, replacing the 2026-12-15 entry)
 
-`seiva-realtime` is published at 0.4.0 and carries 17 tests.
+`seiva-realtime` is published at 0.4.0 and carries 34 tests.
 
 **Built.** `Hub` with `Topic` fan-out and a `max_connections` bound (`hub.rs`);
 the WebSocket upgrade and the SSE stream over `axum::response::sse` with
@@ -130,8 +130,68 @@ accepted, and `Origin` checking (`auth.rs`, `lib.rs`); `Frame` as an opaque
 payload the hub never parses (`frame.rs`); the `BroadcastBackend` seam
 (`lib.rs`) with the Redis fan-out adapter behind it (`redis_bridge.rs`).
 
-**Not built.** The `PresenceBackend` of the Decision above: presence is left to
-the product, and the crate's own documentation says so (`lib.rs`: "Signalling,
-chat and presence are the product's policy"). The NATS adapter reusing
-`seiva-messaging` exists only as a mention in a doc comment
-(`bridge.rs`); Redis is the one broadcast backend shipped.
+**Presence, added 2026-12-17.** The `PresenceBackend` of the Decision above now
+exists, with `NoPresence` as the costless default — the same shape the crate
+already uses for fan-out. What the measurement found on the way in is the reason
+it could not have existed before: `Hub::register` *received* the `Authenticated`
+identity and **threw the principal away**, keeping only a tenant bucket. The hub
+could count sockets and name nobody.
+
+Three properties carry it, and a probe kills each:
+
+- **A roster names subjects, never principals.** `PresenceEntry` carries a
+  subject and a connection count. A roster is read by the *other participants*,
+  so a principal travelling with it would publish every member's permission set
+  to every other member — a room would learn which of its members is an
+  administrator, from a feature nobody designed as an authorisation surface. The
+  probe that adds a `permissions` field to the entry fails two tests.
+- **One row per person, not per socket.** A subject on a phone and a laptop is
+  one entry with `connections == 2`, so closing one tab does not read as leaving.
+  Keying on the connection instead fails ten tests.
+- **A roster is scoped.** On a tenant-scoped hub two tenants using the same room
+  label have separate rosters, the same subject in both tenants is two separate
+  people, and a departure in one is not a departure in the other. The reported
+  topic is the tenant's filed key, not the bare label, so two tenants' rooms are
+  not one room in the presence store.
+
+`join`/`leave`/`close` are the async forms that also report to the backend;
+`subscribe`/`unsubscribe`/`deregister` stay as the synchronous local-only path,
+which is what the slow-consumer shed uses — shedding happens inside a
+synchronous fan-out and cannot await. A shed connection leaves the roster with
+it, so a room never shows somebody who will never speak again. A presence
+backend that is down does **not** cost a client its frames: the subscription
+stands and the error is returned for the caller to log. An aggregated roster that
+cannot be read is an **error**, not the local half: a partial roster presented as
+the whole one tells a client that the people on the other pods are absent, which
+is a lie it will render.
+
+`Hub::builder` arrived with it. With a bridge, a presence backend and the tenant
+switch there is no sensible set of named constructors, and a deployment that
+wants cross-pod presence without cross-pod fan-out — a dashboard of who is
+online, frames staying local — is not a strange thing to want.
+
+**Not built.**
+
+- **No distributed presence adapter.** `PresenceBackend` ships with `NoPresence`
+  and nothing else, so cross-pod presence is a seam a deployment must fill. The
+  Redis bridge is the obvious neighbour for it and does not implement it.
+- **The NATS adapter** reusing `seiva-messaging` exists only as a mention in a
+  doc comment (`bridge.rs`); Redis is the one broadcast backend shipped.
+- **Nothing authorises a roster read, and this crate cannot.** `roster_for` and
+  `roster` answer whoever calls them. Scope keeps one tenant out of another's
+  rooms, which is a different question from "may *this member* see who else is
+  in this room" — in a product where a room is private, the roster is the
+  membership list. A product wiring a route straight to `roster_for` publishes
+  it.
+- **Presence is not pushed.** A roster is pulled; nothing emits a join or a leave
+  as a frame to the room. Whether the hub should publish presence deltas on a
+  reserved topic, or leave that to the product as the crate's `lib.rs` says of
+  presence generally, is the **owner's call**: doing it in the framework fixes a
+  wire format for every product at once, and leaving it out means every product
+  re-derives the same debounce for a person whose phone reconnects.
+- **A shed connection reports nothing.** The slow-consumer path calls the
+  synchronous `deregister`, so the other pods never hear that person left. Fixing
+  it needs either an async shed — which would make `publish` hold a backend call
+  inside its fan-out — or a reaper the composition root spawns. This is the
+  **owner's call**, and it is the one gap that makes an aggregated roster
+  eventually wrong rather than merely incomplete.
