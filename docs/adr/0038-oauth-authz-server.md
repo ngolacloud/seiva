@@ -1,6 +1,6 @@
 # ADR 0038 — `seiva-oauth`: an OAuth 2.1 authorization server (Seiva today only verifies JWTs)
 
-- Status: Proposed
+- Status: Accepted (2026-12-16; design agreed, nothing built yet — see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0005 (object-level authorization / BOLA), ADR 0006 (identity and authentication), ADR 0019 (fail-closed authorization), ADR 0035 (rotating refresh tokens)
@@ -139,4 +139,5 @@ own "Implementation status" records the same boundary from the other side: the A
 gateway's `client_credentials` path is deferred precisely because this ADR is
 unbuilt.
 
-The status stays **Proposed**.
+The status is now **Accepted** (2026-12-16): the design is the agreed direction,
+and none of it is built yet.

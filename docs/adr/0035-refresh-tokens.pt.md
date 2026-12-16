@@ -1,6 +1,6 @@
 # ADR 0035 — Refresh tokens rotativos e revogáveis com detecção de reutilização
 
-- Estado: Proposto
+- Estado: Aceite (2026-12-16; desenho acordado, nada construído ainda — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0006 (identidade e autenticação), ADR 0019 (autorização fail-closed)
@@ -141,4 +141,5 @@ chamador apresenta um token bearer e ele é verificado; nada emite, roda, detect
 reutilização ou revoga um token de renovação, pelo que hoje uma sessão dura
 exactamente o tempo do seu token de acesso.
 
-O estado fica, portanto, **Proposto**.
+O estado passa a **Aceite** (2026-12-16): o desenho é a direcção acordada, e nada
+dele está construído ainda.

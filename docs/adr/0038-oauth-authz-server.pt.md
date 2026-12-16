@@ -1,6 +1,6 @@
 # ADR 0038 — `seiva-oauth`: um authorization server OAuth 2.1 (o Seiva hoje só verifica JWTs)
 
-- Estado: Proposto
+- Estado: Aceite (2026-12-16; desenho acordado, nada construído ainda — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0005 (autorização ao nível do objecto / BOLA), ADR 0006 (identidade e autenticação), ADR 0019 (autorização fail-closed), ADR 0035 (refresh tokens rotativos)
@@ -142,4 +142,5 @@ rotação de chaves. O «Estado da implementação» do próprio ADR 0048 regist
 mesma fronteira do outro lado: o caminho `client_credentials` da gateway de IA
 fica adiado exactamente por este ADR estar por construir.
 
-O estado fica **Proposto**.
+O estado passa a **Aceite** (2026-12-16): o desenho é a direcção acordada, e nada
+dele está construído ainda.

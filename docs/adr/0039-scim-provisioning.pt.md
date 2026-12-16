@@ -1,6 +1,6 @@
 # ADR 0039 — `seiva-scim`: provisioning de utilizadores e grupos SCIM 2.0
 
-- Estado: Proposto
+- Estado: Aceite (2026-12-16; desenho acordado, nada construído ainda — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0006 (identidade e autenticação), ADR 0009 (registo de admin por módulo)
@@ -139,4 +139,5 @@ O `AdminResource` existe, e este ADR nomeia-o — mas é o recurso do console de
 administração do `crates/seiva/src/admin.rs` (ADR 0024), aquilo que este ADR
 *reutilizaria*, não o aprovisionamento SCIM em si.
 
-O estado fica **Proposto**.
+O estado passa a **Aceite** (2026-12-16): o desenho é a direcção acordada, e nada
+dele está construído ainda.

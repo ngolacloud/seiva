@@ -1,6 +1,6 @@
 # ADR 0040 — O fluxo de login OIDC completo com rotação automática de JWKS (estende o `seiva-identity`)
 
-- Estado: Proposto
+- Estado: Aceite (2026-12-16; a metade de verificação está construída, a descoberta e a perna de login não — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0006 (identidade e autenticação), ADR 0019 (autorização fail-closed), ADR 0038 (authorization server OAuth 2.1)
@@ -179,6 +179,7 @@ três variáveis.
   nem `ProvisioningHook`. O Seiva verifica um token que outro obteve; não
   autentica uma pessoa.
 
-O estado mantém-se **Proposto**: a Decisão é a descoberta mais a perna de login, e
-nenhuma existe. Mas a metade de verificação sobre a qual assenta já está no sítio
-e configurada, não em falta.
+O estado passa a **Aceite** (2026-12-16): o desenho é a direcção acordada. A
+Decisão é a descoberta mais a perna de login, e nenhuma existe ainda — mas a
+metade de verificação sobre a qual assenta já está no sítio e configurada, não em
+falta.

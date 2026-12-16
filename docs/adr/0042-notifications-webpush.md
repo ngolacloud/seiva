@@ -1,6 +1,6 @@
 # ADR 0042 — Native notifications: a multi-channel hub with in-app, Web Push and email, fed by the event bus
 
-- Status: Proposed
+- Status: Accepted (2026-12-16; design agreed, nothing built yet — see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0021 (in-process event bus and choreography), ADR 0031 (native real-time), ADR 0034 (durable job queue + leases), ADR 0041 (native mail)
@@ -123,4 +123,5 @@ now**, whereas this ADR is about reaching a user who is not — a stored
 notification and a push endpoint that survives the session. Realtime being built
 does not make notifications built.
 
-The status stays **Proposed**.
+The status is now **Accepted** (2026-12-16): the design is the agreed direction,
+and none of it is built yet.

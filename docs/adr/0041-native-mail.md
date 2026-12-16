@@ -1,6 +1,6 @@
 # ADR 0041 — Native mail: a `Mailer` port with an SMTP adapter and asynchronous send
 
-- Status: Proposed
+- Status: Accepted (2026-12-16; design agreed, nothing built yet — see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0002 (core ports and in-memory doubles), ADR 0034 (durable job queue + leases)
@@ -125,4 +125,5 @@ library. `lettre` and the DNS checks are optional features.
 A Seiva application therefore cannot send mail through the framework at all: no
 password-reset mail, no notification mail, and no in-memory mailer for tests.
 
-The status stays **Proposed**.
+The status is now **Accepted** (2026-12-16): the design is the agreed direction,
+and none of it is built yet.
