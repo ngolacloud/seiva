@@ -114,17 +114,49 @@ calls links none of it.
   — becomes SSRF-safe by construction through one injected client, and delonix-meet
   retires its ad-hoc checks for a single reviewed guard.
 
-## Implementation status (measured 2026-12-15)
+## Implementation status (measured 2026-12-16, correcting the 2026-12-15 entry)
 
-**Nothing in this Decision is built.** No `EgressPolicy`, and a search of
-`crates/seiva-client` for `ssrf`, `egress`, a private-address check or the
-link-local literals (`169.254`, `fd00:ec2::254`) returns **zero** hits.
+**The first vector this ADR names is guarded; the shared primitive it asks for
+is not.** The 2026-12-15 entry said "nothing in this Decision is built". That was
+wrong, and wrong for an instructive reason: it searched `crates/seiva-client`,
+which carries the resilience guardrails but **makes no outbound request at all** —
+it is generic over a `Transport` trait and has no HTTP dependency (no `reqwest`,
+no `hyper`, no `url`). There is no egress there to guard. The guard lives where
+the egress is.
 
-`crates/seiva-client` exists — it is the inter-service client this ADR would
-guard, and it already carries the resilience guardrails (timeout, retry, circuit
-breaker). What it does not carry is an egress guard: a URL it is handed is
-resolved and called, so a host or redirect pointing at a loopback, a private
-range or the cloud metadata endpoint is not refused. Any `reqwest::Client` built
-elsewhere in the framework is likewise unguarded.
+### Built
 
-The status stays **Proposed**.
+- **`validate_egress`** — `crates/seiva-webhooks/src/delivery/egress.rs`, a
+  dependency-free check over a tenant-supplied URL. It requires `https`, and
+  refuses a host that is `localhost` (including the trailing dot and
+  `*.localhost`), or an IP literal in a loopback, link-local (so
+  `169.254.169.254`), RFC 1918, unspecified or IPv6 unique-local range. Seven
+  unit tests, including alternative spellings of a blocked IP and a URL that
+  hides the host behind userinfo or a port.
+- **Called before every POST** — `crates/seiva-webhooks/src/delivery/engine.rs:616`;
+  a blocked destination is a permanent `Failed`, not a retry.
+- **Redirects refused on the production path** —
+  `apps/seiva-jobs/src/lib.rs:325-326` builds the sender's client with
+  `redirect(reqwest::redirect::Policy::none())`, because the guard checked the
+  registered URL and not wherever a `302` would send the signed POST. The
+  `ReqwestSender::new` doc comment (`:66`) tells every implementor to do the same.
+
+### Not built
+
+- **The shared `EgressPolicy` this Decision asks for.** What exists is local to
+  the webhook delivery engine. The Context names three more vectors; none can
+  reuse it today.
+- **The other vectors have no surface yet.** Mail/MX is ADR 0041 and OIDC
+  discovery/JWKS is ADR 0040 — both still Proposed, with nothing built, so there
+  is no unguarded egress there to speak of. Measured, not assumed.
+- **No test proves a redirect is refused.** `redirect`, `302` and `307` appear
+  **zero** times across every test suite in the repo. `Policy::none()` is one
+  line of configuration holding up half of an SSRF guard, and deleting it leaves
+  the whole suite green. `apps/webhook-delivery-e2e/tests/e2e.rs:133` builds its
+  own client **without** that policy, so the end-to-end test does not exercise
+  the production behaviour either. A regression test for this ships alongside
+  this correction.
+
+The status stays **Proposed**: the Decision is a shared primitive, and that is
+still unbuilt. But it is Proposed with one vector already guarded in place, not
+Proposed with nothing done.

@@ -293,6 +293,29 @@ pub async fn ensure_schema(db: Arc<dorm_core::db::Database>) -> Result<(), RunEr
     .map_err(|e| RunError::Migrate(Box::new(e)))
 }
 
+/// The HTTP client the delivery worker sends with.
+///
+/// **This is the second half of an SSRF guard, and it is one line.**
+/// [`validate_egress`](seiva_webhooks::delivery::validate_egress) checks the URL
+/// the tenant REGISTERED; without `Policy::none()` a public endpoint answering
+/// `302 Location: http://169.254.169.254/` would still get the signed POST
+/// delivered to the cloud metadata service, because reqwest follows up to ten
+/// redirects by default. With the policy, a 3xx is recorded as the endpoint's
+/// own answer and nothing is followed.
+///
+/// Pulled out of [`run_service`] so a test can hold it: the policy used to live
+/// inline, where deleting it left every test in the repository green.
+///
+/// # Errors
+///
+/// [`RunError::Http`] if the client cannot be built.
+pub fn delivery_http_client() -> Result<reqwest::Client, RunError> {
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| RunError::Http(Box::new(e)))
+}
+
 /// The runnable service: read the DORM handle from `dorm`, ensure the delivery
 /// table exists, compose the [`DormDeliveryLedger`] + a production [`ReqwestSender`]
 /// + the given `secrets`, and drain the ledger on the worker loop until `shutdown`.
@@ -319,14 +342,7 @@ where
     ensure_schema(Arc::clone(&db)).await?;
     let ledger = DormDeliveryLedger::from_shared(db);
 
-    // No redirects: the egress guard checked the registered URL, not wherever a
-    // `302` would send the signed POST (e.g. `http://169.254.169.254/`). A 3xx is
-    // recorded as the endpoint's answer instead.
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(|e| RunError::Http(Box::new(e)))?;
-    let sender = ReqwestSender::new(client);
+    let sender = ReqwestSender::new(delivery_http_client()?);
 
     Ok(run_delivery(ledger, sender, secrets, settings, shutdown).await)
 }

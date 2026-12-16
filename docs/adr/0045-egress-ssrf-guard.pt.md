@@ -121,18 +121,51 @@ saída não liga nada disto.
   injectado, e o delonix-meet reforma as suas verificações ad-hoc por um único guard
   revisto.
 
-## Estado da implementação (medido a 2026-12-15)
+## Estado da implementação (medido a 2026-12-16, a corrigir a entrada de 2026-12-15)
 
-**Nada desta Decisão está construído.** Não há `EgressPolicy`, e uma pesquisa no
-`crates/seiva-client` por `ssrf`, `egress`, uma verificação de endereço privado ou
-os literais de link-local (`169.254`, `fd00:ec2::254`) devolve **zero**
-ocorrências.
+**O primeiro vector que este ADR nomeia está protegido; a primitiva partilhada
+que ele pede não está.** A entrada de 2026-12-15 dizia «nada desta Decisão está
+construído». Estava errada, e errada por uma razão instrutiva: procurou no
+`crates/seiva-client`, que traz as guardas de resiliência mas **não faz pedido de
+saída nenhum** — é genérico sobre um trait `Transport` e não tem dependência HTTP
+(nem `reqwest`, nem `hyper`, nem `url`). Ali não há saída para proteger. A guarda
+vive onde está a saída.
 
-O `crates/seiva-client` existe — é o cliente entre serviços que este ADR
-protegeria, e já traz as guardas de resiliência (timeout, repetição, disjuntor).
-O que não traz é guarda de saída: um URL que lhe entreguem é resolvido e chamado,
-pelo que um host ou um redireccionamento apontado ao loopback, a uma gama privada
-ou ao endpoint de metadados da nuvem não é recusado. Qualquer `reqwest::Client`
-construído noutro ponto da framework está igualmente desprotegido.
+### Construído
 
-O estado fica **Proposto**.
+- **`validate_egress`** — `crates/seiva-webhooks/src/delivery/egress.rs`, uma
+  verificação sem dependências sobre um URL fornecido pelo tenant. Exige `https`
+  e recusa um host que seja `localhost` (incluindo o ponto final e
+  `*.localhost`), ou um literal de IP numa gama de loopback, link-local (logo
+  `169.254.169.254`), RFC 1918, não especificada ou unique-local de IPv6. Sete
+  testes unitários, entre eles grafias alternativas de um IP bloqueado e um URL
+  que esconde o host atrás de userinfo ou de uma porta.
+- **Chamada antes de cada POST** — `crates/seiva-webhooks/src/delivery/engine.rs:616`;
+  um destino bloqueado é um `Failed` permanente, não uma repetição.
+- **Redireccionamentos recusados no caminho de produção** —
+  `apps/seiva-jobs/src/lib.rs:325-326` constrói o cliente do emissor com
+  `redirect(reqwest::redirect::Policy::none())`, porque a guarda verificou o URL
+  registado e não para onde um `302` enviaria o POST assinado. O comentário de
+  `ReqwestSender::new` (`:66`) manda cada implementador fazer o mesmo.
+
+### Por construir
+
+- **A `EgressPolicy` partilhada que esta Decisão pede.** O que existe é local ao
+  motor de entrega de webhooks. O Contexto nomeia mais três vectores; nenhum a
+  pode reutilizar hoje.
+- **Os outros vectores ainda não têm superfície.** O correio/MX é o ADR 0041 e o
+  discovery/JWKS do OIDC é o ADR 0040 — ambos ainda Propostos, sem nada
+  construído, pelo que não há ali saída desprotegida de que falar. Medido, não
+  suposto.
+- **Nenhum teste prova que um redireccionamento é recusado.** `redirect`, `302`
+  e `307` aparecem **zero** vezes em todas as suites de teste do repositório. O
+  `Policy::none()` é uma linha de configuração a segurar metade de uma guarda de
+  SSRF, e apagá-la deixa a suite inteira verde. O
+  `apps/webhook-delivery-e2e/tests/e2e.rs:133` constrói o seu próprio cliente
+  **sem** essa política, pelo que o teste ponta-a-ponta também não exerce o
+  comportamento de produção. Um teste de regressão para isto segue com esta
+  correcção.
+
+O estado mantém-se **Proposto**: a Decisão é uma primitiva partilhada, e essa
+continua por construir. Mas é Proposto com um vector já protegido no sítio
+certo, não Proposto com nada feito.
