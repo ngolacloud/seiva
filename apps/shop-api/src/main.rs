@@ -2,7 +2,7 @@
 //!
 //! It is a thin wrapper over [`shop_api::build_app`], which composes the five
 //! INDEPENDENT shop modules into one HTTP service and wires the live
-//! `orders.placed → inventory.reserved` choreography (ADR 0021 Fase 3). All the
+//! `orders.placed.v1 → inventory.reserved` choreography (ADR 0021 Fase 3). All the
 //! wiring lives in the library target so the e2e test drives the same composition;
 //! here we only serve it.
 //!
