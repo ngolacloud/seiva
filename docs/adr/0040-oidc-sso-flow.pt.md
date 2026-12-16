@@ -133,17 +133,52 @@ o IdP, fechando o ciclo para o SSO de 1ª parte.
   é o **relying party** que consome qualquer IdP OIDC (incluindo o do próprio Seiva) e
   finalmente fecha a lacuna de rotação de JWKS que o ADR 0006 abriu.
 
-## Estado da implementação (medido a 2026-12-15)
+## Estado da implementação (medido a 2026-12-16, a corrigir a entrada de 2026-12-15)
 
-**Nada desta Decisão está construído.** Não há `DiscoveryClient`, nem `JwksCache`,
-nem `JwksSource`, nem `JwkSet`, nem `begin_login`/`complete_login`, nem busca de
-`jwks_uri` — medido pelo nome no repositório inteiro.
+**A verificação de tokens está ligada de ponta a ponta; a descoberta e a perna de
+login não.** A entrada de 2026-12-15 fez três afirmações erradas, cada uma a
+nomear como ausente algo que afinal está presente. Fica registado em vez de
+corrigido em silêncio, porque o erro tem uma forma que vale a pena guardar: uma
+pesquisa pelos nomes da própria Decisão, sem ir ver o que o código à volta já faz.
 
-O que existe e se pode confundir com isto: o `JwtAuthenticator` do
-`crates/seiva-identity` verifica um JWT contra uma chave **configurada
-estaticamente**. Não descobre os metadados de um emissor, não busca nem guarda em
-cache um JWKS, não roda por `kid` e não corre nenhuma perna de código de
-autorização — ou seja, hoje não se liga um IdP externo a uma aplicação Seiva sem
-escrever esse código à mão.
+| a entrada de 2026-12-15 dizia | medido |
+| --- | --- |
+| «não há `JwkSet`» | `crates/seiva-identity/src/jwt.rs:18,52,63` — guardado por valor, de propósito: o módulo mantém-se sem rede |
+| «não roda por `kid`» | `jwt.rs:142-143` lê o `kid` do cabeçalho e escolhe a chave com `jwks.find(&kid)`; um `kid` desconhecido é `InvalidToken` |
+| «um IdP externo não pode ser ligado sem escrever esse código à mão» | pode, exportando o JWKS do IdP para um ficheiro — ver abaixo |
 
-O estado fica **Proposto**.
+### Construído
+
+- **`OidcConfig`** — `crates/seiva-server/src/lib.rs:230`, lido de
+  `SEIVA_OIDC_JWKS_FILE`, `SEIVA_OIDC_ISSUER` e `SEIVA_OIDC_AUDIENCE`, mais os
+  nomes opcionais das claims de tenant e de permissões.
+- **Um trio parcial faz falhar o arranque** (`resolve_oidc`, `:247`): basta uma
+  das três estar definida para o serviço se recusar a arrancar, pelo que uma gralha
+  não o pode deixar sem autenticação em silêncio. É a propriedade que mais importa
+  a este ADR.
+- **Ligado no `serve`** — `:465-472` lê o ficheiro JWKS, constrói
+  `JwtAuthenticator::from_jwks_json(&jwks, issuer, audience)` e aplica os nomes
+  das claims.
+- **Escolha de chave por `kid`, validação de `iss`/`aud`/`exp`** — `seiva-identity`.
+
+Ou seja: um serviço Seiva **aceita hoje** os tokens de um IdP externo sem se
+escrever uma linha — basta exportar o JWKS do emissor para um ficheiro e definir
+três variáveis.
+
+### Por construir
+
+- **A descoberta.** Não há `DiscoveryClient`, nem leitura de
+  `/.well-known/openid-configuration`, nem `jwks_uri`. O operador copia o JWKS à
+  mão, e uma rotação de chave no IdP parte a verificação até alguém o copiar de
+  novo.
+- **`JwksCache` / `JwksSource`.** Um `kid` desconhecido é recusado em vez de
+  provocar uma nova busca — consequência deliberada de o `jwt.rs` não ter rede, e
+  precisamente a lacuna que este ADR fecha.
+- **A perna de authorization-code.** Não há `begin_login`/`complete_login`, nem
+  tratamento de `state`, `nonce` ou `code_challenge`, nem chamada a `userinfo`,
+  nem `ProvisioningHook`. O Seiva verifica um token que outro obteve; não
+  autentica uma pessoa.
+
+O estado mantém-se **Proposto**: a Decisão é a descoberta mais a perna de login, e
+nenhuma existe. Mas a metade de verificação sobre a qual assenta já está no sítio
+e configurada, não em falta.
