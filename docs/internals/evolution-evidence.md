@@ -49,7 +49,7 @@ New ADRs: **0008–0015** (+ the 0007 addendum). Later commits (0015 distributed
 
 | Component | Version / state | Depends on | Notes |
 |---|---|---|---|
-| Seiva base (`seiva-*`, `seiva`) | 0.4.0 (published 2026-12-15) | — (DORM only behind `dorm` feature) | DB-agnostic; ports only. The umbrella crate was renamed `delonix-seiva` → `seiva` (commit `fbad8d5`); `delonix-seiva` is still on crates.io at 0.1.0 and is NOT this framework |
+| Seiva base (`seiva-*`, `seiva`) | 0.4.0 (published 2026-12-15) | — (DORM only behind `dorm` feature) | DB-agnostic; ports only. The umbrella crate was renamed `delonix-seiva` → `seiva` (commit `fbad8d5`); `delonix-seiva` 0.1.0 is **yanked** (2026-12-16) and is NOT this framework |
 | `seiva-console-admin` | 0.4.0 (opt-in extension) | Seiva base public API (`axum`, `seiva::admin`, `seiva-identity`) | one-way; base never depends on it (ADR 0008) |
 | DORM | `dorm-core 0.6`, `dorm-outbox 0.1` (**published on crates.io**; the gateway resolves them by version, not by git or path) | — | behind the `dorm` feature / excluded crates; idempotency + audit adapters live here |
 | DX | external tool (`projects/dx`) | reads `seiva-extension.toml` (ADR 0010) | not required at compile/runtime; Cargo equivalent is `seiva ext add` |

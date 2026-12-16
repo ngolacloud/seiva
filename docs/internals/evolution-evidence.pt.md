@@ -52,7 +52,7 @@ consola) continuam no ramo; ver `git log`. Indexados em
 
 | Componente | Versão / estado | Depende de | Notas |
 |---|---|---|---|
-| Base Seiva (`seiva-*`, `seiva`) | 0.4.0 (publicada a 2026-12-15) | — (DORM só por trás da feature `dorm`) | agnóstica de DB; só portas. O crate chapéu foi renomeado `delonix-seiva` → `seiva` (commit `fbad8d5`); o `delonix-seiva` continua no crates.io em 0.1.0 e NÃO é esta framework |
+| Base Seiva (`seiva-*`, `seiva`) | 0.4.0 (publicada a 2026-12-15) | — (DORM só por trás da feature `dorm`) | agnóstica de DB; só portas. O crate chapéu foi renomeado `delonix-seiva` → `seiva` (commit `fbad8d5`); o `delonix-seiva` 0.1.0 está **retirado** (2026-12-16) e NÃO é esta framework |
 | `seiva-console-admin` | 0.4.0 (extensão por adesão) | API pública da base Seiva (`axum`, `seiva::admin`, `seiva-identity`) | num só sentido; a base nunca depende dela (ADR 0008) |
 | DORM | `dorm-core 0.6`, `dorm-outbox 0.1` (**publicados no crates.io**; o gateway resolve-os por versão, não por git nem por path) | — | por trás da feature `dorm` / crates excluídos; os adaptadores de idempotência + auditoria vivem aqui |
 | DX | ferramenta externa (`projects/dx`) | lê `seiva-extension.toml` (ADR 0010) | não exigida em compilação/runtime; o equivalente Cargo é `seiva ext add` |
