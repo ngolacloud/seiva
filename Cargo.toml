@@ -142,6 +142,10 @@ members = [
     # backends are later slices. The ADR 0033 delivery composition root that used
     # to carry this name is now apps/webhook-delivery-service.
     "crates/seiva-jobs",
+    # The TOTP second factor (ADR 0036): sealed secrets, anti-replay, one-time
+    # recovery codes and step-up. No crypto written here; the real sealer is
+    # behind the `kms` feature and the only other one is named `NotSealed`.
+    "crates/seiva-auth-mfa",
     # Typed 12-factor configuration + an AppEnv production-safety guard.
     "crates/seiva-config",
     # Standard Webhooks signing/verification (HMAC-SHA256, replay window).
