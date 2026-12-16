@@ -147,3 +147,37 @@ lacuna que a própria documentação do seu módulo descreve («o gancho
 ---
 
 *Parte da [documentação do Seiva](../index.md).*
+
+## Estado da implementação (medido a 2026-12-16)
+
+**A Fase 1 está construída; os dois comportamentos que esta Decisão põe à volta
+da transacção não estão.** Medido em `crates/seiva-cqrs/src/lib.rs` (779 linhas,
+12 testes).
+
+### Construído
+
+- **`Mediator`**, com `send` para um `Command` e `query` para uma `Query`, sobre
+  os pares de traits `Command` / `CommandHandler` e `Query` / `QueryHandler`.
+- **Quatro comportamentos**: `Validate` (com a trait `Validated`),
+  `Transactional`, `Instrument` e `CacheQueries` — o embrulho componível que esta
+  Decisão pede, para se acrescentar um comportamento sem tocar num handler.
+
+### Por construir
+
+- **`Authorize`**, o comportamento pré-transacção que lê o `Principal` de quem
+  chama e a política da rota do ADR 0019. Só aparece num comentário de
+  documentação (`lib.rs:46`).
+- **`Idempotent`**, o comportamento intra-transacção sobre
+  `IdempotencyStore::begin` / `finish` do ADR 0011, e a escrita no outbox ao
+  lado dele. O `lib.rs:423` nomeia ambos como «the Phase 2 intra-transaction
+  behaviors (`Idempotent`, the outbox write) **later**» — adiados de propósito,
+  não esquecidos.
+- Logo, o pipeline que esta Decisão desenha — `Trace → Authorize → Validate →
+  Transactional{ Idempotent → handler → outbox }` — é hoje
+  `Instrument → Validate → Transactional{ handler }`. Os portos de que os dois
+  comportamentos em falta precisam (`IdempotencyStore`, `EventPublisher`)
+  existem no `seiva-ports`; o que falta é o embrulho que os mete no pipeline.
+
+O estado mantém-se **Aceite (2026-12-16; construído em parte — ver «Estado da
+implementação»)**: o mediador e o pipeline componível existem e um módulo usa-os
+hoje; dois dos comportamentos que a Decisão nomeia são uma segunda fatia.

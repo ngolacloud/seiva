@@ -141,3 +141,36 @@ will map onto").
 ---
 
 *Part of the [Seiva documentation](../index.md).*
+
+## Implementation status (measured 2026-12-16)
+
+**Phase 1 is built; the two behaviors this Decision puts around the transaction
+are not.** Measured in `crates/seiva-cqrs/src/lib.rs` (779 lines, 12 tests).
+
+### Built
+
+- **`Mediator`**, with `send` for a `Command` and `query` for a `Query`, over the
+  `Command` / `CommandHandler` and `Query` / `QueryHandler` trait pairs.
+- **Four behaviors**: `Validate` (with the `Validated` trait), `Transactional`,
+  `Instrument` and `CacheQueries` — the composable wrapping this Decision asks
+  for, so a behavior is added without touching a handler.
+
+### Not built
+
+- **`Authorize`**, the pre-transaction behavior that reads the caller's
+  `Principal` and the route policy of ADR 0019. It appears only in a doc comment
+  (`lib.rs:46`).
+- **`Idempotent`**, the intra-transaction behavior over
+  `IdempotencyStore::begin` / `finish` of ADR 0011, and the outbox write beside
+  it. `lib.rs:423` names both as "the Phase 2 intra-transaction behaviors
+  (`Idempotent`, the outbox write) **later**" — deferred on purpose, not
+  overlooked.
+- So the pipeline this Decision draws — `Trace → Authorize → Validate →
+  Transactional{ Idempotent → handler → outbox }` — is today
+  `Instrument → Validate → Transactional{ handler }`. The ports both missing
+  behaviors need (`IdempotencyStore`, `EventPublisher`) exist in `seiva-ports`;
+  what is missing is the wrapping that puts them in the pipeline.
+
+The status stays **Accepted (2026-12-16; built in part — see "Implementation
+status")**: the mediator and the composable pipeline exist and a module uses them
+today; two of the behaviors the Decision names are a second slice.
