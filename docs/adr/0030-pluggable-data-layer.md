@@ -1,9 +1,17 @@
 # ADR 0030 — The data layer is pluggable: DORM is the default adapter, not a requirement; sqlx and SeaORM are first-class
 
-- Status: Accepted (the default adapter amended on 2026-12-08)
+- Status: Superseded (2026-12-16 by ADR 0056 — the ORM becomes native)
 - Date: 2026-11-15
 - Deciders: NgolaCloud
 - Follows: ADR 0002 (core ports and in-memory doubles), ADR 0004 (the DORM data-layer gateway), ADR 0011 (idempotency as a port, reusing DORM), ADR 0017 (pluggable password hashers + a reference flow)
+- Superseded by: ADR 0056 (Seiva is a cloud-native platform framework)
+
+> **Superseded (2026-12-16) by ADR 0056.** The ports survive and the sqlx adapter stays
+> published, so a team that brings its own query layer is still served. What is withdrawn
+> is the product property this ADR asserted — that Seiva ships no ORM of its own — and
+> with it the 2026-12-08 amendment below, which had just made sqlx the scaffold default
+> and DORM experimental. DORM becomes `seiva-orm`, native. Read what follows as the
+> position Seiva held from 2026-11-15 to 2026-12-16, not as current policy.
 
 > **Amendment (2026-12-08).** The ports and the three adapters stand as decided
 > here; only the default changed. `seiva project new` now scaffolds **sqlx**, the
