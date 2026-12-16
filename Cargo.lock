@@ -4098,10 +4098,12 @@ name = "seiva-notifications"
 version = "0.4.0"
 dependencies = [
  "async-trait",
+ "seiva-identity",
  "seiva-jobs",
  "seiva-mail",
  "seiva-notifications",
  "seiva-ports",
+ "seiva-realtime",
  "seiva-testing",
  "seiva-worker",
  "serde",
