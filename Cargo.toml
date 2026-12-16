@@ -132,6 +132,10 @@ members = [
     # DirectorySink port and an idempotent sync by externalId. Transport-free and
     # data-layer-free, so the /Users and /Groups endpoints are a later slice.
     "crates/seiva-scim",
+    # OAuth 2.1 authorization server (ADR 0038): the client registry, PKCE S256
+    # and the single-use authorization code. Transport-free, so the endpoints,
+    # the JWT minting and the JWKS are later slices.
+    "crates/seiva-oauth",
     # Typed 12-factor configuration + an AppEnv production-safety guard.
     "crates/seiva-config",
     # Standard Webhooks signing/verification (HMAC-SHA256, replay window).

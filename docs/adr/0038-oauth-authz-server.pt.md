@@ -1,6 +1,6 @@
 # ADR 0038 — `seiva-oauth`: um authorization server OAuth 2.1 (o Seiva hoje só verifica JWTs)
 
-- Estado: Aceite (2026-12-16; desenho acordado, nada construído ainda — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-16; construído em parte — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0005 (autorização ao nível do objecto / BOLA), ADR 0006 (identidade e autenticação), ADR 0019 (autorização fail-closed), ADR 0035 (refresh tokens rotativos)
@@ -128,19 +128,78 @@ suportados por DORM atrás da feature `dorm`.
   clientes próprios de uma plataforma Seiva, com o login OIDC como relying-party
   (ADR 0040) a cobrir a identidade externa.
 
-## Estado da implementação (medido a 2026-12-15)
+## Estado da implementação (medido a 2026-12-16, a substituir a entrada de 2026-12-15)
 
-**Nada desta Decisão está construído.** Não há `ClientStore`, nem
-`SigningKeyStore`, nem `code_challenge`/`code_verifier` (PKCE), nem concessão
-`authorization_code` ou `client_credentials`, nem rotação de `kid` — medido pelo
-nome no repositório inteiro.
+**O registo de clientes, o PKCE e o código de autorização de uso único estão
+construídos; os endpoints, a cunhagem do token e tudo o que vem a jusante deles
+não.** O crate `crates/seiva-oauth` é membro do workspace, sem transporte e sem
+camada de dados, com dezasseis testes. A entrada de 2026-12-15 dizia que nada
+estava construído, e estava certa na altura.
 
-O Seiva hoje **consome** um token (o `JwtAuthenticator` do
-`crates/seiva-identity` verifica um bearer contra uma chave configurada); não
-**emite** nenhum, e não há servidor de autorização, registo de clientes nem
-rotação de chaves. O «Estado da implementação» do próprio ADR 0048 regista a
-mesma fronteira do outro lado: o caminho `client_credentials` da gateway de IA
-fica adiado exactamente por este ADR estar por construir.
+Medido antes de escrever, pelos dois lados: `ClientStore`, `SigningKeyStore`,
+`code_challenge`, `AuthorizationCode` e `redirect_uri` deram **zero**, e `pkce`
+deu zero ficheiros. Os nove ficheiros que mencionam `oauth` são todos do lado
+**cliente** (o `seiva-kms` a pedir tokens ao Azure e ao GCP com o grant
+`client_credentials`) ou de um servidor de recursos (o `seiva-mcp-server` a
+publicar `/.well-known/oauth-protected-resource`) — que é, de resto, um consumidor
+à espera deste ADR.
 
-O estado passa a **Aceite** (2026-12-16): o desenho é a direcção acordada, e nada
-dele está construído ainda.
+### Construído
+
+- **`Client` / `ClientStore`** — clientes confidenciais com segredo em digest e
+  clientes públicos só com PKCE, cada um com a sua lista branca **exacta** de
+  redirect URI e os âmbitos que pode pedir. O segredo é cunhado com 256 bits de
+  entropia do sistema e guardado como digest SHA-256; a documentação diz porque é
+  SHA-256 e não Argon2id, que continua a ser o trabalho do `seiva-auth` para
+  credenciais escolhidas por uma pessoa.
+- **PKCE, só `S256`.** O `plain` é recusado, como o OAuth 2.1 o removeu. Um
+  `code_challenge` que não tenha 43 caracteres a descodificar para 32 bytes não
+  pode ser um digest SHA-256 e é recusado como malformado. Um `code_verifier`
+  fora do comprimento ou do conjunto de caracteres do RFC 7636 é recusado **em
+  vez de ser resumido**, para um cliente não conseguir meter uma cadeia de bytes
+  arbitrária na comparação.
+- **Um código de uso único ligado ao cliente, ao redirect URI e ao desafio.** O
+  armazém guarda o digest do código, nunca o código. O `mark_redeemed` está
+  documentado como uma actualização condicional cuja contagem de linhas afectadas
+  é verificada, e não uma leitura seguida de escrita, e o resgate trata uma
+  corrida perdida como reutilização.
+- **Duas regras que um chamador não consegue quebrar.** O
+  `AuthorizeError::redirectable()` é `false` exactamente nas duas recusas que
+  significam que o redirect URI não é de confiança — cliente desconhecido e URI
+  que não casa exactamente — porque redireccionar essas transforma o servidor num
+  redireccionador aberto. E toda a falha de resgate vista pelo cliente colapsa em
+  `invalid_grant` ou `invalid_client`: nunca lhe é dito se um código era
+  desconhecido, expirado ou já gasto.
+- **Âmbitos deny-by-default.** Um âmbito fora da lista branca do cliente é
+  recusado, nomeando ao operador os âmbitos em falta enquanto ao cliente só se diz
+  `invalid_scope`. Nunca é descartado em silêncio.
+- **Tempo de vida do código com tecto de dez minutos**, o máximo que o RFC 6749
+  permite: um chamador que peça um dia recebe dez minutos.
+- **Duplos em memória** atrás da feature `testing`, com o `mark_redeemed` sob o
+  mesmo lock da leitura.
+
+### Por construir
+
+- **Sem endpoints e sem ecrã de consentimento.** O `GET /oauth/authorize` e o
+  `POST /oauth/token` não existem. O `validate` e o `issue_code` são as duas
+  metades de que o endpoint de autorização precisa, e o `redeem` é o que o
+  endpoint do token precisa, mas nada os serve por HTTP e nada desenha o
+  consentimento.
+- **Nenhum token é cunhado.** O `redeem` devolve um `Grant` — sujeito, tenant,
+  âmbitos, cliente e nonce — e nenhum JWT. Não há `SigningKeyStore`, nem `kid`,
+  nem `GET /oauth/jwks.json`, por isso o verificador do ADR 0040 ainda não tem
+  contra o que rodar.
+- **Sem grant `refresh_token` nem `client_credentials`.** O armazém do ADR 0035
+  está construído e serviria o primeiro; o segundo é o que o gateway do ADR 0048
+  espera.
+- **Sem introspecção nem revogação.** O `POST /oauth/introspect` (RFC 7662) e o
+  `POST /oauth/revoke` (RFC 7009) não existem.
+- **Sem cascata de revogação na reutilização.** O OAuth 2.1 diz que o servidor
+  DEVERIA revogar os tokens já emitidos para um código reutilizado. Esta fatia
+  detecta e recusa; a cascata precisa do armazém do ADR 0035 ligado, e é fatia
+  posterior.
+- **Sem adaptador persistente.** Os armazéns em memória são as únicas
+  implementações.
+
+O estado é **Aceite (2026-12-16; construído em parte — ver «Estado da
+implementação»)**.

@@ -1,6 +1,6 @@
 # ADR 0038 — `seiva-oauth`: an OAuth 2.1 authorization server (Seiva today only verifies JWTs)
 
-- Status: Accepted (2026-12-16; design agreed, nothing built yet — see "Implementation status")
+- Status: Accepted (2026-12-16; built in part — see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0005 (object-level authorization / BOLA), ADR 0006 (identity and authentication), ADR 0019 (fail-closed authorization), ADR 0035 (rotating refresh tokens)
@@ -125,19 +125,70 @@ adapters behind the `dorm` feature.
   platform's own clients, with OIDC relying-party login (ADR 0040) covering
   external identity.
 
-## Implementation status (measured 2026-12-15)
+## Implementation status (measured 2026-12-16, replacing the 2026-12-15 entry)
 
-**Nothing in this Decision is built.** No `ClientStore`, no `SigningKeyStore`, no
-`code_challenge`/`code_verifier` (PKCE), no `authorization_code` or
-`client_credentials` grant, no `kid` rotation — measured by name across the whole
-repository.
+**The client registry, PKCE and the single-use authorization code are built; the
+endpoints, the token minting and everything downstream of them are not.** The
+crate `crates/seiva-oauth` is a workspace member, transport-free and
+data-layer-free, with sixteen tests. The 2026-12-15 entry said nothing was built,
+and it was right at the time.
 
-Seiva today **consumes** a token (`crates/seiva-identity`'s `JwtAuthenticator`
-verifies a bearer against a configured key); it does not **issue** one, and there
-is no authorization server, no client registry and no key rotation. ADR 0048's
-own "Implementation status" records the same boundary from the other side: the AI
-gateway's `client_credentials` path is deferred precisely because this ADR is
-unbuilt.
+Measured before writing, both ways: `ClientStore`, `SigningKeyStore`,
+`code_challenge`, `AuthorizationCode` and `redirect_uri` returned **zero**, and
+`pkce` returned zero files. The nine files that mention `oauth` are all the
+**client** side (`seiva-kms` fetching Azure and GCP tokens with the
+`client_credentials` grant) or a resource server (`seiva-mcp-server` publishing
+`/.well-known/oauth-protected-resource`) — which is, incidentally, a consumer
+waiting for this ADR.
 
-The status is now **Accepted** (2026-12-16): the design is the agreed direction,
-and none of it is built yet.
+### Built
+
+- **`Client` / `ClientStore`** — confidential clients with a hashed secret and
+  public clients that are PKCE-only, each with an **exact** redirect-URI
+  allowlist and the scopes it may request. The secret is minted with 256 bits of
+  OS entropy and stored as its SHA-256 digest; the doc says why that is SHA-256
+  and not Argon2id, which stays `seiva-auth`'s job for credentials a human chose.
+- **PKCE, `S256` only.** `plain` is refused, as OAuth 2.1 removed it. A
+  `code_challenge` that is not 43 characters decoding to 32 bytes cannot be a
+  SHA-256 digest and is refused as malformed. A `code_verifier` outside RFC
+  7636's length or character set is refused **rather than hashed**, so a client
+  cannot smuggle an arbitrary byte string into the comparison.
+- **A single-use code bound to the client, the redirect URI and the challenge.**
+  The store keeps the code's digest, never the code. `mark_redeemed` is
+  documented as a conditional update whose affected-row count is checked, not a
+  read followed by a write, and the redemption treats a lost race as reuse.
+- **Two rules a caller cannot break.** `AuthorizeError::redirectable()` is
+  `false` for exactly the two refusals that mean the redirect URI is not
+  trustworthy — an unknown client and a URI that is not an exact match —
+  because redirecting those makes the server an open redirector. And every
+  client-facing redemption failure collapses to `invalid_grant` or
+  `invalid_client`: the client is never told whether a code was unknown, expired
+  or already spent.
+- **Deny-by-default scopes.** A scope outside the client's allowlist is refused,
+  naming the offending scopes to the operator while the client is told only
+  `invalid_scope`. It is never silently dropped.
+- **A code lifetime capped at ten minutes**, the maximum RFC 6749 allows: a
+  caller asking for a day gets ten minutes.
+- **In-memory doubles** behind the `testing` feature, with `mark_redeemed` under
+  the same lock as the read.
+
+### Not built
+
+- **No endpoints and no consent screen.** `GET /oauth/authorize` and
+  `POST /oauth/token` do not exist. `validate` and `issue_code` are the two halves
+  the authorize endpoint needs, and `redeem` is what the token endpoint needs, but
+  nothing serves them over HTTP and nothing renders consent.
+- **No token is minted.** `redeem` returns a `Grant` — subject, tenant, scopes,
+  client and nonce — and no JWT. There is no `SigningKeyStore`, no `kid`, no
+  `GET /oauth/jwks.json`, so ADR 0040's verifier has nothing to rotate against yet.
+- **No `refresh_token` or `client_credentials` grant.** ADR 0035's store is built
+  and would serve the first; the second is what ADR 0048's gateway is waiting for.
+- **No introspection or revocation.** `POST /oauth/introspect` (RFC 7662) and
+  `POST /oauth/revoke` (RFC 7009) do not exist.
+- **No revocation cascade on reuse.** OAuth 2.1 says the server SHOULD revoke the
+  tokens previously issued for a reused code. This slice detects and refuses;
+  the cascade needs ADR 0035's store wired in, which is a later slice.
+- **No persistent adapter.** The in-memory stores are the only implementations.
+
+The status is **Accepted (2026-12-16; built in part — see "Implementation
+status")**.
