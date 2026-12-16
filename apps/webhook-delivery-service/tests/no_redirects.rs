@@ -67,7 +67,8 @@ async fn redirecting_server() -> (u16, Arc<AtomicUsize>) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_delivery_client_does_not_follow_a_redirect() {
     let (port, hits) = redirecting_server().await;
-    let client = webhook_delivery_service::delivery_http_client().expect("build the delivery client");
+    let client =
+        webhook_delivery_service::delivery_http_client().expect("build the delivery client");
 
     let response = client
         .post(format!("http://127.0.0.1:{port}/ingest"))
