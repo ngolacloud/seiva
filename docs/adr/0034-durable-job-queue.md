@@ -1,6 +1,6 @@
 # ADR 0034 — `seiva-jobs`: a durable job queue with leases on top of the `seiva-worker` loop
 
-- Status: Accepted (2026-12-16; design agreed, nothing built yet — see "Implementation status")
+- Status: Accepted (2026-12-16; built in part — see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0011 (durable idempotency), ADR 0012 (cloud-native health and limits), ADR 0021 (in-process event bus and choreography), ADR 0028 (worker concurrency safety)
@@ -126,23 +126,74 @@ are optional features, so the default build links no queue backend.
   this is a durable task queue for a product's own asynchronous work, on the database it
   already runs — not a Kafka.
 
-## Implementation status (measured 2026-12-15)
+## Implementation status (measured 2026-12-16, replacing the 2026-12-15 entry)
 
-**Nothing in this Decision is built.** There is no `JobQueue` trait, no
-`DormJobQueue`, no `RedisJobQueue`, no `lease_expires_at`, `max_attempts`,
-`run_at` or `owner` column — measured across the whole repository, not inferred
-from a missing directory.
+**The port, the lease with its fencing token and the one-pass function are built;
+no backend is.** The crate `crates/seiva-jobs` is a workspace member depending on
+`seiva-ports`, `async-trait` and `tracing` and nothing else, with twenty-nine
+tests. The 2026-12-15 entry said nothing was built, and it was right at the time.
 
-`apps/seiva-jobs` exists and its own documentation opens with "the composition
-root for the ADR 0034 webhook delivery job", but what it contains is the
-**ADR 0033** delivery path: `DormDeliveryLedger`, `ReqwestSender`,
-`StaticSecrets` and `run_delivery_worker`. Several comments elsewhere
-(`crates/seiva-webhook-delivery`, `crates/seiva-webhooks/src/delivery/mod.rs`,
-the workspace `Cargo.toml`) likewise call that path "the ADR 0034 job". They
-mean the job *concept*; the queue this ADR specifies is not what runs. What runs
-is the shared `seiva::worker` loop (ADR 0028) over the delivery ledger's own
-`claim_due` lease — see ADR 0033's "Implementation status".
+Measured again before writing, both ways: `JobQueue`, `JobStore`, `JobHandler`,
+`JobRecord`, `dequeue` and `visibility_timeout` returned **zero**. The hits for
+`lease`, `enqueue` and `max_attempts` are all ADR 0033's delivery ledger, the
+outbox relay and `seiva-resilience` — none of them a general-purpose queue. The
+reading of `apps/seiva-jobs` in the 2026-12-15 entry stands and is repeated in
+the crate's own README, because the tree still invites the mistake.
 
-The status is now **Accepted** (2026-12-16): the design is the agreed direction.
-It remains unexecuted, and a reader who sees `apps/seiva-jobs` in the tree should
-not conclude otherwise.
+### Built
+
+- **`JobQueue`** — `enqueue`, `claim`, `ack`, `retry`, `fail`, object-safe, with
+  the statuses `pending` / `in_flight` / `done` / `dead`.
+- **A lease that is fenced, not merely timed.** Every `claim` stamps a fresh
+  `ClaimToken` and every write is conditional on it. A *lapsed lease on its own*
+  does **not** refuse a write: between "my lease expired" and "someone else
+  claimed it" the job is still its owner's, and refusing there would discard a
+  completed effect and run it again. Four tests hold that line, and removing the
+  token comparison fails three of them.
+- **An attempt is spent at claim time.** A job that reliably kills its worker
+  would otherwise be retried forever and never dead-lettered; the test that
+  proves it crashes a worker three times with no `ack` and no `retry`.
+- **Retryable versus permanent failure.** A payload that will not parse
+  dead-letters at once instead of spending five attempts and five backoff delays
+  before an operator sees it.
+- **Bounded exponential backoff with a ceiling**, so a late retry is not a delay
+  longer than the deployment's lifetime.
+- **Idempotent enqueue, scoped by tenant** — the same key in two tenants is two
+  jobs, so two tenants numbering their own orders do not cancel each other's work.
+- **Delayed jobs** via `run_at`: `pending` and *not due* is a distinct state, and
+  a claim returns only due work.
+- **An unregistered kind is left in the queue**, not claimed and dead-lettered: in
+  a fleet where one deployment runs `transcode` and another runs `mail`, "I have
+  no handler" is a fact about that worker, not about the job.
+- **The payload never reaches a log.** `NewJob` and `LeasedJob` render their
+  payload as `<N bytes>` and report an idempotency key as present rather than
+  quoting it; two tests assert on the rendering.
+- **`job_pass` drives the real loop.** `tests/drives_the_shared_loop.rs` hands it
+  to `seiva_worker::run_worker` and drains a five-job queue two at a time, which
+  is the ADR's "it must not re-derive the loop" demonstrated rather than claimed.
+- **A `lost` counter** for a write refused as stale — the signal that a lease is
+  shorter than its handler, which an idempotent handler hides from every other
+  signal.
+
+### Not built
+
+- **No backend.** There is no `DormJobQueue` and no `RedisJobQueue`. The only
+  implementation is the in-memory double behind the `testing` feature, off by
+  default, so **nothing a product enqueues survives a restart yet**. This is the
+  next slice and the one that makes the word "durable" true.
+- **No recurring jobs.** `schedule(cron, kind, payload)` and the scheduler pass
+  that materialises due jobs from it do not exist; `run_at` gives a one-shot
+  delay and nothing more.
+- **No `LISTEN/NOTIFY` wake.** The pass is driven by the worker's interval and
+  drain-fast path; the notify optimisation needs a backend first.
+- **No transactional claim-effect-mark.** ADR 0034 places the handler inside one
+  `UnitOfWork::transaction`; `job_pass` calls the handler and then the queue as
+  two steps, which is at-least-once and correct only for an idempotent handler —
+  as the trait's documentation says in as many words. Closing it needs the
+  backend and a `UnitOfWork`, which ADR 0002 records as still absent.
+- **No admin surface.** Nothing lists, inspects or replays a dead job, so the
+  dead-letter state is evidence a human cannot yet read.
+- **No metrics beyond the pass report.** `PassReport` counts; nothing exports.
+
+The status is **Accepted (2026-12-16; built in part — see "Implementation
+status")**.

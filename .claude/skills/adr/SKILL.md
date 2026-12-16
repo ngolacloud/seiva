@@ -66,7 +66,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 RUST_TEST_THREADS=4 cargo test --workspace --locked
 cargo run -q -p seiva-cli --bin seiva -- doctor
-cargo doc --workspace --no-deps --locked
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace --document-private-items
 cargo deny check
 mkdocs build --strict          # if docs/ changed
 ```
@@ -74,6 +74,14 @@ mkdocs build --strict          # if docs/ changed
 Crates in the workspace `exclude` list are **not** covered by `--workspace`; build
 them the way CI does, with `--manifest-path`. Check `.github/workflows/ci.yml` for
 the job list — it is the source of truth, not this file.
+
+`cargo doc` and `mkdocs build --strict` are **two different gates** and neither
+covers the other: the `docs` job renders the rustdoc with `-D warnings`, the
+`site` job renders the written guides. A broken intra-doc link — a `[`Job`]` where
+the type is `LeasedJob` — passes `mkdocs`, passes `clippy`, passes every test, and
+fails `docs`. A new crate is where this bites, because its module docs are the
+first prose nothing has rendered yet. Run it with the flags above; the bare
+`cargo doc` CI does not run will not reproduce the failure.
 
 Read a failure's exit code, not only its output. `cmd | grep` hides the status of
 `cmd`, and an empty grep looks exactly like a pass.

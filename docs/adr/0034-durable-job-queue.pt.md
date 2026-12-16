@@ -1,6 +1,6 @@
 # ADR 0034 — `seiva-jobs`: uma fila de jobs durável com leases por cima do loop do `seiva-worker`
 
-- Estado: Aceite (2026-12-16; desenho acordado, nada construído ainda — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-16; construído em parte — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0011 (idempotência durável), ADR 0012 (saúde e limites cloud-native), ADR 0021 (barramento de eventos in-process e coreografia), ADR 0028 (segurança de concorrência do worker)
@@ -127,24 +127,82 @@ features opcionais, pelo que o build default não liga nenhum backend de fila.
   alto throughput: esta é uma fila de tarefas durável para o trabalho assíncrono do próprio
   produto, sobre a base de dados que ele já corre — não um Kafka.
 
-## Estado da implementação (medido a 2026-12-15)
+## Estado da implementação (medido a 2026-12-16, a substituir a entrada de 2026-12-15)
 
-**Nada desta Decisão está construído.** Não existe traço `JobQueue`, nem
-`DormJobQueue`, nem `RedisJobQueue`, nem coluna `lease_expires_at`,
-`max_attempts`, `run_at` ou `owner` — medido no repositório inteiro, e não
-inferido da ausência de uma pasta.
+**O porto, o lease com o seu token de vedação e a função de uma passagem estão
+construídos; nenhum backend está.** O crate `crates/seiva-jobs` é membro do
+workspace a depender do `seiva-ports`, do `async-trait` e do `tracing` e de mais
+nada, com vinte e nove testes. A entrada de 2026-12-15 dizia que nada estava
+construído, e estava certa na altura.
 
-O `apps/seiva-jobs` existe e a documentação dele abre com «the composition root
-for the ADR 0034 webhook delivery job», mas o que lá está é o caminho de entrega
-do **ADR 0033**: `DormDeliveryLedger`, `ReqwestSender`, `StaticSecrets` e
-`run_delivery_worker`. Vários comentários noutros sítios
-(`crates/seiva-webhook-delivery`, `crates/seiva-webhooks/src/delivery/mod.rs`, o
-`Cargo.toml` do workspace) chamam igualmente «the ADR 0034 job» a esse caminho.
-Querem dizer o *conceito* de trabalho; a fila que este ADR especifica não é o que
-corre. O que corre é o ciclo partilhado do `seiva::worker` (ADR 0028) sobre o
-lease `claim_due` do próprio livro de entregas — ver o «Estado da implementação»
-do ADR 0033.
+Medido outra vez antes de escrever, pelos dois lados: `JobQueue`, `JobStore`,
+`JobHandler`, `JobRecord`, `dequeue` e `visibility_timeout` deram **zero**. As
+ocorrências de `lease`, `enqueue` e `max_attempts` são todas do livro de entregas
+do ADR 0033, do relé do outbox e do `seiva-resilience` — nenhuma delas uma fila
+de uso geral. A leitura do `apps/seiva-jobs` feita na entrada de 2026-12-15
+mantém-se e está repetida no README do crate, porque a árvore ainda convida ao
+engano.
 
-O estado passa a **Aceite** (2026-12-16): o desenho é a direcção acordada.
-Continua por executar, e quem vir o `apps/seiva-jobs` na árvore não deve concluir
-o contrário.
+### Construído
+
+- **`JobQueue`** — `enqueue`, `claim`, `ack`, `retry`, `fail`, com segurança de
+  objecto, e os estados `pending` / `in_flight` / `done` / `dead`.
+- **Um lease vedado, e não só temporizado.** Cada `claim` carimba um `ClaimToken`
+  novo e toda a escrita é condicional nele. Um *lease lapsado por si só* **não**
+  recusa uma escrita: entre «o meu lease expirou» e «outro já o reclamou» o
+  trabalho ainda é do seu dono, e recusar aí deitaria fora um efeito já concluído
+  para o correr outra vez. Quatro testes seguram essa linha, e tirar a comparação
+  do token faz falhar três deles.
+- **A tentativa é gasta no momento do claim.** De outro modo um trabalho que mata
+  o seu trabalhador de forma fiável seria repetido para sempre e nunca iria para
+  a fila de mortos; o teste que o prova estoira um trabalhador três vezes sem
+  `ack` e sem `retry`.
+- **Falha repetível contra falha permanente.** Um payload que nunca vai ser lido
+  vai para a fila de mortos de imediato, em vez de gastar cinco tentativas e
+  cinco esperas antes de um operador o ver.
+- **Recuo exponencial com tecto**, para uma tentativa tardia não ser uma espera
+  maior do que a vida do deployment.
+- **Enfileiramento idempotente, com âmbito por tenant** — a mesma chave em dois
+  tenants são dois trabalhos, para dois clientes a numerar as suas encomendas não
+  se anularem o trabalho um ao outro.
+- **Trabalhos adiados** com `run_at`: `pending` e *não devido* é um estado
+  distinto, e um claim só devolve trabalho devido.
+- **Um `kind` por registar fica na fila**, em vez de ser reclamado e morto: numa
+  frota em que um deployment corre `transcode` e outro corre `mail`, «não tenho
+  handler» é um facto sobre aquele trabalhador, não sobre o trabalho.
+- **O payload nunca chega a um registo.** O `NewJob` e o `LeasedJob` mostram o
+  payload como `<N bytes>` e dizem que há chave de idempotência sem a citar; dois
+  testes verificam a renderização.
+- **O `job_pass` conduz o loop a sério.** O `tests/drives_the_shared_loop.rs`
+  entrega-o ao `seiva_worker::run_worker` e esvazia uma fila de cinco trabalhos
+  dois a dois, que é o «não pode re-derivar o loop» do ADR demonstrado em vez de
+  afirmado.
+- **Um contador `lost`** para uma escrita recusada por estar velha — o sinal de
+  que um lease é mais curto do que o seu handler, e que um handler idempotente
+  esconde de todos os outros sinais.
+
+### Por construir
+
+- **Nenhum backend.** Não há `DormJobQueue` nem `RedisJobQueue`. A única
+  implementação é o duplo em memória atrás da feature `testing`, desligada por
+  omissão, por isso **nada do que um produto enfileira sobrevive ainda a um
+  reinício**. É a fatia seguinte, e é a que torna verdadeira a palavra «durável».
+- **Sem trabalhos recorrentes.** O `schedule(cron, kind, payload)` e a passagem
+  do escalonador que dele materializa trabalhos devidos não existem; o `run_at`
+  dá um adiamento único e mais nada.
+- **Sem acordar por `LISTEN/NOTIFY`.** A passagem é conduzida pelo intervalo e
+  pelo esvaziamento rápido do worker; essa optimização precisa primeiro de um
+  backend.
+- **Sem claim-efeito-marca transaccional.** O ADR 0034 põe o handler dentro de um
+  `UnitOfWork::transaction`; o `job_pass` chama o handler e depois a fila em dois
+  passos, o que é pelo-menos-uma-vez e só é correcto para um handler idempotente
+  — como a documentação do trait diz por palavras. Fechar isto precisa do backend
+  e de um `UnitOfWork`, que o ADR 0002 regista como ainda ausente.
+- **Sem superfície de administração.** Nada lista, inspecciona ou repõe um
+  trabalho morto, por isso o estado de morto é prova que uma pessoa ainda não
+  consegue ler.
+- **Sem métricas além do relatório da passagem.** O `PassReport` conta; nada
+  exporta.
+
+O estado é **Aceite (2026-12-16; construído em parte — ver «Estado da
+implementação»)**.
