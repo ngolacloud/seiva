@@ -1,0 +1,67 @@
+//! The seam between SCIM and the product's own directory (ADR 0039).
+
+use async_trait::async_trait;
+use seiva_ports::{Id, PortResult};
+
+use crate::{ScimGroup, ScimUser};
+
+/// What a write did, so a caller can tell a real change from a converged re-push.
+///
+/// An identity provider re-sends unchanged resources on every sync cycle — often
+/// hourly, for the whole directory. Reporting [`Unchanged`](Self::Unchanged)
+/// rather than [`Updated`](Self::Updated) is what keeps that cycle from writing
+/// an audit entry, bumping an ETag and waking a webhook for nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyncOutcome {
+    /// The resource did not exist and was created.
+    Created,
+    /// The resource existed and its attributes changed.
+    Updated,
+    /// The resource existed and nothing changed.
+    Unchanged,
+}
+
+impl SyncOutcome {
+    /// Whether anything was written.
+    #[must_use]
+    pub fn changed(self) -> bool {
+        !matches!(self, Self::Unchanged)
+    }
+}
+
+/// Where a SCIM resource lands in the product (ADR 0039).
+///
+/// This is the seam the ADR names: the product maps a SCIM user or group onto
+/// its own tables here, reads whatever it needs from
+/// [`ScimUser::extensions`](crate::ScimUser::extensions), and decides what its
+/// own org↔directory mapping is.
+///
+/// Three obligations an implementation carries, because the convergence the
+/// [`Provisioner`](crate::Provisioner) promises rests on them:
+///
+/// 1. **Key on the derived [`Id`], not on `userName` or an email.** Those change;
+///    the provider's `externalId` is the one thing that does not.
+/// 2. **Report [`SyncOutcome::Unchanged`] honestly.** An implementation that
+///    always says `Updated` turns an hourly directory sync into an hourly write
+///    storm, and the framework cannot detect that for it.
+/// 3. **Deactivate, never delete.** [`set_user_active`](Self::set_user_active)
+///    with `false` must preserve the row and its audit trail.
+#[async_trait]
+pub trait DirectorySink: Send + Sync {
+    /// Create or update a user, keyed on [`ScimUser::id`](crate::ScimUser::id).
+    async fn upsert_user(&self, user: &ScimUser) -> PortResult<SyncOutcome>;
+
+    /// Create or update a group, keyed on
+    /// [`ScimGroup::id`](crate::ScimGroup::id).
+    async fn upsert_group(&self, group: &ScimGroup) -> PortResult<SyncOutcome>;
+
+    /// Activate or deactivate a user. `false` is de-provisioning: the row and its
+    /// audit trail stay.
+    async fn set_user_active(&self, id: Id, active: bool) -> PortResult<SyncOutcome>;
+
+    /// Read a user back, or `None` if the directory does not hold one.
+    async fn find_user(&self, id: Id) -> PortResult<Option<ScimUser>>;
+
+    /// Read a group back, or `None`.
+    async fn find_group(&self, id: Id) -> PortResult<Option<ScimGroup>>;
+}

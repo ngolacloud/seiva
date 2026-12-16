@@ -35,7 +35,6 @@
 //! assert_eq!(rows[1]["title"], "Pear, green");
 //! ```
 
-use seiva_ports::Id;
 use std::collections::BTreeMap;
 
 /// A module's seed or demo CSV source, declared with
@@ -139,30 +138,22 @@ macro_rules! register_seed {
     };
 }
 
-/// A stable, deterministic 128-bit id for a seed row's textual key, so the same
-/// `(scope, key)` always yields the same id across runs and platforms — the Odoo
-/// "external id" without a mapping table.
+/// A stable, deterministic 128-bit id for a textual key.
 ///
-/// `scope` is conventionally `"<module>.<resource>"` and `key` the row's `id`
-/// column. The hash is FNV-1a over `scope`, a `0x1f` separator and `key`, so
-/// `("a.b", "c")` and `("a", "b.c")` never collide. Pure integer arithmetic, so it
-/// is reproducible everywhere (no `rand`, no platform hasher).
+/// The implementation moved to [`seiva_ports::external_id`] so a satellite crate
+/// can derive the same id without depending on this facade — `seiva-scim`'s
+/// idempotent sync by `externalId` needs exactly this, and a satellite depending
+/// on `seiva` would invert the dependency direction (ADR 0056).
+///
+/// This is a delegating function and **not** a `pub use`, deliberately: rustdoc's
+/// JSON does not carry items from another crate, so a cross-crate re-export is
+/// recorded as an import and not as a function at this path. `cargo-semver-checks`
+/// then reports `function_missing` — a real break for anyone calling
+/// `seiva::seed::external_id`, measured, not guessed. `#[doc(inline)]` does not
+/// change that.
 #[must_use]
-pub fn external_id(scope: &str, key: &str) -> Id {
-    // FNV-1a, 128-bit.
-    const OFFSET: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
-    const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
-    let mut hash = OFFSET;
-    for &byte in scope
-        .as_bytes()
-        .iter()
-        .chain(std::iter::once(&0x1f))
-        .chain(key.as_bytes())
-    {
-        hash ^= u128::from(byte);
-        hash = hash.wrapping_mul(PRIME);
-    }
-    Id(hash.to_be_bytes())
+pub fn external_id(scope: &str, key: &str) -> seiva_ports::Id {
+    seiva_ports::external_id(scope, key)
 }
 
 /// [`external_id`] as the `u128` every domain entity/DTO stores for its id.
