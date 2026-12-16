@@ -6,6 +6,17 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Delonix Seiva** is a Rust backend framework (the service/distribution/domain layer around a data source). A project is built from **modules that own their data**; the same module code runs as a modular monolith or as a microservice by composition alone. It is a cargo workspace of `seiva-*` crates plus `examples/` reference modules. The default (optional) data layer is [DORM](https://github.com/ngolacloud/dorm), a separate public product (Apache-2.0; `dorm-core`/`dorm-outbox` on crates.io).
 
+## The direction changed on 2026-12-16 — read this before the Architecture section
+
+**ADR 0056 supersedes ADR 0030.** DORM becomes Seiva's native ORM, renamed `seiva-orm`;
+the crate graph is redrawn around a no-I/O `seiva-core`; `seiva module split` becomes
+`seiva service add`; `seiva-git` becomes a port; and `examples/ngolacloud-mini` becomes
+the living proof. **Nothing of that is built.** Everything in "Architecture" below is
+still literally true of the code today, and the rules there still hold for a change made
+today — but do not "fix" the code towards ADR 0030, and do not describe the DORM boundary
+as a permanent property. Order of work: `cargo test -p cargo-seiva --test
+adr_implementation_order -- --nocapture`.
+
 ## Commands
 
 The CI gate (`.github/workflows/ci.yml` → `check`) is the source of truth — run these before considering work done:
@@ -60,4 +71,31 @@ mkdocs build     # EN at site/, pt at site/pt/   (mkdocs serve to preview)
 - `WireSchema` supports primitives, `Vec<T>`, `Option<T>` and nested derived structs (`crates/seiva/src/schema.rs`).
 - Commits follow **Conventional Commits** (Portuguese or English subject). Branch for feature work; `main` is the integration branch (trunk-based, merged via PR).
 - The CI jobs `dorm-e2e` / `dorm-gateway` build the excluded DORM-coupled crates against the **published** `dorm-core`/`dorm-outbox` from crates.io (no local path patch — PR #20), so they are green on this repo like the rest. The gates that matter for a DORM-free change are still `check`, `audit`, `docs`; if you reintroduce a local `[patch.crates-io]` to an excluded `apps/*` crate, these jobs go red, because CI has no local DORM checkout.
-- Project-scoped skills live in `.claude/skills/` and are worth running when relevant: `seiva-pattern-fitness` (before adding a module/changing a layer), `seiva-security-review` (OWASP API Top 10 for `seiva-http`/`seiva-auth`/`seiva-webhooks`), `seiva-cloud-native-check` (distroless image proof), `seiva-dx-parity` (CLI/HTTP ergonomics), `seiva-community-adr` (write an ADR before a new pattern/boundary).
+- Project-scoped skills live in `.claude/skills/` and are worth running when relevant: `seiva-pattern-fitness` (before adding a module/changing a layer), `seiva-security-review` (OWASP API Top 10 for `seiva-http`/`seiva-auth`/`seiva-webhooks`), `seiva-cloud-native-check` (distroless image proof), `seiva-dx-parity` (CLI/HTTP ergonomics), `seiva-community-adr` (write an ADR before a new pattern/boundary), `adr` (**implement** an ADR, or the next ready one — `/adr 0039` or `/adr`).
+
+## Working rules — how not to waste an hour
+
+These are not style preferences; each one is a failure this repository has actually
+paid for.
+
+- **One search is not a measurement.** Searching for the symbols a document names
+  proves those *names* are absent, not that the *capability* is. ADR 0045's egress
+  guard and ADR 0040's JWKS rotation were both recorded as "nothing built" while the
+  code was there under other names. Measure by symbol **and** by capability, and when
+  a measurement was wrong, correct it as a dated entry, not a silent edit.
+- **A gate that has never failed has never been shown to work.** Break the thing on
+  purpose, watch the gate name your file, restore it, watch it go green. Do this for
+  every new test and record both runs.
+- **Silence is not success.** `cmd | grep ...` hides `cmd`'s exit status, and an empty
+  grep reads exactly like a pass. Check the status.
+- **Measure the base before chasing red CI.** A check that is red on `main` is not
+  your change's fault, and three hours can go into proving that the hard way.
+- **Stop and report instead of retrying.** Three attempts at the same failure, fifteen
+  minutes on one command, or ninety minutes with nothing committed — any of those means
+  stop, commit what is provable, and say what is left and why. A partial result with a
+  measured reason is worth more than an hour of silence.
+- **Do the independent work first.** Something blocked rarely blocks the whole slice.
+- **Grep in the language the page is written in.** The Portuguese pages are not a
+  word-for-word translation; `yank` returns nothing on a page that says «retirada».
+  Compare pairs by structure (the `docs_pairs_keep_their_structure` gate does), never
+  by line count — Portuguese runs about a quarter longer.
