@@ -140,12 +140,21 @@ macro_rules! register_seed {
 
 /// A stable, deterministic 128-bit id for a textual key.
 ///
-/// Re-exported from [`seiva_ports`]: the function moved there so a satellite
-/// crate can derive the same id without depending on this facade —
-/// `seiva-scim`'s idempotent sync by `externalId` needs exactly this, and a
-/// satellite depending on `seiva` would invert the dependency direction
-/// (ADR 0056). The path `seiva::seed::external_id` is unchanged.
-pub use seiva_ports::external_id;
+/// The implementation moved to [`seiva_ports::external_id`] so a satellite crate
+/// can derive the same id without depending on this facade — `seiva-scim`'s
+/// idempotent sync by `externalId` needs exactly this, and a satellite depending
+/// on `seiva` would invert the dependency direction (ADR 0056).
+///
+/// This is a delegating function and **not** a `pub use`, deliberately: rustdoc's
+/// JSON does not carry items from another crate, so a cross-crate re-export is
+/// recorded as an import and not as a function at this path. `cargo-semver-checks`
+/// then reports `function_missing` — a real break for anyone calling
+/// `seiva::seed::external_id`, measured, not guessed. `#[doc(inline)]` does not
+/// change that.
+#[must_use]
+pub fn external_id(scope: &str, key: &str) -> seiva_ports::Id {
+    seiva_ports::external_id(scope, key)
+}
 
 /// [`external_id`] as the `u128` every domain entity/DTO stores for its id.
 #[must_use]

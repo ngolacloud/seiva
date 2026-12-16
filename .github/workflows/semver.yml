@@ -54,4 +54,19 @@ jobs:
           else
             release_type=minor
           fi
-          cargo semver-checks --workspace --baseline-rev "$BASE" --release-type "$release_type"
+          # A member that does not exist in the baseline has no public API to
+          # break, but `cargo semver-checks` does not skip it: it hunts for the
+          # crate's manifest in the baseline checkout, finds only workspace
+          # manifests with no `package` table and aborts with exit 101 — AFTER
+          # checking every other crate, so the failure looks unrelated to the new
+          # crate that caused it. Computed rather than hand-listed, so a new crate
+          # never has to be remembered here and an old one is never left skipped.
+          excludes=()
+          while IFS=$'\t' read -r name manifest; do
+            rel="${manifest#"$PWD/"}"
+            if ! git cat-file -e "$BASE:$rel" 2>/dev/null; then
+              echo "New in this PR, so there is no baseline to compare: $name ($rel)"
+              excludes+=(--exclude "$name")
+            fi
+          done < <(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | [.name, .manifest_path] | @tsv')
+          cargo semver-checks --workspace --baseline-rev "$BASE" --release-type "$release_type" "${excludes[@]}"
