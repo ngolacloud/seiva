@@ -175,6 +175,15 @@ outra vez» não é.
   pelo que nada sobrevive ainda a um reinício.
 - **Sem transporte.** Sem rota HTTP, sem ligação no `seiva-http`, sem superfície
   de CLI: um produto tem de chamar o `RefreshTokens` por si.
+- **O registo modela uma sessão de login, não um grant de OAuth.** O
+  `RefreshTokenRecord` leva `subject`, `tenant`, `device`, as validades e a
+  família, e **nenhum `client_id` e nenhuns âmbitos** — o que está certo para
+  aquilo que esta Decisão se propôs construir, e é por isso que o grant
+  `refresh_token` do ADR 0038 não se liga a ele tal como está: o RFC 6749 §10.4
+  precisa do token ligado ao cliente a que foi emitido, e o OAuth 2.1 precisa dos
+  âmbitos concedidos de origem para estreitar contra eles. Ver o estado de
+  implementação do ADR 0038 para as três saídas e para a única decisão que
+  pertence ao dono.
 
 O estado é **Aceite (2026-12-16; construído em parte — ver «Estado da
 implementação»)**.

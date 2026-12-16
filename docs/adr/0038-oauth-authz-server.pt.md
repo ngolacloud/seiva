@@ -130,10 +130,10 @@ suportados por DORM atrás da feature `dorm`.
 
 ## Estado da implementação (medido a 2026-12-16, a substituir a entrada de 2026-12-15)
 
-**O registo de clientes, o PKCE e o código de autorização de uso único estão
-construídos; os endpoints, a cunhagem do token e tudo o que vem a jusante deles
-não.** O crate `crates/seiva-oauth` é membro do workspace, sem transporte e sem
-camada de dados, com dezasseis testes. A entrada de 2026-12-15 dizia que nada
+**O registo de clientes, o PKCE, o código de autorização de uso único e o grant
+`client_credentials` estão construídos; os endpoints, a cunhagem do token e tudo
+o que vem a jusante deles não.** O crate `crates/seiva-oauth` é membro do
+workspace, sem transporte e sem camada de dados, com vinte e oito testes. A entrada de 2026-12-15 dizia que nada
 estava construído, e estava certa na altura.
 
 Medido antes de escrever, pelos dois lados: `ClientStore`, `SigningKeyStore`,
@@ -175,6 +175,27 @@ publicar `/.well-known/oauth-protected-resource`) — que é, de resto, um consu
   `invalid_scope`. Nunca é descartado em silêncio.
 - **Tempo de vida do código com tecto de dez minutos**, o máximo que o RFC 6749
   permite: um chamador que peça um dia recebe dez minutos.
+- **O grant `client_credentials`** (RFC 6749 §4.4), que é o que o gateway do
+  ADR 0048 espera. Três coisas valem o nome:
+    - **Não devolve um `Grant`.** Um `Grant` leva um `subject` — a pessoa que
+      aprovou num ecrã de consentimento — e um grant de máquina não tem pessoa.
+      Pôr lá o `client_id` faria toda a verificação de autorização e toda a linha
+      de auditoria a jusante lerem um serviço como um utilizador, que é o que
+      torna invisível o raio de alcance de uma conta de serviço. O `ClientGrant`
+      é um tipo à parte, sem `subject` e sem `nonce`, e uma sonda que lhe
+      acrescentou um `subject` nem compila.
+    - **Um cliente público e um segredo errado saem pela mesma porta.** O RFC
+      6749 §4.4 restringe o grant a clientes que saibam guardar um segredo;
+      responder «esse cliente é público» de forma diferente de «esse segredo está
+      errado» diria a um atacante que `client_id` são públicos. Cliente
+      desconhecido, cliente público e segredo errado são uma variante, uma
+      mensagem e um `invalid_client`.
+    - **Negar por omissão, e nunca estreitar em silêncio.** Um âmbito fora do
+      registo é recusado, com os âmbitos ofensores nomeados ao operador e só um
+      `invalid_scope` para o cliente; um pedido que não nomeia âmbitos recebe o
+      registo, que continua a ser uma lista branca. Um cliente cujo registo não
+      concede nada é recusado em voz alta, em vez de receber um token que não
+      permite nada.
 - **Duplos em memória** atrás da feature `testing`, com o `mark_redeemed` sob o
   mesmo lock da leitura.
 
@@ -189,9 +210,22 @@ publicar `/.well-known/oauth-protected-resource`) — que é, de resto, um consu
   âmbitos, cliente e nonce — e nenhum JWT. Não há `SigningKeyStore`, nem `kid`,
   nem `GET /oauth/jwks.json`, por isso o verificador do ADR 0040 ainda não tem
   contra o que rodar.
-- **Sem grant `refresh_token` nem `client_credentials`.** O armazém do ADR 0035
-  está construído e serviria o primeiro; o segundo é o que o gateway do ADR 0048
-  espera.
+- **Sem grant `refresh_token`, e o armazém do ADR 0035 não o pode servir tal
+  como está.** Medido: o `RefreshTokenRecord` leva `subject`, `tenant`, `device`,
+  as validades e a família — e **nenhum `client_id` e nenhuns âmbitos**. O RFC
+  6749 §6 e §10.4 precisam dos dois: o refresh token tem de estar ligado ao
+  cliente a que foi emitido, ou o cliente B apresenta o refresh token do cliente A
+  e é servido; e o grant só pode estreitar os âmbitos concedidos de origem, que
+  têm de estar registados algures para serem estreitados. O registo modela uma
+  **sessão de login**, que é o que o ADR 0035 se propôs modelar, não um grant de
+  OAuth. Três saídas, e **qual delas é decisão do dono**: estender o
+  `RefreshTokenRecord` (mudança quebrante no `seiva-ports`, logo etiqueta
+  `semver-breaking` e subida maior); guardar a ligação num port do próprio
+  `seiva-oauth`, com chave na família, deixando o `seiva-identity` livre de
+  assuntos de OAuth; ou reaproveitar o `device`, que o port documenta como «uma
+  ligação opaca a dispositivo ou sessão» e que seria uma mentira. **Nada foi
+  ligado entretanto**, porque um grant de refresh que saltasse a ligação ao
+  cliente serviria ao cliente B a sessão do cliente A.
 - **Sem introspecção nem revogação.** O `POST /oauth/introspect` (RFC 7662) e o
   `POST /oauth/revoke` (RFC 7009) não existem.
 - **Sem cascata de revogação na reutilização.** O OAuth 2.1 diz que o servidor

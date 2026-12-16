@@ -44,6 +44,7 @@ use seiva_ports::{Clock, Id};
 use sha2::{Digest, Sha256};
 
 mod client;
+mod client_credentials;
 mod code;
 mod pkce;
 
@@ -51,6 +52,9 @@ mod pkce;
 pub mod testing;
 
 pub use client::{new_client_secret, secret_digest, Client, ClientKind, ClientStore};
+pub use client_credentials::{
+    client_credentials, parse_scope, ClientCredentialsError, ClientGrant,
+};
 pub use code::{AuthorizationCodeRecord, AuthorizationCodeStore};
 pub use pkce::{challenge_for, PkceChallenge, PkceError, VERIFIER_MAX, VERIFIER_MIN};
 
