@@ -1,0 +1,45 @@
+# seiva-oauth — an OAuth 2.1 authorization server for Seiva (ADR 0038).
+#
+# Transport-free and data-layer-free: this crate carries the client registry, the
+# PKCE verification and the single-use authorization code, and names no HTTP
+# type. The `/oauth/authorize` and `/oauth/token` endpoints, the JWT minting and
+# the JWKS are later slices on top of it.
+#
+# No cryptographic primitive is written here. The PKCE `S256` transform is
+# SHA-256 from `sha2` and base64url-nopad from `base64`, exactly as RFC 7636
+# specifies it; secrets and codes are 256 bits from the operating system's CSPRNG
+# via `getrandom`.
+[package]
+name = "seiva-oauth"
+version = "0.4.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+authors = ["NgolaCloud <angolar.devops@gmail.com>"]
+repository = "https://github.com/ngolacloud/seiva"
+homepage = "https://github.com/ngolacloud/seiva"
+rust-version.workspace = true
+description = "An OAuth 2.1 authorization server for Delonix Seiva: a client registry with exact redirect-URI matching, mandatory PKCE S256, and single-use authorization codes with reuse detection. Transport-free and data-layer-free."
+readme = "README.md"
+keywords = ["oauth", "oauth2", "pkce", "authorization", "seiva"]
+categories = ["authentication", "web-programming"]
+
+[features]
+# The in-memory `ClientStore` and `AuthorizationCodeStore` doubles.
+testing = []
+
+[dependencies]
+seiva-ports = { workspace = true }
+async-trait = { workspace = true }
+serde = { workspace = true }
+# The PKCE S256 transform (RFC 7636) and the digest a secret is stored as.
+sha2 = "0.10"
+# base64url without padding, which is what RFC 7636 asks for.
+base64 = "0.23"
+# 256 bits of OS entropy per client secret and per authorization code.
+getrandom = "0.3"
+
+[dev-dependencies]
+seiva-oauth = { path = ".", features = ["testing"] }
+tokio = { workspace = true, features = ["rt", "macros"] }
+# `FixedClock`, so expiry is proved without sleeping.
+seiva-testing = { workspace = true }

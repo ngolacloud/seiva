@@ -4048,6 +4048,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "seiva-oauth"
+version = "0.4.0"
+dependencies = [
+ "async-trait",
+ "base64 0.23.1",
+ "getrandom 0.3.4",
+ "seiva-oauth",
+ "seiva-ports",
+ "seiva-testing",
+ "serde",
+ "sha2 0.10.9",
+ "tokio",
+]
+
+[[package]]
 name = "seiva-observability"
 version = "0.4.0"
 dependencies = [
