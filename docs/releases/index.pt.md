@@ -3,7 +3,103 @@
 O que mudou, e quando. O registo de engenharia corrente vive em
 [progress.md](../progress.md); esta página regista os resumos por lançamento.
 
+## 0.4.0 — a framework instala-se a partir do registo (2026-12-15)
+
+Trinta e cinco crates no [crates.io](https://crates.io/crates/seiva) em `0.4.0`, o
+`seiva-cli` entre eles: a CLI passa a instalar-se do registo em vez de por git.
+
+```toml
+seiva = "0.4"
+```
+
+```console
+$ cargo install seiva-cli --locked
+```
+
+**O crate chapéu é o `seiva`.** Para a `0.1.0` foi publicado como
+`delonix-seiva`; esse nome foi renomeado (commit `fbad8d5`) e a sua única versão
+está **retirada**, pelo que a linha de dependência antiga já não resolve. O
+crates.io não redirecciona, por isso quem chegar ao nome antigo só vê que foi
+retirado.
+
+### Porque é que a menor subiu
+
+Antes da 1.0, uma quebra move `0.3 → 0.4` ([estabilidade](../stability.md)), e este
+lançamento tem uma: o `seiva-identity` passa a assentar no `jsonwebtoken` 10.4 em
+vez do 9, pelo que o `JwtAuthenticator::new` recebe o `JwkSet` desse crate. Quem
+leia o seu JWKS com o `jsonwebtoken` 9 e passe o resultado deixa de compilar: mova
+também essa dependência para `10.4`. O `JwtAuthenticator::from_jwks_json` recebe uma
+string e não é afectado, e um projecto que nunca construa um `JwkSet` passa à `0.4`
+sem tocar numa linha.
+
+O `cargo-semver-checks` **não** acusa esta quebra: o caminho do tipo não mudou, só a
+sua origem. É por isso que o registo que vale, aqui, é o CHANGELOG e não a
+ferramenta.
+
+### Segurança
+
+O `jsonwebtoken` 9.3.1 traz a
+[GHSA-h395-gr6q-cpjc](https://github.com/advisories/GHSA-h395-gr6q-cpjc), uma
+confusão de tipos que pode contornar a autorização, corrigida na 10.3.0 — e o crate
+que valida cada Bearer dependia dele. O `cargo deny` nunca a viu: o RustSec não tem
+entrada, e ela apareceu pela base de avisos do GitHub. A partir da 10.x o backend de
+criptografia é escolha obrigatória e o crate deixa de trazer o `ring`; o Seiva
+escolhe o **`aws_lc_rs`**. A alternativa em Rust puro, o `rust_crypto`, puxa o
+`rsa 0.9.10` com a RUSTSEC-2023-0071 (Marvin, recuperação de chave por canal
+lateral de tempo) contra exactamente o caminho RSA que um verificador de JWT usa.
+
+Esse backend é também o custo de compilação principal do lançamento. Medido numa
+árvore limpa com o registo quente, o `aws-lc-sys` são **63,8 s dos 86,6 s de
+compilação** de um projecto gerado — 74 % dela.
+
+### Corrigido — a primeira hora de um projecto novo
+
+A maior parte deste lançamento é a CLI e o scaffold a dizerem a verdade:
+
+- Uma **colisão de prefixo de rota** passa a falhar o arranque nomeando as facades
+  que colidem (`Account` e `Accounts` dão ambas `accounts`), em vez de rebentar
+  dentro do axum com uma mensagem que não nomeia nem módulo nem causa. A guarda que
+  existia para isto nunca podia correr: vivia onde o router já chega construído.
+- O `seiva upgrade` deixava um `[patch.crates-io]` apontado a uma checkout da
+  framework que já lá não estava, pelo que um projecto actualizado para fora de uma
+  checkout local dizia `done.` e depois não compilava.
+- O `seiva routes`, o `seiva openapi` e o `seiva proto` **penduravam-se para sempre
+  em três das quatro espécies de projecto**: só uma raiz `api` responde ao
+  `SEIVA_EMIT`, pelo que num projecto `worker`, `gateway` ou `event` compilavam o
+  binário e ficavam à espera de um ciclo que nunca regressa. Agora recusam e dizem
+  porquê.
+- O `seiva module new` aceitava um nome cujo prefixo de rota já estava tomado e
+  **sobrescrevia um módulo existente em silêncio**. Ambos são recusados antes de
+  qualquer escrita.
+- O `seiva start` gastava uma compilação inteira para descobrir que o endereço
+  estava ocupado; agora mede o endereço primeiro e nomeia quem o detém.
+- O `seiva db` deixava a ferramenta do próprio adaptador falar pelo Seiva,
+  aconselhando uma opção que o próprio `seiva db init` recusa.
+
+### Percurso medido
+
+[O primeiro dia](../first-day.md) foi re-medido contra este lançamento numa
+`CARGO_HOME` limpa, com a CLI instalada do crates.io: instalação 66 s, `cargo build`
+251 s a frio, `cargo test` 18 s, e o servidor pronto 4 s depois do `seiva start`,
+com o `/v1/notes` a responder `403 application/problem+json` a uma chamada não
+autenticada.
+
+### Ligações
+
+- Crate: <https://crates.io/crates/seiva>
+- Changelog completo: [CHANGELOG](https://github.com/ngolacloud/seiva/blob/main/CHANGELOG.md)
+- Código: <https://github.com/ngolacloud/seiva>
+
+> As linhas `0.2.x` e `0.3.0` não têm resumo nesta página. O
+> [CHANGELOG](https://github.com/ngolacloud/seiva/blob/main/CHANGELOG.md) é o
+> registo delas: traz todos os lançamentos a partir da `0.2.1`.
+
 ## 0.1.0 — primeiro lançamento público (2026-11-05)
+
+> Entrada histórica, mantida como registo daquele lançamento. O crate que nomeia,
+> `delonix-seiva`, foi mais tarde renomeado para `seiva` e a sua `0.1.0` está
+> **retirada**, pelo que a linha de dependência abaixo já não resolve — ver a 0.4.0
+> acima.
 
 O primeiro corte publicado da linha `0.1`. A framework está ligada ponta-a-ponta e
 verde no CI, e os crates publicáveis estão no
