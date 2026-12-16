@@ -140,8 +140,10 @@ Medido outra vez antes de escrever, pelos dois lados: `JobQueue`, `JobStore`,
 ocorrências de `lease`, `enqueue` e `max_attempts` são todas do livro de entregas
 do ADR 0033, do relé do outbox e do `seiva-resilience` — nenhuma delas uma fila
 de uso geral. A leitura do `apps/seiva-jobs` feita na entrada de 2026-12-15
-mantém-se e está repetida no README do crate, porque a árvore ainda convida ao
-engano.
+mantém-se. Essa app passou entretanto a chamar-se `apps/webhook-delivery-service`,
+que é o que o seu conteúdo sempre descreveu — o nome de pacote duplicado tinha
+partido o `cargo-semver-checks` em todos os pull requests, por ele varrer a raiz
+inteira e ignorar o `exclude` do workspace.
 
 ### Construído
 

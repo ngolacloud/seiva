@@ -55,7 +55,7 @@ e `cargo publish`.
 
 ## Estado (2026-12-01) — `seiva-jobs` no CI e lockfiles dos crates excluídos
 
-O `apps/seiva-jobs` (o worker de entrega de webhooks, sobre o `seiva-data-dorm`) passa a
+O `apps/webhook-delivery-service` (o worker de entrega de webhooks, sobre o `seiva-data-dorm`) passa a
 ser compilado, testado e auditado (`cargo deny`) no job `dorm-gateway`, ao lado dos outros
 crates acoplados ao DORM; o `tests/drain.rs` foi formatado para passar no `fmt --check`.
 Os nove lockfiles de crates excluídos que ainda fixavam os crates seiva em 0.1.0

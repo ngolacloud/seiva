@@ -136,7 +136,7 @@ the egress is.
 - **Called before every POST** — `crates/seiva-webhooks/src/delivery/engine.rs:616`;
   a blocked destination is a permanent `Failed`, not a retry.
 - **Redirects refused on the production path** —
-  `apps/seiva-jobs/src/lib.rs:325-326` builds the sender's client with
+  `apps/webhook-delivery-service/src/lib.rs:325-326` builds the sender's client with
   `redirect(reqwest::redirect::Policy::none())`, because the guard checked the
   registered URL and not wherever a `302` would send the signed POST. The
   `ReqwestSender::new` doc comment (`:66`) tells every implementor to do the same.

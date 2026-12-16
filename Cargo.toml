@@ -48,7 +48,7 @@ exclude = [
     # coupled (via the ledger) and links reqwest + rustls, so — like the siblings —
     # it is excluded from the default workspace and built by its own job via
     # `--manifest-path`. Nothing in `cargo check --workspace` links it.
-    "apps/seiva-jobs",
+    "apps/webhook-delivery-service",
     # The real reqwest/TLS `HttpTransport` for `seiva-llm` (ADR 0048, G1). DORM-free,
     # but reqwest + rustls are heavy, so — like `webhook-delivery-e2e` — it is
     # excluded and built by its own CI job via `--manifest-path`; the default
@@ -139,8 +139,8 @@ members = [
     # The durable job queue port (ADR 0034): JobQueue, a fenced lease, retry with
     # bounded backoff, dead-lettering, and the one-pass function the shared
     # seiva-worker loop drives. No loop and no backend of its own; the DORM/Redis
-    # backends are later slices. Not to be confused with apps/seiva-jobs, which is
-    # the ADR 0033 delivery composition root despite what its comments call it.
+    # backends are later slices. The ADR 0033 delivery composition root that used
+    # to carry this name is now apps/webhook-delivery-service.
     "crates/seiva-jobs",
     # Typed 12-factor configuration + an AppEnv production-safety guard.
     "crates/seiva-config",

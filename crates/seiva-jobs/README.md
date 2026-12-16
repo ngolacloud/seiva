@@ -33,9 +33,15 @@ which is off by default — nothing a product enqueues survives a restart until 
 durable backend lands, and the type names do not pretend otherwise. ADR 0034's
 "Implementation status" lists the rest.
 
-## Not `apps/seiva-jobs`
+## It used to share a name with the delivery service
 
-There is also an `apps/seiva-jobs` in this repository. It is the composition root
-of the **ADR 0033** webhook delivery path; its own comments call it "the ADR 0034
-job", meaning the job *concept*. It is `publish = false` and excluded from this
-workspace, so the two package names never meet in one dependency graph.
+The ADR 0033 webhook delivery composition root was also called `seiva-jobs` until
+2026-12-16, and its own comments called it "the ADR 0034 job" — meaning the job
+*concept*. It is now `apps/webhook-delivery-service`, which is what its contents
+always described.
+
+Being `publish = false` and excluded from the workspace was **not** enough to make
+the shared name harmless: `cargo-semver-checks` scans the whole repository root
+and does not honour the workspace `exclude`, so two manifests declaring one
+package name aborted it with `package seiva-jobs is ambiguous` — on every pull
+request, and on a crate the pull request had not touched.

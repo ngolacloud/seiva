@@ -1,6 +1,6 @@
-//! Live end-to-end proof that the [`seiva_jobs`] composition root drains the DORM
+//! Live end-to-end proof that the [`webhook_delivery_service`] composition root drains the DORM
 //! delivery ledger **on its own**: a backlog of N owed deliveries is enqueued, the
-//! worker is started once via [`seiva_jobs::run_delivery`], and all N rows reach
+//! worker is started once via [`webhook_delivery_service::run_delivery`], and all N rows reach
 //! `Delivered` — recorded in PostgreSQL and verified over real HTTPS by the
 //! receiver — **without the test ever hand-ticking the engine**. The drain is the
 //! [`run_delivery_worker`](seiva_webhook_delivery::run_delivery_worker) loop, not a
@@ -32,7 +32,7 @@ use seiva_data_dorm::{
     DormIdempotencyStore, DormUnitOfWork,
 };
 use seiva_events::{dispatch, SubscriberRegistry};
-use seiva_jobs::{run_delivery, DeliverySettings, ReqwestSender};
+use webhook_delivery_service::{run_delivery, DeliverySettings, ReqwestSender};
 use seiva_messaging::CloudEvent;
 use seiva_ports::{BoxError, Scope, UnitOfWork};
 use seiva_webhook_delivery::{
@@ -142,7 +142,7 @@ fn config(dsn: String) -> DormConfig {
         read_only: false,
         schema: None,
         pool_max: 8,
-        cursor_key: b"seiva-jobs-drain-secret".to_vec(),
+        cursor_key: b"webhook-delivery-drain-secret".to_vec(),
     }
 }
 
@@ -244,7 +244,7 @@ async fn the_worker_drains_a_backlog_on_its_own() {
     let mut breaker = DeliveryConfig::default().breaker;
     breaker.failure_threshold = 100;
     let settings = DeliverySettings {
-        worker_name: "seiva-jobs-drain-test".to_string(),
+        worker_name: "webhook-delivery-drain-test".to_string(),
         interval: Duration::from_millis(50),
         drain_threshold: 1,
         delivery: DeliveryConfig {

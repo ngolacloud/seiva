@@ -143,7 +143,7 @@ vive onde está a saída.
 - **Chamada antes de cada POST** — `crates/seiva-webhooks/src/delivery/engine.rs:616`;
   um destino bloqueado é um `Failed` permanente, não uma repetição.
 - **Redireccionamentos recusados no caminho de produção** —
-  `apps/seiva-jobs/src/lib.rs:325-326` constrói o cliente do emissor com
+  `apps/webhook-delivery-service/src/lib.rs:325-326` constrói o cliente do emissor com
   `redirect(reqwest::redirect::Policy::none())`, porque a guarda verificou o URL
   registado e não para onde um `302` enviaria o POST assinado. O comentário de
   `ReqwestSender::new` (`:66`) manda cada implementador fazer o mesmo.

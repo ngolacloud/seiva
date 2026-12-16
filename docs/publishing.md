@@ -73,7 +73,7 @@ A bump is not only the `version` field:
 
 - **The sixteen lockfiles outside the root.** Every workspace-excluded crate and
   app keeps its own `Cargo.lock`, and the CI jobs that build them run `--locked`:
-  `apps/ai-gateway`, `apps/admin-data-e2e`, `apps/dorm-e2e`, `apps/seiva-jobs`,
+  `apps/ai-gateway`, `apps/admin-data-e2e`, `apps/dorm-e2e`, `apps/webhook-delivery-service`,
   `apps/webhook-delivery-e2e`, `benchmarks/hot-path`, `crates/seiva-auth-webauthn`,
   `crates/seiva-data-dorm`, `crates/seiva-data-seaorm`, `crates/seiva-data-sqlx`,
   `crates/seiva-llm-reqwest`, `crates/seiva-mcp`, `crates/seiva-outbox-relay`,
