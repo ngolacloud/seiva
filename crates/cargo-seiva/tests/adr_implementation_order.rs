@@ -78,14 +78,21 @@ fn status_section(text: &str) -> &str {
 /// here: `Not built` / `### Not built` and `**Built.**` are the wordings the
 /// nineteen measured sections were written with.
 fn declared_state(status: &str) -> State {
+    // Case-folded, and consulted BEFORE the built marker. A section opening with
+    // `**Built in part.**` otherwise matched `**Built` and read as FINISHED,
+    // because the lowercase `built in part` never matched the capital B.
+    // Measured 2026-12-16: all six partly-built Decisions were classified
+    // correctly, but only by a CLOSING sentence that repeats the phrase in
+    // lowercase ("the status is therefore **Accepted, built in part**"). Nothing
+    // required that sentence; delete it from ADR 0041 or 0042 and the Decision
+    // would have reported itself done.
+    let folded = status.to_ascii_lowercase();
+    let says_partial = folded.contains("not built") || folded.contains("built in part");
     if status.is_empty() {
         State::Missing
     } else if status.contains(UNBUILT_MARKER) {
         State::Unbuilt
-    } else if status.contains("Not built")
-        || status.contains("not built")
-        || status.contains("built in part")
-    {
+    } else if says_partial {
         State::Partial
     } else if status.contains("**Built") || status.contains("Built and tested") {
         State::Built
@@ -203,11 +210,19 @@ fn the_implementation_order_has_no_cycle_and_is_printed() {
         .filter(|a| a.state == State::Unbuilt)
         .map(|a| a.number.clone())
         .collect();
-    assert!(
-        !unbuilt.is_empty(),
-        "no ADR declares `{UNBUILT_MARKER}` — either everything is built (say so here) \
-         or the marker changed and this gate went blind"
-    );
+    // The unbuilt set is ALLOWED to be empty, and on 2026-12-16 it became so: every
+    // Decision with a measured status is at least partly built. What must not be
+    // allowed is the gate going blind — the marker string drifting, and an
+    // unbuilt Decision reading as built. A live count cannot tell those two apart
+    // once it reaches zero, so the blindness guard is
+    // `the_state_parser_still_recognises_each_marker`, which holds whatever the
+    // ADRs say.
+    if unbuilt.is_empty() {
+        println!(
+            "\nEvery Decision with a measured status is at least partly built: no whole \
+             Decision is waiting on another."
+        );
+    }
 
     let mut placed: BTreeSet<String> = BTreeSet::new();
     let mut layer = 1;
@@ -253,11 +268,12 @@ fn the_implementation_order_has_no_cycle_and_is_printed() {
         .values()
         .filter(|a| a.state == State::Partial)
         .collect();
-    assert!(
-        !partial.is_empty(),
-        "no ADR declares a partly-built Decision — either none is partial (say so \
-         here) or the `Not built` wording changed and this half of the gate went blind"
-    );
+    // Same reasoning: an empty partial set is legitimate (it would mean every
+    // Decision is finished), and the wording drifting is what the parser fixture
+    // catches. Printing an empty list says so rather than passing in silence.
+    if partial.is_empty() {
+        println!("\nNo Decision is partly built.");
+    }
     println!("\nPartly built — shipped in part, and the rest is in no layer above:");
     for adr in &partial {
         let waits: Vec<&str> = adr
@@ -314,5 +330,44 @@ fn the_count_of_adrs_without_an_implementation_status_never_grows() {
          you touched, or lower the baseline if you fixed others.\nWithout a section: {}",
         without.len(),
         without.join(", ")
+    );
+}
+
+/// The blindness guard, held by a fixture rather than by a live count.
+///
+/// Both halves of the gate above read the ADRs' own prose. A typo in
+/// [`UNBUILT_MARKER`], or a reworded "not built", would make an unbuilt Decision
+/// parse as `Built` — and once the live unbuilt set is empty, no count of live
+/// ADRs can tell "everything is built" from "the parser stopped recognising the
+/// words". So the words are pinned here, on text this test owns.
+#[test]
+fn the_state_parser_still_recognises_each_marker() {
+    assert_eq!(declared_state(""), State::Missing);
+    assert_eq!(
+        declared_state(&format!(
+            "## Implementation status\n\n**{UNBUILT_MARKER}.** No port."
+        )),
+        State::Unbuilt,
+        "the unbuilt marker must parse as unbuilt, or an unbuilt Decision reads as built"
+    );
+    for partial in [
+        "**Built in part.** The port is in.",
+        "Not built: the adapter.",
+        "the endpoints are not built",
+    ] {
+        assert_eq!(
+            declared_state(partial),
+            State::Partial,
+            "a partly-built Decision must not read as finished: {partial:?}"
+        );
+    }
+    assert_eq!(
+        declared_state("**Built and tested.** Every slice shipped."),
+        State::Built
+    );
+    assert_eq!(
+        declared_state("## Implementation status\n\nIt is fine, honestly."),
+        State::Undeclared,
+        "a section that declares nothing must be caught, not read as built"
     );
 }

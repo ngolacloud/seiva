@@ -1,6 +1,6 @@
 # ADR 0042 — Native notifications: a multi-channel hub with in-app, Web Push and email, fed by the event bus
 
-- Status: Accepted (2026-12-16; design agreed, nothing built yet — see "Implementation status")
+- Status: Accepted (2026-12-16; built in part — see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0021 (in-process event bus and choreography), ADR 0031 (native real-time), ADR 0034 (durable job queue + leases), ADR 0041 (native mail)
@@ -109,19 +109,65 @@ optional features, so a service with only an in-app inbox links neither.
   preferences, and gains browser push for free; every future platform gets a
   notification hub by depending on one crate.
 
-## Implementation status (measured 2026-12-15)
+## Implementation status (measured 2026-12-16)
 
-**Nothing in this Decision is built.** No `Notification` type, no
-`NotificationStore`, no `PushSubscriptionStore`, no `NotificationPreferences`, no
-`read_at` column, no `aes128gcm` Web Push encryption — measured by name across
-the whole repository.
+**Built in part.** The inbox, the preferences and the fan-out are in the
+workspace as `seiva-notifications`, with a real email channel. Web Push is not.
 
-`Topic` does exist, which this ADR names, but it is
-`crates/seiva-realtime/src/frame.rs`'s pub/sub topic (**ADR 0031**). That is a
-different thing in kind: realtime delivers to a socket that is **connected right
-now**, whereas this ADR is about reaching a user who is not — a stored
-notification and a push endpoint that survives the session. Realtime being built
-does not make notifications built.
+What is built:
 
-The status is now **Accepted** (2026-12-16): the design is the agreed direction,
-and none of it is built yet.
+- **`Notification` and `NotificationStore`** — the tenant-scoped inbox: `list`
+  (newest first, bounded page), `unread_count`, `mark_read`. Every method takes a
+  `Scope` **and the double applies it**: another tenant's id, and another
+  recipient's id in the same tenant, both answer exactly what a missing id
+  answers, so the refusal is not an oracle for which ids exist. `mark_read` is
+  idempotent and does **not** move the timestamp, or an audit of when a user saw
+  a notice reports the second browser tab. `Notification`'s `Debug` prints the
+  envelope and never `data`, which is the product's payload — an invitation
+  token, an invoice total.
+- **`NotificationPreferences`, `ChannelDefaults` and `resolve_channels`** — per
+  user, per type, per channel. A user's explicit override wins in **both**
+  directions; the default for the type decides when there is no override;
+  `Channel::InApp` is always included. The resolution is **fail-closed**: a
+  preference lookup that errors returns the error instead of mailing everybody.
+  The conservative default is in-app only, so nobody is mailed by accident.
+- **`fan_out`** — stores once, then enqueues one delivery job per opted-in
+  channel on the ADR 0034 queue. `Channel::InApp` is never enqueued: storing it
+  is delivering it. A channel with no adapter is **refused**, not skipped — see
+  `SupportedChannels`.
+- **Replay safety** — `NewNotification::dedupe_key` takes the producer's event
+  id. The store then returns the first notification rather than writing a second,
+  so the id is stable and the fan-out's job key is too. Scoped to
+  `(tenant, recipient, key)`, never global.
+- **The email channel** (`email` feature) over ADR 0041 — a `JobHandler` that
+  loads the notification **under the job's own scope, not the payload's**,
+  renders it through the product's `MailRenderer`, and *enqueues* the message so
+  SMTP's retries stay the mail queue's business.
+- 24 tests and a doc test, including the real `seiva_worker::run_worker`
+  carrying three events all the way to three delivered messages — the
+  notification jobs and the mail jobs they enqueue, drained by one pass.
+
+What is **not** built, and what it means for a deployment composed as it stands:
+
+- **There is no Web Push adapter.** No `PushSubscriptionStore`, no RFC 8291
+  `aes128gcm` payload encryption, no RFC 8292 VAPID signing, no `410 Gone` purge.
+  That is deliberate: a `Channel::WebPush` that enqueued an unencrypted payload
+  would be worse than no Web Push at all. Until the slice lands, `fan_out`
+  **refuses** a Web Push delivery, so a product cannot believe it is reaching
+  browsers when it is not.
+- **There is no in-app publish onto a realtime `Topic`** (ADR 0031) yet. A reader
+  who comes back sees the notification; a reader with a socket open does not see
+  it arrive.
+- **There is no durable store.** The only `NotificationStore` is the in-memory
+  double behind the `testing` feature, so an inbox does not survive a restart —
+  the same gap ADR 0034's own status records for the queue underneath.
+- **There is no HTTP surface**: no `/notifications`, no mark-read endpoint, no
+  preference endpoints. The ports exist; nothing serves them.
+- The **event→notification mappers** and the templates are the product's policy
+  by design, but there is no `seiva-events` subscriber wiring a mapper to
+  `fan_out` yet, so a producer does not reach this hub without the product
+  writing that subscriber itself.
+
+The status is therefore **Accepted, built in part**: the inbox, the routing and
+the email channel are real and proved; Web Push, the live in-app push, durability
+and the endpoints are not.

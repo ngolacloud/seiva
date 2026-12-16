@@ -558,6 +558,39 @@ impl Default for Backoff {
     }
 }
 
+/// A queue behind an `Arc` is a queue.
+///
+/// Every composition root holds `Arc<dyn JobQueue>`, and without this each one
+/// has to deref at the call site. `seiva-mail` already does the same for its
+/// `Mailer`, so the two ports behave alike.
+#[async_trait]
+impl<T: JobQueue + ?Sized> JobQueue for std::sync::Arc<T> {
+    async fn enqueue(&self, new: NewJob) -> JobResult<Enqueued> {
+        (**self).enqueue(new).await
+    }
+
+    async fn claim(
+        &self,
+        kinds: &[&str],
+        limit: usize,
+        lease: std::time::Duration,
+    ) -> JobResult<Vec<LeasedJob>> {
+        (**self).claim(kinds, limit, lease).await
+    }
+
+    async fn ack(&self, job: &LeasedJob) -> JobResult<bool> {
+        (**self).ack(job).await
+    }
+
+    async fn retry(&self, job: &LeasedJob, delay: std::time::Duration) -> JobResult<bool> {
+        (**self).retry(job, delay).await
+    }
+
+    async fn fail(&self, job: &LeasedJob, error: &str) -> JobResult<bool> {
+        (**self).fail(job, error).await
+    }
+}
+
 /// Validates the arguments every backend's `claim` must reject identically, so
 /// the refusal does not depend on which backend is linked.
 ///

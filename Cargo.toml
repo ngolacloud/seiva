@@ -152,6 +152,18 @@ members = [
     # — `lettre`, TLS, the pool, the templates and the per-tenant budget are later
     # slices — so a service that sends no mail links nothing.
     "crates/seiva-mail",
+    # The notification hub (ADR 0042): the tenant-scoped inbox, per-user and
+    # per-channel preferences, and the fan-out that turns one domain event into
+    # one job per opted-in channel on the seiva-jobs queue. The email channel is
+    # real, over seiva-mail; Web Push is NOT — RFC 8291/8292 get their own slice,
+    # and until then the fan-out refuses that channel instead of skipping it.
+    "crates/seiva-notifications",
+    # The notification hub (ADR 0042): the tenant-scoped inbox, per-user and
+    # per-channel preferences, and the fan-out that turns one domain event into
+    # one job per opted-in channel on the seiva-jobs queue. The email channel is
+    # real, over seiva-mail; Web Push is NOT — RFC 8291/8292 get their own slice,
+    # and until then the fan-out refuses that channel instead of skipping it.
+    "crates/seiva-notifications",
     # Typed 12-factor configuration + an AppEnv production-safety guard.
     "crates/seiva-config",
     # Standard Webhooks signing/verification (HMAC-SHA256, replay window).
