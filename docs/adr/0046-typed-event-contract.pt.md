@@ -181,7 +181,7 @@ cabeçalho nomeia este ADR.
 
 Construído:
 
-- [`DomainEvent`](../../crates/seiva/src/event.rs) — o traço que uma carga
+- [`DomainEvent`](https://github.com/ngolacloud/seiva/blob/main/crates/seiva/src/event.rs) — o traço que uma carga
   implementa para declarar o seu `TOPIC` versionado, limitado a `WireSchema +
   serde::Serialize` para que o corpo traga um esquema publicado como um DTO de
   facade.

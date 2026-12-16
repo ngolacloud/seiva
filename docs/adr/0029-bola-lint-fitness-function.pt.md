@@ -8,7 +8,7 @@
 ## Contexto
 
 O SG1 deu ao Seiva um primitivo forte de isolamento entre inquilinos. Uma sessão da
-camada de dados abre-se para um [`Scope`](../../crates/seiva-ports/src/lib.rs)
+camada de dados abre-se para um [`Scope`](https://github.com/ngolacloud/seiva/blob/main/crates/seiva-ports/src/lib.rs)
 **explícito**: ou `Scope::Tenant(TenantId)` — que faz o `scope.rs` do `dorm_core`
 injectar um predicado `tenant = <corrente>` em cada leitura e impor a coluna
 `tenant` em cada inserção, de modo que um filtro esquecido não consegue atravessar
