@@ -1,0 +1,795 @@
+//! The ADR 0036 second factor: TOTP, recovery codes and step-up.
+//!
+//! Seiva authenticated a caller with **one** factor, so a phished password was a
+//! full account takeover. This crate is the horizontal mechanism — RFC 6238 is the
+//! same for every product — and leaves the policy (which actions demand a fresh
+//! challenge, whether an organisation mandates the factor) to the product.
+//!
+//! # What this crate refuses to get wrong
+//!
+//! **The secret is a credential.** It is drawn from the OS CSPRNG, returned
+//! exactly once inside the provisioning URI, and stored **sealed** — the store
+//! holds a `sv1:` blob, not bytes, and with the `kms` feature that blob comes from
+//! `seiva-kms`'s real key ring bound to associated data. Without the feature the
+//! only sealer is `NotSealed`, whose name is the documentation.
+//!
+//! **A one-time password is one-time.** The verifier accepts a small window of
+//! adjacent time-steps, because phones drift, and then refuses every counter at
+//! or below the last one it accepted. Without that refusal a code glimpsed over a
+//! shoulder stays valid for the rest of its step — and with a skew window, for
+//! the rest of several.
+//!
+//! **Enrolment confirms before it arms.** `begin_enrolment` stores nothing;
+//! `confirm_enrolment` requires one valid code first. A secret that was stored
+//! wrong therefore locks nobody out: the factor is simply never armed.
+//!
+//! **Nothing cryptographic is written here.** HMAC from `hmac`, hashes from
+//! `sha1`/`sha2`, base32 from `data-encoding`, constant-time comparison from
+//! `subtle`, password hashing from `seiva-auth`'s Argon2id.
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs, clippy::pedantic)]
+
+use std::fmt;
+use std::time::{Duration, SystemTime};
+
+use async_trait::async_trait;
+use seiva_ports::{BoxError, Clock, PortResult};
+
+pub mod backup;
+#[cfg(feature = "kms")]
+pub mod kms;
+mod provisioning;
+#[cfg(feature = "testing")]
+pub mod testing;
+pub mod totp;
+
+pub use backup::{BackupCode, StoredBackupCode, DEFAULT_BACKUP_CODES};
+pub use provisioning::{Provisioning, ProvisioningError};
+pub use totp::{Algorithm, Totp, TotpError, TotpSecret};
+
+/// A sealed TOTP secret, as the store holds it.
+///
+/// Opaque on purpose: the inner string is a `seiva-kms` `sv1:` blob, and nothing
+/// outside a [`SecretSealer`] should read it. `Debug` renders only the format
+/// prefix, so a log line proves the secret was sealed without carrying it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SealedSecret(String);
+
+impl SealedSecret {
+    /// Wraps a sealed blob. A sealer calls this; nothing else should.
+    #[must_use]
+    pub fn new(blob: impl Into<String>) -> Self {
+        Self(blob.into())
+    }
+
+    /// The blob, for a store to persist.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for SealedSecret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let prefix = self.0.split(':').next().unwrap_or("");
+        write!(f, "SealedSecret({prefix}:<redacted>)")
+    }
+}
+
+/// Seals and opens a TOTP secret.
+///
+/// Synchronous, because the real implementation — `seiva-kms`'s key ring — is
+/// AES-GCM over a cached data key and does no I/O. `record` is bound into the
+/// associated data, so a sealed secret cannot be moved from one subject to
+/// another: an attacker with write access to the table cannot copy their own
+/// enrolment onto someone else's row.
+pub trait SecretSealer: Send + Sync {
+    /// Seals `secret` for `record`.
+    ///
+    /// # Errors
+    ///
+    /// Whatever the key ring reports.
+    fn seal(&self, record: &str, secret: &TotpSecret) -> Result<SealedSecret, BoxError>;
+
+    /// Opens `sealed`, which must have been sealed for the same `record`.
+    ///
+    /// # Errors
+    ///
+    /// Whatever the key ring reports, including a refusal when the associated
+    /// data does not match.
+    fn open(&self, record: &str, sealed: &SealedSecret) -> Result<TotpSecret, BoxError>;
+}
+
+/// An armed second factor, as the store holds it.
+#[derive(Clone, Debug)]
+pub struct MfaFactor {
+    /// The sealed secret.
+    pub secret: SealedSecret,
+    /// The highest time-step counter that has been accepted. `None` before the
+    /// first successful verification.
+    pub last_counter: Option<u64>,
+    /// The parameters the secret was enrolled under. Stored rather than assumed:
+    /// changing the step or digit count later would invalidate every enrolled
+    /// authenticator silently.
+    pub totp: Totp,
+    /// When the factor was armed.
+    pub armed_at: SystemTime,
+}
+
+/// Holds the sealed secret and the replay counter.
+#[async_trait]
+pub trait MfaSecretStore: Send + Sync {
+    /// The armed factor for `subject`, if any.
+    async fn get(&self, subject: &str) -> PortResult<Option<MfaFactor>>;
+
+    /// Arms a factor for `subject`, replacing any previous one.
+    async fn arm(&self, subject: &str, factor: MfaFactor) -> PortResult<()>;
+
+    /// Advances the replay counter, **only** if the stored counter is still below
+    /// `counter`.
+    ///
+    /// Returns `false` when it is not, which means a concurrent verification
+    /// already accepted this step or a later one. An implementation must express
+    /// this as one conditional update whose affected-row count it checks: a read
+    /// followed by a write lets two requests in the same step both succeed, which
+    /// is exactly the replay this counter exists to stop.
+    async fn advance_counter(&self, subject: &str, counter: u64) -> PortResult<bool>;
+
+    /// Disarms the factor, if one is armed. Returns whether anything was removed.
+    async fn disarm(&self, subject: &str) -> PortResult<bool>;
+}
+
+/// Holds the hashed recovery codes.
+#[async_trait]
+pub trait BackupCodeStore: Send + Sync {
+    /// Replaces `subject`'s codes with `codes`.
+    async fn replace(&self, subject: &str, codes: Vec<StoredBackupCode>) -> PortResult<()>;
+
+    /// `subject`'s codes, spent ones included.
+    async fn list(&self, subject: &str) -> PortResult<Vec<StoredBackupCode>>;
+
+    /// Marks the code whose hash is `hash` as spent, **only** if it is not spent
+    /// already.
+    ///
+    /// Returns `false` when it was already spent — which is how a redemption is
+    /// one-time under concurrency, and must likewise be one conditional update.
+    async fn spend(&self, subject: &str, hash: &str) -> PortResult<bool>;
+}
+
+/// Per-organisation policy.
+///
+/// *Which* actions are sensitive is the product's policy and is not represented
+/// here; the mechanism is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MfaPolicy {
+    skew: u32,
+    step_up_ttl: Duration,
+    backup_codes: usize,
+    mandatory: bool,
+}
+
+impl MfaPolicy {
+    /// One step either side, a five-minute step-up, ten recovery codes, optional.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            skew: 1,
+            step_up_ttl: Duration::from_secs(300),
+            backup_codes: DEFAULT_BACKUP_CODES,
+            mandatory: false,
+        }
+    }
+
+    /// Sets how many adjacent time-steps either side are accepted, capped at 10.
+    ///
+    /// The cap is the point. A window of ±N accepts 2N+1 codes at once, so a wide
+    /// window trades the factor's strength for a clock nobody fixed; ten steps is
+    /// already five minutes of validity on the standard period.
+    #[must_use]
+    pub fn skew(mut self, steps: u32) -> Self {
+        self.skew = steps.min(10);
+        self
+    }
+
+    /// Sets how long a step-up challenge lives, clamped to 30 s–15 min.
+    #[must_use]
+    pub fn step_up_ttl(mut self, ttl: Duration) -> Self {
+        self.step_up_ttl = ttl.clamp(Duration::from_secs(30), Duration::from_secs(900));
+        self
+    }
+
+    /// Sets how many recovery codes an enrolment mints.
+    #[must_use]
+    pub fn backup_codes(mut self, count: usize) -> Self {
+        self.backup_codes = count.clamp(1, 50);
+        self
+    }
+
+    /// Whether the organisation requires the factor of everyone.
+    #[must_use]
+    pub fn mandatory(mut self, mandatory: bool) -> Self {
+        self.mandatory = mandatory;
+        self
+    }
+
+    /// The skew window, in steps.
+    #[must_use]
+    pub fn skew_window(self) -> u32 {
+        self.skew
+    }
+
+    /// How long a step-up challenge lives.
+    #[must_use]
+    pub fn step_up_lifetime(self) -> Duration {
+        self.step_up_ttl
+    }
+
+    /// How many recovery codes to mint.
+    #[must_use]
+    pub fn backup_code_count(self) -> usize {
+        self.backup_codes
+    }
+
+    /// Whether the factor is required org-wide.
+    #[must_use]
+    pub fn is_mandatory(self) -> bool {
+        self.mandatory
+    }
+}
+
+impl Default for MfaPolicy {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// An enrolment waiting to be confirmed.
+///
+/// It holds the secret in the clear and lives in the caller's hands — typically
+/// a short-lived server-side session — because the user has to scan it before
+/// anything can be stored. `Debug` carries neither the secret nor the URI.
+#[derive(Clone)]
+pub struct PendingEnrolment {
+    subject: String,
+    secret: TotpSecret,
+    totp: Totp,
+    uri: String,
+}
+
+impl PendingEnrolment {
+    /// Who is enrolling.
+    #[must_use]
+    pub fn subject(&self) -> &str {
+        &self.subject
+    }
+
+    /// The one-time `otpauth://` URI to render as a QR code.
+    ///
+    /// **This is the credential.** Render it, do not log it, and do not store it.
+    #[must_use]
+    pub fn uri(&self) -> &str {
+        &self.uri
+    }
+
+    /// The parameters the secret was drawn under.
+    #[must_use]
+    pub fn parameters(&self) -> Totp {
+        self.totp
+    }
+}
+
+impl fmt::Debug for PendingEnrolment {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PendingEnrolment")
+            .field("subject", &self.subject)
+            .field("secret", &self.secret)
+            .field("totp", &self.totp)
+            .field("uri", &"<redacted>")
+            .finish()
+    }
+}
+
+/// What a successful enrolment hands back, once.
+#[derive(Debug)]
+pub struct ArmedFactor {
+    /// The recovery codes, in plain text, to show exactly once.
+    pub backup_codes: Vec<BackupCode>,
+}
+
+/// A challenge the product mints before a sensitive action.
+///
+/// Holding a session is not consent to delete the organisation. The challenge
+/// names the action it was minted for, and [`Mfa::verify_step_up`] refuses a proof
+/// presented for a different one — otherwise a challenge obtained for "change
+/// avatar" would authorise "delete organisation".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StepUpChallenge {
+    subject: String,
+    action: String,
+    expires_at: SystemTime,
+}
+
+impl StepUpChallenge {
+    /// Who the challenge is for.
+    #[must_use]
+    pub fn subject(&self) -> &str {
+        &self.subject
+    }
+
+    /// Which action it authorises.
+    #[must_use]
+    pub fn action(&self) -> &str {
+        &self.action
+    }
+
+    /// When it lapses.
+    #[must_use]
+    pub fn expires_at(&self) -> SystemTime {
+        self.expires_at
+    }
+}
+
+/// The proof a satisfied challenge produces, for a route to check.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StepUpProof {
+    subject: String,
+    action: String,
+    expires_at: SystemTime,
+}
+
+impl StepUpProof {
+    /// Whether this proof authorises `action` for `subject` at `now`.
+    ///
+    /// All three are checked together, because a proof that is merely unexpired
+    /// authorises nothing by itself.
+    #[must_use]
+    pub fn authorises(&self, subject: &str, action: &str, now: SystemTime) -> bool {
+        self.subject == subject && self.action == action && now < self.expires_at
+    }
+
+    /// Who the proof is for.
+    #[must_use]
+    pub fn subject(&self) -> &str {
+        &self.subject
+    }
+
+    /// Which action it authorises.
+    #[must_use]
+    pub fn action(&self) -> &str {
+        &self.action
+    }
+}
+
+/// Why an MFA operation failed.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum MfaError {
+    /// No factor is armed for this subject.
+    NotEnrolled,
+    /// A factor is already armed. Re-enrolling must disarm first, deliberately:
+    /// silently replacing a working factor is how an attacker with a live session
+    /// locks the owner out.
+    AlreadyEnrolled,
+    /// The code did not match any accepted step, or was replayed.
+    IncorrectCode,
+    /// The recovery code did not match, or was already spent.
+    IncorrectBackupCode,
+    /// The step-up challenge has lapsed.
+    ChallengeExpired,
+    /// The step-up proof was presented for a different action or subject.
+    WrongAction,
+    /// The OS refused entropy.
+    Entropy(String),
+    /// A TOTP-level failure.
+    Totp(TotpError),
+    /// The sealer refused.
+    Sealing(BoxError),
+    /// Hashing a recovery code failed.
+    Hashing(BoxError),
+    /// A store failed.
+    Store(BoxError),
+}
+
+impl MfaError {
+    /// What a client is told.
+    ///
+    /// Every failure a caller can provoke collapses to one of three answers. A
+    /// client is never told whether a subject is enrolled, whether a code was
+    /// malformed or merely wrong, or whether a recovery code was unknown or
+    /// already spent — each of those is an oracle, and the first is an account
+    /// enumeration oracle.
+    #[must_use]
+    pub fn public_reason(&self) -> &'static str {
+        match self {
+            MfaError::NotEnrolled
+            | MfaError::IncorrectCode
+            | MfaError::IncorrectBackupCode
+            | MfaError::Totp(_) => "invalid_code",
+            MfaError::ChallengeExpired | MfaError::WrongAction => "challenge_invalid",
+            MfaError::AlreadyEnrolled => "already_enrolled",
+            MfaError::Entropy(_)
+            | MfaError::Sealing(_)
+            | MfaError::Hashing(_)
+            | MfaError::Store(_) => "temporarily_unavailable",
+        }
+    }
+}
+
+impl fmt::Display for MfaError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            MfaError::NotEnrolled => f.write_str("no second factor is armed for this subject"),
+            MfaError::AlreadyEnrolled => f.write_str("a second factor is already armed"),
+            MfaError::IncorrectCode => f.write_str("the code did not match or was replayed"),
+            MfaError::IncorrectBackupCode => {
+                f.write_str("the recovery code did not match or was already spent")
+            }
+            MfaError::ChallengeExpired => f.write_str("the step-up challenge has expired"),
+            MfaError::WrongAction => {
+                f.write_str("the step-up proof was minted for a different action or subject")
+            }
+            MfaError::Entropy(why) => write!(f, "the OS refused entropy: {why}"),
+            MfaError::Totp(error) => write!(f, "{error}"),
+            MfaError::Sealing(error) => write!(f, "sealing the secret failed: {error}"),
+            MfaError::Hashing(error) => write!(f, "hashing a recovery code failed: {error}"),
+            MfaError::Store(error) => write!(f, "the MFA store failed: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for MfaError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            MfaError::Totp(error) => Some(error),
+            MfaError::Sealing(error) | MfaError::Hashing(error) | MfaError::Store(error) => {
+                Some(&**error)
+            }
+            _ => None,
+        }
+    }
+}
+
+impl From<TotpError> for MfaError {
+    fn from(error: TotpError) -> Self {
+        MfaError::Totp(error)
+    }
+}
+
+/// The result of an MFA operation.
+pub type MfaResult<T> = Result<T, MfaError>;
+
+/// The second factor.
+///
+/// Composes a secret store, a recovery-code store, a sealer and a clock. It does
+/// no I/O of its own beyond those, links no runtime, and is zero-cost for a
+/// service that never enrols anyone.
+pub struct Mfa<S, B, K, C> {
+    secrets: S,
+    backups: B,
+    sealer: K,
+    clock: C,
+    policy: MfaPolicy,
+    totp: Totp,
+}
+
+impl<S, B, K, C> Mfa<S, B, K, C>
+where
+    S: MfaSecretStore,
+    B: BackupCodeStore,
+    K: SecretSealer,
+    C: Clock,
+{
+    /// Assembles the factor.
+    pub fn new(secrets: S, backups: B, sealer: K, clock: C, policy: MfaPolicy) -> Self {
+        Self {
+            secrets,
+            backups,
+            sealer,
+            clock,
+            policy,
+            totp: Totp::standard(),
+        }
+    }
+
+    /// Uses non-standard TOTP parameters. Interoperability suffers; see
+    /// [`Algorithm`].
+    #[must_use]
+    pub fn with_parameters(mut self, totp: Totp) -> Self {
+        self.totp = totp;
+        self
+    }
+
+    /// The policy in force.
+    pub fn policy(&self) -> MfaPolicy {
+        self.policy
+    }
+
+    /// The secret store, for a composition root that also exposes an admin view
+    /// of who is enrolled — and for a test that asserts on what was stored
+    /// rather than on what the facade reports.
+    pub fn secrets(&self) -> &S {
+        &self.secrets
+    }
+
+    /// The recovery-code store, likewise.
+    pub fn backups(&self) -> &B {
+        &self.backups
+    }
+
+    /// Draws a secret and returns the one-time provisioning URI. **Stores
+    /// nothing.**
+    ///
+    /// The factor is not armed until [`confirm_enrolment`](Self::confirm_enrolment)
+    /// sees one valid code, which proves the user's app holds the same secret. A
+    /// secret stored before that proof would lock the user out of an account that
+    /// now demands a code nobody can produce.
+    ///
+    /// # Errors
+    ///
+    /// [`MfaError::AlreadyEnrolled`] if a factor is armed, [`MfaError::Entropy`],
+    /// or [`MfaError::Store`].
+    pub async fn begin_enrolment(
+        &self,
+        subject: &str,
+        provisioning: &Provisioning,
+    ) -> MfaResult<PendingEnrolment> {
+        if self
+            .secrets
+            .get(subject)
+            .await
+            .map_err(MfaError::Store)?
+            .is_some()
+        {
+            return Err(MfaError::AlreadyEnrolled);
+        }
+
+        let secret = TotpSecret::generate()?;
+        let uri = provisioning.uri(&secret, self.totp);
+        Ok(PendingEnrolment {
+            subject: subject.to_string(),
+            secret,
+            totp: self.totp,
+            uri,
+        })
+    }
+
+    /// Arms the factor once `code` proves the secret arrived, seals the secret,
+    /// and mints the recovery codes.
+    ///
+    /// The code's counter is recorded as the last accepted one, so the very code
+    /// that confirmed the enrolment cannot then be replayed as a login.
+    ///
+    /// # Errors
+    ///
+    /// [`MfaError::IncorrectCode`], [`MfaError::Sealing`], [`MfaError::Hashing`],
+    /// [`MfaError::Entropy`] or [`MfaError::Store`].
+    pub async fn confirm_enrolment(
+        &self,
+        pending: &PendingEnrolment,
+        code: &str,
+        hasher: &dyn CodeHasher,
+    ) -> MfaResult<ArmedFactor> {
+        let now = self.clock.now();
+        let counter = pending
+            .totp
+            .find_counter(&pending.secret, code, now, self.policy.skew_window(), None)?
+            .ok_or(MfaError::IncorrectCode)?;
+
+        let sealed = self
+            .sealer
+            .seal(pending.subject(), &pending.secret)
+            .map_err(MfaError::Sealing)?;
+
+        self.secrets
+            .arm(
+                pending.subject(),
+                MfaFactor {
+                    secret: sealed,
+                    last_counter: Some(counter),
+                    totp: pending.totp,
+                    armed_at: now,
+                },
+            )
+            .await
+            .map_err(MfaError::Store)?;
+
+        let codes = BackupCode::mint(self.policy.backup_code_count())?;
+        let stored = codes
+            .iter()
+            .map(|code| {
+                Ok(StoredBackupCode {
+                    hash: hasher.hash(&code.normalised()).map_err(MfaError::Hashing)?,
+                    spent: false,
+                })
+            })
+            .collect::<MfaResult<Vec<_>>>()?;
+        self.backups
+            .replace(pending.subject(), stored)
+            .await
+            .map_err(MfaError::Store)?;
+
+        Ok(ArmedFactor {
+            backup_codes: codes,
+        })
+    }
+
+    /// Verifies a TOTP code and advances the replay counter.
+    ///
+    /// # Errors
+    ///
+    /// [`MfaError::NotEnrolled`], [`MfaError::IncorrectCode`] — which also covers
+    /// a replay and a lost race on the counter — [`MfaError::Sealing`] or
+    /// [`MfaError::Store`].
+    pub async fn verify(&self, subject: &str, code: &str) -> MfaResult<()> {
+        let factor = self
+            .secrets
+            .get(subject)
+            .await
+            .map_err(MfaError::Store)?
+            .ok_or(MfaError::NotEnrolled)?;
+
+        let secret = self
+            .sealer
+            .open(subject, &factor.secret)
+            .map_err(MfaError::Sealing)?;
+
+        let counter = factor
+            .totp
+            .find_counter(
+                &secret,
+                code,
+                self.clock.now(),
+                self.policy.skew_window(),
+                factor.last_counter,
+            )?
+            .ok_or(MfaError::IncorrectCode)?;
+
+        // A lost race here means another request in the same step already
+        // advanced the counter — which is precisely the replay this guards, so it
+        // is reported as a wrong code and not as a store failure.
+        if !self
+            .secrets
+            .advance_counter(subject, counter)
+            .await
+            .map_err(MfaError::Store)?
+        {
+            return Err(MfaError::IncorrectCode);
+        }
+        Ok(())
+    }
+
+    /// Redeems a recovery code, one time only.
+    ///
+    /// Every stored code is checked, with no early return: stopping at the first
+    /// match would make the response time report how far down the list the code
+    /// sat.
+    ///
+    /// # Errors
+    ///
+    /// [`MfaError::IncorrectBackupCode`] or [`MfaError::Store`].
+    pub async fn redeem_backup_code(
+        &self,
+        subject: &str,
+        code: &BackupCode,
+        hasher: &dyn CodeHasher,
+    ) -> MfaResult<()> {
+        let stored = self.backups.list(subject).await.map_err(MfaError::Store)?;
+        let normalised = code.normalised();
+
+        let mut matched = None;
+        for candidate in &stored {
+            if hasher.verify(&normalised, &candidate.hash) && !candidate.spent {
+                matched = Some(candidate.hash.clone());
+            }
+        }
+
+        let hash = matched.ok_or(MfaError::IncorrectBackupCode)?;
+        if !self
+            .backups
+            .spend(subject, &hash)
+            .await
+            .map_err(MfaError::Store)?
+        {
+            // Another request spent it between the read and the write: one-time
+            // means one, and the loser is told the code is wrong.
+            return Err(MfaError::IncorrectBackupCode);
+        }
+        Ok(())
+    }
+
+    /// How many unspent recovery codes remain.
+    ///
+    /// # Errors
+    ///
+    /// [`MfaError::Store`].
+    pub async fn backup_codes_left(&self, subject: &str) -> MfaResult<usize> {
+        Ok(self
+            .backups
+            .list(subject)
+            .await
+            .map_err(MfaError::Store)?
+            .iter()
+            .filter(|code| !code.spent)
+            .count())
+    }
+
+    /// Mints a step-up challenge for `action`.
+    #[must_use]
+    pub fn challenge(&self, subject: &str, action: &str) -> StepUpChallenge {
+        StepUpChallenge {
+            subject: subject.to_string(),
+            action: action.to_string(),
+            expires_at: self.clock.now() + self.policy.step_up_lifetime(),
+        }
+    }
+
+    /// Consumes a challenge with a fresh TOTP code, returning a proof.
+    ///
+    /// # Errors
+    ///
+    /// [`MfaError::ChallengeExpired`], or anything [`verify`](Self::verify)
+    /// reports.
+    pub async fn verify_step_up(
+        &self,
+        challenge: &StepUpChallenge,
+        code: &str,
+    ) -> MfaResult<StepUpProof> {
+        let now = self.clock.now();
+        if now >= challenge.expires_at {
+            return Err(MfaError::ChallengeExpired);
+        }
+        self.verify(challenge.subject(), code).await?;
+        Ok(StepUpProof {
+            subject: challenge.subject.clone(),
+            action: challenge.action.clone(),
+            expires_at: challenge.expires_at,
+        })
+    }
+
+    /// Disarms the factor and clears the recovery codes.
+    ///
+    /// # Errors
+    ///
+    /// [`MfaError::Store`].
+    pub async fn disarm(&self, subject: &str) -> MfaResult<bool> {
+        self.backups
+            .replace(subject, Vec::new())
+            .await
+            .map_err(MfaError::Store)?;
+        self.secrets.disarm(subject).await.map_err(MfaError::Store)
+    }
+
+    /// Whether a factor is armed.
+    ///
+    /// # Errors
+    ///
+    /// [`MfaError::Store`].
+    pub async fn is_enrolled(&self, subject: &str) -> MfaResult<bool> {
+        Ok(self
+            .secrets
+            .get(subject)
+            .await
+            .map_err(MfaError::Store)?
+            .is_some())
+    }
+}
+
+/// Hashes and verifies a recovery code.
+///
+/// A seam rather than a dependency: `seiva-auth`'s `PasswordHashers` implements it
+/// at the composition root, so this crate does not pull Argon2 into a service that
+/// never enrols anyone, and a deployment can keep one hashing policy for both
+/// passwords and recovery codes (ADR 0017).
+pub trait CodeHasher: Send + Sync {
+    /// Hashes `code` into a PHC string.
+    ///
+    /// # Errors
+    ///
+    /// Whatever the hasher reports.
+    fn hash(&self, code: &str) -> Result<String, BoxError>;
+
+    /// Whether `code` matches `phc`. A malformed `phc` is `false`, never a panic:
+    /// a corrupt row must fail closed.
+    fn verify(&self, code: &str, phc: &str) -> bool;
+}

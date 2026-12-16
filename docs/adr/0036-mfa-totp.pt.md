@@ -1,6 +1,6 @@
 # ADR 0036 — `seiva-auth-mfa`: segundo factor TOTP com backup codes e step-up
 
-- Estado: Aceite (2026-12-16; desenho acordado, nada construído ainda — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-16; construído em parte — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0006 (identidade e autenticação), ADR 0015 (rate limit distribuído), ADR 0017 (hashing de palavra-passe plugável)
@@ -122,19 +122,74 @@ pelo subject (ADR 0015). O crate não liga runtime e é zero-cost quando não us
   passkey não está disponível), atrás do mesmo `Principal` e da mesma costura de
   step-up.
 
-## Estado da implementação (medido a 2026-12-15)
+## Estado da implementação (medido a 2026-12-16, a substituir a entrada de 2026-12-15)
 
-**Nada desta Decisão está construído.** Medido pelo nome no repositório inteiro:
-não há `MfaPolicy`, nem `MfaSecretStore`, nem `BackupCodeStore`, nem
-`verify_step_up`, nem `skew_window` — nem código de TOTP em sítio nenhum.
+**O núcleo do TOTP, o anti-reutilização, o segredo selado, os códigos de
+recuperação e o step-up estão construídos; os endpoints, o limite de tentativas e
+um adaptador durável não.** O crate `crates/seiva-auth-mfa` é membro do workspace
+com trinta e quatro testes. A entrada de 2026-12-15 dizia que nada estava
+construído, e estava certa na altura.
 
-Duas coisas ao lado podem confundir-se com isto. O `crates/seiva-auth` tem os
-`PasswordHashers` e os primitivos de permissão — o **primeiro** factor, não um
-segundo. E o `crates/seiva-auth-webauthn` está construído e tem portão na CI, mas
-isso é o **ADR 0037** (passkeys): uma passkey substitui a palavra-passe, não dá a
-inscrição TOTP, os códigos de recuperação nem a re-verificação step-up deste ADR.
+Medido outra vez antes de escrever, pelos dois lados: `MfaPolicy`,
+`MfaSecretStore`, `BackupCodeStore`, `verify_step_up` e `skew_window` deram
+**zero**. Os sete ficheiros com `totp` são todos cadeias de exemplo do
+`seiva-kms` — o `identity.totp` como *propósito* de um `Aad` — escritas a prever
+este ADR e sem implementar nada dele. Esse propósito é agora o que o
+`KeyRingSealer` usa.
 
-Ou seja, o segundo factor que o Seiva entrega hoje é uma passkey, não um código de
-segredo partilhado, e nada re-verifica uma operação sensível. O estado passa a
-**Aceite** (2026-12-16): o desenho é a direcção acordada, e nada dele está
-construído ainda.
+### Construído
+
+- **RFC 6238, verificado contra os vectores publicados.** O Apêndice B para
+  SHA-1, SHA-256 e a variante de oito dígitos. Nenhuma primitiva criptográfica é
+  escrita aqui: `hmac`, `sha1`/`sha2`, `data-encoding`, `subtle`, `getrandom`.
+- **Anti-reutilização em dois sítios independentes** — o verificador salta
+  qualquer contador igual ou abaixo do último aceite, e o `advance_counter` é uma
+  actualização condicional que recusa andar para trás ou de lado. Cada um tem um
+  teste dirigido só a ele, porque tirar qualquer um deles **deixava todos os
+  testes ponta-a-ponta a passar**; é o que a defesa em profundidade faz a uma
+  suite de testes, e é por isso que os dois testes existem.
+- **Uma janela de desvio que alarga o que é aceite, não o que pode ser
+  reutilizado.** Uma janela de ±2 passos não reabre dois códigos já ultrapassados,
+  e a janela tem tecto de dez passos.
+- **O segredo selado, com o selador a sério atrás da feature `kms`** — o chaveiro
+  do `seiva-kms` ligado a `(organização, "identity.totp", sujeito)`, para um blob
+  não poder ser movido entre linhas nem entre tenants. Sem a feature o único
+  selador é o `NotSealed`, e nada no crate finge o contrário.
+- **Confirmar antes de armar.** O `begin_enrolment` não guarda nada; o código que
+  confirma o enrolamento gasta o seu próprio contador, por isso não pode depois
+  ser reutilizado como login. Enrolar de novo é recusado em vez de substituir em
+  silêncio um factor que funciona.
+- **Códigos de recuperação de uso único** de um alfabeto ao estilo Crockford sem
+  `i`, `l`, `o`, `u`, `0` nem `1`, guardados em digest pela costura `CodeHasher`,
+  aceites seja como for que o utilizador os escreva (hífenes e maiúsculas
+  normalizados), e mantidos depois de gastos — uma segunda tentativa num código
+  gasto é o sinal de que uma lista vazou.
+- **Step-up ligado à sua acção.** Uma prova cunhada para `avatar.change` não
+  autoriza `organisation.delete`, e deixa de autorizar o que quer que seja quando
+  caduca.
+- **Três respostas públicas.** Ao cliente nunca se diz se um sujeito está
+  enrolado, se um código estava malformado ou só errado, nem se um código de
+  recuperação era desconhecido ou já gasto.
+
+### Por construir
+
+- **Sem endpoints.** Nada serve o enrolamento, a verificação ou o step-up por
+  HTTP, e nenhum extractor do `seiva-http` verifica um `StepUpProof` numa rota.
+- **O limite de tentativas não está ligado.** O ADR 0036 põe a verificação atrás
+  do limitador do ADR 0015; seis dígitos é uma hipótese em um milhão e é o
+  estrangulamento que faz isso importar. O crate hoje não contém nem exige um, o
+  que quer dizer que **um deployment que compusesse isto como está seria passível
+  de força bruta**. É a fatia seguinte.
+- **Sem adaptador durável.** Os únicos armazéns são os duplos em memória atrás da
+  feature `testing`.
+- **Sem superfície de administração.** Nada lista quem está enrolado, quantos
+  códigos lhe restam, nem deixa um operador desarmar o factor de alguém trancado
+  fora.
+- **Sem articulação com o WebAuthn.** O factor de passkey do ADR 0037 devia
+  compor-se com este como alternativa; o `seiva-auth-webauthn` existe mas os dois
+  não se encontram.
+- **Sem imposição de MFA obrigatório.** O `MfaPolicy::is_mandatory` é legível e
+  nada o lê: nenhuma rota recusa um chamador que não se enrolou.
+
+O estado é **Aceite (2026-12-16; construído em parte — ver «Estado da
+implementação»)**.

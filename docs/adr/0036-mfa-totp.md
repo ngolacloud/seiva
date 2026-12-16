@@ -1,6 +1,6 @@
 # ADR 0036 — `seiva-auth-mfa`: TOTP second factor with backup codes and step-up
 
-- Status: Accepted (2026-12-16; design agreed, nothing built yet — see "Implementation status")
+- Status: Accepted (2026-12-16; built in part — see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0006 (identity and authentication), ADR 0015 (distributed rate limit), ADR 0017 (pluggable password hashing)
@@ -113,18 +113,66 @@ subject (ADR 0015). The crate links no runtime and is zero-cost when unused.
   (ADR 0037) composes with it (TOTP is the fallback when a passkey is unavailable),
   behind the same `Principal` and step-up seam.
 
-## Implementation status (measured 2026-12-15)
+## Implementation status (measured 2026-12-16, replacing the 2026-12-15 entry)
 
-**Nothing in this Decision is built.** Measured by name across the whole
-repository: no `MfaPolicy`, no `MfaSecretStore`, no `BackupCodeStore`, no
-`verify_step_up`, no `skew_window` — and no TOTP code anywhere.
+**The TOTP core, the anti-replay, the sealed secret, the recovery codes and
+step-up are built; the endpoints, the rate limit and a durable adapter are not.**
+The crate `crates/seiva-auth-mfa` is a workspace member with thirty-four tests.
+The 2026-12-15 entry said nothing was built, and it was right at the time.
 
-Two things nearby could be mistaken for it. `crates/seiva-auth` holds
-`PasswordHashers` and the permission primitives — the **first** factor, not a
-second one. And `crates/seiva-auth-webauthn` is built and gated in CI, but that
-is **ADR 0037** (passkeys): a passkey replaces the password, it does not give
-this ADR's TOTP enrolment, backup codes or step-up re-verification.
+Measured again before writing, both ways: `MfaPolicy`, `MfaSecretStore`,
+`BackupCodeStore`, `verify_step_up` and `skew_window` returned **zero**. The seven
+files matching `totp` are all `seiva-kms` example strings — `identity.totp` as the
+*purpose* of an `Aad` — written in anticipation of this ADR and implementing none
+of it. That purpose is now the one `KeyRingSealer` uses.
 
-So the second factor Seiva ships today is a passkey, not a shared-secret code,
-and nothing re-verifies a sensitive operation. The status is now **Accepted**
-(2026-12-16): the design is the agreed direction, and none of it is built yet.
+### Built
+
+- **RFC 6238, checked against the published vectors.** Appendix B for SHA-1,
+  SHA-256 and the eight-digit variant. Nothing cryptographic is written here:
+  `hmac`, `sha1`/`sha2`, `data-encoding`, `subtle`, `getrandom`.
+- **Anti-replay in two independent places** — the verifier skips any counter at
+  or below the last accepted one, and `advance_counter` is a conditional update
+  that refuses to move backwards or sideways. Each has a test aimed at it alone,
+  because removing either one **left every end-to-end test passing**; that is
+  what defence in depth does to a test suite, and it is why the two tests exist.
+- **A skew window that widens what is accepted, not what may be replayed.** A
+  ±2-step window does not re-open two codes already superseded, and the window is
+  capped at ten steps.
+- **The secret sealed, with the real sealer behind the `kms` feature** —
+  `seiva-kms`'s key ring bound to `(organisation, "identity.totp", subject)`, so a
+  blob cannot be moved between rows or tenants. Without the feature the only
+  sealer is `NotSealed`, and nothing in the crate pretends otherwise.
+- **Confirm before arm.** `begin_enrolment` stores nothing; the code that confirms
+  the enrolment spends its own counter, so it cannot then be replayed as a login.
+  Re-enrolling is refused rather than silently replacing a working factor.
+- **One-time recovery codes** from a Crockford-style alphabet with no `i`, `l`,
+  `o`, `u`, `0` or `1`, hashed at rest through the `CodeHasher` seam, accepted
+  however the user types them (hyphens and case normalised), and kept after being
+  spent — a second attempt on a spent code is the signal that a list leaked.
+- **Step-up bound to its action.** A proof minted for `avatar.change` does not
+  authorise `organisation.delete`, and stops authorising anything when it lapses.
+- **Three public answers.** A client is never told whether a subject is enrolled,
+  whether a code was malformed or merely wrong, or whether a recovery code was
+  unknown or already spent.
+
+### Not built
+
+- **No endpoints.** Nothing serves enrolment, verification or step-up over HTTP,
+  and no `seiva-http` extractor checks a `StepUpProof` on a route.
+- **The rate limit is not wired in.** ADR 0036 puts verification behind ADR 0015's
+  limiter; six digits is a one-in-a-million guess and the throttle is what makes
+  that matter. The crate neither contains nor requires one today, which means **a
+  deployment that composed this as-is would be brute-forceable**. This is the next
+  slice.
+- **No durable adapter.** The only stores are the in-memory doubles behind the
+  `testing` feature.
+- **No admin surface.** Nothing lists who is enrolled, how many codes they have
+  left, or lets an operator disarm a factor for a locked-out user.
+- **No WebAuthn interplay.** ADR 0037's passkey factor is meant to compose with
+  this as the fallback; `seiva-auth-webauthn` exists but the two do not meet.
+- **No mandatory-MFA enforcement.** `MfaPolicy::is_mandatory` is readable and
+  nothing reads it: no route refuses a caller who has not enrolled.
+
+The status is **Accepted (2026-12-16; built in part — see "Implementation
+status")**.
