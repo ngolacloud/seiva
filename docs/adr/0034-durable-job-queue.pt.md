@@ -132,7 +132,7 @@ features opcionais, pelo que o build default não liga nenhum backend de fila.
 **O porto, o lease com o seu token de vedação e a função de uma passagem estão
 construídos; nenhum backend está.** O crate `crates/seiva-jobs` é membro do
 workspace a depender do `seiva-ports`, do `async-trait` e do `tracing` e de mais
-nada, com vinte e nove testes. A entrada de 2026-12-15 dizia que nada estava
+nada, com quarenta e cinco testes. A entrada de 2026-12-15 dizia que nada estava
 construído, e estava certa na altura.
 
 Medido outra vez antes de escrever, pelos dois lados: `JobQueue`, `JobStore`,
@@ -179,6 +179,34 @@ inteira e ignorar o `exclude` do workspace.
   entrega-o ao `seiva_worker::run_worker` e esvazia uma fila de cinco trabalhos
   dois a dois, que é o «não pode re-derivar o loop» do ADR demonstrado em vez de
   afirmado.
+- **Uma fila de mortos que uma pessoa lê, e repõe.** O `DeadLetterQueue` —
+  `list_dead`, `dead_payload`, `replay`, `purge` — é um porto **separado** do
+  `JobQueue` de propósito: um trabalhador precisa de `claim`/`ack`/`retry`/`fail`
+  e de nenhum destes, uma superfície de administração precisa destes e de nenhum
+  daqueles, e acrescentar quatro métodos ao `JobQueue` partia toda a
+  implementação que já existe. São três propriedades a sustentá-lo, e uma sonda
+  mata cada uma:
+  - **A listagem leva o tamanho do payload, nunca os seus bytes.** O payload de
+    um trabalho de correio é um código de uso único. O `DeadJob` reporta
+    `payload_len`; ler os bytes é uma segunda chamada, `dead_payload`, que um
+    produto autoriza e audita nos seus próprios termos. O teste que o prova
+    **não** procura o segredo na renderização — um `Vec<u8>` rende em `Debug`
+    como números decimais, pelo que essa asserção passaria com todos os bytes
+    lá dentro. Compara o comprimento renderizado de duas listagens cujos
+    payloads diferem em tamanho, coisa que nenhum payload transportado
+    sobrevive.
+  - **Cada operação é por scope, e o `Scope::Global` não é uma chave-mestra.** Um
+    id de outro inquilino responde exactamente o que responde um id de ninguém,
+    nos quatro métodos, pelo que o porto não é oráculo de que ids existem.
+  - **Repor devolve o mesmo trabalho, não um segundo.** Repõe o orçamento de
+    tentativas e a reclamação, leva um `job_pass` verdadeiro até ao fim sob o id
+    original, e devolve `false` à segunda vez, para que dois cliques não sejam
+    duas execuções. Mantém o `last_error`: apagar a razão por que um trabalho
+    morreu, no momento em que um operador carrega no botão, apaga o único
+    registo daquilo que ele estava a ver.
+  O `last_error` fica **textual** em vez de redigido. É a prova, e um handler que
+  formata o seu próprio payload para dentro da mensagem de erro é um defeito
+  desse handler, não uma razão para cegar o operador.
 - **Um contador `lost`** para uma escrita recusada por estar velha — o sinal de
   que um lease é mais curto do que o seu handler, e que um handler idempotente
   esconde de todos os outros sinais.
@@ -200,9 +228,23 @@ inteira e ignorar o `exclude` do workspace.
   passos, o que é pelo-menos-uma-vez e só é correcto para um handler idempotente
   — como a documentação do trait diz por palavras. Fechar isto precisa do backend
   e de um `UnitOfWork`, que o ADR 0002 regista como ainda ausente.
-- **Sem superfície de administração.** Nada lista, inspecciona ou repõe um
-  trabalho morto, por isso o estado de morto é prova que uma pessoa ainda não
-  consegue ler.
+- **O porto da fila de mortos também não tem backend.** O `DeadLetterQueue` só
+  está implementado pelo duplo em memória, portanto lê uma fila de mortos que não
+  sobrevive a um reinício. Aterra com o backend ou não aterra, e os dois
+  pertencem à mesma fatia.
+- **Nada autoriza a superfície de administração, e este crate não o pode fazer.**
+  O `seiva-jobs` não tem noção de utilizador; o `dead_payload` entrega os bytes a
+  quem chamar. O scope mantém um inquilino fora da fila do outro, o que é
+  pergunta diferente de «pode *este operador* ler os payloads deste inquilino».
+  Um produto que ligue uma rota HTTP ao `dead_payload` sem verificação de
+  autorização publica os seus próprios códigos de uso único, e nenhum teste daqui
+  lho pode dizer.
+- **Um backend pode implementar o `JobQueue` e não este.** Nada obriga os dois
+  juntos: o `DeadLetterQueue` não é supertrait do `JobQueue`, deliberadamente,
+  para que um backend seja uma fila completa sem ele. Se um backend *abençoado
+  pelo Seiva* pode sair sem fila de mortos legível é decisão do dono: torná-lo
+  supertrait fecha o buraco e parte todo o backend futuro que quisesse entregar
+  primeiro a fila.
 - **Sem métricas além do relatório da passagem.** O `PassReport` conta; nada
   exporta.
 
