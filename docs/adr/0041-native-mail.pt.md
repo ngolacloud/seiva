@@ -1,6 +1,6 @@
 # ADR 0041 — Mail nativo: um port `Mailer` com um adapter SMTP e envio assíncrono
 
-- Estado: Aceite (2026-12-16; desenho acordado, nada construído ainda — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-16; construído em parte — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0002 (core ports e doubles in-memory), ADR 0034 (fila de trabalhos durável + leases)
@@ -123,16 +123,56 @@ biblioteca. O `lettre` e as verificações DNS são features opcionais.
   mantendo só o seu texto de email e identidades de remetente como política; toda a
   plataforma futura ganha mail transaccional ao depender de um crate.
 
-## Estado da implementação (medido a 2026-12-15)
+## Estado da implementação (medido a 2026-12-16)
 
-**Nada desta Decisão está construído.** Não há porto `Mailer`, nem `SmtpMailer`,
-nem `ConsoleMailer`, nem `MemoryMailer`, nem `SendMail`, nem tipo de mensagem
-`Mail` — e o `lettre`, o crate sobre o qual este ADR assentaria, aparece **zero**
-vezes no `Cargo.lock`, pelo que nem sequer é dependência transitiva.
+**Construído em parte.** A mensagem, o porto e o envio assíncrono estão no
+workspace como `seiva-mail`; o transporte não está.
 
-Uma aplicação Seiva não consegue, portanto, enviar correio pela framework de todo:
-nem correio de reposição de palavra-passe, nem correio de notificação, nem um
-mailer em memória para testes.
+O que está construído:
 
-O estado passa a **Aceite** (2026-12-16): o desenho é a direcção acordada, e nada
-dele está construído ainda.
+- **`Mail`** — a mensagem validada, com `Address`, `Attachment` e um builder.
+  Todo o campo ligado a cabeçalho recusa CR/LF e qualquer outro carácter de
+  controlo na construção, a mensagem é dona dos seus cabeçalhos de envelope
+  (`Bcc`, `From`, `To`, `Cc`, `Subject`, `Reply-To`, `Sender`, `MIME-Version`,
+  `Content-Type`, `Content-Transfer-Encoding`), pelo que um chamador não os pode
+  pôr, o nome de um anexo também está ligado a cabeçalho, e um endereço recusado
+  **não** volta no texto do erro. O `Debug` do `Mail` imprime o envelope e os
+  tamanhos, nunca os corpos nem o valor de um cabeçalho: o corpo de um email
+  transaccional é o código de uso único.
+- **`Mailer`** — o porto, object-safe, com impl geral para `Arc<T>`.
+- **O envio assíncrono** — o `enqueue_mail` persiste a mensagem como um job
+  `seiva.mail.send` na fila do ADR 0034 e devolve sem abrir um socket, e o
+  `MailJobHandler` é um `seiva_jobs::JobHandler` normal, que a entrega a partir
+  da passagem de worker que o produto já corre. O payload **não é de confiança só
+  por ter vindo da nossa própria fila**: o `TryFrom<MailWire> for Mail` repete a
+  validação inteira, de modo que um payload editado para levar um `Bcc` é
+  dead-lettered no worker e nunca chega a um transporte.
+- **`MemoryMailer` / `ConsoleMailer`** atrás da feature `testing`, com um
+  injector de falhas que separa o transitório do permanente.
+- 33 testes e um doc test, incluindo o `seiva_worker::run_worker` verdadeiro a
+  drenar cinco jobs de correio pelo `job_pass`.
+
+O que **não** está construído, e o que isso significa para uma composição tal
+como está:
+
+- **Não há transporte SMTP.** O `lettre` continua a aparecer **zero** vezes no
+  `Cargo.lock`. O `SmtpMailer`, o TLS obrigatório, o pool de ligações e a
+  autenticação ao relay são a fatia seguinte, pelo que **uma composição tal como
+  está não envia nada**: a mensagem é validada, metida na fila, reclamada e
+  entregue a um mailer que a guarda na memória.
+- **A própria fila ainda não tem backend durável** (o estado de implementação do
+  ADR 0034). Um job de correio não sobrevive a um reinício, portanto a
+  consequência «faz retry no seu próprio horário» é verdade do código e ainda não
+  de uma instalação.
+- **O orçamento de envio por tenant não está ligado.** O `seiva-ratelimit` do
+  ADR 0015 não aparece neste crate, pelo que nada aqui tecta um chamador
+  comprometido ou em ciclo antes de queimar a reputação do relay. O
+  `Mail::scope()` leva o tenant contra o qual o orçamento seria contado; contá-lo
+  é a fatia que instala o tecto.
+- Não há registo de templates, nem config de selector DKIM ou de remetente de
+  envelope, nem pré-verificação DNS/MX, nem passagem desses lookups pelo egress
+  guard (ADR 0045), nem fallback de provider, nem escape de HTML de um corpo
+  renderizado — tudo coisas que esta Decisão nomeia e nenhuma delas existe.
+
+O estado passa, portanto, a **Aceite, construído em parte**: a forma contra a
+qual uma aplicação programa é real e está provada, a entrega não.

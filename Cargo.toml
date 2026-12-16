@@ -146,6 +146,12 @@ members = [
     # recovery codes and step-up. No crypto written here; the real sealer is
     # behind the `kms` feature and the only other one is named `NotSealed`.
     "crates/seiva-auth-mfa",
+    # Transactional mail (ADR 0041): the `Mailer` port, a `Mail` that cannot be
+    # built with an injected header, and the `seiva.mail.send` job that puts the
+    # send OFF the request, on the seiva-jobs queue. No SMTP transport of its own
+    # — `lettre`, TLS, the pool, the templates and the per-tenant budget are later
+    # slices — so a service that sends no mail links nothing.
+    "crates/seiva-mail",
     # Typed 12-factor configuration + an AppEnv production-safety guard.
     "crates/seiva-config",
     # Standard Webhooks signing/verification (HMAC-SHA256, replay window).

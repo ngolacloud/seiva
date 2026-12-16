@@ -1,6 +1,6 @@
 # ADR 0041 — Native mail: a `Mailer` port with an SMTP adapter and asynchronous send
 
-- Status: Accepted (2026-12-16; design agreed, nothing built yet — see "Implementation status")
+- Status: Accepted (2026-12-16; built in part — see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0002 (core ports and in-memory doubles), ADR 0034 (durable job queue + leases)
@@ -115,15 +115,53 @@ library. `lettre` and the DNS checks are optional features.
   only its email copy and sender identities as policy; every future platform gets
   transactional mail by depending on one crate.
 
-## Implementation status (measured 2026-12-15)
+## Implementation status (measured 2026-12-16)
 
-**Nothing in this Decision is built.** No `Mailer` port, no `SmtpMailer`, no
-`ConsoleMailer`, no `MemoryMailer`, no `SendMail`, no `Mail` message type — and
-`lettre`, the crate this ADR would build on, appears **zero** times in
-`Cargo.lock`, so it is not even a transitive dependency.
+**Built in part.** The message, the port and the asynchronous send are in the
+workspace as `seiva-mail`; the transport is not.
 
-A Seiva application therefore cannot send mail through the framework at all: no
-password-reset mail, no notification mail, and no in-memory mailer for tests.
+What is built:
 
-The status is now **Accepted** (2026-12-16): the design is the agreed direction,
-and none of it is built yet.
+- **`Mail`** — the validated message, with `Address`, `Attachment` and a builder.
+  Every header-bound field refuses CR/LF and every other control character at
+  construction, the message owns its own envelope headers (`Bcc`, `From`, `To`,
+  `Cc`, `Subject`, `Reply-To`, `Sender`, `MIME-Version`, `Content-Type`,
+  `Content-Transfer-Encoding`) so a caller cannot set one, an attachment filename
+  is header-bound too, and a refused address is **not** echoed back in the error.
+  `Mail`'s own `Debug` prints the envelope and the sizes, never the bodies or a
+  header value: the body of a transactional email is the one-time code.
+- **`Mailer`** — the port, object-safe, with a blanket impl for `Arc<T>`.
+- **The asynchronous send** — `enqueue_mail` persists the message as a
+  `seiva.mail.send` job on the ADR 0034 queue and returns without opening a
+  socket, and `MailJobHandler` is a plain `seiva_jobs::JobHandler` that delivers
+  it from the worker pass a product already runs. The payload is **not trusted
+  because it came off our own queue**: `TryFrom<MailWire> for Mail` re-runs the
+  whole validation, so a payload edited to carry a `Bcc` is dead-lettered at the
+  worker and never handed to a transport.
+- **`MemoryMailer` / `ConsoleMailer`** behind the `testing` feature, with a
+  failure injector that picks transient from permanent.
+- 33 tests and a doc test, including the real `seiva_worker::run_worker` draining
+  five mail jobs through `job_pass`.
+
+What is **not** built, and what that means for a deployment composed as it stands:
+
+- **There is no SMTP transport.** `lettre` still appears **zero** times in
+  `Cargo.lock`. `SmtpMailer`, mandatory TLS, the connection pool and relay
+  authentication are the next slice, so **a deployment composed as-is sends
+  nothing**: the message is validated, enqueued, claimed and handed to a mailer
+  that remembers it.
+- **The queue itself has no durable backend yet** (ADR 0034's own implementation
+  status). A mail job does not survive a restart, so the "retries on its own
+  schedule" consequence is true of the code and not yet of a deployment.
+- **The per-tenant send budget is not wired in.** ADR 0015's `seiva-ratelimit`
+  does not appear in this crate, so nothing here caps a compromised or looping
+  caller before it burns the relay's reputation. `Mail::scope()` carries the
+  tenant the budget would be counted against; counting it is the slice that
+  installs the cap.
+- No template registry, no DKIM selector or envelope-sender config, no DNS/MX
+  pre-check, no egress-guard (ADR 0045) path for those lookups, no provider
+  fallback, no HTML escaping of a rendered body — all of which this Decision
+  names, and none of which exists.
+
+The status is therefore **Accepted, built in part**: the shape an application
+codes against is real and proved, the delivery is not.
