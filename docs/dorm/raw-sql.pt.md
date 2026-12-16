@@ -42,7 +42,7 @@ conjunto fechado de tipos que o ORM conhece (projecta qualquer outra coisa como
 
 A válvula crua é só-leitura salvo se aderires: uma escrita precisa do caminho de
 escrita explícito (`db::sql_execute`, ou `dorm db execute --write`) e ainda passa
-pela [protecção de só-leitura](transactions.md#read-only-mode). Uma flag esquecida
+pela [protecção de só-leitura](transactions.md#modo-so-leitura). Uma flag esquecida
 não pode mutar. Na CLI, uma instrução `--write` que seja um `DROP`/`TRUNCATE` nu
 ou um `DELETE` sem `WHERE` confirma primeiro (ou precisa de `--yes`); as escritas
 dirigidas não perguntam.

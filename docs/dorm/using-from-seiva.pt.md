@@ -40,7 +40,7 @@ portas centrais:
 - **`IdGenerator`** — um gerador de ids respaldado por UUIDv4.
 - **`UnitOfWork`** — via `DormUnitOfWork`, mapeando a porta baseada em âmbito para
   o `with_session` + `db::atomic` do DORM (vê
-  [transacções](transactions.md#how-seivas-unitofwork-maps-onto-dorm)).
+  [transacções](transactions.md#como-o-unitofwork-do-seiva-mapeia-para-o-dorm)).
 - **`EventPublisher`** — via `DormOutboxPublisher`, escrevendo cada evento no
   outbox transacional *na transacção actual*.
 
@@ -56,7 +56,7 @@ esquecer:
   Uma consulta sem sessão é um erro tipado, por isso cada pedido corre numa sessão
   explícita por módulo (`with_session`), não num handle ambiente.
 - **A chave de cursor por keyset configurada** — sem valor por omissão
-  falsificável. A chave de assinatura para os [cursores por keyset](queries.md#keyset-pagination-for-lists)
+  falsificável. A chave de assinatura para os [cursores por keyset](queries.md#paginacao-por-keyset-para-listas)
   é definida por programação, por isso os cursores de paginação não podem ser
   falsificados.
 
@@ -106,7 +106,7 @@ comando delega na CLI `dorm` (encontrada no `PATH`, ou via `SEIVA_DORM_BIN`):
 
 O DSN flui directamente — `seiva db dev`/`migrate` lêem `DELONIX_ORM_DSN`;
 `pull`/`studio` recebem `--dsn` ou recorrem a ele. Vê
-[Migrações](migrations.md#the-seiva-workflow) para o fluxo de trabalho de autoria e
+[Migrações](migrations.md#o-fluxo-de-trabalho-do-seiva) para o fluxo de trabalho de autoria e
 [A CLI e o Studio](cli-and-studio.md) para a superfície `dorm` que estes envolvem.
 
 ## Porque a fronteira está onde está

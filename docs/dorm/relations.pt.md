@@ -6,7 +6,7 @@ regista o alvo, a acção de apagamento e o `related_name` inverso, e o compilad
 de consultas usa esses metadados para resolver os joins por ti.
 
 > Dentro do Seiva, as relações ficam dentro de um módulo. O esquema do DORM
-> [proíbe uma relação que atravesse um `namespace`](schema-and-models.md#namespaces-the-module-boundary),
+> [proíbe uma relação que atravesse um `namespace`](schema-and-models.md#namespaces-a-fronteira-de-modulo),
 > por isso os modelos de um módulo não podem referenciar os de outro — o mesmo
 > isolamento que a camada de fachada impõe do lado da API.
 

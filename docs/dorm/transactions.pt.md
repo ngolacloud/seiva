@@ -121,7 +121,7 @@ o evento e a mudança façam commit em conjunto ou não façam de todo (sem even
 perdidos nem fantasmas). `publish` tem, portanto, de ser chamado dentro de
 `transaction`; o outbox do DORM recusa um publish fora de uma. Um worker de relay
 separado encaminha os eventos do outbox para o broker depois — vê
-[Usar o DORM a partir do Seiva](using-from-seiva.md#the-outbox-relay) e o
+[Usar o DORM a partir do Seiva](using-from-seiva.md#o-relay-do-outbox) e o
 [guia de mensagens](../topics/messaging-and-events.md) do framework.
 
 ## Uma nota sobre concorrência optimista
@@ -132,7 +132,7 @@ scaffold do Seiva marca essa coluna com `@version`. O parser de esquema ainda n�
 reconhece o atributo, por isso hoje a coluna `version` existe mas a *imposição*
 não está ligada através do caminho de esquema — trata-a como pendente. Para um
 contador atómico em linha que está vivo hoje, usa uma expressão `F` num `update`
-(vê [actualizar linhas](queries.md#updating-rows)).
+(vê [actualizar linhas](queries.md#actualizar-linhas)).
 
 ## Relacionado
 
