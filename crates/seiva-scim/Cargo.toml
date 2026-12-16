@@ -1,0 +1,35 @@
+# seiva-scim — SCIM 2.0 provisioning for Seiva (ADR 0039).
+#
+# Data-layer-free and transport-free: this crate carries the SCIM resource model,
+# the `DirectorySink` port and the idempotent sync, and names no HTTP type. The
+# `/Users` and `/Groups` endpoints are a later slice on top of it, so a product
+# can provision from a test or a job today without a server.
+[package]
+name = "seiva-scim"
+version = "0.4.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+authors = ["NgolaCloud <angolar.devops@gmail.com>"]
+repository = "https://github.com/ngolacloud/seiva"
+homepage = "https://github.com/ngolacloud/seiva"
+rust-version.workspace = true
+description = "SCIM 2.0 provisioning for Delonix Seiva: the User and Group resource model, a DirectorySink port, and an idempotent sync by externalId that converges on re-push. Transport-free and data-layer-free."
+readme = "README.md"
+keywords = ["scim", "provisioning", "identity", "directory", "seiva"]
+categories = ["authentication", "web-programming"]
+
+[features]
+# The in-memory `DirectorySink` double.
+testing = []
+
+[dependencies]
+# `Id`, `PortResult` and `external_id` — the deterministic key derivation the
+# idempotent sync is built on.
+seiva-ports = { workspace = true }
+async-trait = { workspace = true }
+serde = { workspace = true }
+serde_json = "1"
+
+[dev-dependencies]
+seiva-scim = { path = ".", features = ["testing"] }
+tokio = { workspace = true, features = ["rt", "macros"] }

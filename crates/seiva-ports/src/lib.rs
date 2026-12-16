@@ -46,6 +46,33 @@ impl std::fmt::Debug for Id {
     }
 }
 
+/// A stable, deterministic 128-bit id for a textual key, so the same
+/// `(scope, key)` always yields the same id across runs and platforms — the Odoo
+/// "external id" without a mapping table.
+///
+/// `scope` is conventionally `"<module>.<resource>"` (a seed row) or
+/// `"scim.user"` (a directory resource), and `key` the caller's stable textual
+/// key — a seed row's `id` column, or an identity provider's `externalId`. The hash is FNV-1a over `scope`, a `0x1f` separator and `key`, so
+/// `("a.b", "c")` and `("a", "b.c")` never collide. Pure integer arithmetic, so it
+/// is reproducible everywhere (no `rand`, no platform hasher).
+#[must_use]
+pub fn external_id(scope: &str, key: &str) -> Id {
+    // FNV-1a, 128-bit.
+    const OFFSET: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
+    const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
+    let mut hash = OFFSET;
+    for &byte in scope
+        .as_bytes()
+        .iter()
+        .chain(std::iter::once(&0x1f))
+        .chain(key.as_bytes())
+    {
+        hash ^= u128::from(byte);
+        hash = hash.wrapping_mul(PRIME);
+    }
+    Id(hash.to_be_bytes())
+}
+
 fn hex16(bytes: &[u8; 16]) -> String {
     let mut s = String::with_capacity(32);
     for b in bytes {

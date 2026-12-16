@@ -128,6 +128,10 @@ members = [
     "crates/seiva-auth",
     # Identity: one verified Principal + Authenticator (OIDC/JWT via JWKS). Transport-free.
     "crates/seiva-identity",
+    # SCIM 2.0 provisioning (ADR 0039): the User/Group resource model, a
+    # DirectorySink port and an idempotent sync by externalId. Transport-free and
+    # data-layer-free, so the /Users and /Groups endpoints are a later slice.
+    "crates/seiva-scim",
     # Typed 12-factor configuration + an AppEnv production-safety guard.
     "crates/seiva-config",
     # Standard Webhooks signing/verification (HMAC-SHA256, replay window).

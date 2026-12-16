@@ -1,6 +1,6 @@
 # ADR 0039 — `seiva-scim`: SCIM 2.0 user and group provisioning
 
-- Status: Accepted (2026-12-16; design agreed, nothing built yet — see "Implementation status")
+- Status: Accepted (2026-12-16; built in part — see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0006 (identity and authentication), ADR 0009 (per-module admin registration)
@@ -120,16 +120,61 @@ sees the synced directory in the console.
   lets an external IdP own the directory, complementing the OIDC login flow
   (ADR 0040) on the authentication side.
 
-## Implementation status (measured 2026-12-15)
+## Implementation status (measured 2026-12-16, replacing the 2026-12-15 entry)
 
-**Nothing in this Decision is built.** A case-insensitive search for `scim`
-across `crates/`, `apps/` and `examples/` returns **zero** hits: no `/scim/v2`
-routes, no `DirectorySink`, no `schemas`/`externalId`/`meta` envelope, no
-`filter` parser, no `PATCH` operation handling.
+**The resource model, the port and the idempotent sync are built; the transport
+is not.** The crate `crates/seiva-scim` is a workspace member, data-layer-free
+and transport-free, with twelve tests. The 2026-12-15 entry said nothing was
+built, and it was right at the time.
 
-`AdminResource` does exist, which this ADR names — but it is
-`crates/seiva/src/admin.rs`'s admin-console resource (ADR 0024), the thing this
-ADR would *reuse*, not SCIM provisioning itself.
+### Built
 
-The status is now **Accepted** (2026-12-16): the design is the agreed direction,
-and none of it is built yet.
+- **`ScimUser` / `ScimGroup` / `ScimMember`** — the resource model with the
+  `schemas` and `meta` envelope. The internal id is **derived** from the
+  provider's `externalId` and is not a field: there is no `id` on the wire for a
+  provider to forge, and a resource deserialized from a request cannot carry a
+  stale one. A test asserts the serialized form has neither `id` nor `tenant`.
+- **No mapping table.** The derivation reuses `seiva_ports::external_id`, the
+  deterministic FNV-1a the seed loader already used — the same `externalId`
+  derives the same id on every pod and every run, so there is no
+  `scim_external_ids` row to lose or to diverge. That function moved from
+  `seiva::seed` to `seiva-ports` for this, and `seiva::seed::external_id` is now
+  a re-export: a satellite must not depend on the facade (ADR 0056).
+- **`DirectorySink`** — the seam where the product maps a resource onto its own
+  user or group. The port writes down three obligations an adapter carries: key
+  on the derived id, report `Unchanged` honestly, and deactivate rather than
+  delete.
+- **`Provisioner`** — the idempotent sync. Thirteen pushes of an unchanged user
+  produce **one** write and one row, which is the property an hourly directory
+  sync depends on. De-provisioning sets `active: false` and keeps the row; a
+  second de-provision reports `Unchanged`.
+- **Fail-closed tenant scoping.** The tenant is fixed at construction from the
+  provisioning token. A resource claiming a different tenant is **refused**, not
+  re-scoped (ADR 0019), and a resource claiming none inherits the token's. Two
+  organizations provisioning the same person get the same derived id in two
+  separate directories.
+- **`InMemoryDirectorySink`** behind the `testing` feature, honouring the port's
+  three obligations so a test over it means something.
+
+Validation refuses before any write: an empty `externalId`, an empty `userName`,
+an empty group `displayName`, or any member without a key — a half-synced group
+is not reachable.
+
+### Not built
+
+- **No transport.** `/Users` and `/Groups` do not exist: no `POST`, `GET`, `PUT`,
+  `DELETE`, and no `PATCH` (RFC 7644), which is the operation identity providers
+  lean on hardest. A product must call `Provisioner` itself today.
+- **No `filter`, no pagination, no `/Bulk`.** The allowlisted attribute filter,
+  the `startIndex`/`count` cursoring with a server cap, and the batched endpoint
+  are all later slices — and with no endpoint there is nothing yet for an
+  unbounded scan to reach.
+- **No persistent adapter and no console.** The in-memory sink is the only
+  implementation, and the provisioned resources do not register as
+  `AdminResource`s, so an operator cannot see the synced directory.
+- **No bearer token.** The ADR's "a bearer token issued to the IdP (via ADR 0038
+  or a provisioning key)" needs the transport first; the tenant scoping it feeds
+  is built and waiting for it.
+
+The status is **Accepted (2026-12-16; built in part — see "Implementation
+status")**.

@@ -1,6 +1,6 @@
 # ADR 0039 — `seiva-scim`: provisioning de utilizadores e grupos SCIM 2.0
 
-- Estado: Aceite (2026-12-16; desenho acordado, nada construído ainda — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-16; construído em parte — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0006 (identidade e autenticação), ADR 0009 (registo de admin por módulo)
@@ -127,17 +127,64 @@ que um operador veja o directório sincronizado na consola.
   deixa um IdP externo ser dono do directório, complementando o fluxo de login OIDC
   (ADR 0040) no lado da autenticação.
 
-## Estado da implementação (medido a 2026-12-15)
+## Estado da implementação (medido a 2026-12-16, a substituir a entrada de 2026-12-15)
 
-**Nada desta Decisão está construído.** Uma pesquisa por `scim`, sem distinguir
-maiúsculas, em `crates/`, `apps/` e `examples/` devolve **zero** ocorrências: não
-há rotas `/scim/v2`, nem `DirectorySink`, nem envelope
-`schemas`/`externalId`/`meta`, nem leitor de `filter`, nem tratamento da operação
-`PATCH`.
+**O modelo de recursos, o porto e o sync idempotente estão construídos; o
+transporte não.** O crate `crates/seiva-scim` é membro do workspace, sem camada
+de dados e sem transporte, com doze testes. A entrada de 2026-12-15 dizia que
+nada estava construído, e estava certa na altura.
 
-O `AdminResource` existe, e este ADR nomeia-o — mas é o recurso do console de
-administração do `crates/seiva/src/admin.rs` (ADR 0024), aquilo que este ADR
-*reutilizaria*, não o aprovisionamento SCIM em si.
+### Construído
 
-O estado passa a **Aceite** (2026-12-16): o desenho é a direcção acordada, e nada
-dele está construído ainda.
+- **`ScimUser` / `ScimGroup` / `ScimMember`** — o modelo de recursos com o
+  invólucro `schemas` e `meta`. O id interno é **derivado** do `externalId` do
+  fornecedor e não é campo: não há `id` no fio para um fornecedor forjar, e um
+  recurso desserializado de um pedido não pode trazer um id velho. Um teste
+  afirma que a forma serializada não tem nem `id` nem `tenant`.
+- **Sem tabela de mapeamento.** A derivação reusa o `seiva_ports::external_id`,
+  o FNV-1a determinista que o carregador de seeds já usava — o mesmo
+  `externalId` dá o mesmo id em cada pod e em cada corrida, pelo que não há linha
+  `scim_external_ids` para perder nem para divergir. Essa função mudou do
+  `seiva::seed` para o `seiva-ports` por causa disto, e o
+  `seiva::seed::external_id` passa a reexportação: um satélite não deve depender
+  do crate fachada (ADR 0056).
+- **`DirectorySink`** — a costura onde o produto mapeia um recurso no seu próprio
+  utilizador ou grupo. O porto deixa escritas três obrigações de um adaptador:
+  chavear pelo id derivado, reportar `Unchanged` com honestidade, e desactivar em
+  vez de apagar.
+- **`Provisioner`** — o sync idempotente. Treze empurrões de um utilizador
+  inalterado dão **uma** escrita e uma linha, que é a propriedade de que um sync
+  horário de directório depende. Desprovisionar põe `active: false` e mantém a
+  linha; um segundo desprovisionamento reporta `Unchanged`.
+- **Âmbito de tenant fail-closed.** O tenant é fixado na construção a partir do
+  token de provisionamento. Um recurso que reclame outro tenant é **recusado**,
+  não re-âmbito (ADR 0019), e um que não reclame nenhum herda o do token. Duas
+  organizações a provisionar a mesma pessoa obtêm o mesmo id derivado em dois
+  directórios separados.
+- **`InMemoryDirectorySink`** atrás da feature `testing`, a honrar as três
+  obrigações do porto para que um teste sobre ele signifique alguma coisa.
+
+A validação recusa antes de qualquer escrita: um `externalId` vazio, um
+`userName` vazio, um `displayName` de grupo vazio, ou qualquer membro sem chave —
+um grupo meio-sincronizado não é alcançável.
+
+### Por construir
+
+- **Sem transporte.** O `/Users` e o `/Groups` não existem: sem `POST`, `GET`,
+  `PUT`, `DELETE`, e sem `PATCH` (RFC 7644), que é a operação em que os
+  fornecedores de identidade mais se apoiam. Hoje um produto tem de chamar o
+  `Provisioner` por si.
+- **Sem `filter`, sem paginação, sem `/Bulk`.** O filtro por atributos em lista
+  branca, o cursor `startIndex`/`count` com tecto do servidor e o endpoint em
+  lote são fatias posteriores — e sem endpoint não há ainda nada que um
+  varrimento sem limites possa alcançar.
+- **Sem adaptador persistente e sem consola.** O sink em memória é a única
+  implementação, e os recursos provisionados não se registam como
+  `AdminResource`, pelo que um operador não consegue ver o directório
+  sincronizado.
+- **Sem token bearer.** O «a bearer token issued to the IdP (via ADR 0038 or a
+  provisioning key)» da Decisão precisa primeiro do transporte; o âmbito de
+  tenant que ele alimenta está construído e à espera dele.
+
+O estado é **Aceite (2026-12-16; construído em parte — ver «Estado da
+implementação»)**.
