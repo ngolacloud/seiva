@@ -66,7 +66,7 @@ operations and a try-form per write operation built from the DTO's schema, with
 a bearer-token field.
 
 A resource appears only when a module **registers** it with
-`delonix_seiva::register_admin!` *and* the caller holds its `view` permission —
+`seiva::register_admin!` *and* the caller holds its `view` permission —
 being in `/openapi.json` is never enough (ADR 0009). The console reads a
 server-filtered `GET /admin/registry.json`, so an unauthorized caller sees
 neither the resource nor its existence; write forms are hidden unless the caller
@@ -75,8 +75,8 @@ A module that registers nothing stays private to the console.
 
 ```rust
 // in the module's interface layer (e.g. examples/accounts/interface):
-use delonix_seiva::admin::{AdminPermissions, AdminResource};
-use delonix_seiva::register_admin;
+use seiva::admin::{AdminPermissions, AdminResource};
+use seiva::register_admin;
 
 register_admin!(AdminResource {
     namespace: "accounts", resource: "accounts", label: "Accounts",

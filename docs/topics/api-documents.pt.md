@@ -66,7 +66,7 @@ um formulário de tentativa por operação de escrita, construído a partir do s
 DTO, com um campo de token bearer.
 
 Um recurso aparece apenas quando um módulo o **regista** com
-`delonix_seiva::register_admin!` *e* quem chama detém a sua permissão `view` — estar
+`seiva::register_admin!` *e* quem chama detém a sua permissão `view` — estar
 no `/openapi.json` nunca é suficiente (ADR 0009). A consola lê um
 `GET /admin/registry.json` filtrado pelo servidor, pelo que quem chama sem
 autorização não vê nem o recurso nem a sua existência; os formulários de escrita
@@ -76,8 +76,8 @@ mantém-se privado da consola.
 
 ```rust
 // in the module's interface layer (e.g. examples/accounts/interface):
-use delonix_seiva::admin::{AdminPermissions, AdminResource};
-use delonix_seiva::register_admin;
+use seiva::admin::{AdminPermissions, AdminResource};
+use seiva::register_admin;
 
 register_admin!(AdminResource {
     namespace: "accounts", resource: "accounts", label: "Accounts",

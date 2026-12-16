@@ -59,7 +59,7 @@ $ seiva lint
 ```
 
 Falha a build se o `interface` de um módulo depende da sua `infrastructure`, se uma
-`application` nomeia `delonix_seiva` directamente, ou — o que mais importa com
+`application` nomeia `seiva` directamente, ou — o que mais importa com
 vários módulos — se um módulo importa o crate de outro módulo. A fronteira da
 Parte 2 é imposta, não esperada.
 

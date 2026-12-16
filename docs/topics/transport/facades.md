@@ -8,7 +8,7 @@ it, never hand-written.
 ## Declaring a facade
 
 ```rust
-use delonix_seiva::{facade, WireSchema};
+use seiva::{facade, WireSchema};
 
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize, WireSchema)]
 pub struct CreateNote { pub title: String }
@@ -36,7 +36,7 @@ pub trait Notes {
 The macro only *adds* a zero-sized `NotesFacade` whose `DESCRIPTOR` lists the
 name, version and methods (each with its `requires` and signature), and registers
 it in a link-time inventory. The hand-written equivalent is documented in
-`delonix_seiva::contract`; run `seiva expand` to see it. Nothing is reflective —
+`seiva::contract`; run `seiva expand` to see it. Nothing is reflective —
 the descriptor is known at compile time.
 
 Because every facade registers itself, a running service's `/openapi.json` (and
