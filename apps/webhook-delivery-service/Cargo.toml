@@ -1,4 +1,13 @@
-# seiva-jobs — the composition root that RUNS the ADR 0034 webhook delivery job.
+# webhook-delivery-service — the composition root that RUNS the ADR 0033 webhook
+# delivery path.
+#
+# It was called `seiva-jobs` until 2026-12-16, which was wrong twice over. ADR
+# 0034's own "Implementation status" already recorded that what this binary runs
+# is the ADR 0033 delivery path and not the durable queue ADR 0034 specifies. And
+# once `crates/seiva-jobs` arrived (#151) the duplicate package name broke
+# `cargo-semver-checks` for EVERY pull request: it scans the whole root and does
+# not honour the workspace `exclude`, so two manifests declaring `seiva-jobs`
+# made it abort with "package `seiva-jobs` is ambiguous".
 #
 # `seiva-webhook-delivery` owns `run_delivery_worker` (the ADR 0034 job on the
 # shared `seiva-worker` loop) but is DORM-free and http-client-free: it leaves
@@ -20,14 +29,14 @@
 # `cargo check --workspace` links it; a dedicated CI job builds and tests it via
 # `--manifest-path`.
 [package]
-name = "seiva-jobs"
+name = "webhook-delivery-service"
 version = "0.1.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 publish = false
 
 [[bin]]
-name = "seiva-jobs"
+name = "webhook-delivery-service"
 path = "src/main.rs"
 
 [dependencies]

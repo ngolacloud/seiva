@@ -132,7 +132,7 @@ estados `pending` / `in_flight` / `delivered` / `failed` / `dead`, o
 tabela em segurança (`crates/seiva-webhooks/src/delivery/`); o recuo do
 `RetryPolicy` e o `CircuitBreaker`, reaproveitados do `seiva-resilience`
 (`delivery/engine.rs`); as ligações de produção `DormDeliveryLedger`,
-`ReqwestSender` e `StaticSecrets` (`apps/seiva-jobs`).
+`ReqwestSender` e `StaticSecrets` (`apps/webhook-delivery-service`).
 
 **A substituição.** A Decisão diz «Delivery is a job on `seiva-jobs` (ADR 0034)».
 A fila de trabalhos do ADR 0034 **não existe** — não há traço `JobQueue`, nem

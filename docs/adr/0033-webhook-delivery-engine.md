@@ -131,7 +131,7 @@ and `apps/webhook-delivery-e2e` proves the path end to end in CI.
 safely (`crates/seiva-webhooks/src/delivery/`); `RetryPolicy` backoff and the
 `CircuitBreaker`, reused from `seiva-resilience` (`delivery/engine.rs`); the
 `DormDeliveryLedger`, `ReqwestSender` and `StaticSecrets` production bindings
-(`apps/seiva-jobs`).
+(`apps/webhook-delivery-service`).
 
 **The substitution.** The Decision says "Delivery is a job on `seiva-jobs`
 (ADR 0034)". ADR 0034's job queue **does not exist** — no `JobQueue` trait, no

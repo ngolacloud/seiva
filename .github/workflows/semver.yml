@@ -69,4 +69,44 @@ jobs:
               excludes+=(--exclude "$name")
             fi
           done < <(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | [.name, .manifest_path] | @tsv')
+          # A package name that TWO manifests declare in the baseline cannot be
+          # compared either. Measured mechanism, because the failure points
+          # nowhere near its cause: `cargo semver-checks --workspace` checks only
+          # the PUBLISHABLE members, and for each one it resolves the name in the
+          # baseline by scanning the whole root — it does not honour the workspace
+          # `exclude`. Two manifests declaring the name make it abort with
+          # "package <name> is ambiguous" (exit 101), after checking every other
+          # crate; or, where only one side is reachable, it silently compares a
+          # DIFFERENT crate and reports all of its items as removed.
+          #
+          # That is what broke PR #152's `semver` on a crate it had not touched:
+          # `crates/seiva-jobs` (#151) joined a tree already holding
+          # `apps/seiva-jobs`. #151 itself passed only because the new-crate rule
+          # above excluded it, which hid the clash for exactly one pull request.
+          # The `examples/notes/*` modules have long had twins under
+          # `benchmarks/`, and never broke anything, because they are
+          # `publish = false` and so were never resolved at all — which is why
+          # this filter is restricted to the publishable members.
+          #
+          # The rename of `apps/seiva-jobs` fixes the tree; this keeps the gate
+          # honest while a baseline predating the rename is still reachable, and
+          # fires again the next time two manifests pick one name.
+          publishable=$(cargo metadata --no-deps --format-version 1 \
+            | jq -r '.packages[] | select(.publish != []) | .name' | sort)
+          while read -r dup; do
+            [ -z "$dup" ] && continue
+            if ! grep -qxF "$dup" <<<"$publishable"; then
+              continue
+            fi
+            echo "Declared by more than one manifest in the baseline, so there is nothing to compare against: $dup"
+            excludes+=(--exclude "$dup")
+          done < <(
+            git ls-tree -r --name-only "$BASE" \
+              | grep -E '(^|/)Cargo\.toml$' \
+              | while read -r f; do
+                  git show "$BASE:$f" 2>/dev/null \
+                    | awk '/^\[package\]/{p=1;next} /^\[/{p=0} p && /^name *=/{gsub(/^name *= *"|"$/,"");print;exit}'
+                done \
+              | sort | uniq -d
+          )
           cargo semver-checks --workspace --baseline-rev "$BASE" --release-type "$release_type" "${excludes[@]}"

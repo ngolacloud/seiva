@@ -565,7 +565,7 @@ mod tests {
             read_only: false,
             schema: None,
             pool_max: 4,
-            cursor_key: b"seiva-jobs-test-secret".to_vec(),
+            cursor_key: b"webhook-delivery-test-secret".to_vec(),
         }
     }
 

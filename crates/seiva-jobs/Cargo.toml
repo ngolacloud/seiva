@@ -12,12 +12,12 @@
 #     slice. Nothing here links a database, so the default build carries no
 #     backend at all — the "zero-cost when unused" consequence the ADR promises.
 #
-# There is also an `apps/seiva-jobs` in this repository. It is NOT this crate: it
-# is the composition root of the ADR 0033 webhook delivery path, whose own
-# comments call it "the ADR 0034 job" — they mean the job *concept*. It is
-# `publish = false` and excluded from this workspace, so the two package names
-# never meet in one dependency graph. ADR 0034's "Implementation status" records
-# the confusion in full.
+# The ADR 0033 webhook delivery composition root used to be called `seiva-jobs`
+# too, and its own comments called it "the ADR 0034 job" — they meant the job
+# *concept*. Being `publish = false` and excluded from this workspace was NOT
+# enough: `cargo-semver-checks` scans the whole root and ignores `exclude`, so two
+# manifests declaring the same package name aborted it on every pull request. It
+# is now `apps/webhook-delivery-service`.
 [package]
 name = "seiva-jobs"
 version = "0.4.0"

@@ -137,8 +137,10 @@ Measured again before writing, both ways: `JobQueue`, `JobStore`, `JobHandler`,
 `JobRecord`, `dequeue` and `visibility_timeout` returned **zero**. The hits for
 `lease`, `enqueue` and `max_attempts` are all ADR 0033's delivery ledger, the
 outbox relay and `seiva-resilience` — none of them a general-purpose queue. The
-reading of `apps/seiva-jobs` in the 2026-12-15 entry stands and is repeated in
-the crate's own README, because the tree still invites the mistake.
+reading of `apps/seiva-jobs` in the 2026-12-15 entry stands. That app has since
+been renamed to `apps/webhook-delivery-service`, which its contents always
+described — the duplicate package name had broken `cargo-semver-checks` for every
+pull request, since it scans the whole root and ignores the workspace `exclude`.
 
 ### Built
 
