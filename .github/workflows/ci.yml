@@ -163,6 +163,27 @@ jobs:
       - name: Build the docs
         run: cargo doc --no-deps --workspace --document-private-items
 
+  # Nothing else in CI builds the PUBLISHED site: the `docs` job above builds
+  # rustdoc, and `pages.yml` runs only on a push to `main` — after a merge, too
+  # late to stop anything. Nine Portuguese links pointed at English anchors and
+  # went through here untouched (#138). `--strict` turns the renderer's own
+  # warnings into a failure, which catches a broken anchor (with the
+  # `validation` key in mkdocs.yml), a link to a page that does not exist, and a
+  # nav entry whose file went away. Same toolchain as `pages.yml`, so what
+  # passes here is what publishes. No Rust toolchain: this renders the written
+  # guides only.
+  site:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the documentation toolchain
+        run: pip install mkdocs-material pymdown-extensions mkdocs-static-i18n
+      - name: Build the documentation site, warnings fatal
+        run: mkdocs build --strict
+
   # The three reference data-layer adapters (ADR 0030): DORM (the default), sqlx
   # and SeaORM. Each implements the `seiva-ports` service ports over the ambient
   # scope-based transaction; each is EXCLUDED from the workspace (so the gate above

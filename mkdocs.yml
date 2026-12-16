@@ -375,3 +375,11 @@ nav:
           - 0050 · Webhook ledger claim fencing: adr/0050-webhook-ledger-claim-fencing.md
           - 0055 · The project schema, independent of the ORM: adr/0055-project-schema-independent-of-the-orm.md
   - API reference: https://ngolacloud.github.io/seiva/api/
+
+# Raise anchor resolution from a note to a warning, so `mkdocs build --strict`
+# (the `site` job in CI) fails on a link that opens the right page at no
+# section. Nine Portuguese links did exactly that — they pointed at the slug of
+# the ENGLISH heading — and nothing in CI noticed (#138).
+validation:
+  links:
+    anchors: warn
