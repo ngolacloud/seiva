@@ -1,6 +1,6 @@
 # ADR 0034 — `seiva-jobs`: a durable job queue with leases on top of the `seiva-worker` loop
 
-- Status: Proposed (nothing built as of 2026-12-15 — see "Implementation status")
+- Status: Accepted (2026-12-16; design agreed, nothing built yet — see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0011 (durable idempotency), ADR 0012 (cloud-native health and limits), ADR 0021 (in-process event bus and choreography), ADR 0028 (worker concurrency safety)
@@ -143,5 +143,6 @@ mean the job *concept*; the queue this ADR specifies is not what runs. What runs
 is the shared `seiva::worker` loop (ADR 0028) over the delivery ledger's own
 `claim_due` lease — see ADR 0033's "Implementation status".
 
-The status therefore stays **Proposed**: the design is unexecuted, and a reader
-who sees `apps/seiva-jobs` in the tree should not conclude otherwise.
+The status is now **Accepted** (2026-12-16): the design is the agreed direction.
+It remains unexecuted, and a reader who sees `apps/seiva-jobs` in the tree should
+not conclude otherwise.

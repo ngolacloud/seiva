@@ -1,6 +1,6 @@
 # ADR 0045 — Um cliente HTTP de saída guardado: protecção de egress / SSRF para webhooks, mail e OIDC
 
-- Estado: Proposto
+- Estado: Aceite (2026-12-16; o vector de egress dos webhooks está protegido, a primitiva partilhada não — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0012 (saúde e limites cloud-native), ADR 0026 (controlo de carga por rota), ADR 0033 (motor de entrega de webhooks)
@@ -166,6 +166,6 @@ vive onde está a saída.
   comportamento de produção. Um teste de regressão para isto segue com esta
   correcção.
 
-O estado mantém-se **Proposto**: a Decisão é uma primitiva partilhada, e essa
-continua por construir. Mas é Proposto com um vector já protegido no sítio
-certo, não Proposto com nada feito.
+O estado passa a **Aceite** (2026-12-16): o desenho é a direcção acordada. A
+Decisão é uma primitiva partilhada e essa continua por construir — mas um vector
+já está protegido no sítio certo, e não é um desenho aceite com nada feito.

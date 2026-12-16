@@ -1,6 +1,6 @@
 # ADR 0036 — `seiva-auth-mfa`: segundo factor TOTP com backup codes e step-up
 
-- Estado: Proposto
+- Estado: Aceite (2026-12-16; desenho acordado, nada construído ainda — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0006 (identidade e autenticação), ADR 0015 (rate limit distribuído), ADR 0017 (hashing de palavra-passe plugável)
@@ -135,5 +135,6 @@ isso é o **ADR 0037** (passkeys): uma passkey substitui a palavra-passe, não d
 inscrição TOTP, os códigos de recuperação nem a re-verificação step-up deste ADR.
 
 Ou seja, o segundo factor que o Seiva entrega hoje é uma passkey, não um código de
-segredo partilhado, e nada re-verifica uma operação sensível. O estado fica
-**Proposto**.
+segredo partilhado, e nada re-verifica uma operação sensível. O estado passa a
+**Aceite** (2026-12-16): o desenho é a direcção acordada, e nada dele está
+construído ainda.

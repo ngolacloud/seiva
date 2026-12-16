@@ -1,6 +1,6 @@
 # ADR 0040 — The full OIDC login flow with automatic JWKS rotation (extends `seiva-identity`)
 
-- Status: Proposed
+- Status: Accepted (2026-12-16; the verification half is built, discovery and the login leg are not — see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0006 (identity and authentication), ADR 0019 (fail-closed authorization), ADR 0038 (OAuth 2.1 authorization server)
@@ -164,6 +164,6 @@ written: export the issuer's JWKS to a file and set three variables.
   `ProvisioningHook`. Seiva verifies a token someone else obtained; it does not
   log a human in.
 
-The status stays **Proposed**: the Decision is discovery plus the login leg, and
-neither exists. But the verification half it builds on is already in place and
-configured, not missing.
+The status is now **Accepted** (2026-12-16): the design is the agreed direction.
+The Decision is discovery plus the login leg, and neither exists yet — but the
+verification half it builds on is already in place and configured, not missing.

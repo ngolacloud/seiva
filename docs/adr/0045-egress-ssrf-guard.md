@@ -1,6 +1,6 @@
 # ADR 0045 — A guarded outbound HTTP client: egress / SSRF protection for webhooks, mail and OIDC
 
-- Status: Proposed
+- Status: Accepted (2026-12-16; the webhook egress vector is guarded, the shared primitive is not — see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0012 (cloud-native health probes and limits), ADR 0026 (per-route load control), ADR 0033 (webhook delivery engine)
@@ -157,6 +157,6 @@ the egress is.
   the production behaviour either. A regression test for this ships alongside
   this correction.
 
-The status stays **Proposed**: the Decision is a shared primitive, and that is
-still unbuilt. But it is Proposed with one vector already guarded in place, not
-Proposed with nothing done.
+The status is now **Accepted** (2026-12-16): the design is the agreed direction.
+The Decision is a shared primitive and that is still unbuilt — but one vector is
+already guarded in place, so this is not an accepted design with nothing done.

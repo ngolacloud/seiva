@@ -1,6 +1,6 @@
 # ADR 0041 — Mail nativo: um port `Mailer` com um adapter SMTP e envio assíncrono
 
-- Estado: Proposto
+- Estado: Aceite (2026-12-16; desenho acordado, nada construído ainda — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0002 (core ports e doubles in-memory), ADR 0034 (fila de trabalhos durável + leases)
@@ -134,4 +134,5 @@ Uma aplicação Seiva não consegue, portanto, enviar correio pela framework de 
 nem correio de reposição de palavra-passe, nem correio de notificação, nem um
 mailer em memória para testes.
 
-O estado fica **Proposto**.
+O estado passa a **Aceite** (2026-12-16): o desenho é a direcção acordada, e nada
+dele está construído ainda.

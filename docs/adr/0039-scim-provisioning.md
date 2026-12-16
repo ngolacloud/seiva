@@ -1,6 +1,6 @@
 # ADR 0039 — `seiva-scim`: SCIM 2.0 user and group provisioning
 
-- Status: Proposed
+- Status: Accepted (2026-12-16; design agreed, nothing built yet — see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0006 (identity and authentication), ADR 0009 (per-module admin registration)
@@ -131,4 +131,5 @@ routes, no `DirectorySink`, no `schemas`/`externalId`/`meta` envelope, no
 `crates/seiva/src/admin.rs`'s admin-console resource (ADR 0024), the thing this
 ADR would *reuse*, not SCIM provisioning itself.
 
-The status stays **Proposed**.
+The status is now **Accepted** (2026-12-16): the design is the agreed direction,
+and none of it is built yet.

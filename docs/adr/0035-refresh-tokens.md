@@ -1,6 +1,6 @@
 # ADR 0035 — Rotating, revocable refresh tokens with reuse detection
 
-- Status: Proposed
+- Status: Accepted (2026-12-16; design agreed, nothing built yet — see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0006 (identity and authentication), ADR 0019 (fail-closed authorization)
@@ -133,4 +133,5 @@ caller presents a bearer token and it is verified; nothing issues, rotates,
 reuses-detects or revokes a refresh token, so a session today lives exactly as
 long as its access token.
 
-The status therefore stays **Proposed**.
+The status is now **Accepted** (2026-12-16): the design is the agreed direction,
+and none of it is built yet.

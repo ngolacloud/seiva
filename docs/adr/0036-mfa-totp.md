@@ -1,6 +1,6 @@
 # ADR 0036 — `seiva-auth-mfa`: TOTP second factor with backup codes and step-up
 
-- Status: Proposed
+- Status: Accepted (2026-12-16; design agreed, nothing built yet — see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0006 (identity and authentication), ADR 0015 (distributed rate limit), ADR 0017 (pluggable password hashing)
@@ -126,4 +126,5 @@ is **ADR 0037** (passkeys): a passkey replaces the password, it does not give
 this ADR's TOTP enrolment, backup codes or step-up re-verification.
 
 So the second factor Seiva ships today is a passkey, not a shared-secret code,
-and nothing re-verifies a sensitive operation. The status stays **Proposed**.
+and nothing re-verifies a sensitive operation. The status is now **Accepted**
+(2026-12-16): the design is the agreed direction, and none of it is built yet.
