@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use seiva_ports::{Id, PortResult};
 
+use crate::query::{paginate, ListQuery, ListResponse};
 use crate::{DirectorySink, ScimGroup, ScimUser, SyncOutcome};
 
 /// A [`DirectorySink`] that keeps resources in a map.
@@ -116,5 +117,56 @@ impl DirectorySink for InMemoryDirectorySink {
             .expect("directory poisoned")
             .get(&id.0)
             .cloned())
+    }
+}
+
+impl InMemoryDirectorySink {
+    /// The users of `tenant` that `query` matches, as one page.
+    ///
+    /// **`tenant` is not optional thinking.** A directory holds every
+    /// organisation's users in one map, and a list that ignores the tenant hands
+    /// one customer's provisioning token the whole table — a filter on
+    /// `userName` becomes an oracle that answers "is this person a customer of
+    /// yours" for any address. ADR 0019's fail-closed rule applies to the read
+    /// side exactly as it does to the write side, so the scope is an argument
+    /// here rather than something a caller may forget. `None` means the
+    /// single-tenant deployment, and matches only resources that carry no
+    /// tenant.
+    ///
+    /// The order is by derived id, which is stable: paging through a directory
+    /// cannot show the same person twice or skip one, the way ordering by a
+    /// mutable attribute would.
+    ///
+    /// # Panics
+    ///
+    /// If another thread panicked while holding the lock.
+    #[must_use]
+    pub fn list_users(&self, tenant: Option<&str>, query: &ListQuery) -> ListResponse<ScimUser> {
+        let users = self.users.lock().expect("directory poisoned");
+        let matching: Vec<ScimUser> = users
+            .values()
+            .filter(|user| user.tenant.as_deref() == tenant)
+            .filter(|user| query.filter().is_none_or(|f| f.matches_user(user)))
+            .cloned()
+            .collect();
+        paginate(&matching, query)
+    }
+
+    /// The groups of `tenant` that `query` matches, as one page. The same scope
+    /// rule as [`list_users`](Self::list_users).
+    ///
+    /// # Panics
+    ///
+    /// If another thread panicked while holding the lock.
+    #[must_use]
+    pub fn list_groups(&self, tenant: Option<&str>, query: &ListQuery) -> ListResponse<ScimGroup> {
+        let groups = self.groups.lock().expect("directory poisoned");
+        let matching: Vec<ScimGroup> = groups
+            .values()
+            .filter(|group| group.tenant.as_deref() == tenant)
+            .filter(|group| query.filter().is_none_or(|f| f.matches_group(group)))
+            .cloned()
+            .collect();
+        paginate(&matching, query)
     }
 }

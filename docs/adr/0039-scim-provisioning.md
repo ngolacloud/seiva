@@ -122,9 +122,9 @@ sees the synced directory in the console.
 
 ## Implementation status (measured 2026-12-16, replacing the 2026-12-15 entry)
 
-**The resource model, the port, the idempotent sync and RFC 7644 `PATCH` are
-built; the transport is not.** The crate `crates/seiva-scim` is a workspace
-member, data-layer-free and transport-free, with forty-four tests. The
+**The resource model, the port, the idempotent sync, RFC 7644 `PATCH` and the
+read side are built; the transport is not.** The crate `crates/seiva-scim` is a
+workspace member, data-layer-free and transport-free, with sixty-five tests. The
 2026-12-15 entry said nothing was built, and it was right at the time; the first
 entry of 2026-12-16 counted `PATCH` among the missing, and that was right until
 the slice below.
@@ -187,6 +187,37 @@ the slice below.
       deserialisation failure, before any of the careful errors above. It still
       goes out lowercase, and a verb that is not one of the three is still
       refused.
+- **The read side: `filter`, pagination with a server cap, and `ListResponse`.**
+  A provider reconciles by asking — Okta sends `userName eq "…"` before every
+  create to find out whether the user already exists, Entra pages the directory
+  with `startIndex` and `count` — and every one of those is a read the caller
+  controls. Three things stand in the way of that being a problem:
+    - **There is no unbounded page.** `count` is clamped to `MAX_PAGE_SIZE`
+      (200) and a request naming no `count` gets `DEFAULT_PAGE_SIZE` (50) rather
+      than everything. Without the cap one `?count=1000000` is a directory dump
+      and a memory spike, from a caller who is authenticated and therefore does
+      not look suspicious.
+    - **Only allowlisted attributes can be filtered**, per resource kind:
+      `userName`, `externalId` and `active` on users, `displayName` and
+      `externalId` on groups. Anything else is refused with `invalidFilter`.
+      Honouring an arbitrary filter would turn a provisioning endpoint into an
+      oracle answering "does a user with this address exist" for any address, and
+      against a SQL adapter it is an unindexed scan on request. Dropping it
+      silently is worse still: a filter that is ignored returns **everything**.
+    - **The scope is an argument, not an afterthought.** A list takes the tenant
+      and matches only that tenant's resources, so one customer's provisioning
+      token cannot hunt for another customer's user — ADR 0019's fail-closed rule
+      applied to the read side. `userName` matches case-insensitively, because
+      SCIM makes it case-insensitive for uniqueness and a provider that stored
+      `Ana@` must find its own user when it asks for `ana@` or it duplicates on
+      every cycle; `externalId` does **not**, because it is the provider's own key
+      and folding it would make two distinct keys one identity.
+
+  The RFC's clamps are clamps and not refusals: §3.4.2.4 reads a `startIndex`
+  below 1 as 1 and a negative `count` as 0, a `count` of 0 answers "how many are
+  there?" without fetching them, and a `startIndex` past the end is an empty page
+  — a provider paging a directory that shrank underneath it has done nothing
+  wrong, and a `400` would stop its whole sync.
 
 Validation refuses before any write: an empty `externalId`, an empty `userName`,
 an empty group `displayName`, or any member without a key — a half-synced group
@@ -217,10 +248,26 @@ is not reachable.
   `urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department` is
   refused as unparseable rather than half-handled. `extensions` is carried
   through on a whole-resource push; patching into it is a later slice.
-- **No `filter`, no pagination, no `/Bulk`.** The allowlisted attribute filter,
-  the `startIndex`/`count` cursoring with a server cap, and the batched endpoint
-  are all later slices — and with no endpoint there is nothing yet for an
-  unbounded scan to reach.
+- **Only `eq`, and no sorting.** `and`, `or`, `not`, `pr`, `co`, `sw`, `ew` and
+  the comparison operators are refused rather than half-implemented, for the same
+  reason the `PATCH` path parser refuses them: a filter matched loosely returns
+  the wrong people. `sortBy` and `sortOrder` are not read; the order is the
+  directory's own, which for the in-memory sink is by derived id — stable, so
+  paging cannot show the same person twice. There is no `/Bulk`.
+- **The port cannot say *which tenant's* row, and this slice measured it.**
+  `DirectorySink::find_user`, `find_group` and `set_user_active` are keyed on the
+  derived `Id` alone, and the derived `Id` does not include the tenant. Two
+  organisations that happen to share an `externalId` therefore collapse onto one
+  id, and a sink that is one table cannot hold both: the second push silently
+  overwrites the first, and the first organisation is never told. The Decision's
+  "the same derived id in two separate directories" quietly requires the product
+  to partition its storage *outside* the port; nothing in the port says so, and
+  `Provisioner::patch_user` reads by id and only then checks the tenant on what
+  came back. A test pins the collapse so the gap is visible in the suite rather
+  than only in an argument. **The owner's call:** either the port's read methods
+  take a scope — a breaking change to a published trait — or the derivation takes
+  the tenant in, or the ADR states the partitioning requirement as the adapter's
+  fourth obligation.
 - **No persistent adapter and no console.** The in-memory sink is the only
   implementation, and the provisioned resources do not register as
   `AdminResource`s, so an operator cannot see the synced directory.
