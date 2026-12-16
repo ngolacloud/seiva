@@ -1,7 +1,7 @@
 # Trabalho em segundo plano e o runtime de workers
 
 Algum trabalho acontece fora de um pedido: drenar a outbox, fazer polling, tarefas
-periódicas. O runtime de workers do Seiva (`delonix_seiva::worker`) aloja-os ao lado
+periódicas. O runtime de workers do Seiva (`seiva::worker`) aloja-os ao lado
 de — ou em vez de — o servidor HTTP.
 
 ## O runtime de workers

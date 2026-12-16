@@ -1,7 +1,7 @@
 # Background work and the worker runtime
 
 Some work happens outside a request: draining the outbox, polling, periodic jobs.
-Seiva's worker runtime (`delonix_seiva::worker`) hosts these alongside — or
+Seiva's worker runtime (`seiva::worker`) hosts these alongside — or
 instead of — the HTTP server.
 
 ## The worker runtime
