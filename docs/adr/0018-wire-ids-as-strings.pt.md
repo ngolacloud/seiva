@@ -1,6 +1,6 @@
 # ADR 0018 — Os identificadores viajam no fio como strings JSON
 
-- Status: Aceite
+- Estado: Aceite
 - Data: 2026-11-07
 - Decisores: NgolaCloud
 - Segue: ADR 0001, ADR 0007

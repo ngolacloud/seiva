@@ -1,6 +1,6 @@
 # ADR 0033 — Um motor de entrega de webhooks durável e com retry por cima da assinatura já existente do `seiva-webhooks`
 
-- Status: Aceite (2026-12-15; construído, com uma substituição — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-15; construído, com uma substituição — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0011 (idempotência durável), ADR 0021 (barramento de eventos in-process e coreografia), ADR 0026 (controlo de carga por rota), ADR 0034 (fila de jobs durável)

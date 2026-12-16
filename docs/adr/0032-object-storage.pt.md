@@ -1,6 +1,6 @@
 # ADR 0032 — `seiva-storage`: um port `ObjectStore` plugável com adapters S3/MinIO e local-fs, por streaming e consciente do tenant
 
-- Status: Aceite (2026-12-15; construído em parte — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-15; construído em parte — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0002 (ports do núcleo), ADR 0019 (autorização fail-closed), ADR 0026 (controlo de carga por rota), ADR 0030 (camada de dados plugável)

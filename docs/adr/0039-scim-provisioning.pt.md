@@ -1,6 +1,6 @@
 # ADR 0039 — `seiva-scim`: provisioning de utilizadores e grupos SCIM 2.0
 
-- Status: Proposto
+- Estado: Proposto
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0006 (identidade e autenticação), ADR 0009 (registo de admin por módulo)

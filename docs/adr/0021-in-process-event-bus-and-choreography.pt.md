@@ -1,6 +1,6 @@
 # ADR 0021 — Um bus de eventos in-process fecha o ciclo do outbox; os módulos choreografam-se da mesma forma seja monólito ou microserviço
 
-- Status: Aceite
+- Estado: Aceite
 - Data: 2026-11-08
 - Decisores: NgolaCloud
 - Segue: ADR 0002 (ports), ADR 0003 (camadas de módulo), ADR 0011 (idempotência durável / dedup de inbox)

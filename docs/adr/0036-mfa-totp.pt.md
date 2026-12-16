@@ -1,6 +1,6 @@
 # ADR 0036 — `seiva-auth-mfa`: segundo factor TOTP com backup codes e step-up
 
-- Status: Proposto
+- Estado: Proposto
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0006 (identidade e autenticação), ADR 0015 (rate limit distribuído), ADR 0017 (hashing de palavra-passe plugável)

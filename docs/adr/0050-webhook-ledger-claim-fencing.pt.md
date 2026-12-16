@@ -1,6 +1,6 @@
 # ADR 0050 — As escritas no ledger de webhooks ficam vedadas pelo claim que as fez
 
-- Status: Aceite
+- Estado: Aceite
 - Data: 2026-12-04
 - Decisores: NgolaCloud
 - Segue: ADR 0033 (motor de entrega de webhooks)

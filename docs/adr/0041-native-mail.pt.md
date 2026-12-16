@@ -1,6 +1,6 @@
 # ADR 0041 — Mail nativo: um port `Mailer` com um adapter SMTP e envio assíncrono
 
-- Status: Proposto
+- Estado: Proposto
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0002 (core ports e doubles in-memory), ADR 0034 (fila de trabalhos durável + leases)

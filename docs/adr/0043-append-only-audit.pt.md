@@ -1,6 +1,6 @@
 # ADR 0043 — Um log de auditoria append-only, encadeado por hash: uma implementação `AuditSink` à prova de adulteração
 
-- Status: Aceite (2026-12-10, com emenda: é a base de dados que mantém a cadeia; ver «Emenda»)
+- Estado: Aceite (2026-12-10, com emenda: é a base de dados que mantém a cadeia; ver «Emenda»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0002 (core ports e doubles in-memory), ADR 0013 (auditoria persistente de mutações administrativas), ADR 0019 (autorização fail-closed)

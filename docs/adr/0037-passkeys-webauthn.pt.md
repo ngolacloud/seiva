@@ -1,6 +1,6 @@
 # ADR 0037 — `seiva-auth-webauthn`: passkeys / FIDO2 via `webauthn-rs`
 
-- Status: Aceite (2026-12-11; o que está construído e o que vem depois: ver «Estado da implementação»)
+- Estado: Aceite (2026-12-11; o que está construído e o que vem depois: ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0006 (identidade e autenticação), ADR 0036 (MFA / TOTP)

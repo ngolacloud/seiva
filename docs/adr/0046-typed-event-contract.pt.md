@@ -1,6 +1,6 @@
 # ADR 0046 — Um evento de domínio é um contrato publicado: um evento tipado, versionado e com esquema, em vez de um blob JSON ad-hoc
 
-- Status: Proposta
+- Estado: Proposto
 - Data: 2026-11-15
 - Decisores: NgolaCloud
 - Segue: ADR 0007 (fidelidade de contrato WireSchema), ADR 0021 (bus de eventos in-process e coreografia), ADR 0003 (camadas do módulo)

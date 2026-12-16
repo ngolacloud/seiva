@@ -1,6 +1,6 @@
 # ADR 0035 — Refresh tokens rotativos e revogáveis com detecção de reutilização
 
-- Status: Proposto
+- Estado: Proposto
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0006 (identidade e autenticação), ADR 0019 (autorização fail-closed)

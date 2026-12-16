@@ -1,6 +1,6 @@
 # ADR 0047 — TLS mútuo no `seiva-http`: um certificado de cliente verificado é mais uma credencial do mesmo modelo de identidade
 
-- Status: Aceite
+- Estado: Aceite
 - Data: 2026-11-26
 - Decisores: NgolaCloud
 - Segue: ADR 0006 (identidade e autenticação), ADR 0012 (sondas de saúde e limites cloud-native), ADR 0026 (controlo de carga por rota)

@@ -1,6 +1,6 @@
 # ADR 0042 — Notificações nativas: um hub multi-canal com in-app, Web Push e email, alimentado pelo barramento de eventos
 
-- Status: Proposto
+- Estado: Proposto
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0021 (barramento de eventos in-process e coreografia), ADR 0031 (real-time nativo), ADR 0034 (fila de trabalhos durável + leases), ADR 0041 (mail nativo)
