@@ -1,6 +1,6 @@
 # ADR 0056 — Seiva is a cloud-native platform framework: the ORM becomes native (`seiva-orm`), the crate boundary is redrawn, and git is a first-class component
 
-- Status: Accepted (2026-12-16; nothing built — see "Implementation status")
+- Status: Accepted (2026-12-16; built in part — see "Implementation status")
 - Date: 2026-12-16
 - Deciders: NgolaCloud
 - Supersedes: ADR 0030 (the pluggable data layer)
@@ -67,7 +67,7 @@ so.
 | `dorm-sqlite` | `seiva-orm-sqlite` | the SQLite executor |
 | `dorm-eventstore` | `seiva-eventstore` | event sourcing; Seiva has none today |
 | `dorm-outbox` | `seiva-orm-outbox` | the outbox **store**; `seiva-outbox-relay` stays the relay |
-| `dorm-jobs` | `seiva-jobs` | it **is** ADR 0034, built: SKIP LOCKED, expiring leases, backoff, dead-letter |
+| `dorm-jobs` | a **backend** behind `seiva-jobs` | a claim with `SKIP LOCKED`, backoff and dead-letter — but **no lease recovery**; see the correction below |
 | `dorm-rag` | folds into `seiva-rag` | both index pgvector; DORM's chunker and embedder win |
 | `dorm-mcp` | folds into `seiva-mcp-server` | the wrapper disappears with the border |
 | `dorm-messaging` | folds into `seiva-messaging` | one CloudEvents envelope, not two |
@@ -79,6 +79,31 @@ so.
 
 `DELONIX_ORM_DSN` is read by the published `dorm-core`, so it stays accepted for one
 minor version and `SEIVA_ORM_DSN` becomes the name the documentation teaches.
+
+**Correction to this table, measured 2026-12-16 by reading the SQL.** The row above
+first read "it **is** ADR 0034, built: SKIP LOCKED, expiring leases, backoff,
+dead-letter". Two of those four are wrong, and the error mattered: it was the reason
+to rename the crate rather than fold it behind a port.
+
+`dorm-jobs` is 335 lines with one `live` test that needs a DSN and **no consumer
+anywhere in the dorm tree**. It does claim with `FOR UPDATE SKIP LOCKED`, spend the
+attempt at claim time, back off, and dead-letter on `attempts >= max_attempts`. But:
+
+- **There are no expiring leases.** `dequeue` selects only `state = 'pending'`, and
+  `locked_at` is written by `dequeue` and read **nowhere** — it appears in the DDL and
+  in that one write, and in no `WHERE`. A worker that dies mid-handle leaves its job
+  `running` for ever. ADR 0034's property is "at-least-once, never stuck"; this is stuck.
+- **The damage outlives the job.** The partial unique index covers
+  `state IN ('pending', 'running')`, so a job wedged in `running` **permanently blocks
+  every future enqueue under the same `unique_key`**. One crashed worker silently
+  poisons that key for the life of the database.
+- **There is no fencing.** `complete(id)` and `fail(id)` key on the id alone and never
+  check `locked_by`.
+- `acquire_lease`/`release_lease` is a **named** lease — a leader mutex in its own table
+  — not a per-job visibility timeout. The name is what invited the mistake.
+
+So `dorm-jobs` is a **backend candidate** for the `seiva-jobs` port, not a replacement
+for it, and the stuck-job defect is work this ADR inherits rather than avoids.
 
 ### D2 — What `seiva-core` is, and the rule that keeps it honest
 
@@ -165,19 +190,60 @@ rather than by omission. The ports remain and the sqlx adapter remains published
 team that brings its own query layer is still served — but Seiva now ships an ORM, says
 so, and stops presenting a default that cannot be installed.
 
-ADR 0034 is superseded by `dorm-jobs` arriving as `seiva-jobs`; ADR 0004's gateway
+ADR 0034 is **not** superseded by `dorm-jobs` — see D1's correction; ADR 0004's gateway
 becomes an internal seam rather than a repository border. Both need their own status
 entry, not a silent redefinition.
 
 DORM's own 62 ADRs do not travel. Their decisions that still bind become ADRs here, by
 number, and the rest are archived with the repository.
 
-## Implementation status (measured 2026-12-16)
+## Implementation status (measured 2026-12-16, replacing the earlier entry)
 
-**Nothing in this Decision is built.** The measurement behind the Context is real and
-reproducible; the Decision is not started. `crates/seiva-orm` does not exist, `seiva db`
-still shells out to `dorm`, `seiva module split` is still the only spelling, there is no
-`seiva-git` and no `examples/ngolacloud-mini`.
+**D3's two publication rules are built as a gate. Nothing else in this Decision
+is.** That order is deliberate: moving 33 951 lines across sixteen crates without
+a gate on the crate boundary is how the accident this ADR corrects happened the
+first time.
 
-What already points this way, and is built: ADR 0055's project schema (the ORM consumes
-it), the `seiva lint` fitness functions D2 reuses, and the adoption canary D6 extends.
+### Built
+
+- **The D3 publication gate** — `check_publication_rules` in `cargo-seiva`, with
+  `crates/cargo-seiva/tests/publication_rules.rs` running it over all forty-six
+  crates on every CI run. A published crate may not depend on a `publish = false`
+  path, nor on a git revision. Today's tree passes both; `seiva-mcp` and
+  `seiva-rag-worker` do depend on `dorm` by git revision and are themselves
+  `publish = false`, so they are correctly clean — which is exactly the ADR's
+  point about `seiva-data-dorm` being marked by hand.
+- **The gate has a fixture that distinguishes**, not only a clean tree: a
+  hand-built workspace carrying each violation plus the two shapes that must not
+  be flagged (an unpublishable crate, which may depend on anything, and a
+  published crate whose *dev*-dependency is unpublishable, which `cargo publish`
+  does not mind). Without it the test would prove only that today is clean, which
+  a function returning an empty list also proves.
+- **An unresolvable path is reported, not skipped.** A gate that silently ignores
+  what it cannot resolve stops working the first time a directory moves.
+- **A measured correction to D1**, above: `dorm-jobs` has no lease recovery, so it
+  is a backend candidate for the `seiva-jobs` port (ADR 0034, built 2026-12-16)
+  rather than a replacement for it.
+
+### Not built
+
+- **D1 — nothing has moved.** No `seiva-orm`, no `seiva-orm-derive`, no
+  `seiva-orm-schema`; `seiva db` still shells out to an external binary for every
+  data layer, so step 3 of the CLI's own printed workflow still fails on a clean
+  machine. `SEIVA_ORM_DSN` is not read anywhere.
+- **D2 — `seiva-core` does not exist**, and the gate for it cannot be written yet:
+  a fitness function over an empty set is a no-op, and would be a worse one than
+  no gate, because it reports green. The rule is stated; the crate it judges has
+  to exist first.
+- **D4 — the verb has not changed.** `seiva module split` is still the command and
+  its help still spends a sentence undoing the word; `seiva service add` does not
+  exist.
+- **D5 — `seiva-git` does not exist.** No port, no `seiva-git-gix` adapter, no
+  in-memory double.
+- **D6 — `examples/ngolacloud-mini` does not exist**, and neither does the gate
+  that would require a new capability to appear in it. The three slices merged
+  today (ADR 0038, 0034, 0036) each shipped without touching it, which is the rule
+  this ADR will apply retroactively.
+
+The status is **Accepted (2026-12-16; built in part — see "Implementation
+status")**.
