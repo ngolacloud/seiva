@@ -42,7 +42,7 @@ não boilerplate.
 -   :material-arrange-send-backward: **Monólito *ou* microserviços**
 
     Começa como um binário modular; promove qualquer módulo ao seu próprio serviço
-    com `seiva module split` quando precisares — o mesmo código, um botão de
+    com `seiva service add` quando precisares — o mesmo código, um botão de
     implantação.
 
 </div>

@@ -26,10 +26,10 @@ that backend, reading the DSN from the variable `datasource db` names.
 ## One database per split service
 
 The project schema lists every database the project reads, whatever the data layer
-(ADR 0055). `seiva module split orders` adds
+(ADR 0055). `seiva service add orders` adds
 `datasource orders { provider = "postgresql"  url = env("ORDERS_DATABASE_URL") }`,
 and the service's `compose.yaml` sets `ORDERS_DATABASE_URL` to its own `orders-db`.
-On DORM it also sets `DELONIX_ORM_DSN` to the same database. `seiva module merge
+On DORM it also sets `DELONIX_ORM_DSN` to the same database. `seiva service remove
 orders` removes the block. The DORM data layer of the monolith (`data/dorm.schema`)
 carries only `datasource db`, since DORM keeps a single datasource.
 

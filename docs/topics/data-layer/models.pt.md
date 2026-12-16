@@ -29,7 +29,7 @@ namespace notes {
 - **`datasource db`** — a base de dados do monólito, lida de `DATABASE_URL`. Um
   datasource com o nome de um módulo (`datasource notes`, lido de
   `NOTES_DATABASE_URL`) é a base de dados própria desse módulo depois de o
-  `seiva module split notes` o ter tornado um serviço; o `seiva module merge` retira-o.
+  `seiva service add notes` lhe ter dado um serviço; o `seiva service remove` desfá-lo.
 - **`namespace <module>`** — a fronteira do módulo. O DORM suporta namespaces
   nativamente e proíbe relações entre eles, de modo que os dados de um módulo não
   se podem entrelaçar com os de outro: só identificadores atravessam a fronteira (a

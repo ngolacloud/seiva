@@ -87,14 +87,24 @@ enum Command {
     /// Generate code into the project: a module, a service, a migration.
     ///
     /// The Rails/Nest-style entry point over the same generators as `seiva module
-    /// new`, `seiva module split` and `seiva db dev`. `--dry-run` lists what a
+    /// new`, `seiva service add` and `seiva db dev`. `--dry-run` lists what a
     /// generator would write without writing it.
     #[command(visible_alias = "g")]
     Generate {
         #[command(subcommand)]
         what: GenerateWhat,
     },
-    /// Add, split and merge the project's modules.
+    /// Add and remove a module's standalone service (ADR 0056 D4).
+    ///
+    /// A noun for the thing created and verbs that match what happens on disk:
+    /// `seiva service add <module>` writes `apps/<module>-service`, `seiva
+    /// service remove <module>` deletes it. The module keeps running inside the
+    /// monolith either way — modular monolith first, services by composition.
+    Service {
+        #[command(subcommand)]
+        action: ServiceAction,
+    },
+    /// Add the project's modules. `split`/`merge` are deprecated (ADR 0056 D4).
     Module {
         #[command(subcommand)]
         action: ModuleAction,
@@ -145,7 +155,7 @@ enum Command {
         #[arg(long, short = 'p', value_parser = clap::value_parser!(u16).range(1..))]
         port: Option<u16>,
         /// Run a split module's service (`apps/<module>-service`) instead of the
-        /// monolith, on the port `seiva module split` gave it.
+        /// monolith, on the port `seiva service add` gave it.
         #[arg(long, value_name = "MODULE")]
         service: Option<String>,
     },
@@ -259,7 +269,7 @@ enum Command {
     /// Completion is dynamic: the script calls back into `seiva` on every TAB, so
     /// it completes commands and flags AND values — `--kind`, `--data`,
     /// `--backend`, the known extensions, and the modules of the project in the
-    /// current directory (`seiva module split <TAB>`). Load it once per shell (see
+    /// current directory (`seiva service add <TAB>`). Load it once per shell (see
     /// the examples); it stays correct when `seiva` is upgraded.
     Completion {
         /// The shell to register completion for.
@@ -329,7 +339,7 @@ enum GenerateWhat {
         #[arg(long)]
         dry_run: bool,
     },
-    /// A module's standalone microservice (= `seiva module split`).
+    /// A module's standalone microservice (= `seiva service add`).
     Service {
         /// The module to split out.
         #[arg(add = ArgValueCandidates::new(complete::splittable_modules))]
@@ -343,6 +353,35 @@ enum GenerateWhat {
     /// applies it).
     Migration {
         /// The migration name, e.g. `add_price`.
+        name: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum ServiceAction {
+    /// Also deploy a module as its own microservice.
+    ///
+    /// Writes a standalone `apps/<name>-service` binary that mounts only this
+    /// module, registers it in the workspace and sets `mode = "service"`. The
+    /// service owns its database: the project schema gains `datasource <name>`,
+    /// read from `<NAME>_DATABASE_URL`, which its `compose.yaml` sets (ADR 0055).
+    /// The module also keeps serving inside the monolith.
+    Add {
+        /// A module of this project (TAB lists those without a service).
+        #[arg(add = ArgValueCandidates::new(complete::splittable_modules))]
+        name: String,
+        /// Print the files it would create and edit, and write nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Remove a module's service, leaving the module in the monolith.
+    ///
+    /// Deletes `apps/<name>-service`, drops its workspace member and its
+    /// `datasource <name>` from the project schema, and resets
+    /// `mode = "library"`. The module's five crates are untouched.
+    Remove {
+        /// A module of this project with a service (TAB lists them).
+        #[arg(add = ArgValueCandidates::new(complete::split_modules))]
         name: String,
     },
 }
@@ -370,14 +409,12 @@ enum ModuleAction {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Also deploy a module as its own microservice.
+    /// Deprecated: use `seiva service add` (ADR 0056 D4).
     ///
-    /// Scaffolds a standalone `apps/<name>-service` binary that mounts only this
-    /// module, registers it in the workspace and sets `mode = "service"`. The
-    /// service owns its database: the project schema gains `datasource <name>`,
-    /// read from `<NAME>_DATABASE_URL`, which its `compose.yaml` sets (ADR 0055).
-    /// The module still runs inside the monolith — this adds a deployment shape,
-    /// it moves no code.
+    /// "Split" names a division that does not happen — the module keeps running
+    /// in the monolith and what appears is `apps/<name>-service`. The behaviour
+    /// is identical to `seiva service add`; this spelling keeps working for one
+    /// minor version and prints a notice.
     Split {
         /// A module of this project (TAB lists those not yet split).
         #[arg(add = ArgValueCandidates::new(complete::splittable_modules))]
@@ -386,11 +423,11 @@ enum ModuleAction {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Fold a split module's service back into the monolith.
+    /// Deprecated: use `seiva service remove` (ADR 0056 D4).
     ///
-    /// Removes `apps/<name>-service`, drops its workspace member and its
-    /// `datasource <name>` from the project schema, and resets
-    /// `mode = "library"`. The module's five crates are untouched.
+    /// "Merge" names a reunion of code that never parted. The behaviour is
+    /// identical to `seiva service remove`; this spelling keeps working for one
+    /// minor version and prints a notice.
     Merge {
         /// A split module of this project (TAB lists those with a service).
         #[arg(add = ArgValueCandidates::new(complete::split_modules))]
@@ -761,7 +798,7 @@ fn collision_refusal(manifest: &str, name: &str) -> Option<String> {
         return Some(format!(
             "seiva: this project already has a module named `{name}`.\n\
              \x20 to change it, edit modules/{name}/ — `module new` would overwrite its crates\n\
-             \x20 to give its facade its own service, use: seiva module split {name}"
+             \x20 to give its facade its own service, use: seiva service add {name}"
         ));
     }
     let segment = scaffold::module_resource_segment(name);
@@ -1039,7 +1076,7 @@ fn record_service_datasource(root: &Path, name: &str) -> Result<String, String> 
     Ok(relative)
 }
 
-/// `seiva module split <name>`: promote a module to its own microservice by
+/// `seiva service add <name>`: give a module its own microservice by
 /// scaffolding a standalone `apps/<name>-service` composition root that mounts
 /// only that module, registering it as a workspace member and recording
 /// `mode = "service"` in the module's `module.toml`. The module keeps running
@@ -1052,7 +1089,7 @@ fn record_service_datasource(root: &Path, name: &str) -> Result<String, String> 
 /// `seiva module new` refuses itself (ADR 0024: only `api` hosts business
 /// modules), so the refusal walked the reader straight into a second refusal — a
 /// wall this CLI had built. Measured on a generated `worker`: both
-/// `seiva module split notes` and `seiva generate service notes` gave the advice,
+/// `seiva service add notes` and `seiva generate service notes` gave the advice,
 /// and `seiva module new notes` then turned it down. Pure.
 fn missing_module_refusal(manifest: &str, name: &str) -> String {
     let kind = scaffold::project_kind(manifest);
@@ -1069,6 +1106,19 @@ fn missing_module_refusal(manifest: &str, name: &str) -> String {
          \x20 to split a module, work in an api project: seiva project new <name> --kind api\n\
          \x20 a `{kind}` project is already its own deployable service: run it with `seiva start`"
     )
+}
+
+/// Tell the user an old spelling still works and what replaced it.
+///
+/// On **stderr**, so a script that pipes the command's output into a file or
+/// another process keeps reading exactly what it read before: a deprecation
+/// notice that broke such a pipeline would be a breaking change wearing the word
+/// "deprecated".
+fn deprecated_verb(old: &str, new: &str) {
+    eprintln!(
+        "warning: `seiva {old}` is deprecated; use `seiva {new}` (ADR 0056 D4). \
+         The old spelling keeps working for one minor version."
+    );
 }
 
 fn module_split(name: &str, dry_run: bool) -> ExitCode {
@@ -1182,7 +1232,7 @@ fn module_split(name: &str, dry_run: bool) -> ExitCode {
         "It OWNS its data: `apps/{name}-service/compose.yaml` brings it up with its own `{name}-db`, read from {env} — recorded as `datasource {name}` in {schema} (microservices decentralized data). {}",
         scaffold::service_data_note(name, layer)
     );
-    println!("Run the microservice: `seiva start --service {name}` (http://127.0.0.1:{port}). The monolith still serves `{name}` too; `seiva module merge {name}` undoes this.");
+    println!("Run the microservice: `seiva start --service {name}` (http://127.0.0.1:{port}). The monolith still serves `{name}` too; `seiva service remove {name}` undoes this.");
     ExitCode::SUCCESS
 }
 
@@ -1400,7 +1450,7 @@ fn split_service_ports(root: &Path) -> Vec<u16> {
         .collect()
 }
 
-/// `seiva module merge <name>`: fold a split module's service back into the
+/// `seiva service remove <name>`: fold a module's service back into the
 /// monolith — remove `apps/<name>-service`, drop its workspace member and reset
 /// `mode = "library"`. The module itself (its five crates) is untouched and keeps
 /// serving inside the monolith. A no-op reports so rather than failing.
@@ -2209,7 +2259,7 @@ fn start(watch: bool, no_watch: bool, port: Option<u16>, service: Option<&str>) 
             if !Path::new(&scaffold::service_member_path(module)).is_dir() {
                 eprintln!(
                     "seiva: `{module}` is not split (no apps/{module}-service). \
-                     Split it first with `seiva module split {module}`."
+                     Give it a service first with `seiva service add {module}`."
                 );
                 return ExitCode::FAILURE;
             }
@@ -3992,8 +4042,18 @@ fn main() -> ExitCode {
                 admin,
                 dry_run,
             ),
-            ModuleAction::Split { name, dry_run } => module_split(&name, dry_run),
-            ModuleAction::Merge { name } => module_merge(&name),
+            ModuleAction::Split { name, dry_run } => {
+                deprecated_verb("module split", "service add");
+                module_split(&name, dry_run)
+            }
+            ModuleAction::Merge { name } => {
+                deprecated_verb("module merge", "service remove");
+                module_merge(&name)
+            }
+        },
+        Command::Service { action } => match action {
+            ServiceAction::Add { name, dry_run } => module_split(&name, dry_run),
+            ServiceAction::Remove { name } => module_merge(&name),
         },
         Command::New {
             name,
@@ -4945,8 +5005,10 @@ mod tests {
         let taken = collision_refusal(&with_account, "account")
             .expect("a module that already exists is refused");
         assert!(
-            taken.contains("already has a module named `account`") && taken.contains("split"),
-            "the refusal says what to do instead of overwriting: {taken}"
+            taken.contains("already has a module named `account`")
+                && taken.contains("seiva service add"),
+            "the refusal says what to do instead of overwriting, in the living \
+             spelling (ADR 0056 D4): {taken}"
         );
 
         // The rule is the runtime's own, not a second guess: `y` -> `ies`.

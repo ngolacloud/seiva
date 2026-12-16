@@ -87,7 +87,7 @@ exit code through, or reports `1` for a failed step.
 Completion is dynamic: the script calls back into `seiva` on every TAB, so it
 completes commands and flags **and values** — `--kind`, `--data`, `--backend`,
 the known extensions, and the modules of the project in the current directory
-(`seiva module split <TAB>` offers the modules not yet split, `module merge
+(`seiva service add <TAB>` offers the modules without a service, `service remove
 <TAB>` the ones that are). It stays correct when `seiva` is upgraded.
 
 ```console
@@ -138,7 +138,7 @@ Short forms, as in Rails and Nest: `seiva new <name>` is `seiva project new
 
 ```console
 $ seiva g module orders            # = seiva module new orders
-$ seiva g service orders           # = seiva module split orders
+$ seiva g service orders           # = seiva service add orders
 $ seiva g migration add_price      # = seiva db dev add_price
 $ seiva g module orders --dry-run  # list the files it would create and edit; write nothing
 ```
@@ -288,20 +288,25 @@ or via `SEIVA_DORM_BIN`; `seiva db init --backend mysql | sqlite` is DORM-only.
 See [Migrations](../topics/data-layer/migrations.md) and
 [Making queries](../topics/data-layer/queries.md).
 
-## 7. Split a module into a microservice — `seiva module split` / `merge`
+## 7. Give a module its own service — `seiva service add` / `remove`
 
-Promote a module to its own service without changing its code: `split` scaffolds
-a standalone `apps/<name>-service` binary that mounts only that module, registers
+Give a module its own service without changing its code: `add` writes a
+standalone `apps/<name>-service` binary that mounts only that module, registers
 it in the workspace, and sets `mode = "service"` and a `port` in the module's
 `module.toml`.
-The module keeps running inside the monolith too — this adds a deployment shape.
+The module keeps running inside the monolith too.
+
+`seiva module split` and `seiva module merge` are deprecated spellings of this
+pair (ADR 0056 D4). They keep working for one minor version and print a notice on
+stderr: "split" named a division that does not happen, since the module never
+leaves the monolith.
 
 ```console
-$ seiva module split polls
+$ seiva service add polls
 Split module `polls` into a service. Created apps/polls-service (mounts only `polls`), registered it in the workspace and set mode = "service" and port = 8081 in modules/polls/module.toml.
 $ seiva start --service polls         # serves ONLY polls, on http://127.0.0.1:8081
 $ seiva start                         # the monolith, still on 8080, at the same time
-$ seiva module merge polls            # fold it back: removes the service, resets mode = "library", frees the port
+$ seiva service remove polls          # fold it back: removes the service, resets mode = "library", frees the port
 ```
 
 The split service owns its database, and the project schema records it whatever the

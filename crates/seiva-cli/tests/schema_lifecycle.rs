@@ -5,6 +5,12 @@
 //! (a real sqlx project never had one) gets it back from `module new` and
 //! `seiva upgrade`.
 //!
+//! The commands here are spelled `module split` / `module merge` on purpose,
+//! even though ADR 0056 D4 renamed the pair to `service add` / `service remove`:
+//! this file is now also the proof that the deprecated spellings keep doing the
+//! same work. The new spelling is exercised in `tests/service_verb.rs`, which
+//! compares the two trees byte for byte.
+//!
 //! No database and no build: the commands only write files.
 
 use std::path::{Path, PathBuf};

@@ -9,11 +9,11 @@ change — the module code does not move.
 ## Split a module into its own service
 
 ```console
-$ seiva module split payments
-$ seiva module split notifications
+$ seiva service add payments
+$ seiva service add notifications
 ```
 
-`seiva module split` promotes a module to a standalone service: it gets its own
+`seiva service add` gives a module a standalone service: it gets its own
 composition root (`apps/payments-api`), its own image, and its own deployment,
 while the **exact same** `modules/payments/` crates compile into it. The remaining
 monolith (`catalog`, `inventory`, `orders`) keeps running as one binary.

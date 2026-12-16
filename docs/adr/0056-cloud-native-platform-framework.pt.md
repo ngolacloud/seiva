@@ -237,6 +237,39 @@ este ADR corrige aconteceu da primeira vez.
   lease, por isso é candidato a backend do porto `seiva-jobs` (ADR 0034, construído
   a 2026-12-16) e não um substituto dele.
 
+- **D4 — o verbo (2026-12-17).** O `seiva service add <module>` e o `seiva
+  service remove <module>` são o par canónico. O `module split` / `module merge`
+  continuam a funcionar durante uma versão menor e imprimem um aviso de
+  depreciação **no stderr**, a nomear o substituto e este ADR; o `generate
+  service` fica como atalho, como a D4 diz que deve. Três coisas ficam provadas
+  através do binário verdadeiro:
+  - **A grafia nova faz o que a antiga fazia, byte a byte no disco.** Dois
+    projectos novos, um por cada grafia, são comparados ficheiro a ficheiro e
+    conteúdo a conteúdo — não pelas partes de que um teste se lembrou. A ida e
+    volta (`add` e depois `remove`) devolve o projecto exactamente a onde
+    começou, resíduos incluídos.
+  - **O aviso vai para o stderr e o stdout fica igual.** Um aviso de depreciação
+    no stdout partia todo o script que canaliza a saída do comando: uma mudança
+    quebradora vestida com a palavra «depreciado». O teste compara os dois fluxos
+    das duas grafias.
+  - **A ajuda deixa de desfazer a própria palavra.** A queixa do ADR era que a
+    ajuda tinha de gastar uma frase a dizer «isto acrescenta uma forma de deploy,
+    não move código nenhum». O `seiva service add --help` já não leva essa
+    retractação, e já nem precisa da palavra «split», continuando a dizer ao
+    leitor que o módulo continua a servir no monólito — como informação, e não
+    como correcção.
+
+  Veio um portão com isto, porque um comando depreciado que continua a funcionar
+  é uma depreciação de que ninguém dá conta: o `docs_teach_the_living_verb` falha
+  se uma página virada ao leitor ensinar uma grafia retirada. Doze páginas
+  ensinavam, nas duas línguas, e já não ensinam. Uma linha que *diz* que a grafia
+  está depreciada não é falta — por isso a referência da CLI pode documentar a
+  depreciação na página com mais probabilidade de derivar, em vez de ser isentada
+  por inteiro — e um teste unitário com casos dos dois lados mantém essa isenção
+  estreita. O `audits/` e o `releases/` **não** estão isentos de propósito: o
+  portão recusa uma isenção que ninguém usa, pelo que acrescentar uma «por
+  segurança» falha em vez de cobrir em silêncio páginas que ninguém verifica.
+
 ### Por construir
 
 - **D1 — nada se mexeu.** Não há `seiva-orm`, nem `seiva-orm-derive`, nem
@@ -247,9 +280,7 @@ este ADR corrige aconteceu da primeira vez.
   escrito: uma função de aptidão sobre um conjunto vazio é um no-op, e seria pior do
   que não haver portão, porque dá verde. A regra está escrita; o crate que ela julga
   tem de existir primeiro.
-- **D4 — o verbo não mudou.** O `seiva module split` continua a ser o comando e a
-  sua ajuda continua a gastar uma frase a desfazer a palavra; o `seiva service add`
-  não existe.
+- **D4 — o verbo não mudou.** *(Fechado a 2026-12-17; ver «Construído».)*
 - **D5 — o `seiva-git` não existe.** Sem porto, sem adaptador `seiva-git-gix`, sem
   duplo em memória.
 - **D6 — o `examples/ngolacloud-mini` não existe**, e o portão que exigiria que uma
