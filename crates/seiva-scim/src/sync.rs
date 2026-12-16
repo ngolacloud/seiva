@@ -2,6 +2,7 @@
 
 use seiva_ports::Id;
 
+use crate::patch::{Applied, PatchOp, PatchSyncError};
 use crate::{DirectorySink, ScimGroup, ScimUser, SyncOutcome};
 
 /// Why a provisioning request was refused.
@@ -210,5 +211,111 @@ impl<S: DirectorySink> Provisioner<S> {
                 found: found.map(ToOwned::to_owned),
             }),
         }
+    }
+}
+
+impl<S> Provisioner<S>
+where
+    S: DirectorySink,
+{
+    /// Applies an RFC 7644 `PATCH` to a user the directory already holds.
+    ///
+    /// Reads the resource, applies every operation to a copy, and writes it back
+    /// only if something moved — so a provider replaying a patch it already sent
+    /// gets [`SyncOutcome::Unchanged`] and the directory is not written to.
+    ///
+    /// The patch cannot reach `tenant`: no path maps to it, so a provider cannot
+    /// move a user into another organisation by patching. The scope check still
+    /// runs on the resource that was read back, because a sink that hands over a
+    /// row from the wrong tenant is a bug worth catching here rather than
+    /// writing back.
+    ///
+    /// # Read-modify-write
+    ///
+    /// Two patches racing on one resource can lose an update: this reads, then
+    /// writes, with nothing holding the row in between. RFC 7644 §3.14's
+    /// `If-Match` / ETag precondition is what closes that, and it needs the
+    /// transport slice first. ADR 0039's implementation status says so.
+    ///
+    /// # Errors
+    ///
+    /// [`PatchSyncError::NotFound`] when the directory holds no such user,
+    /// [`PatchSyncError::MissingExternalId`], [`PatchSyncError::Patch`] for a
+    /// refused operation, or [`PatchSyncError::Sink`].
+    pub async fn patch_user(
+        &self,
+        external_id: &str,
+        patch: &PatchOp,
+    ) -> Result<(Id, SyncOutcome, Applied), PatchSyncError> {
+        if external_id.trim().is_empty() {
+            return Err(PatchSyncError::MissingExternalId);
+        }
+        let id = crate::user_id(external_id);
+        let mut user = self
+            .sink
+            .find_user(id)
+            .await
+            .map_err(PatchSyncError::Sink)?
+            .ok_or(PatchSyncError::NotFound(id))?;
+        self.check_scope(user.tenant.as_deref())?;
+
+        let applied = patch.apply_to_user(&mut user)?;
+        if !applied.changed() {
+            return Ok((id, SyncOutcome::Unchanged, applied));
+        }
+        let outcome = self
+            .sink
+            .upsert_user(&user)
+            .await
+            .map_err(PatchSyncError::Sink)?;
+        Ok((id, outcome, applied))
+    }
+
+    /// Applies an RFC 7644 `PATCH` to a group the directory already holds.
+    ///
+    /// The same read-modify-write caveat as
+    /// [`patch_user`](Self::patch_user) applies.
+    ///
+    /// # Errors
+    ///
+    /// As [`patch_user`](Self::patch_user), plus
+    /// [`crate::PatchError::UnresolvableMember`] wrapped in
+    /// [`PatchSyncError::Patch`] when an `add` names a member only by its SCIM
+    /// `id`.
+    pub async fn patch_group(
+        &self,
+        external_id: &str,
+        patch: &PatchOp,
+    ) -> Result<(Id, SyncOutcome, Applied), PatchSyncError> {
+        if external_id.trim().is_empty() {
+            return Err(PatchSyncError::MissingExternalId);
+        }
+        let id = crate::group_id(external_id);
+        let mut group = self
+            .sink
+            .find_group(id)
+            .await
+            .map_err(PatchSyncError::Sink)?
+            .ok_or(PatchSyncError::NotFound(id))?;
+        self.check_scope(group.tenant.as_deref())?;
+
+        let applied = patch.apply_to_group(&mut group)?;
+        if !applied.changed() {
+            return Ok((id, SyncOutcome::Unchanged, applied));
+        }
+        let outcome = self
+            .sink
+            .upsert_group(&group)
+            .await
+            .map_err(PatchSyncError::Sink)?;
+        Ok((id, outcome, applied))
+    }
+
+    /// The scope check, in the shape a patch needs: a resource read back from
+    /// the wrong tenant is a sink bug, reported rather than written back.
+    fn check_scope(&self, held: Option<&str>) -> Result<(), PatchSyncError> {
+        self.scope(held).map(|_| ()).map_err(|error| {
+            PatchSyncError::Sink(Box::new(std::io::Error::other(error.to_string())))
+        })
     }
 }
