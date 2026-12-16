@@ -24,10 +24,14 @@
 //! [`inbox_topic`] names one recipient's inbox. On its own that is **not**
 //! isolation: two tenants whose user ids happen to collide would land on one
 //! topic. The tenant has to come from the hub's own filing, which is why
-//! [`HubPublisher::new`] takes a [tenant-scoped](seiva_realtime::Hub::tenant_scoped)
-//! hub and a product that runs one shared hub has to say so, by name, with
-//! [`HubPublisher::single_tenant`]. A tenant-scoped notification arriving at a
-//! single-tenant publisher is refused loudly, never filed under a shared topic.
+//! `HubPublisher::new` takes a tenant-scoped hub and a product that runs one
+//! shared hub has to say so, by name, with `HubPublisher::single_tenant`. A
+//! tenant-scoped notification arriving at a single-tenant publisher is refused
+//! loudly, never filed under a shared topic.
+//!
+//! Those three are named in prose, not linked: they live behind the `realtime`
+//! feature, and `cargo doc` without it — which is the form CI runs — cannot
+//! resolve a link to an item that is not compiled.
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
