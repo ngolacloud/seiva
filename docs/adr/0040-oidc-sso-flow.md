@@ -121,16 +121,49 @@ closing the loop for first-party SSO.
   this ADR is the **relying party** that consumes any OIDC IdP (including Seiva's
   own) and finally closes the JWKS-rotation gap ADR 0006 opened.
 
-## Implementation status (measured 2026-12-15)
+## Implementation status (measured 2026-12-16, correcting the 2026-12-15 entry)
 
-**Nothing in this Decision is built.** No `DiscoveryClient`, no `JwksCache`, no
-`JwksSource`, no `JwkSet`, no `begin_login`/`complete_login`, no `jwks_uri`
-fetch — measured by name across the whole repository.
+**Token verification is wired end to end; discovery and the login leg are not.**
+The 2026-12-15 entry made three claims that are wrong, each by naming something
+absent that is in fact present. Recorded here rather than quietly fixed, because
+the mistake has a shape worth remembering: a symbol search over the Decision's
+own names, with no check of what the surrounding code already does.
 
-What exists and may be mistaken for it: `crates/seiva-identity`'s
-`JwtAuthenticator` verifies a JWT against a **statically configured** key. It
-does not discover an issuer's metadata, does not fetch or cache a JWKS, does not
-rotate on `kid`, and runs no authorization-code leg — so an external IdP cannot
-be wired to a Seiva app today without writing that code by hand.
+| the 2026-12-15 entry said | measured |
+| --- | --- |
+| "no `JwkSet`" | `crates/seiva-identity/src/jwt.rs:18,52,63` — held by value, on purpose: the module stays network-free |
+| "does not rotate on `kid`" | `jwt.rs:142-143` reads the header `kid` and selects the key with `jwks.find(&kid)`; an unknown `kid` is `InvalidToken` |
+| "an external IdP cannot be wired without writing that code by hand" | it can, by exporting the IdP's JWKS to a file — see below |
 
-The status stays **Proposed**.
+### Built
+
+- **`OidcConfig`** — `crates/seiva-server/src/lib.rs:230`, read from
+  `SEIVA_OIDC_JWKS_FILE`, `SEIVA_OIDC_ISSUER` and `SEIVA_OIDC_AUDIENCE`, plus the
+  optional tenant and permission claim names.
+- **A partial trio fails the boot** (`resolve_oidc`, `:247`): set one of the
+  three and the service refuses to start, so a typo cannot silently leave it
+  unauthenticated. That is the property this ADR cares most about.
+- **Wired at `serve`** — `:465-472` reads the JWKS file, builds
+  `JwtAuthenticator::from_jwks_json(&jwks, issuer, audience)` and applies the
+  claim names.
+- **Per-`kid` key selection, `iss`/`aud`/`exp` validation** — `seiva-identity`.
+
+So a Seiva service *does* accept an external IdP's tokens today, with no code
+written: export the issuer's JWKS to a file and set three variables.
+
+### Not built
+
+- **Discovery.** No `DiscoveryClient`, no `/.well-known/openid-configuration`
+  fetch, no `jwks_uri`. The operator copies the JWKS by hand, and a key rollover
+  at the IdP breaks verification until someone copies it again.
+- **`JwksCache` / `JwksSource`.** An unknown `kid` is rejected rather than
+  prompting a refetch — a deliberate consequence of `jwt.rs` being network-free,
+  and exactly the gap this ADR closes.
+- **The authorization-code leg.** No `begin_login`/`complete_login`, no `state`,
+  `nonce` or `code_challenge` handling, no `userinfo` call, no
+  `ProvisioningHook`. Seiva verifies a token someone else obtained; it does not
+  log a human in.
+
+The status stays **Proposed**: the Decision is discovery plus the login leg, and
+neither exists. But the verification half it builds on is already in place and
+configured, not missing.
