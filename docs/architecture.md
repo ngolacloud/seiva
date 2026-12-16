@@ -68,7 +68,7 @@ pub struct MethodDescriptor {
 
 There is no reflection and no runtime registry: a missing method or permission is
 a compile-time fact. The hand-written equivalent of what the macro generates is
-documented in `delonix_seiva::contract`.
+documented in `seiva::contract`.
 
 ## Transports generated from the descriptor
 

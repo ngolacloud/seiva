@@ -4,7 +4,7 @@ O `WireSchema` deixa um DTO descrever a sua própria forma JSON para que o
 documento OpenAPI carregue os **campos reais** do DTO, não um placeholder opaco —
 sem reflexão (ADR 0007).
 
-## O trait (`delonix_seiva::schema`)
+## O trait (`seiva::schema`)
 
 ```rust
 pub trait WireSchema { fn schema() -> serde_json::Value; }
@@ -32,7 +32,7 @@ nome→forma).
 ## Resolução
 
 Um gerador que detém uma string de nome-de-tipo resolve o esquema real via
-`delonix_seiva::schema::registered_schema(name)`. O `schema_for_rust_type` do
+`seiva::schema::registered_schema(name)`. O `schema_for_rust_type` do
 `seiva-openapi` verifica primeiro os escalares, depois o inventário, e só então
 recorre ao placeholder honesto `{"type":"string","x-seiva-rust-type":"<ty>"}`
 para um tipo nomeado que não derivou `WireSchema`.

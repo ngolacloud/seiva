@@ -109,7 +109,7 @@ fornece cursores por keyset com um token de cursor **assinado** (a chave de
 assinatura é configurada pelo host, sem valor por omissão falsificável), por isso
 um cliente não consegue adulterar a posição. Num serviço Seiva a convenção da rota
 `list` carrega os parâmetros de cursor e o repositório transforma-os numa leitura
-limitada e ordenada; vê a [nota de paginação](../topics/data-layer/queries.md#pagination)
+limitada e ordenada; vê a [nota de paginação](../topics/data-layer/queries.md#paginacao)
 ao nível do framework. A configuração da chave de assinatura é parte do que o
 [gateway](using-from-seiva.md) prepara.
 

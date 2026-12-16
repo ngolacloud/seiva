@@ -8,7 +8,7 @@ nunca são escritos à mão.
 ## Declarar uma fachada
 
 ```rust
-use delonix_seiva::{facade, WireSchema};
+use seiva::{facade, WireSchema};
 
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize, WireSchema)]
 pub struct CreateNote { pub title: String }
@@ -36,7 +36,7 @@ pub trait Notes {
 A macro apenas *acrescenta* um `NotesFacade` de tamanho zero cujo `DESCRIPTOR`
 lista o nome, a versão e os métodos (cada um com o seu `requires` e assinatura), e
 regista-o num inventário em tempo de link. O equivalente escrito à mão está
-documentado em `delonix_seiva::contract`; corre `seiva expand` para o veres. Nada é
+documentado em `seiva::contract`; corre `seiva expand` para o veres. Nada é
 reflectivo — o descriptor é conhecido em tempo de compilação.
 
 Como cada fachada se regista a si própria, o `/openapi.json` de um serviço em

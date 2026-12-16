@@ -4,7 +4,7 @@
 value every generator (OpenAPI, proto) and check (permissions, inventory) reads.
 It is known at compile time; there is no reflection.
 
-## The types (`delonix_seiva::contract`)
+## The types (`seiva::contract`)
 
 ```rust
 pub trait Facade { const DESCRIPTOR: FacadeDescriptor; }

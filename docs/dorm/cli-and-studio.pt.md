@@ -112,7 +112,7 @@ validado contra o catálogo ou o registo antes de ser citado; cada valor é um
 parâmetro vinculado; e um update ou delete sem filtro de chave é recusado, por
 isso a grelha não consegue limpar uma tabela por um deslize. Abre em
 **só-leitura** e só activa escritas com `--write` — a mesma
-[protecção](transactions.md#read-only-mode) que a API tipada usa. Um apagamento em
+[protecção](transactions.md#modo-so-leitura) que a API tipada usa. Um apagamento em
 massa corre dentro de uma transacção (todas as linhas seleccionadas vão ou nenhuma
 vai), e a exportação CSV faz streaming da vista filtrada/ordenada actual (limitada
 a 100 000 linhas).

@@ -4,7 +4,7 @@
 valor que cada gerador (OpenAPI, proto) e verificação (permissões, inventário) lê.
 É conhecido em tempo de compilação; não há reflexão.
 
-## Os tipos (`delonix_seiva::contract`)
+## Os tipos (`seiva::contract`)
 
 ```rust
 pub trait Facade { const DESCRIPTOR: FacadeDescriptor; }

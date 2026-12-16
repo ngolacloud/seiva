@@ -59,7 +59,7 @@ $ seiva lint
 ```
 
 It fails the build if a module's `interface` depends on its `infrastructure`, if an
-`application` names `delonix_seiva` directly, or — the one that matters most with
+`application` names `seiva` directly, or — the one that matters most with
 several modules — if one module imports another module's crate. The boundary from
 Part 2 is enforced, not hoped for.
 

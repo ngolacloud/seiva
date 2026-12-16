@@ -70,7 +70,7 @@ pub struct MethodDescriptor {
 
 Não há reflexão nem registo em runtime: um método ou permissão em falta é um facto
 de tempo de compilação. O equivalente escrito à mão daquilo que a macro gera está
-documentado em `delonix_seiva::contract`.
+documentado em `seiva::contract`.
 
 ## Transportes gerados a partir do descritor
 
