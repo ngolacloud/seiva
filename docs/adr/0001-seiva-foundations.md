@@ -92,10 +92,15 @@ the tree, not inferred.
 **The crate is `seiva`, not `delonix-seiva`.** The umbrella crate was renamed by
 commit `fbad8d5` ("refactor(seiva)!: rename umbrella crate delonix-seiva ->
 seiva"); `crates/seiva/Cargo.toml` reads `name = "seiva"`. The old name is not
-merely stale: **`delonix-seiva` is still on crates.io, at 0.1.0, with a single
-version**, so the name in this ADR resolves to an abandoned pre-rename crate
-rather than to nothing. A reader who follows it builds a framework four minor
-versions behind and is told nothing. The repository, the CLI name and the
+merely stale. `delonix-seiva` is still listed on crates.io at 0.1.0, but that
+version is now **yanked** (measured 2026-12-16: `yanked = true`, and the crate
+reports `max_version 0.0.0`, which is how crates.io marks one whose every version
+is withdrawn), so the name in this ADR no longer resolves: `cargo add
+delonix-seiva@0.1` fails with "could not be found in registry index". Until the
+yank, following the name built a framework four minor versions behind with
+nothing announcing the mistake — that is why it was withdrawn. crates.io does not
+redirect, so the old name says only that it was yanked, never that `seiva` is the
+successor. The repository, the CLI name and the
 DORM-direction rule are unchanged and correct.
 
 **The DORM dependency's conditional has resolved.** This ADR says Seiva depends on

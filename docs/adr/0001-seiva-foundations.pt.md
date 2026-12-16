@@ -95,8 +95,15 @@ As decisões 1 e 3 deste ADR já não descrevem o que foi entregue. Medido contr
 **O crate é o `seiva`, não o `delonix-seiva`.** O crate chapéu foi renomeado pelo
 commit `fbad8d5` («refactor(seiva)!: rename umbrella crate delonix-seiva ->
 seiva»); o `crates/seiva/Cargo.toml` diz `name = "seiva"`. O nome antigo não está
-apenas desactualizado: **o `delonix-seiva` continua no crates.io, em 0.1.0, com uma
-única versão**, pelo que o nome deste ADR resolve para um crate abandonado de antes
+apenas desactualizado. O `delonix-seiva` continua listado no crates.io em 0.1.0,
+mas essa versão está agora **retirada** (medido a 2026-12-16: `yanked = true`, e o
+crate reporta `max_version 0.0.0`, que é como o crates.io marca um crate com todas
+as versões retiradas), pelo que o nome deste ADR já não resolve: o `cargo add
+delonix-seiva@0.1` falha com «could not be found in registry index». Até à
+retirada, seguir o nome construía uma framework quatro minores atrás sem nada que
+o anunciasse — foi por isso que foi retirada. O crates.io não redirecciona, por
+isso o nome antigo diz apenas que foi retirado, nunca que o `seiva` é o sucessor.
+O antigo tinha **uma única versão**, pelo que o nome deste ADR resolve para um crate abandonado de antes
 do rename, e não para coisa nenhuma. Quem o seguir compila uma framework quatro
 versões menores atrás e não é avisado de nada. O repositório, o nome do CLI e a
 regra do sentido da dependência do DORM mantêm-se e estão certos.
