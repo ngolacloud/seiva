@@ -95,6 +95,11 @@ paid for.
   stop, commit what is provable, and say what is left and why. A partial result with a
   measured reason is worth more than an hour of silence.
 - **Do the independent work first.** Something blocked rarely blocks the whole slice.
+- **Restore a gate probe from a copy, not from `git checkout`.** Breaking a page to
+  watch a gate fail, then running `git checkout -- docs/`, reverts *every* uncommitted
+  change under that path — including the new section the slice is about. The gate then
+  fails on what looks like a clean tree and the next twenty minutes go into a mystery.
+  Copy the files aside first and restore from the copy, or commit before probing.
 - **Grep in the language the page is written in.** The Portuguese pages are not a
   word-for-word translation; `yank` returns nothing on a page that says «retirada».
   Compare pairs by structure (the `docs_pairs_keep_their_structure` gate does), never

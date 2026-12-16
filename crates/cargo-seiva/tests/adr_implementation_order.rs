@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 /// ADRs with no "Implementation status" section, as measured on 2026-12-16. The
 /// gate fails if the number grows: a new ADR must say what it has built, and an old
 /// one may be fixed, never un-fixed.
-const WITHOUT_STATUS_BASELINE: usize = 32;
+const WITHOUT_STATUS_BASELINE: usize = 31;
 
 /// The sentence a measured status section uses for an unexecuted Decision.
 const UNBUILT_MARKER: &str = "Nothing in this Decision is built";
@@ -38,8 +38,60 @@ struct Adr {
     number: String,
     title: String,
     follows: Vec<String>,
-    unbuilt: bool,
-    has_status: bool,
+    state: State,
+}
+
+/// What a status section says about its own Decision.
+///
+/// `Undeclared` is the dangerous one: a section that says none of the three reads
+/// as "built" to anything that only looks for the unbuilt marker, and that is
+/// exactly how the unfinished half of a partly-built Decision goes missing from
+/// the order. Eight ADRs were in that position before this state existed.
+#[derive(PartialEq, Eq, Debug, Clone, Copy)]
+enum State {
+    /// No section at all.
+    Missing,
+    /// The section exists but names no state.
+    Undeclared,
+    /// `Nothing in this Decision is built`.
+    Unbuilt,
+    /// Part of the Decision shipped; the section says what did not.
+    Partial,
+    /// The whole Decision shipped.
+    Built,
+}
+
+/// The text of the `## Implementation status` section, empty when the page has
+/// none. The heading carries a parenthetical date, so this matches the prefix.
+fn status_section(text: &str) -> &str {
+    let Some(start) = text.find("## Implementation status") else {
+        return "";
+    };
+    let rest = &text[start..];
+    match rest[3..].find("\n## ") {
+        Some(end) => &rest[..end + 3],
+        None => rest,
+    }
+}
+
+/// Reads the state from the words the pages already use. Nothing new is invented
+/// here: `Not built` / `### Not built` and `**Built.**` are the wordings the
+/// nineteen measured sections were written with.
+fn declared_state(status: &str) -> State {
+    if status.is_empty() {
+        State::Missing
+    } else if status.contains(UNBUILT_MARKER) {
+        State::Unbuilt
+    } else if status.contains("Not built")
+        || status.contains("not built")
+        || status.contains("built in part")
+    {
+        State::Partial
+    } else if status.contains("**Built") || status.contains("Built and tested") {
+        State::Built
+    } else {
+        State::Undeclared
+    }
 }
 
 /// Reads every English ADR page. The Portuguese sibling is checked by
@@ -89,8 +141,7 @@ fn read_adrs() -> BTreeMap<String, Adr> {
                 number: number.to_owned(),
                 title,
                 follows,
-                unbuilt: text.contains(UNBUILT_MARKER),
-                has_status: text.contains("## Implementation status"),
+                state: declared_state(status_section(&text)),
             },
         );
     }
@@ -149,7 +200,7 @@ fn the_implementation_order_has_no_cycle_and_is_printed() {
     let adrs = read_adrs();
     let unbuilt: BTreeSet<String> = adrs
         .values()
-        .filter(|a| a.unbuilt)
+        .filter(|a| a.state == State::Unbuilt)
         .map(|a| a.number.clone())
         .collect();
     assert!(
@@ -194,6 +245,57 @@ fn the_implementation_order_has_no_cycle_and_is_printed() {
         placed.extend(ready.into_iter().cloned());
         layer += 1;
     }
+
+    // The layers above cover whole Decisions. A Decision that shipped in part is
+    // in none of them, and the work it still owes is invisible unless it is
+    // printed here too.
+    let partial: Vec<&Adr> = adrs
+        .values()
+        .filter(|a| a.state == State::Partial)
+        .collect();
+    assert!(
+        !partial.is_empty(),
+        "no ADR declares a partly-built Decision — either none is partial (say so \
+         here) or the `Not built` wording changed and this half of the gate went blind"
+    );
+    println!("\nPartly built — shipped in part, and the rest is in no layer above:");
+    for adr in &partial {
+        let waits: Vec<&str> = adr
+            .follows
+            .iter()
+            .filter(|d| unbuilt.contains(*d))
+            .map(String::as_str)
+            .collect();
+        let tail = if waits.is_empty() {
+            String::new()
+        } else {
+            format!("   (the rest waits on {})", waits.join(", "))
+        };
+        println!("    ADR {}{tail} — {}", adr.number, adr.title);
+    }
+}
+
+/// A status section that names no state is worse than none: it reads as "built"
+/// to any reader that only looks for the unbuilt marker. All nineteen measured
+/// sections declare a state, so this gate needs no baseline — it holds at zero.
+#[test]
+fn every_implementation_status_says_whether_the_decision_is_built() {
+    let adrs = read_adrs();
+    let undeclared: Vec<&str> = adrs
+        .values()
+        .filter(|a| a.state == State::Undeclared)
+        .map(|a| a.number.as_str())
+        .collect();
+    assert!(
+        undeclared.is_empty(),
+        "these ADRs have an \"Implementation status\" section that names no state: {}.\n\
+         Say which of the three it is, in the words the other pages use: \
+         \"{UNBUILT_MARKER}\" for a Decision with nothing shipped, a \"Not built\" \
+         subsection for one shipped in part, or \"**Built.**\" for one shipped whole. \
+         A section that says none of them reads as built, and unfinished work \
+         disappears from the derived order.",
+        undeclared.join(", ")
+    );
 }
 
 #[test]
@@ -201,7 +303,7 @@ fn the_count_of_adrs_without_an_implementation_status_never_grows() {
     let adrs = read_adrs();
     let without: Vec<&str> = adrs
         .values()
-        .filter(|a| !a.has_status)
+        .filter(|a| a.state == State::Missing)
         .map(|a| a.number.as_str())
         .collect();
     assert!(
