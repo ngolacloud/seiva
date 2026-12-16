@@ -1,6 +1,6 @@
 # ADR 0035 — Refresh tokens rotativos e revogáveis com detecção de reutilização
 
-- Estado: Aceite (2026-12-16; desenho acordado, nada construído ainda — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-16; construído em parte — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0006 (identidade e autenticação), ADR 0019 (autorização fail-closed)
@@ -127,19 +127,54 @@ Os adapters do store são features opcionais; só-local em memória é o default
   acrescenta o lado **emissor** para plataformas que são o seu próprio IdP, atrás
   do mesmo `Principal`.
 
-## Estado da implementação (medido a 2026-12-15)
+## Estado da implementação (medido a 2026-12-16, a substituir a entrada de 2026-12-15)
 
-**Nada desta Decisão está construído.** Medido pelo nome no repositório inteiro,
-e não inferido da ausência de uma pasta: não existe tipo `RefreshToken`, nem
-`RefreshPolicy`, nem `family_id`, nem coluna `issued_at` / `expires_at` /
-`device` de token de renovação, nem caminho `issue` que cunhe um.
+**A metade da renovação está construída; o emparelhamento com o token de acesso e
+um armazém persistente não estão.** O `crates/seiva-identity/src/refresh.rs` (381
+linhas) sobre um porto no `crates/seiva-ports`, com onze testes. A entrada de
+2026-12-15 dizia que nada estava construído, e estava certa na altura: esta
+entrada substitui-a em vez de a emendar.
 
-O que existe e se pode confundir com isto: o `crates/seiva-identity` tem o
-[`Authenticator`](https://github.com/ngolacloud/seiva/blob/main/crates/seiva-identity/src/lib.rs) e o `JwtAuthenticator`
-(`jwt.rs`) — a metade do token de **acesso** sobre a qual este ADR assenta. Um
-chamador apresenta um token bearer e ele é verificado; nada emite, roda, detecta
-reutilização ou revoga um token de renovação, pelo que hoje uma sessão dura
-exactamente o tempo do seu token de acesso.
+### Construído
 
-O estado passa a **Aceite** (2026-12-16): o desenho é a direcção acordada, e nada
-dele está construído ainda.
+- **`RefreshTokenRecord` + `RefreshTokenStore`** — o porto, no `seiva-ports` ao
+  lado dos outros portos de armazém. A procura é `find_by_hash` sobre o SHA-256
+  em hex minúsculo, pelo que o segredo em claro não está em coluna nenhuma e a
+  verificação é uma leitura indexada. O `mark_rotated` está documentado como o
+  passo que um adaptador tem de aplicar atomicamente contra um `find_by_hash`
+  concorrente.
+- **`RefreshTokens::issue`** — abre uma família, cunha um segredo de 256 bits do
+  CSPRNG do sistema (`getrandom`, não um gerador semeado), devolve-o uma vez.
+- **`rotate`** — uso único com detecção de reutilização. Um token gasto
+  apresentado uma segunda vez revoga a família inteira, sucessor incluído; um
+  teste afirma que o token vivo da vítima morre com ele, porque é essa a resposta
+  certa quando não se consegue distinguir o ladrão da vítima.
+- **`revoke` / `revoke_all`** — sair e sair em todo o lado, idempotentes: uma
+  segunda chamada reporta `0` alterados e continua a ser um êxito.
+- **`RefreshPolicy`** — TTL de acesso, TTL de renovação, um tecto absoluto de
+  sessão e o `rotation_mandatory`. A expiração de um token é limitada ao tecto,
+  pelo que uma sessão rodada sem fim não lhe sobrevive.
+- **`InMemoryRefreshTokenStore`** no `seiva-testing`, a juntar-se aos outros
+  duplos.
+
+Um defeito de desenho apareceu ao testar e fica corrigido aqui: com a expiração
+limitada ao tecto da sessão, as duas disparam no mesmo instante, pelo que a
+verificação que corre primeiro é a única razão que o chamador chega a ver. O
+`SessionExpired` era inalcançável. O tecto passa a ser lido **antes** da expiração
+do próprio token, porque «autentica-te outra vez» é a resposta accionável e «roda
+outra vez» não é.
+
+### Por construir
+
+- **O token de acesso não é cunhado aqui.** Este crate verifica JWTs e não guarda
+  chave de assinatura, por isso o `IssuedPair` leva o `access_expires_at` e o
+  chamador cunha o token com o seu próprio assinador. O «pairs it with a
+  short-lived access JWT» da Decisão fica, portanto, cumprido pela metade.
+- **Sem adaptador persistente.** O duplo em memória é a única implementação; o
+  armazém sobre DORM atrás de uma feature `dorm` que a Decisão nomeia não existe,
+  pelo que nada sobrevive ainda a um reinício.
+- **Sem transporte.** Sem rota HTTP, sem ligação no `seiva-http`, sem superfície
+  de CLI: um produto tem de chamar o `RefreshTokens` por si.
+
+O estado é **Aceite (2026-12-16; construído em parte — ver «Estado da
+implementação»)**.

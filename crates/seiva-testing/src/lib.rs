@@ -14,8 +14,8 @@ pub mod llm;
 use async_trait::async_trait;
 use seiva_ports::{
     AuditEntry, AuditLog, AuditQuery, AuditSink, Clock, EventPublisher, Id, IdGenerator,
-    IdempotencyOutcome, IdempotencyStore, PortResult, RateLimitDecision, RateLimitStore, Scope,
-    UnitOfWork,
+    IdempotencyOutcome, IdempotencyStore, PortResult, RateLimitDecision, RateLimitStore,
+    RefreshTokenRecord, RefreshTokenStore, Scope, UnitOfWork,
 };
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -391,6 +391,100 @@ impl RateLimitStore for InMemoryRateLimitStore {
             let retry_after = window - now.duration_since(entry.1);
             Ok(RateLimitDecision::Limited { retry_after })
         }
+    }
+}
+
+/// An in-memory [`RefreshTokenStore`] (ADR 0035).
+///
+/// Keyed by `token_hash`, like the real thing: a test that reaches for a record
+/// any other way is testing something the production store will not offer.
+///
+/// [`mark_rotated`](RefreshTokenStore::mark_rotated) takes the lock for the whole
+/// read-modify-write, so two tasks presenting the same live token cannot both see
+/// it live — the property the port's documentation demands of an adapter, held
+/// here by the mutex rather than by a transaction.
+#[derive(Clone, Default)]
+pub struct InMemoryRefreshTokenStore {
+    records: Arc<Mutex<Vec<RefreshTokenRecord>>>,
+}
+
+impl InMemoryRefreshTokenStore {
+    /// A new, empty store.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// How many records it holds, rotated and revoked ones included.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.records.lock().expect("refresh store poisoned").len()
+    }
+
+    /// Whether it holds nothing.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// A copy of every record, for assertions a test cannot make through the port
+    /// (that a plaintext secret never reached the store, for instance).
+    #[must_use]
+    pub fn records(&self) -> Vec<RefreshTokenRecord> {
+        self.records.lock().expect("refresh store poisoned").clone()
+    }
+}
+
+#[async_trait]
+impl RefreshTokenStore for InMemoryRefreshTokenStore {
+    async fn insert(&self, record: &RefreshTokenRecord) -> PortResult<()> {
+        let mut records = self.records.lock().expect("refresh store poisoned");
+        if records.iter().any(|r| r.token_hash == record.token_hash) {
+            return Err("refresh token hash already present".into());
+        }
+        records.push(record.clone());
+        Ok(())
+    }
+
+    async fn find_by_hash(&self, token_hash: &str) -> PortResult<Option<RefreshTokenRecord>> {
+        let records = self.records.lock().expect("refresh store poisoned");
+        Ok(records.iter().find(|r| r.token_hash == token_hash).cloned())
+    }
+
+    async fn mark_rotated(&self, id: Id, successor: Id) -> PortResult<()> {
+        let mut records = self.records.lock().expect("refresh store poisoned");
+        let Some(record) = records.iter_mut().find(|r| r.id == id) else {
+            return Err("no such refresh token".into());
+        };
+        if record.rotated_to.is_some() {
+            return Err("refresh token already rotated".into());
+        }
+        record.rotated_to = Some(successor);
+        Ok(())
+    }
+
+    async fn revoke_family(&self, family_id: Id) -> PortResult<u64> {
+        let mut records = self.records.lock().expect("refresh store poisoned");
+        let mut changed = 0;
+        for record in records.iter_mut().filter(|r| r.family_id == family_id) {
+            if !record.revoked {
+                record.revoked = true;
+                changed += 1;
+            }
+        }
+        Ok(changed)
+    }
+
+    async fn revoke_all_for_subject(&self, subject: &str) -> PortResult<u64> {
+        let mut records = self.records.lock().expect("refresh store poisoned");
+        let mut changed = 0;
+        for record in records.iter_mut().filter(|r| r.subject == subject) {
+            if !record.revoked {
+                record.revoked = true;
+                changed += 1;
+            }
+        }
+        Ok(changed)
     }
 }
 
