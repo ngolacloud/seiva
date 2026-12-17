@@ -493,3 +493,82 @@ async fn an_authenticator_that_always_reports_zero_is_not_taken_for_a_clone() {
         .unwrap_err();
     assert!(matches!(refused, PasskeyError::PossibleClone), "{refused}");
 }
+
+// --- the seam to ADR 0036 -------------------------------------------------------
+//
+// `mfa_seam.rs` proves the joint against hand-built `Authenticated` values. These
+// two drive it from a *real* ceremony, so the thing the product will actually
+// hold — whatever `finish_authentication` returns — is the thing that satisfies a
+// step-up and the thing the directory counts.
+
+#[tokio::test]
+async fn a_real_assertion_satisfies_a_real_step_up_challenge() {
+    use seiva_auth_mfa::testing::{InMemoryBackupCodeStore, InMemoryMfaSecretStore, NotSealed};
+    use seiva_auth_mfa::{FactorKind, Mfa, MfaPolicy};
+    use seiva_auth_webauthn::step_up::{step_up_subject, verified};
+    use seiva_ports::Clock as _;
+
+    struct Frozen(std::time::SystemTime);
+    impl seiva_ports::Clock for Frozen {
+        fn now(&self) -> std::time::SystemTime {
+            self.0
+        }
+    }
+
+    let (passkeys, _) = service();
+    let authenticator = Authenticator::new(11);
+    let ana = registered(&passkeys, &authenticator).await;
+
+    let begun = passkeys.begin_authentication(ana).await.unwrap();
+    let signed = passkeys
+        .finish_authentication(&begun.ceremony, &authenticator.sign(&begun.options, 3))
+        .await
+        .unwrap();
+
+    let clock = Frozen(std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000));
+    let now = clock.now();
+    let factor = Mfa::unthrottled(
+        InMemoryMfaSecretStore::new(),
+        InMemoryBackupCodeStore::new(),
+        NotSealed,
+        clock,
+        MfaPolicy::new(),
+    );
+    let challenge = factor.challenge(&step_up_subject(ana), "organisation.delete");
+
+    let proof = challenge
+        .satisfied_by(&verified(&signed), now)
+        .expect("what finish_authentication returns satisfies the step-up");
+    assert!(proof.authorises(&step_up_subject(ana), "organisation.delete", now));
+    assert_eq!(proof.factor(), FactorKind::Passkey);
+    assert!(
+        proof.factor().is_phishing_resistant(),
+        "which is the whole reason a passkey may reach an action a code may not"
+    );
+}
+
+#[tokio::test]
+async fn the_directory_counts_a_registered_passkey_and_stops_counting_a_removed_one() {
+    use seiva_auth_mfa::EnrolledFactor;
+    use seiva_auth_webauthn::step_up::step_up_subject;
+
+    let (passkeys, _) = service();
+    let authenticator = Authenticator::new(12);
+    let ana = registered(&passkeys, &authenticator).await;
+    let subject = step_up_subject(ana);
+
+    assert!(
+        passkeys.is_enrolled(&subject).await.unwrap(),
+        "a registered passkey is a second factor, and this is how a mandatory \
+         policy comes to know it"
+    );
+
+    assert!(passkeys
+        .remove(ana, &b64(&authenticator.credential_id))
+        .await
+        .unwrap());
+    assert!(
+        !passkeys.is_enrolled(&subject).await.unwrap(),
+        "and the day it is removed the policy sees that too, on the next request"
+    );
+}

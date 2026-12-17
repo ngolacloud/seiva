@@ -306,6 +306,11 @@ of it. That purpose is now the one `KeyRingSealer` uses.
     which is the opposite of what the policy is for. A down directory also cannot
     break the enrolment actions, which are answered before anything is asked.
 
+  **The far side is written too**, the same day: `seiva-auth-webauthn` depends on
+  this crate, `Passkeys` implements `EnrolledFactor`, and `step_up::verified` turns
+  an `Authenticated` into a `VerifiedElsewhere` — see ADR 0037's status, where the
+  one text form the two must agree on is spelled out.
+
   Thirteen probes, all thirteen killing between one and five tests.
 
 ### Not built
@@ -330,16 +335,6 @@ of it. That purpose is now the one `KeyRingSealer` uses.
   here **authorises**, so whatever route exposes the status or the disarm still
   has to decide that the caller may act on this subject, in this tenant, which
   `Mfa` cannot know because it carries no scope.
-- **The passkey side of the seam is not written.** The vocabulary is here (see
-  above) and nothing in `seiva-auth-webauthn` implements it yet: that crate does
-  not depend on this one, so no `EnrolledFactor` speaks for a passkey directory and
-  nothing turns an `Authenticated` into a `VerifiedElsewhere`. Until it does, a
-  product composing both factors writes those few lines itself. Two things go with
-  that slice and are measured by nothing here: the **subject types differ** —
-  `Passkeys` keys on `Uuid`, this crate on `&str` — so the impl has to parse, and a
-  subject that is not a UUID must be an error rather than a quiet "not enrolled";
-  and adding the dependency changes that crate's **own lockfile**, which its
-  `auth-webauthn` CI job builds with `--locked`.
 - **No mandatory-MFA enforcement over HTTP.** The decision is built (see above);
   no route asks for it, because there are no routes. Two narrower gaps: there is
   **no rollout window** — a policy turned on is on for everyone at once, where a

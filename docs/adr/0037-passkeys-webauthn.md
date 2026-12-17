@@ -159,21 +159,42 @@ Amendments to the decision:
   `Authenticated { subject, credential_id, user_verified }`; the service turns it into
   a session or a step-up proof (ADR 0036), as it does for TOTP.
 
+- **The ADR 0036 seam, both ends (2026-12-17).** `src/step_up.rs`, over a
+  dependency on `seiva-auth-mfa` that can only run this way round: that crate is
+  on the workspace MSRV and this one asks 1.89, so it cannot depend on this.
+  Nothing of `webauthn-rs` crosses over — only `FactorKind`, `VerifiedElsewhere`
+  and the `EnrolledFactor` port travel.
+  - `verified(&Authenticated)` turns a finished assertion into what
+    `StepUpChallenge::satisfied_by` reads, so a passkey mints the same step-up
+    proof a code would — one that remembers it was a passkey. `user_verified` is
+    **carried across, not hard-coded to `true`**: this crate requires user
+    verification on both ceremonies, so a `false` cannot arrive today, and the day
+    that is relaxed upstream the step-up refuses instead of accepting a touch.
+  - `Passkeys` implements `EnrolledFactor`, so `Mfa::admit_across` counts a
+    passkey as the second factor it is, and a subject whose only factor is a
+    passkey is not sent off to enrol a weaker one.
+  - **One text form, enforced on both sides.** A passkey is keyed by `Uuid`, a
+    step-up challenge by `&str` compared exactly. `step_up_subject` is the single
+    spelling — lower-case, hyphenated — and `is_enrolled` **refuses every other**,
+    including the simple, braced and URN forms `Uuid::parse_str` accepts: a
+    directory that found a credential under `A1B2…` for a challenge minted as
+    `a1b2…` would be agreeing with a step-up that is about to refuse. The two
+    crates disagree here, loudly, instead of at a step-up months later.
+  - **Neither a malformed subject nor a store that is down reads as "not
+    enrolled".** Both fail closed, and the subject is judged *before* the store is
+    asked, which is measured by a counting double. Under a mandatory policy, "not
+    enrolled" means "go and enrol something weaker", so an outage must not be able
+    to say it.
+  - Ten tests in `tests/mfa_seam.rs` drive the joint against hand-built
+    assertions; two more in `tests/ceremonies.rs` drive it from a **real**
+    ceremony, so what `finish_authentication` actually returns is what satisfies a
+    step-up and what the directory counts. Eight probes, all eight killing between
+    one and two tests.
+
 For later, still in this ADR:
 
 - the Redis `ChallengeStore` for a finish on another pod, and the DORM
   `CredentialStore` behind the `dorm` feature;
 - `WebAuthnPolicy` per organisation (who may or must enrol, resident keys,
   attestation conveyance); until then the product holds that policy;
-- the ADR 0036 seam, from this side. As of 2026-12-17 `seiva-auth-mfa` carries the
-  vocabulary — `FactorKind`, `VerifiedElsewhere::passkey`,
-  `StepUpChallenge::satisfied_by` and the `EnrolledFactor` directory read by
-  `Mfa::admit_across` — so an `Authenticated` can become the same step-up proof a
-  code produces, and a subject whose only factor is a passkey is admitted under a
-  mandatory policy. Nothing here implements it yet: this crate does not depend on
-  that one. It is the dependency that can exist (that crate is on the workspace
-  MSRV), and it changes **this** crate's own lockfile, which the `auth-webauthn`
-  job builds with `--locked`. The subject types differ, `Uuid` here and `&str`
-  there, so the impl parses, and a subject that is not a UUID must be an error and
-  not a quiet "not enrolled";
 - the delonix-meet migration.

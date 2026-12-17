@@ -166,21 +166,44 @@ Emendas à decisão:
   `Authenticated { subject, credential_id, user_verified }`; o serviço transforma-o
   numa sessão ou numa prova de step-up (ADR 0036), como faz com o TOTP.
 
+- **A costura do ADR 0036, pelas duas pontas (2026-12-17).** O `src/step_up.rs`,
+  sobre uma dependência do `seiva-auth-mfa` que só pode correr neste sentido:
+  aquele crate está no MSRV do workspace e este pede 1.89, por isso não pode
+  depender deste. Nada do `webauthn-rs` atravessa — só o `FactorKind`, o
+  `VerifiedElsewhere` e o porto `EnrolledFactor` viajam.
+  - O `verified(&Authenticated)` transforma uma asserção terminada no que o
+    `StepUpChallenge::satisfied_by` lê, por isso uma passkey emite a mesma prova
+    de step-up que um código daria — uma que se lembra de ter sido passkey. O
+    `user_verified` é **transportado, não fixado em `true`**: este crate exige
+    verificação do utilizador nas duas cerimónias, por isso um `false` não pode
+    chegar hoje, e no dia em que isso for relaxado lá em cima o step-up recusa em
+    vez de aceitar um toque.
+  - O `Passkeys` implementa `EnrolledFactor`, por isso o `Mfa::admit_across` conta
+    a passkey pelo segundo factor que ela é, e um sujeito cujo único factor é uma
+    passkey não é mandado enrolar um mais fraco.
+  - **Uma forma de texto só, imposta dos dois lados.** Uma passkey indexa-se por
+    `Uuid`, um desafio de step-up por `&str` comparado exactamente. O
+    `step_up_subject` é a única grafia — minúsculas, com hífenes — e o
+    `is_enrolled` **recusa todas as outras**, incluindo as formas simples, entre
+    chavetas e URN que o `Uuid::parse_str` aceita: um directório que encontrasse
+    uma credencial sob `A1B2…` para um desafio emitido como `a1b2…` estaria a
+    concordar com um step-up que está prestes a recusar. Os dois crates discordam
+    aqui, em voz alta, em vez de discordarem num step-up daqui a meses.
+  - **Nem um sujeito malformado nem um armazém em baixo se lêem como «não está
+    enrolado».** Os dois falham fechado, e o sujeito é julgado *antes* de se
+    perguntar ao armazém, o que é medido por um duplo que conta. Sob uma política
+    obrigatória, «não está enrolado» quer dizer «vai enrolar algo mais fraco», por
+    isso uma avaria não pode poder dizê-lo.
+  - Dez testes em `tests/mfa_seam.rs` conduzem a junta contra asserções feitas à
+    mão; mais dois em `tests/ceremonies.rs` conduzem-na a partir de uma cerimónia
+    **a sério**, para que o que o `finish_authentication` devolve mesmo seja o que
+    satisfaz um step-up e o que o directório conta. Oito sondas, as oito a matar
+    entre um e dois testes.
+
 Para depois, ainda neste ADR:
 
 - o `ChallengeStore` em Redis, para terminar noutro pod, e o `CredentialStore` em DORM,
   atrás da feature `dorm`;
 - a `WebAuthnPolicy` por organização (quem pode ou deve inscrever, chaves residentes,
   attestation); até lá, essa política fica no produto;
-- a costura do ADR 0036, deste lado. A 2026-12-17 o `seiva-auth-mfa` já leva o
-  vocabulário — `FactorKind`, `VerifiedElsewhere::passkey`,
-  `StepUpChallenge::satisfied_by` e o directório `EnrolledFactor` que o
-  `Mfa::admit_across` lê —, por isso um `Authenticated` pode virar a mesma prova de
-  step-up que um código dá, e um sujeito cujo único factor é uma passkey é admitido
-  sob uma política obrigatória. Nada aqui o implementa ainda: este crate não depende
-  daquele. É a dependência que pode existir (aquele crate está no MSRV do
-  workspace), e altera o lockfile **deste** crate, que o trabalho `auth-webauthn`
-  constrói com `--locked`. Os tipos do sujeito diferem, `Uuid` aqui e `&str` lá,
-  por isso a implementação analisa o texto, e um sujeito que não seja um UUID tem
-  de dar erro e não um silencioso «não está enrolado»;
 - a migração do delonix-meet.
