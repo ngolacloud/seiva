@@ -269,6 +269,50 @@ este ADR corrige aconteceu da primeira vez.
   estreita. O `audits/` e o `releases/` **não** estão isentos de propósito: o
   portão recusa uma isenção que ninguém usa, pelo que acrescentar uma «por
   segurança» falha em vez de cobrir em silêncio páginas que ninguém verifica.
+- **D5 — o porto e o duplo (2026-12-17).** O `crates/seiva-git`: o `GitRepo` com
+  `init`, `stage`, `remove`, `commit`, `branch`, `tag`, `diff` e `push`,
+  object-safe, mais o repositório em memória atrás de uma feature `testing`
+  desligada por omissão. Não liga biblioteca de git nenhuma nem arranca processo
+  nenhum. A D5 põe o porto no `seiva-core`; esse crate ainda não existe (D2) e
+  cada porto daqui vive ao lado do seu próprio contrato (o `JobQueue` no
+  `seiva-jobs`, o `Mailer` no `seiva-mail`), por isso aterra em crate próprio e
+  muda-se no dia em que o `seiva-core` for montado.
+
+  São três propriedades a sustentá-lo, e uma sonda mata cada uma:
+  - **Uma credencial nunca chega a uma renderização.** Um URL de push é
+    rotineiramente `https://x-access-token:ghp_…@host/org/repo`. O `Remote` parte
+    o userinfo fora na construção: o URL guardado não leva nada dele, o `Display`
+    e um `Debug` escrito à mão imprimem o utilizador com o segredo como `***`, e
+    o segredo só se alcança pelo `Remote::credential`, pedindo-o pelo nome. O
+    `PushRejected` — o erro que um trabalho de CI tem mais probabilidade de
+    registar por inteiro — rende por esse mesmo `Display`. Derivar o `Debug` em
+    vez disso faz cair três testes. O duplo em memória grava o URL sem
+    credencial, porque um duplo que guardasse o autenticado punha o token na
+    saída de falha do próprio teste.
+  - **Um nome que o git recusaria é recusado aqui, pela regra que o recusou.** O
+    `check_ref_name` aplica as regras do próprio git para um componente único, e
+    um `-` inicial tem variante **própria** em vez de ser reportado como carácter
+    proibido: tudo o que alguma vez invoque um processo lê `--force` como opção,
+    pelo que validar aqui é também o que impede um futuro adaptador por
+    subprocesso de transformar um nome de ramo numa flag. A regra viaja até quem
+    chamou pelo `source` do `GitError::BadRefName`.
+  - **As recusas em que um chamador pode falhar são recusas.** Sem segundo `init`
+    (um segundo é quase sempre um ciclo que não deu conta de o primeiro ter
+    resultado), sem commit vazio, sem commit sem autor, sem etiqueta movida —
+    mover uma é como uma release que foi testada se torna uma que não foi — e um
+    push de um ramo que não existe é recusado antes da rede.
+
+  Duas coisas que a medição achou ao escrever:
+  - **O `Diff::removed` era um campo que nada podia preencher.** O porto não
+    tinha verbo que removesse, por isso um escritor de GitOps cujo manifesto
+    renderizado desaparecesse não tinha como o dizer: um framework que só sabe
+    acrescentar ficheiros transforma um recurso apagado num recurso que ninguém
+    apaga. O `remove` existe porque o teste do `Diff` não havia maneira de passar
+    sem ele.
+  - **«Staged» não é «diferente».** Pôr em stage um ficheiro com o conteúdo que
+    já tem não põe nada, e um framework que transformasse isso num commit enchia
+    um histórico de registos de mudança nenhuma. O duplo calcula a diferença e
+    recusa o commit.
 
 ### Por construir
 
@@ -280,9 +324,13 @@ este ADR corrige aconteceu da primeira vez.
   escrito: uma função de aptidão sobre um conjunto vazio é um no-op, e seria pior do
   que não haver portão, porque dá verde. A regra está escrita; o crate que ela julga
   tem de existir primeiro.
-- **D4 — o verbo não mudou.** *(Fechado a 2026-12-17; ver «Construído».)*
-- **D5 — o `seiva-git` não existe.** Sem porto, sem adaptador `seiva-git-gix`, sem
-  duplo em memória.
+- **D4 — o verbo não mudou.** *(Fechado a 2026-12-17; ver «Construído» acima.)*
+- **D5 — sem adaptador.** O porto e o duplo existem (ver «Construído»); o
+  `seiva-git-gix` não, nem a troca do subprocesso pelo porto na CLI. Até o
+  adaptador aterrar, o porto torna testáveis os *chamadores* e não escreve
+  repositório nenhum. O adaptador traz o `gix` para o workspace, o que é decisão
+  de dependência — peso, licença, MSRV — e a primeira deste crate, pelo que é
+  fatia própria.
 - **D6 — o `examples/ngolacloud-mini` não existe**, e o portão que exigiria que uma
   capacidade nova lá aparecesse também não. As três fatias fundidas hoje (ADR 0038,
   0034, 0036) saíram todas sem lhe tocar, que é a regra que este ADR vai aplicar

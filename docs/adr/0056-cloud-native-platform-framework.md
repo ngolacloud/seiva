@@ -256,6 +256,48 @@ first time.
   are deliberately **not** exempt: the gate refuses an exemption nobody is using,
   so adding one "for safety" fails rather than quietly covering pages nobody
   checks.
+- **D5 — the port and the double (2026-12-17).** `crates/seiva-git`:
+  `GitRepo` with `init`, `stage`, `remove`, `commit`, `branch`, `tag`, `diff`
+  and `push`, object-safe, plus the in-memory repository behind a `testing`
+  feature that is off by default. It links no git library and spawns no process.
+  D5 places the port in `seiva-core`; that crate does not exist yet (D2) and
+  every port here lives beside its own contract (`JobQueue` in `seiva-jobs`,
+  `Mailer` in `seiva-mail`), so it lands in its own crate and moves the day
+  `seiva-core` is assembled.
+
+  Three properties carry it, and a probe kills each:
+  - **A credential never reaches a rendering.** A push URL is routinely
+    `https://x-access-token:ghp_…@host/org/repo`. `Remote` splits the userinfo
+    off at construction: the stored URL carries none of it, `Display` and a
+    hand-written `Debug` print the user with the secret as `***`, and the secret
+    is reachable only through `Remote::credential`, by name. `PushRejected` — the
+    error a CI job is most likely to log whole — renders through that same
+    `Display`. Deriving `Debug` instead fails three tests. The in-memory double
+    records the credential-free URL, because a double that stored the
+    authenticated one would put the token in a test's own failure output.
+  - **A name git would refuse is refused here, by the rule that refused it.**
+    `check_ref_name` enforces git's own rules for a single component, and a
+    leading `-` has its **own** variant rather than being reported as a forbidden
+    character: anything that ever shells out reads `--force` as an option, so
+    validating here is also what stops a future subprocess adapter from turning a
+    branch name into a flag. The rule travels to the caller through
+    `GitError::BadRefName`'s `source`.
+  - **The refusals a caller can get wrong are refusals.** No second `init` (a
+    second one is nearly always a loop that did not notice the first succeeded),
+    no empty commit, no commit without an author, no moved tag — moving one is
+    how a release that was tested becomes a release that was not — and a push of
+    a branch that does not exist is refused before the network.
+
+  Two things the measurement found while writing it:
+  - **`Diff::removed` was a field nothing could fill.** The port had no verb that
+    removes, so a GitOps writer whose rendered manifest disappeared had no way to
+    say so: a framework that can only add files turns a deleted resource into a
+    resource nobody deletes. `remove` exists because the test for `Diff` could
+    not be made to pass without it.
+  - **"Staged" is not "different".** Staging a file with the content it already
+    has stages nothing, and a framework that turned that into a commit would fill
+    a history with records of no change. The double computes the diff and refuses
+    the commit.
 
 ### Not built
 
@@ -267,9 +309,13 @@ first time.
   a fitness function over an empty set is a no-op, and would be a worse one than
   no gate, because it reports green. The rule is stated; the crate it judges has
   to exist first.
-- **D4 — the verb has not changed.** *(Closed 2026-12-17; see Built below.)*
-- **D5 — `seiva-git` does not exist.** No port, no `seiva-git-gix` adapter, no
-  in-memory double.
+- **D4 — the verb has not changed.** *(Closed 2026-12-17; see Built above.)*
+- **D5 — no adapter.** The port and the double exist (see Built); `seiva-git-gix`
+  does not, and neither does the CLI's switch from subprocess to port. Until the
+  adapter lands, the port makes the *callers* testable and writes no repository.
+  The adapter brings `gix` into the workspace, which is a dependency decision —
+  weight, licence, MSRV — and the first one in this crate, so it is a slice of
+  its own.
 - **D6 — `examples/ngolacloud-mini` does not exist**, and neither does the gate
   that would require a new capability to appear in it. The three slices merged
   today (ADR 0038, 0034, 0036) each shipped without touching it, which is the rule
