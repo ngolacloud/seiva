@@ -25,7 +25,7 @@ fn at(secs: u64) -> SystemTime {
 }
 
 fn bare(clock: FixedClock) -> Factor {
-    Mfa::new(
+    Mfa::unthrottled(
         InMemoryMfaSecretStore::new(),
         InMemoryBackupCodeStore::new(),
         NotSealed,
@@ -520,4 +520,98 @@ fn the_default_budgets_are_sized_for_a_human() {
     let backup = defaults.budget(Purpose::BackupCode);
     assert!(backup.attempts() < verify.attempts());
     assert!(backup.window() > verify.window());
+}
+
+// --- the composition states its own choice -----------------------------------
+
+#[tokio::test]
+async fn the_one_line_composition_arms_the_same_throttle_as_the_builder() {
+    // `Mfa::throttled` has to *be* the builder, not merely resemble it: a second
+    // way to attach a limiter that attached it slightly differently would be a
+    // worse outcome than having only one.
+    let clock = FixedClock::at(at(1_700_000_000));
+    let policy = tight(2);
+
+    let built_in_one_line = Mfa::throttled(
+        InMemoryMfaSecretStore::new(),
+        InMemoryBackupCodeStore::new(),
+        NotSealed,
+        clock.clone(),
+        MfaPolicy::new(),
+        Throttle::new(Arc::new(InMemoryRateLimitStore::new()), "acme").with_policy(policy),
+    );
+    let built_in_stages = throttled(
+        clock.clone(),
+        Throttle::new(Arc::new(InMemoryRateLimitStore::new()), "acme").with_policy(policy),
+    );
+
+    for mfa in [&built_in_one_line, &built_in_stages] {
+        assert!(mfa.throttle().is_some(), "both arm a limiter");
+        assert_eq!(mfa.throttle().expect("armed").namespace(), "acme");
+        enrol(mfa, "ana", &clock).await;
+        for _ in 0..2 {
+            assert!(matches!(
+                mfa.verify("ana", "000000").await.expect_err("wrong"),
+                MfaError::IncorrectCode
+            ));
+        }
+        assert!(
+            matches!(
+                mfa.verify("ana", "000000").await.expect_err("spent"),
+                MfaError::Throttled { .. }
+            ),
+            "both run out after the same two attempts"
+        );
+    }
+}
+
+#[tokio::test]
+async fn the_unthrottled_composition_is_named_and_counts_nothing() {
+    // The escape hatch stays open — something in front may already be counting —
+    // and `throttle()` answers `None` so a composition root can assert its own
+    // wiring instead of trusting that it remembered.
+    let clock = FixedClock::at(at(1_700_000_000));
+    let mfa = Mfa::unthrottled(
+        InMemoryMfaSecretStore::new(),
+        InMemoryBackupCodeStore::new(),
+        NotSealed,
+        clock.clone(),
+        MfaPolicy::new(),
+    );
+    enrol(&mfa, "ana", &clock).await;
+
+    assert!(mfa.throttle().is_none());
+    for _ in 0..40 {
+        assert!(matches!(
+            mfa.verify("ana", "000000").await.expect_err("wrong"),
+            MfaError::IncorrectCode
+        ));
+    }
+}
+
+#[tokio::test]
+#[allow(deprecated)]
+async fn the_retired_constructor_still_builds_an_unthrottled_factor() {
+    // Used on purpose: the deprecation promises one more minor version of the old
+    // spelling, and a promise nothing exercises is a promise that breaks quietly.
+    // It must also keep meaning what it meant — silently *arming* a throttle here
+    // would change behaviour under a message that only mentions a rename.
+    let clock = FixedClock::at(at(1_700_000_000));
+    let mfa = Mfa::new(
+        InMemoryMfaSecretStore::new(),
+        InMemoryBackupCodeStore::new(),
+        NotSealed,
+        clock.clone(),
+        MfaPolicy::new(),
+    );
+    enrol(&mfa, "ana", &clock).await;
+
+    assert!(
+        mfa.throttle().is_none(),
+        "the old spelling is the unthrottled one, which is why it is deprecated"
+    );
+    assert!(matches!(
+        mfa.verify("ana", "000000").await.expect_err("wrong"),
+        MfaError::IncorrectCode
+    ));
 }

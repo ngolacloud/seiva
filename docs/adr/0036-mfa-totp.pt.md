@@ -127,7 +127,7 @@ pelo subject (ADR 0015). O crate não liga runtime e é zero-cost quando não us
 **O núcleo do TOTP, o anti-reutilização, o segredo selado, os códigos de
 recuperação, o step-up e o orçamento de tentativas estão construídos; os
 endpoints e um adaptador durável não.** O crate `crates/seiva-auth-mfa` é membro
-do workspace com cinquenta testes. A entrada de 2026-12-15 dizia que nada
+do workspace com cinquenta e quatro testes. A entrada de 2026-12-15 dizia que nada
 estava construído, e estava certa na altura; a primeira entrada de 2026-12-16
 dizia que faltava o limite de tentativas, e esteve certa até à fatia abaixo.
 
@@ -199,18 +199,32 @@ este ADR e sem implementar nada dele. Esse propósito é agora o que o
   para códigos, cinco por hora para recuperação) estão portanto dimensionados
   para um humano que se engana a escrever, e ainda assim põem uma varredura
   completa de seis dígitos a cerca de um ano de distância.
+- **A composição diz a sua própria escolha (2026-12-17).** O `Mfa::throttled` e o
+  `Mfa::unthrottled` são as duas maneiras de montar o factor, e o `Mfa::new` fica
+  depreciado por uma versão menor a favor deles. O estrangulamento continua a não
+  ser *obrigatório* — isso é quebra e é decisão do dono, abaixo — mas a composição
+  passível de força bruta deixou de ser a **omissão**, e é essa distinção que um
+  revisor consegue usar: a documentação do próprio `with_throttle` tinha de pedir
+  ao leitor que o «tratasse como obrigatório», e um pedido é invisível num diff
+  enquanto uma palavra no construtor não é. Está provado que o `throttled` arma
+  exactamente o que o builder arma, namespace incluído, para que a segunda
+  maneira de atar um limitador não derive da primeira; que o `unthrottled` não
+  conta nada; e a grafia depreciada é exercitada de propósito, porque uma
+  promessa que nada exercita parte em silêncio — e porque armar lá um
+  estrangulamento em silêncio mudaria o comportamento sob uma mensagem que só
+  fala de mudar o nome.
 
 ### Por construir
 
 - **Sem endpoints.** Nada serve o enrolamento, a verificação ou o step-up por
   HTTP, e nenhum extractor do `seiva-http` verifica um `StepUpProof` numa rota.
-- **O estrangulamento é opcional, não obrigatório.** O `Mfa::new` ainda monta um
-  factor sem limitador nenhum, e há um teste fixado nesse facto para que ninguém
-  o componha por acidente: duzentos códigos errados seguidos, todos respondidos
-  com `invalid_code`. É um builder e não um argumento porque o crate já está
-  publicado na `0.4.0` e acrescentar um parâmetro seria uma quebra. **Torná-lo
-  obrigatório é decisão do dono** — exige a etiqueta `semver-breaking` e um salto
-  maior.
+- **O estrangulamento é opcional, não obrigatório.** O `Mfa::unthrottled` ainda
+  monta um factor sem limitador nenhum, e há um teste fixado nesse facto para que
+  ninguém o componha por acidente. Não pode passar a argumento de um único
+  construtor sem quebra, estando o crate publicado na `0.4.0`; o que 2026-12-17
+  mudou é que a escolha passou a ter **nome** em vez de ser a omissão.
+  **Torná-lo obrigatório é decisão do dono** — implica tirar o `unthrottled`, a
+  etiqueta `semver-breaking` e um salto maior.
 - **Sem adaptador durável.** Os únicos armazéns são os duplos em memória atrás da
   feature `testing`.
 - **Sem superfície de administração.** Nada lista quem está enrolado, quantos
