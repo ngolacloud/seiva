@@ -299,16 +299,63 @@ first time.
     a history with records of no change. The double computes the diff and refuses
     the commit.
 
+- **D2 — the rule, as a gate, before the crate (2026-12-17).**
+  `check_core_layer` in `cargo-seiva`, with
+  `crates/cargo-seiva/tests/core_layer_stays_pure.rs` running it over every
+  workspace member and the resolved lockfile on each CI run. A crate declares its
+  own side of the line with `[package.metadata.seiva] layer = "core"` or
+  `"satellite"`; the gate then refuses four things: a core crate whose dependency
+  tree reaches a runtime, a transport or a driver (`tokio`, `axum`, `hyper`,
+  `reqwest`, `sqlx`, `sea-orm`, a database client — sixteen names), a core crate
+  that depends on a declared satellite, a misspelled `layer` value, and **an
+  empty core**.
+
+  That last one answers the objection this ADR raised against writing the gate at
+  all — "a fitness function over an empty set is a no-op, and would be a worse one
+  than no gate, because it reports green". An empty set is a *violation* here, so
+  the no-op cannot happen quietly; and the nucleus does not have to wait for a
+  directory, because a declaration is enough to judge. `seiva-ports`,
+  `seiva-contract` and `seiva-git` declare themselves core today, and the gate
+  names them in an assertion, so undeclaring a crate to turn a red build green
+  fails too.
+
+  Three things the measurement decided:
+  - **Membership is declared, not derived — because the two disagree.**
+    Twenty-one crates in this workspace already satisfy the *rule*, among them
+    `seiva-identity`, `seiva-auth`, `seiva-oauth` and `seiva-scim`, while D2's own
+    *taxonomy* puts trust in the satellites and says of the core "Nothing else".
+    The rule and the taxonomy do not pick the same set. **Where the boundary
+    actually falls is a maintainer's call**; the gate holds whatever was declared
+    and refuses to invent it.
+  - **The walk starts at the manifest, never at the lockfile entry.** `Cargo.lock`
+    records a workspace member's *dev*-dependencies beside its real ones, so a
+    traversal seeded from the lock made `seiva-git` "reach `tokio`" through its
+    own test runner. Normal and build dependencies count, optional ones included;
+    dev ones do not. Past the first hop an external crate is walked through the
+    resolved graph, which is the only way a transitive `tokio` three crates down
+    is seen at all.
+  - **The report names the path.** `fake-core → fake-middle → tokio`, not "this
+    crate is impure": a violation a reader cannot act on gets exempted rather than
+    fixed. Eleven probes each kill at least two tests, and two of them were killed
+    only after the fixtures grew a hop that crosses into the lockfile — the
+    original tests walked workspace members only, and so proved neither that the
+    lock was read nor that a versioned entry (`"tokio 1.49.0"`, which 224 of this
+    lockfile's entries look like) has its version stripped before comparison.
+
 ### Not built
 
 - **D1 — nothing has moved.** No `seiva-orm`, no `seiva-orm-derive`, no
   `seiva-orm-schema`; `seiva db` still shells out to an external binary for every
   data layer, so step 3 of the CLI's own printed workflow still fails on a clean
   machine. `SEIVA_ORM_DSN` is not read anywhere.
-- **D2 — `seiva-core` does not exist**, and the gate for it cannot be written yet:
-  a fitness function over an empty set is a no-op, and would be a worse one than
-  no gate, because it reports green. The rule is stated; the crate it judges has
-  to exist first.
+- **D2 — `seiva-core` the crate does not exist.** The rule is enforced (see
+  Built), but over crates that declare themselves rather than over one umbrella
+  crate, and the three that declare it are a nucleus by statement, not by
+  assembly. Nothing yet moves `seiva-ports`, `seiva-contract` and the `GitRepo`
+  port into a single `seiva-core`, and the gate's forbidden set is a list of
+  names rather than a property: a crate that performs I/O through something not
+  on the list passes. *(The "fitness function over an empty set" objection is
+  answered: an empty core is itself a violation.)*
 - **D4 — the verb has not changed.** *(Closed 2026-12-17; see Built above.)*
 - **D5 — no adapter.** The port and the double exist (see Built); `seiva-git-gix`
   does not, and neither does the CLI's switch from subprocess to port. Until the

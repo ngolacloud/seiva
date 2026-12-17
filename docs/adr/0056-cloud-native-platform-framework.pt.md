@@ -314,16 +314,65 @@ este ADR corrige aconteceu da primeira vez.
     um histórico de registos de mudança nenhuma. O duplo calcula a diferença e
     recusa o commit.
 
+- **D2 — a regra, como portão, antes do crate (2026-12-17).** O
+  `check_core_layer` no `cargo-seiva`, com o
+  `crates/cargo-seiva/tests/core_layer_stays_pure.rs` a corrê-lo sobre cada membro
+  do workspace e sobre o lockfile resolvido em cada passagem de CI. Um crate
+  declara o seu lado da linha com `[package.metadata.seiva] layer = "core"` ou
+  `"satellite"`; o portão recusa então quatro coisas: um crate do núcleo cuja
+  árvore de dependências alcance um runtime, um transporte ou um driver (`tokio`,
+  `axum`, `hyper`, `reqwest`, `sqlx`, `sea-orm`, um cliente de base de dados —
+  dezasseis nomes), um crate do núcleo que dependa de um satélite declarado, um
+  valor de `layer` mal escrito e **um núcleo vazio**.
+
+  Esta última responde à objecção que este próprio ADR levantou contra escrever o
+  portão — «uma função de aptidão sobre um conjunto vazio é um no-op, e seria pior
+  do que não haver portão, porque dá verde». Aqui o conjunto vazio é uma
+  *violação*, por isso o no-op não pode acontecer em silêncio; e o núcleo não tem
+  de esperar por uma directoria, porque uma declaração já chega para julgar. O
+  `seiva-ports`, o `seiva-contract` e o `seiva-git` declaram-se núcleo hoje, e o
+  portão nomeia-os numa asserção, pelo que tirar a declaração a um crate para pôr
+  verde uma build vermelha também falha.
+
+  Três coisas que a medição decidiu:
+  - **A pertença é declarada, não derivada — porque as duas discordam.** Vinte e
+    um crates deste workspace já satisfazem a *regra*, entre eles o
+    `seiva-identity`, o `seiva-auth`, o `seiva-oauth` e o `seiva-scim`, enquanto a
+    *taxonomia* do próprio D2 põe a confiança nos satélites e diz do núcleo «Nada
+    mais». A regra e a taxonomia não escolhem o mesmo conjunto. **Onde cai de
+    facto a fronteira é decisão de quem mantém**; o portão segura a fronteira que
+    foi declarada e recusa-se a inventá-la.
+  - **A travessia parte do manifesto, nunca da entrada do lockfile.** O
+    `Cargo.lock` regista as dependências de *desenvolvimento* de um membro do
+    workspace ao lado das verdadeiras, por isso uma travessia semeada pelo lock
+    fazia o `seiva-git` «alcançar o `tokio`» pelo seu próprio executor de testes.
+    Contam as dependências normais e de build, as opcionais incluídas; as de
+    desenvolvimento não. Passado o primeiro salto, um crate externo é percorrido
+    pelo grafo resolvido, que é a única maneira de se ver sequer um `tokio`
+    transitivo a três crates de distância.
+  - **O relatório nomeia o caminho.** `fake-core → fake-middle → tokio`, e não
+    «este crate é impuro»: uma violação sobre a qual o leitor não consegue agir
+    acaba dispensada em vez de corrigida. Onze sondas matam cada uma pelo menos
+    dois testes, e duas delas só foram mortas depois de os fixtures ganharem um
+    salto que atravessa para o lockfile — os testes originais percorriam só
+    membros do workspace e por isso não provavam nem que o lock era lido nem que
+    uma entrada com versão (`"tokio 1.49.0"`, o aspecto de 224 das entradas deste
+    lockfile) fica sem a versão antes da comparação.
+
 ### Por construir
 
 - **D1 — nada se mexeu.** Não há `seiva-orm`, nem `seiva-orm-derive`, nem
   `seiva-orm-schema`; o `seiva db` continua a chamar um binário externo para cada
   camada de dados, por isso o passo 3 do fluxo que a própria CLI imprime continua a
   falhar numa máquina limpa. O `SEIVA_ORM_DSN` não é lido em lado nenhum.
-- **D2 — o `seiva-core` não existe**, e o portão para ele ainda não pode ser
-  escrito: uma função de aptidão sobre um conjunto vazio é um no-op, e seria pior do
-  que não haver portão, porque dá verde. A regra está escrita; o crate que ela julga
-  tem de existir primeiro.
+- **D2 — o crate `seiva-core` não existe.** A regra está aplicada (ver
+  «Construído»), mas sobre crates que se declaram a si próprios e não sobre um
+  crate guarda-chuva, e os três que a declaram são um núcleo por afirmação, não
+  por montagem. Nada move ainda o `seiva-ports`, o `seiva-contract` e o porto
+  `GitRepo` para um único `seiva-core`, e o conjunto proibido do portão é uma
+  lista de nomes e não uma propriedade: um crate que faça E/S por algo que não
+  está na lista passa. *(A objecção da «função de aptidão sobre um conjunto
+  vazio» está respondida: um núcleo vazio é ele próprio uma violação.)*
 - **D4 — o verbo não mudou.** *(Fechado a 2026-12-17; ver «Construído» acima.)*
 - **D5 — sem adaptador.** O porto e o duplo existem (ver «Construído»); o
   `seiva-git-gix` não, nem a troca do subprocesso pelo porto na CLI. Até o

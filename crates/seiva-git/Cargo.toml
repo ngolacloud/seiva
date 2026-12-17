@@ -24,6 +24,13 @@ description = "Delonix Seiva: git as a port — init, commit, branch, tag, diff 
 repository = "https://github.com/ngolacloud/seiva"
 authors = ["NgolaCloud <angolar.devops@gmail.com>"]
 
+# ADR 0056 D2: this crate is the nucleus, not a satellite — a port, and ADR 0056 D5 places it in the core explicitly.
+# The `core_layer_stays_pure` gate reads this key and fails the crate if its
+# dependency tree (normal and build, optional included, dev excluded) reaches a
+# runtime, a transport or a driver, or any crate declared `satellite`.
+[package.metadata.seiva]
+layer = "core"
+
 [dependencies]
 # The port's methods are async (a push is I/O) and the trait must be
 # object-safe: a composition root holds `Arc<dyn GitRepo>`.
