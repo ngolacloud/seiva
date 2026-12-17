@@ -1,4 +1,4 @@
-//! End-to-end proof of the live choreography `orders.placed → inventory.reserved`
+//! End-to-end proof of the live choreography `orders.placed.v1 → inventory.reserved`
 //! (ADR 0021 Fase 3), fully OFFLINE — no database, no broker.
 //!
 //! It drives the REAL composed shop service ([`shop_api::build_app`]): it seeds
@@ -62,7 +62,7 @@ async fn placing_an_order_reserves_stock_through_the_in_process_dispatch() {
     assert_eq!(available(&app), 10, "stock seeded over HTTP");
 
     // (2) Place an order for 3 units of that product over HTTP. The `orders` module
-    // publishes `orders.placed` into the shared outbox inside its transaction.
+    // publishes `orders.placed.v1` into the shared outbox inside its transaction.
     assert_eq!(
         post(
             &app.router,
@@ -83,7 +83,7 @@ async fn placing_an_order_reserves_stock_through_the_in_process_dispatch() {
         "no stock is reserved until the event is dispatched"
     );
 
-    // (3) Drain the outbox: the dispatcher routes `orders.placed` to the inventory
+    // (3) Drain the outbox: the dispatcher routes `orders.placed.v1` to the inventory
     // subscriber, which reserves the ordered units through the real use case.
     let dispatched = drain_in_process(&*app.outbox, &app.registry, app.inbox.as_ref())
         .await

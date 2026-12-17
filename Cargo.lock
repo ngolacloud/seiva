@@ -4508,6 +4508,7 @@ dependencies = [
  "shop-inventory-interface",
  "shop-notifications-infrastructure",
  "shop-notifications-interface",
+ "shop-orders-facade",
  "shop-orders-infrastructure",
  "shop-orders-interface",
  "shop-payments-infrastructure",
@@ -4710,8 +4711,10 @@ dependencies = [
 name = "shop-orders-infrastructure"
 version = "0.4.0"
 dependencies = [
+ "seiva",
  "seiva-ports",
  "seiva-testing",
+ "serde_json",
  "shop-orders-application",
  "shop-orders-domain",
  "shop-orders-facade",

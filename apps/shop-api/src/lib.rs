@@ -2,7 +2,7 @@
 //!
 //! It composes the five INDEPENDENT shop modules — catalog, inventory, orders,
 //! payments, notifications — into one running HTTP service, and it wires the
-//! **live choreography** of ADR 0021 Fase 3: an `orders.placed` event, published
+//! **live choreography** of ADR 0021 Fase 3: an `orders.placed.v1` event, published
 //! by the `orders` module into an in-process outbox, is dispatched to an
 //! `inventory` subscriber that reserves the ordered stock — with **no database and
 //! no broker**, exactly the offline twin of the broker path.
@@ -20,7 +20,7 @@
 //!   reserves and the stock a later query reads — one state, two entry points.
 //! - **A real publisher in `orders`.** The `orders` controller is built with
 //!   [`InMemoryOutboxPublisher`] over a shared [`InMemoryOutbox`] (replacing the
-//!   module's default no-op), so `place` writes a real `orders.placed` CloudEvent
+//!   module's default no-op), so `place` writes a real `orders.placed.v1` CloudEvent
 //!   into the outbox inside its use-case transaction.
 //! - **A subscriber at the ROOT, not in a module.** [`InventorySubscriber`] lives
 //!   here in the composition root — never inside the `orders` or `inventory`
@@ -58,6 +58,7 @@ use shop_inventory_facade::{Inventory, Reserve};
 use shop_inventory_infrastructure::InMemoryStockRepository;
 use shop_inventory_interface::{inventory_router, InventoryController};
 use shop_notifications_interface::{notifications_router, NotificationsController};
+use shop_orders_facade::{DomainEvent, OrderPlaced};
 use shop_orders_interface::{orders_router, OrdersController};
 use shop_payments_interface::{payments_router, PaymentsController};
 
@@ -73,7 +74,7 @@ type SharedInventory = InventoryService<
     RecordingEventPublisher,
 >;
 
-/// The composition-root subscriber that reacts to `orders.placed` by reserving the
+/// The composition-root subscriber that reacts to `orders.placed.v1` by reserving the
 /// ordered stock in the `inventory` module (ADR 0021 Fase 3).
 ///
 /// It is deliberately defined HERE, in the binary's composition root, and NOT in
@@ -115,13 +116,13 @@ impl EventSubscriber for InventorySubscriber {
     }
 
     async fn handle(&self, event: &CloudEvent) -> PortResult<()> {
-        // The `orders.placed` body carries the order lines the `orders` module
+        // The `orders.placed.v1` body carries the order lines the `orders` module
         // serialised: `{ id, customer, lines: [{ product_id: "<u128>", qty }] }`.
         let lines = event
             .data
             .get("lines")
             .and_then(|l| l.as_array())
-            .ok_or_else(|| BoxError::from("orders.placed event has no `lines` array"))?;
+            .ok_or_else(|| BoxError::from("orders.placed.v1 event has no `lines` array"))?;
 
         for line in lines {
             let product_id: u128 = line
@@ -166,10 +167,10 @@ pub struct BuiltApp {
     /// The fully composed HTTP service (all five modules + the admin console),
     /// wrapped in the framework layers behind the demo token authenticator.
     pub router: axum::Router,
-    /// The in-process outbox the `orders` module publishes `orders.placed` into;
+    /// The in-process outbox the `orders` module publishes `orders.placed.v1` into;
     /// drive [`drain_in_process`](seiva_events::drain_in_process) over it.
     pub outbox: Arc<InMemoryOutbox>,
-    /// The routing table mapping `orders.placed` to [`InventorySubscriber`].
+    /// The routing table mapping `orders.placed.v1` to [`InventorySubscriber`].
     pub registry: SubscriberRegistry,
     /// The inbox that deduplicates each `(subscriber, event)` delivery, so a
     /// redelivery reserves stock exactly once.
@@ -181,7 +182,7 @@ pub struct BuiltApp {
     pub health: Health,
 }
 
-/// Composes the shop service and the live `orders.placed → inventory.reserved`
+/// Composes the shop service and the live `orders.placed.v1 → inventory.reserved`
 /// choreography, returning the router and the handles that drive and observe it.
 ///
 /// See the [module docs](self) for how the stock is shared and the publisher
@@ -198,12 +199,12 @@ pub fn build_app() -> BuiltApp {
     // StockRepository` delegation makes the shared `Arc` a valid repository).
     let inventory_controller = InventoryController::new(Arc::clone(&inventory_repo));
 
-    // The `orders` HTTP controller publishes a real `orders.placed` into the SHARED
+    // The `orders` HTTP controller publishes a real `orders.placed.v1` into the SHARED
     // outbox (replacing the module's default no-op publisher) AND dispatches `place`
     // through the ADR 0020 command bus with a durable idempotency store injected: a
     // retried `POST /v1/orders/place` carrying the same `Idempotency-Key` dedupes
     // through the bus's `Idempotent` behavior, so it produces exactly one order and
-    // one `orders.placed` event. The store is dedicated to HTTP write idempotency,
+    // one `orders.placed.v1` event. The store is dedicated to HTTP write idempotency,
     // distinct from the event-drain `inbox` above.
     let orders_controller = OrdersController::with_idempotency(
         shop_orders_infrastructure::InMemoryOrderRepository::new(),
@@ -226,10 +227,13 @@ pub fn build_app() -> BuiltApp {
     // Mount the console INTO modules so it is wrapped by the framework layers.
     let modules = seiva_console_admin::mount(modules);
 
-    // The subscriber reacts to `orders.placed` over the SAME shared stock.
+    // The subscriber reacts to `orders.placed.v1` over the SAME shared stock. The
+    // topic comes from the producer's own contract (ADR 0046), so a version bump
+    // on the producing side is a compile-time change here and not a silently
+    // unrouted event.
     let mut registry = SubscriberRegistry::new();
     registry.register(
-        "orders.placed",
+        OrderPlaced::TOPIC,
         Arc::new(InventorySubscriber::new(Arc::clone(&inventory_repo))),
     );
 

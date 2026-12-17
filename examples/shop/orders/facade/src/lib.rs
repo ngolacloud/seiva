@@ -68,6 +68,44 @@ pub struct OrderDto {
     pub status: String,
 }
 
+/// Event payload: an order was placed (ADR 0046's Published Language).
+///
+/// It lives in the facade, next to the request/response DTOs, because it is the
+/// same kind of thing: a versioned public contract. The module's *domain* `Order`
+/// stays inside; this is what crosses the asynchronous boundary.
+///
+/// Before this existed the application built the body with a `json!` literal and
+/// published it under the free string `"orders.placed"` — a topic with no
+/// version, which is exactly what
+/// [`unversioned_event_topics`](seiva::event::unversioned_event_topics) is the
+/// lint for. The topic now has one source, [`DomainEvent::TOPIC`], so the
+/// producer and the CloudEvent `type` cannot drift.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, WireSchema)]
+pub struct OrderPlaced {
+    pub id: WireId,
+    pub customer: String,
+    pub lines: Vec<LineDto>,
+}
+
+impl seiva::event::DomainEvent for OrderPlaced {
+    /// The version is part of the contract: a breaking payload change becomes
+    /// `orders.placed.v2`, published alongside this one until consumers migrate.
+    const TOPIC: &'static str = "orders.placed.v1";
+}
+
+seiva::register_event!(OrderPlaced);
+
+/// Re-exported so a consumer — including this module's own `application` layer —
+/// can read [`OrderPlaced::TOPIC`] without naming the framework runtime.
+///
+/// `application` is forbidden from depending on `seiva` (the layer rule
+/// `cargo-seiva`'s `examples_layering` gate enforces), and
+/// `seiva::event::publish_event` lives in `seiva`. The facade is the module's
+/// public contract and already depends on the runtime for its macros, so
+/// re-exporting the trait it implements is the edge that already exists. See
+/// ADR 0046's implementation status for the decision this defers.
+pub use seiva::event::DomainEvent;
+
 /// The `orders` module's error type. A rule violation is a `422`, a missing order
 /// a `404`, and an idempotency conflict a `409`.
 #[derive(Debug, Clone, PartialEq, Eq)]
