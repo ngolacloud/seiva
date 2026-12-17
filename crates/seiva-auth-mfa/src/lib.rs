@@ -37,6 +37,7 @@ use async_trait::async_trait;
 use seiva_ports::{BoxError, Clock, PortResult};
 
 pub mod admin;
+pub mod admission;
 pub mod backup;
 #[cfg(feature = "kms")]
 pub mod kms;
@@ -50,6 +51,7 @@ pub use admin::{
     enrolment_page_size, DisarmRecord, EnrolmentDirectory, FactorStatus, DEFAULT_ENROLMENT_PAGE,
     DISARM_ACTION, MAX_ENROLMENT_PAGE,
 };
+pub use admission::{is_enrolment_action, Admission, ENROLMENT_ACTIONS};
 pub use backup::{BackupCode, StoredBackupCode, DEFAULT_BACKUP_CODES};
 pub use provisioning::{Provisioning, ProvisioningError};
 pub use throttle::{GuessBudget, Purpose, Throttle, ThrottlePolicy};
@@ -888,6 +890,34 @@ where
     /// # Errors
     ///
     /// [`MfaError::Store`].
+    /// Whether `subject` may be served `action` under this organisation's policy.
+    ///
+    /// Reads the secret store on every call rather than caching: an operator who
+    /// takes a factor off takes effect on the next request, not whenever a cache
+    /// expires.
+    ///
+    /// The enrolment path — [`ENROLMENT_ACTIONS`] — stays open to a subject with
+    /// no factor. Without that, the day an organisation turns the flag on is the
+    /// day every existing user is locked out of the only flow that would let them
+    /// comply.
+    ///
+    /// It does **not** decide which actions are sensitive, which is the product's
+    /// policy, and it does not authorise.
+    ///
+    /// # Errors
+    ///
+    /// [`MfaError::Store`].
+    pub async fn admit(&self, subject: &str, action: &str) -> MfaResult<Admission> {
+        if !self.policy.is_mandatory() || is_enrolment_action(action) {
+            return Ok(Admission::Satisfied);
+        }
+        if self.is_enrolled(subject).await? {
+            Ok(Admission::Satisfied)
+        } else {
+            Ok(Admission::EnrolmentRequired)
+        }
+    }
+
     /// One subject's factor, as an operator may be told about it.
     ///
     /// Carries no sealed secret, no replay counter and no recovery-code hash: an

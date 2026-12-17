@@ -127,7 +127,7 @@ pelo subject (ADR 0015). O crate não liga runtime e é zero-cost quando não us
 **O núcleo do TOTP, o anti-reutilização, o segredo selado, os códigos de
 recuperação, o step-up e o orçamento de tentativas estão construídos; os
 endpoints e um adaptador durável não.** O crate `crates/seiva-auth-mfa` é membro
-do workspace com sessenta e oito testes. A entrada de 2026-12-15 dizia que nada
+do workspace com setenta e seis testes. A entrada de 2026-12-15 dizia que nada
 estava construído, e estava certa na altura; a primeira entrada de 2026-12-16
 dizia que faltava o limite de tentativas, e esteve certa até à fatia abaixo.
 
@@ -261,6 +261,35 @@ este ADR e sem implementar nada dele. Esse propósito é agora o que o
   cinco são cinco, haja ou não tecto, pelo que o directório desse teste passa a
   ter mais do que o tecto.
 
+- **O enrolamento obrigatório, finalmente lido (2026-12-17).** O
+  `MfaPolicy::mandatory` era legível e não lido, que é o pior estado para uma
+  bandeira de política: um operador que a punha acreditava que a organização
+  ficava protegida, e a única coisa que mudava era um booleano numa struct. O
+  `Mfa::admit(subject, action)` lê-o.
+  - **A armadilha à volta da qual foi construído:** uma política obrigatória que
+    fecha também o enrolamento é uma política que ninguém consegue cumprir. O
+    portão ingénuo — «é obrigatório, este sujeito não tem factor, logo recusa» —
+    tranca todos os utilizadores existentes fora do único fluxo que os deixaria
+    cumprir, no dia em que a bandeira é ligada. Por isso o portão é informado do
+    *que* está a ser tentado, e as `ENROLMENT_ACTIONS` ficam abertas a quem não
+    tem factor. **Sair está nessa lista**: quem não pode cumprir nem sair tem uma
+    sessão que é uma ratoeira.
+  - **A lista casa exactamente, nunca por prefixo.** Uma regra de prefixo
+    transforma a lista branca num wildcard que cresce por acidente — o
+    `mfa.enrol.begin.export_secret` passava por lá — por isso os quase-acertos
+    estão testados, e o próprio comprimento da lista é assertado: alargar o que um
+    chamador não enrolado pode fazer pertence a este ADR e não a um patch.
+  - **A decisão segue o armazém e não uma cache.** Um factor que um operador tira
+    às dez deixa de admitir o dono no pedido seguinte, e o dono pode voltar a
+    enrolar-se em vez de ficar encalhado. O `Admission` é `#[must_use]`, porque
+    uma decisão que o chamador deita fora é um portão que não é portão.
+  - **O `mfa_enrolment_required` é resposta própria**, e não `invalid_code`: um
+    cliente que leia «enrola-te primeiro» como falha de login mostra ao
+    utilizador um erro que login nenhum resolve, e ele reescreve a palavra-passe
+    para sempre.
+
+  Dez sondas, as dez a matar entre dois e cinco testes.
+
 ### Por construir
 
 - **Sem endpoints.** Nada serve o enrolamento, a verificação ou o step-up por
@@ -286,8 +315,14 @@ este ADR e sem implementar nada dele. Esse propósito é agora o que o
 - **Sem articulação com o WebAuthn.** O factor de passkey do ADR 0037 devia
   compor-se com este como alternativa; o `seiva-auth-webauthn` existe mas os dois
   não se encontram.
-- **Sem imposição de MFA obrigatório.** O `MfaPolicy::is_mandatory` é legível e
-  nada o lê: nenhuma rota recusa um chamador que não se enrolou.
+- **Sem imposição de MFA obrigatório por HTTP.** A decisão está construída (ver
+  acima); nenhuma rota a pede, porque não há rotas. Duas lacunas mais estreitas:
+  não há **janela de adopção** — uma política ligada fica ligada para toda a gente
+  de uma vez, quando um deployment real costuma querer um prazo, e se o
+  `MfaPolicy` ganha uma é **decisão do dono**; e o portão recebe a acção de quem o
+  chama, pelo que uma rota que se esqueça de perguntar simplesmente não é
+  guardada. Tornar isso impossível exige o extractor, que é a fatia dos
+  endpoints.
 
 O estado é **Aceite (2026-12-16; construído em parte — ver «Estado da
 implementação»)**.
