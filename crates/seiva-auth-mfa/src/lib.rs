@@ -36,6 +36,7 @@ use std::time::{Duration, SystemTime};
 use async_trait::async_trait;
 use seiva_ports::{BoxError, Clock, PortResult};
 
+pub mod admin;
 pub mod backup;
 #[cfg(feature = "kms")]
 pub mod kms;
@@ -45,6 +46,10 @@ pub mod testing;
 pub mod throttle;
 pub mod totp;
 
+pub use admin::{
+    enrolment_page_size, DisarmRecord, EnrolmentDirectory, FactorStatus, DEFAULT_ENROLMENT_PAGE,
+    DISARM_ACTION, MAX_ENROLMENT_PAGE,
+};
 pub use backup::{BackupCode, StoredBackupCode, DEFAULT_BACKUP_CODES};
 pub use provisioning::{Provisioning, ProvisioningError};
 pub use throttle::{GuessBudget, Purpose, Throttle, ThrottlePolicy};
@@ -391,6 +396,13 @@ pub enum MfaError {
     Hashing(BoxError),
     /// A store failed.
     Store(BoxError),
+    /// A privileged action was attempted without a step-up proof that authorises
+    /// it: the wrong action, a lapsed window, or a proof minted for somebody
+    /// other than the actor performing it.
+    StepUpRequired,
+    /// A recorded action was attempted with no reason given. An audit entry that
+    /// says who and when but not why is an entry nobody can act on.
+    NoReason,
     /// The guess budget for this subject and purpose is spent (ADR 0015). The
     /// attempt was refused **before** the secret was looked up, so this says
     /// nothing about whether the subject is enrolled.
@@ -416,7 +428,13 @@ impl MfaError {
             | MfaError::IncorrectCode
             | MfaError::IncorrectBackupCode
             | MfaError::Totp(_) => "invalid_code",
-            MfaError::ChallengeExpired | MfaError::WrongAction => "challenge_invalid",
+            MfaError::ChallengeExpired | MfaError::WrongAction | MfaError::StepUpRequired => {
+                "challenge_invalid"
+            }
+            // A caller's own mistake, not something a client provoked: it never
+            // reaches an end user, and folding it into `challenge_invalid` would
+            // send an operator hunting for an expired challenge.
+            MfaError::NoReason => "reason_required",
             MfaError::AlreadyEnrolled => "already_enrolled",
             MfaError::Throttled { .. } => "too_many_attempts",
             MfaError::Entropy(_)
@@ -445,6 +463,10 @@ impl fmt::Display for MfaError {
             MfaError::Sealing(error) => write!(f, "sealing the secret failed: {error}"),
             MfaError::Hashing(error) => write!(f, "hashing a recovery code failed: {error}"),
             MfaError::Store(error) => write!(f, "the MFA store failed: {error}"),
+            MfaError::StepUpRequired => {
+                f.write_str("this action needs a fresh step-up proof naming the actor")
+            }
+            MfaError::NoReason => f.write_str("a recorded action needs a reason"),
             MfaError::Throttled { retry_after } => {
                 write!(f, "too many attempts; retry in {} s", retry_after.as_secs())
             }
@@ -862,6 +884,111 @@ where
     }
 
     /// Disarms the factor and clears the recovery codes.
+    ///
+    /// # Errors
+    ///
+    /// [`MfaError::Store`].
+    /// One subject's factor, as an operator may be told about it.
+    ///
+    /// Carries no sealed secret, no replay counter and no recovery-code hash: an
+    /// admin screen that can show them is an admin screen that can leak them, and
+    /// none of the three answers an operator's question. A subject with no factor
+    /// is reported, not refused — "this account is not enrolled" is the answer
+    /// the support desk called about.
+    ///
+    /// # Errors
+    ///
+    /// [`MfaError::Store`].
+    pub async fn factor_status(&self, subject: &str) -> MfaResult<FactorStatus> {
+        let armed_at = self
+            .secrets
+            .get(subject)
+            .await
+            .map_err(MfaError::Store)?
+            .map(|factor| factor.armed_at);
+        let codes = self.backups.list(subject).await.map_err(MfaError::Store)?;
+        Ok(FactorStatus::new(
+            subject,
+            armed_at,
+            codes.iter().filter(|code| !code.spent).count(),
+            codes.len(),
+        ))
+    }
+
+    /// Takes the factor off, with a step-up proof and a reason, and returns the
+    /// record of it.
+    ///
+    /// This is the account-recovery path, which is to say it is what an attacker
+    /// asks the support desk to do for them. Three things stand in the way, and
+    /// each is checked here rather than hoped for at the call site:
+    ///
+    /// - **`proof` must authorise [`DISARM_ACTION`] for `actor`, now.** A proof
+    ///   minted for another action, or lapsed, or minted for the *subject* while
+    ///   somebody else is the actor, is refused. The self-service case —
+    ///   `actor == subject`, the owner stepping up to remove their own factor —
+    ///   passes, because that is the same person proving the same thing.
+    /// - **`reason` must say something.** Blank or whitespace is refused.
+    /// - **The recovery codes go with it.** Leaving them behind leaves a second
+    ///   door open on an account whose owner was told the factor is off.
+    ///
+    /// It does **not** authorise: this crate has no roles. Whatever route exposes
+    /// this still decides that the caller may operate on this subject, and in
+    /// this tenant.
+    ///
+    /// # Errors
+    ///
+    /// [`MfaError::StepUpRequired`], [`MfaError::NoReason`] or
+    /// [`MfaError::Store`].
+    pub async fn disarm_as(
+        &self,
+        actor: &str,
+        proof: &StepUpProof,
+        subject: &str,
+        reason: &str,
+    ) -> MfaResult<DisarmRecord> {
+        let now = self.clock.now();
+        if !proof.authorises(actor, DISARM_ACTION, now) {
+            return Err(MfaError::StepUpRequired);
+        }
+        if reason.trim().is_empty() {
+            return Err(MfaError::NoReason);
+        }
+
+        let codes_cleared = self
+            .backups
+            .list(subject)
+            .await
+            .map_err(MfaError::Store)?
+            .iter()
+            .filter(|code| !code.spent)
+            .count();
+        self.backups
+            .replace(subject, Vec::new())
+            .await
+            .map_err(MfaError::Store)?;
+        let was_enrolled = self
+            .secrets
+            .disarm(subject)
+            .await
+            .map_err(MfaError::Store)?;
+
+        Ok(DisarmRecord::new(
+            actor,
+            subject,
+            reason,
+            now,
+            was_enrolled,
+            codes_cleared,
+        ))
+    }
+
+    /// Disarms the factor and clears the recovery codes, with no proof and no
+    /// record.
+    ///
+    /// The mechanism, for a flow that has its own record of why — closing an
+    /// account, for instance. An operator taking a factor off a locked-out user
+    /// should go through [`disarm_as`](Self::disarm_as) instead: an unrecorded
+    /// disarm is the one an audit cannot reconstruct.
     ///
     /// # Errors
     ///

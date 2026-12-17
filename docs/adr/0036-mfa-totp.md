@@ -117,7 +117,7 @@ subject (ADR 0015). The crate links no runtime and is zero-cost when unused.
 
 **The TOTP core, the anti-replay, the sealed secret, the recovery codes, step-up
 and the guess budget are built; the endpoints and a durable adapter are not.**
-The crate `crates/seiva-auth-mfa` is a workspace member with fifty-four tests.
+The crate `crates/seiva-auth-mfa` is a workspace member with sixty-eight tests.
 The 2026-12-15 entry said nothing was built, and it was right at the time; the
 first entry of 2026-12-16 said the rate limit was missing, and that was right
 until the slice below.
@@ -197,6 +197,53 @@ of it. That purpose is now the one `KeyRingSealer` uses.
   throttle there would change behaviour under a message that mentions only a
   rename.
 
+- **The operator's side (2026-12-17).** A second factor creates a new way to lose
+  an account, and the person who can take the factor off is an attacker's
+  shortest path: the attack is performed by the support desk, on request. So
+  `crates/seiva-auth-mfa/src/admin.rs` exists to make that path narrow and
+  recorded rather than convenient.
+  - **`Mfa::factor_status`** answers the question a support desk actually calls
+    about — is there a factor, since when, how many recovery codes are left and
+    how many were issued — and carries no sealed secret, no replay counter and no
+    code hash. A screen that can show them is a screen that can leak them, and
+    none of the three answers the question. A subject with no factor gets an
+    *answer*, not a refusal: a refusal reads as a broken admin tool and sends the
+    operator hunting a bug instead of reading "not enrolled".
+  - **`Mfa::disarm_as` needs a `StepUpProof`, not a logged-in operator.** The
+    proof must name the `mfa.disarm` action, still be inside its window, and have
+    the **actor** as its subject. The case that matters: an operator holding the
+    *victim's* proof cannot disarm them with it — otherwise the proof is a bearer
+    token for whoever holds it. `actor == subject` passes, because the owner
+    stepping up to remove their own factor is the same person proving the same
+    thing, and refusing it would push every new phone through the support desk.
+    There is no way to mint a proof except by presenting a live code, so an
+    operator with no second factor of their own cannot disarm anyone — deliberate,
+    and the reason a deployment must enrol its support desk first.
+  - **Every disarm returns a `DisarmRecord`, including one that changed nothing.**
+    A disarm of a subject who was never enrolled says `was_enrolled: false`: an
+    operator told "done" for an account that does not have the factor stops
+    looking for the account that does. The record is *returned* rather than
+    written, because this crate has no audit sink and inventing one would put a
+    second audit trail beside ADR 0019's. A blank or whitespace reason is refused
+    — an entry that says who and when but not why is one nobody can act on — and
+    the record counts the unspent recovery codes it cleared, because a disarm that
+    left them behind leaves a second door open on an account whose owner was told
+    the factor is off.
+  - **The directory is a port of its own and has no unbounded page.**
+    `EnrolmentDirectory` is separate from `MfaSecretStore` for the reason ADR
+    0034's dead-letter queue is separate from the job queue: a backend that stores
+    secrets is not obliged to enumerate them. It pages by **cursor** (the last
+    subject of the previous page), not by offset, because an offset shows the same
+    person twice the moment anybody enrols above them; `count` is capped at 200
+    and asking for none gives 50, not everything.
+
+  Fourteen probes, all fourteen killing at least two tests. Two needed the
+  fixtures strengthened first: checking the proof against the subject instead of
+  the actor killed nothing until a test minted a *third* party's proof, and the
+  page cap killed nothing while the fixture held five subjects — five is five
+  whether or not anything clamps, so the directory in that test now holds more
+  than the cap.
+
 ### Not built
 
 - **No endpoints.** Nothing serves enrolment, verification or step-up over HTTP,
@@ -210,8 +257,15 @@ of it. That purpose is now the one `KeyRingSealer` uses.
   `unthrottled`, the `semver-breaking` label and a major bump.
 - **No durable adapter.** The only stores are the in-memory doubles behind the
   `testing` feature.
-- **No admin surface.** Nothing lists who is enrolled, how many codes they have
-  left, or lets an operator disarm a factor for a locked-out user.
+- **No admin surface over HTTP, and no console resource.** The mechanism is built
+  (see above); nothing serves it. An `AdminResource` names routes and a facade,
+  which this crate deliberately has neither of, so the registration belongs with
+  the endpoints slice. Two narrower gaps go with it: `Mfa::disarm` still exists as
+  the **unrecorded** path, for a flow with its own record such as closing an
+  account — removing it is a breaking change and **the owner's call**; and nothing
+  here **authorises**, so whatever route exposes the status or the disarm still
+  has to decide that the caller may act on this subject, in this tenant, which
+  `Mfa` cannot know because it carries no scope.
 - **No WebAuthn interplay.** ADR 0037's passkey factor is meant to compose with
   this as the fallback; `seiva-auth-webauthn` exists but the two do not meet.
 - **No mandatory-MFA enforcement.** `MfaPolicy::is_mandatory` is readable and
