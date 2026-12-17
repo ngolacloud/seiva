@@ -115,10 +115,12 @@ subject (ADR 0015). The crate links no runtime and is zero-cost when unused.
 
 ## Implementation status (measured 2026-12-16, replacing the 2026-12-15 entry)
 
-**The TOTP core, the anti-replay, the sealed secret, the recovery codes and
-step-up are built; the endpoints, the rate limit and a durable adapter are not.**
-The crate `crates/seiva-auth-mfa` is a workspace member with thirty-four tests.
-The 2026-12-15 entry said nothing was built, and it was right at the time.
+**The TOTP core, the anti-replay, the sealed secret, the recovery codes, step-up
+and the guess budget are built; the endpoints and a durable adapter are not.**
+The crate `crates/seiva-auth-mfa` is a workspace member with fifty tests.
+The 2026-12-15 entry said nothing was built, and it was right at the time; the
+first entry of 2026-12-16 said the rate limit was missing, and that was right
+until the slice below.
 
 Measured again before writing, both ways: `MfaPolicy`, `MfaSecretStore`,
 `BackupCodeStore`, `verify_step_up` and `skew_window` returned **zero**. The seven
@@ -152,19 +154,46 @@ of it. That purpose is now the one `KeyRingSealer` uses.
   spent — a second attempt on a spent code is the signal that a list leaked.
 - **Step-up bound to its action.** A proof minted for `avatar.change` does not
   authorise `organisation.delete`, and stops authorising anything when it lapses.
-- **Three public answers.** A client is never told whether a subject is enrolled,
+- **Four public answers.** A client is never told whether a subject is enrolled,
   whether a code was malformed or merely wrong, or whether a recovery code was
-  unknown or already spent.
+  unknown or already spent. `too_many_attempts` is answered plainly, because the
+  budget is spent before the secret is read, so an unenrolled subject reaches it
+  on exactly the same attempt and learns nothing from the answer.
+- **The guess budget, in front of all four code-accepting entry points.** It
+  lives in this crate, over ADR 0015's port, rather than as a `seiva-http`
+  middleware: the Decision says verification sits behind the limiter *keyed on
+  subject*, and a middleware keys on the client. One attacker spread over a
+  thousand addresses would pass a per-client middleware untouched, and any caller
+  that is not an HTTP request would miss it altogether.
+  `Mfa::with_throttle` puts ADR 0015's `RateLimitStore` ahead of
+  `confirm_enrolment`, `verify`, `verify_step_up` and `redeem_backup_code`, with
+  **a separate budget per purpose**: draining the sign-in counter leaves the
+  recovery codes usable, which is the lockout a single shared counter creates —
+  pound the TOTP endpoint until the shared budget is spent and the owner's
+  legitimate recovery code is refused along with the attacker's guesses. Keyed
+  `mfa:{namespace}:{purpose}:{subject}`, the namespace supplied by the
+  composition root because `Mfa` carries no scope; the subject goes last so one
+  containing a colon cannot be made to collide. The check runs **before** the
+  secret lookup, so an enrolled and an unenrolled subject are refused after the
+  same work and with the same words. A limiter that cannot be reached **fails
+  closed** — the port's own documentation names auth and OTP as the case for it,
+  and a verification nobody could throttle does not happen. It counts attempts
+  rather than failures, because the port offers no peek and no refund; the
+  defaults (ten per five minutes for codes, five per hour for recovery) are
+  therefore sized for a human who mistypes, and still put a full six-digit sweep
+  about a year away.
 
 ### Not built
 
 - **No endpoints.** Nothing serves enrolment, verification or step-up over HTTP,
   and no `seiva-http` extractor checks a `StepUpProof` on a route.
-- **The rate limit is not wired in.** ADR 0036 puts verification behind ADR 0015's
-  limiter; six digits is a one-in-a-million guess and the throttle is what makes
-  that matter. The crate neither contains nor requires one today, which means **a
-  deployment that composed this as-is would be brute-forceable**. This is the next
-  slice.
+- **The throttle is optional, not required.** `Mfa::new` still assembles a factor
+  with no limiter at all, and a test is pinned on that fact so nobody composes it
+  by accident: two hundred wrong codes in a row, every one of them answered
+  `invalid_code`. It is a builder rather than an argument because the crate is
+  already published at `0.4.0` and adding a parameter would be a breaking change.
+  **Whether to make it mandatory is the owner's call** — doing so needs the
+  `semver-breaking` label and a major bump.
 - **No durable adapter.** The only stores are the in-memory doubles behind the
   `testing` feature.
 - **No admin surface.** Nothing lists who is enrolled, how many codes they have
