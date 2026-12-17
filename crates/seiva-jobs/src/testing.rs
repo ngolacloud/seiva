@@ -19,8 +19,9 @@ use async_trait::async_trait;
 use seiva_ports::{Clock, Id, Scope};
 
 use crate::{
-    check_claim_arguments, check_new_job, idempotency_scope, ClaimToken, Enqueued, JobHandler,
-    JobQueue, JobResult, JobStatus, LeasedJob, NewJob, StatusCounts,
+    check_claim_arguments, check_new_job, dead_page_size, idempotency_scope, ClaimToken, DeadJob,
+    DeadLetterQueue, Enqueued, JobHandler, JobQueue, JobResult, JobStatus, LeasedJob, NewJob,
+    StatusCounts,
 };
 
 /// A stored job, as a backend's row would hold it.
@@ -37,6 +38,8 @@ struct Row {
     claim: ClaimToken,
     lease_expires_at: Option<SystemTime>,
     last_error: Option<String>,
+    /// When the last attempt gave up. A backend's column; `None` until it does.
+    failed_at: Option<SystemTime>,
 }
 
 #[derive(Default)]
@@ -286,6 +289,7 @@ impl<C: Clock> JobQueue for InMemoryJobQueue<C> {
     }
 
     async fn fail(&self, job: &LeasedJob, error: &str) -> JobResult<bool> {
+        let now = self.clock.now();
         let mut state = self.lock();
         let Some(row) = Self::fenced(&mut state, job) else {
             return Ok(false);
@@ -293,7 +297,79 @@ impl<C: Clock> JobQueue for InMemoryJobQueue<C> {
         row.status = JobStatus::Dead;
         row.lease_expires_at = None;
         row.last_error = Some(error.to_string());
+        row.failed_at = Some(now);
         Ok(true)
+    }
+}
+
+#[async_trait]
+impl<C: Clock> DeadLetterQueue for InMemoryJobQueue<C> {
+    async fn list_dead(&self, scope: &Scope, limit: u32) -> JobResult<Vec<DeadJob>> {
+        let take = dead_page_size(limit) as usize;
+        let state = self.lock();
+        let mut dead: Vec<DeadJob> = state
+            .rows
+            .iter()
+            // The scope filter comes FIRST, and the double applies it: a double
+            // that ignored it would make every isolation test in a product pass
+            // without the product being isolated.
+            .filter(|r| r.status == JobStatus::Dead && &r.scope == scope)
+            .map(|r| DeadJob {
+                id: r.id,
+                kind: r.kind.clone(),
+                scope: r.scope.clone(),
+                attempts: r.attempt,
+                max_attempts: r.max_attempts,
+                payload_len: r.payload.len(),
+                failed_at: r.failed_at.unwrap_or(r.run_at),
+                last_error: r.last_error.clone(),
+            })
+            .collect();
+        // Newest failure first: during an incident the rows an operator wants are
+        // the ones that just arrived.
+        dead.sort_by(|a, b| b.failed_at.cmp(&a.failed_at).then(a.id.0.cmp(&b.id.0)));
+        dead.truncate(take);
+        Ok(dead)
+    }
+
+    async fn dead_payload(&self, scope: &Scope, id: Id) -> JobResult<Option<Vec<u8>>> {
+        let state = self.lock();
+        Ok(state
+            .rows
+            .iter()
+            .find(|r| r.id == id && r.status == JobStatus::Dead && &r.scope == scope)
+            .map(|r| r.payload.clone()))
+    }
+
+    async fn replay(&self, scope: &Scope, id: Id) -> JobResult<bool> {
+        let now = self.clock.now();
+        let mut state = self.lock();
+        let Some(row) = state
+            .rows
+            .iter_mut()
+            .find(|r| r.id == id && r.status == JobStatus::Dead && &r.scope == scope)
+        else {
+            // Unknown, another tenant's, or not dead — one answer for all three.
+            return Ok(false);
+        };
+        row.status = JobStatus::Pending;
+        row.attempt = 0;
+        row.run_at = now;
+        row.claim = ClaimToken::UNCLAIMED;
+        row.lease_expires_at = None;
+        row.failed_at = None;
+        // `last_error` stays: the next attempt has not happened yet, and erasing
+        // why it died the first time is erasing the evidence mid-incident.
+        Ok(true)
+    }
+
+    async fn purge(&self, scope: &Scope, id: Id) -> JobResult<bool> {
+        let mut state = self.lock();
+        let before = state.rows.len();
+        state
+            .rows
+            .retain(|r| !(r.id == id && r.status == JobStatus::Dead && &r.scope == scope));
+        Ok(state.rows.len() < before)
     }
 }
 
@@ -315,6 +391,7 @@ fn push(state: &mut State, new: &NewJob, id: Id, now: SystemTime) {
         claim: ClaimToken::UNCLAIMED,
         lease_expires_at: None,
         last_error: None,
+        failed_at: None,
     });
 }
 
