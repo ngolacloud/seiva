@@ -23,6 +23,15 @@
 //! `confirm_enrolment` requires one valid code first. A secret that was stored
 //! wrong therefore locks nobody out: the factor is simply never armed.
 //!
+//! **Attempts are counted, or the factor is a formality.** Six digits is one
+//! chance in a million *per guess*; a million guesses is a certainty. The factor
+//! is assembled either [`throttled`](Mfa::throttled) or
+//! [`unthrottled`](Mfa::unthrottled), so the composition root states which one it
+//! is and a reviewer does not have to infer it from an absence. The budget is
+//! spent through ADR 0015's port, before the secret store is read, and for
+//! unenrolled subjects too — otherwise the throttle itself would answer "is this
+//! account enrolled?".
+//!
 //! **Nothing cryptographic is written here.** HMAC from `hmac`, hashes from
 //! `sha1`/`sha2`, base32 from `data-encoding`, constant-time comparison from
 //! `subtle`, password hashing from `seiva-auth`'s Argon2id.
@@ -34,7 +43,7 @@ use std::fmt;
 use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
-use seiva_ports::{BoxError, Clock, PortResult};
+use seiva_ports::{BoxError, Clock, PortResult, RateLimitStore};
 
 pub mod backup;
 #[cfg(feature = "kms")]
@@ -42,10 +51,12 @@ pub mod kms;
 mod provisioning;
 #[cfg(feature = "testing")]
 pub mod testing;
+pub mod throttle;
 pub mod totp;
 
 pub use backup::{BackupCode, StoredBackupCode, DEFAULT_BACKUP_CODES};
 pub use provisioning::{Provisioning, ProvisioningError};
+pub use throttle::{throttle_key, Bucket, NoLimiter, OnStoreError, Throttle, ThrottlePolicy};
 pub use totp::{Algorithm, Totp, TotpError, TotpSecret};
 
 /// A sealed TOTP secret, as the store holds it.
@@ -389,6 +400,15 @@ pub enum MfaError {
     Hashing(BoxError),
     /// A store failed.
     Store(BoxError),
+    /// The subject has spent its verification budget (ADR 0036 × ADR 0015).
+    ///
+    /// Reported for a subject that is not enrolled as well, because the budget is
+    /// spent *before* the store is read: a throttle that only applied to enrolled
+    /// subjects would answer "is this account enrolled?" by how soon it says no.
+    TooManyAttempts {
+        /// How long until the window rolls over.
+        retry_after: Duration,
+    },
 }
 
 impl MfaError {
@@ -412,6 +432,11 @@ impl MfaError {
             | MfaError::Sealing(_)
             | MfaError::Hashing(_)
             | MfaError::Store(_) => "temporarily_unavailable",
+            // Said plainly, and not folded into `invalid_code`: a client that
+            // cannot tell "wrong" from "stop" retries until it is banned, and a
+            // user is left believing the code is wrong. `retry_after` travels
+            // with the variant for the transport to turn into a `429`.
+            MfaError::TooManyAttempts { .. } => "too_many_attempts",
         }
     }
 }
@@ -434,6 +459,11 @@ impl fmt::Display for MfaError {
             MfaError::Sealing(error) => write!(f, "sealing the secret failed: {error}"),
             MfaError::Hashing(error) => write!(f, "hashing a recovery code failed: {error}"),
             MfaError::Store(error) => write!(f, "the MFA store failed: {error}"),
+            MfaError::TooManyAttempts { retry_after } => write!(
+                f,
+                "too many verification attempts; retry in {} s",
+                retry_after.as_secs()
+            ),
         }
     }
 }
@@ -464,16 +494,17 @@ pub type MfaResult<T> = Result<T, MfaError>;
 /// Composes a secret store, a recovery-code store, a sealer and a clock. It does
 /// no I/O of its own beyond those, links no runtime, and is zero-cost for a
 /// service that never enrols anyone.
-pub struct Mfa<S, B, K, C> {
+pub struct Mfa<S, B, K, C, R = NoLimiter> {
     secrets: S,
     backups: B,
     sealer: K,
     clock: C,
     policy: MfaPolicy,
     totp: Totp,
+    throttle: Option<Throttle<R>>,
 }
 
-impl<S, B, K, C> Mfa<S, B, K, C>
+impl<S, B, K, C> Mfa<S, B, K, C, NoLimiter>
 where
     S: MfaSecretStore,
     B: BackupCodeStore,
@@ -481,7 +512,28 @@ where
     C: Clock,
 {
     /// Assembles the factor.
+    ///
+    /// Deprecated because it does not say whether verification is throttled, and
+    /// an unthrottled second factor is brute-forceable: six digits is one chance
+    /// in a million only while the attempts are counted. Equivalent to
+    /// [`unthrottled`](Self::unthrottled); it keeps working for one minor
+    /// version.
+    #[deprecated(
+        since = "0.4.1",
+        note = "choose `Mfa::throttled` or `Mfa::unthrottled` — ADR 0036 \
+                requires the choice to be visible at the composition root"
+    )]
     pub fn new(secrets: S, backups: B, sealer: K, clock: C, policy: MfaPolicy) -> Self {
+        Self::unthrottled(secrets, backups, sealer, clock, policy)
+    }
+
+    /// Assembles the factor **without** a verification throttle.
+    ///
+    /// Named rather than defaulted: this is the brute-forceable composition, and
+    /// it is legitimate only where something in front already counts the attempts
+    /// — a gateway limiter, or a test. A reviewer reading the composition root
+    /// sees the word.
+    pub fn unthrottled(secrets: S, backups: B, sealer: K, clock: C, policy: MfaPolicy) -> Self {
         Self {
             secrets,
             backups,
@@ -489,6 +541,82 @@ where
             clock,
             policy,
             totp: Totp::standard(),
+            throttle: None,
+        }
+    }
+}
+
+impl<S, B, K, C, R> Mfa<S, B, K, C, R>
+where
+    S: MfaSecretStore,
+    B: BackupCodeStore,
+    K: SecretSealer,
+    C: Clock,
+    R: RateLimitStore,
+{
+    /// Assembles the factor **with** a verification throttle.
+    ///
+    /// The budget is spent through ADR 0015's port, so replicas share one budget
+    /// instead of one each — the difference between five attempts and five
+    /// attempts times the number of pods.
+    pub fn throttled(
+        secrets: S,
+        backups: B,
+        sealer: K,
+        clock: C,
+        policy: MfaPolicy,
+        throttle: Throttle<R>,
+    ) -> Self {
+        Self {
+            secrets,
+            backups,
+            sealer,
+            clock,
+            policy,
+            totp: Totp::standard(),
+            throttle: Some(throttle),
+        }
+    }
+
+    /// The throttle in force, if any.
+    ///
+    /// Readable so a composition root can assert its own wiring, and so an admin
+    /// surface can report the budget instead of guessing it.
+    #[must_use]
+    pub fn throttle(&self) -> Option<&Throttle<R>> {
+        self.throttle.as_ref()
+    }
+
+    /// Spends one attempt before anything is read.
+    ///
+    /// Ordering is the security property: the budget is spent before the secret
+    /// store is touched, so an attacker learns nothing from *which* refusal
+    /// arrives first and an unenrolled subject cannot be probed for free.
+    async fn spend_attempt(&self, bucket: Bucket, subject: &str) -> MfaResult<()> {
+        let Some(throttle) = self.throttle.as_ref() else {
+            return Ok(());
+        };
+        match throttle.spend(bucket, subject).await {
+            Ok(seiva_ports::RateLimitDecision::Permitted) => Ok(()),
+            Ok(seiva_ports::RateLimitDecision::Limited { retry_after }) => {
+                Err(MfaError::TooManyAttempts { retry_after })
+            }
+            // A decision kind this crate has not seen is not a permit: the enum
+            // is `#[non_exhaustive]`, and reading an unknown answer as "allow"
+            // would turn a future, stricter decision into a silent bypass.
+            //
+            // Unreachable today, and *unprovable* today: `RateLimitDecision` has
+            // two variants and a downstream crate cannot construct a third, so no
+            // test can reach this arm and a mutation of it kills nothing. It is
+            // here because the `_` arm is mandatory — the enum is foreign and
+            // non-exhaustive — and the only question is which way it leans.
+            Ok(_) => Err(MfaError::TooManyAttempts {
+                retry_after: throttle.policy().totp_budget().1,
+            }),
+            Err(error) => match throttle.policy().store_error_behaviour() {
+                OnStoreError::FailClosed => Err(MfaError::Store(error)),
+                OnStoreError::FailOpen => Ok(()),
+            },
         }
     }
 
@@ -618,10 +746,18 @@ where
     ///
     /// # Errors
     ///
-    /// [`MfaError::NotEnrolled`], [`MfaError::IncorrectCode`] — which also covers
-    /// a replay and a lost race on the counter — [`MfaError::Sealing`] or
-    /// [`MfaError::Store`].
+    /// [`MfaError::TooManyAttempts`] if the subject has spent its budget — checked
+    /// first, before anything is read — [`MfaError::NotEnrolled`],
+    /// [`MfaError::IncorrectCode`] — which also covers a replay and a lost race on
+    /// the counter — [`MfaError::Sealing`] or [`MfaError::Store`].
+    ///
+    /// A *successful* verification spends one attempt as well: ADR 0015's port is
+    /// increment-and-expire with no refund verb, so the budget counts attempts and
+    /// not failures. Whether a success should refund one is a port change, and so
+    /// a decision of its own.
     pub async fn verify(&self, subject: &str, code: &str) -> MfaResult<()> {
+        self.spend_attempt(Bucket::Totp, subject).await?;
+
         let factor = self
             .secrets
             .get(subject)
@@ -667,13 +803,18 @@ where
     ///
     /// # Errors
     ///
-    /// [`MfaError::IncorrectBackupCode`] or [`MfaError::Store`].
+    /// [`MfaError::TooManyAttempts`] if the subject has spent its recovery budget
+    /// — a longer window than the TOTP one, because a recovery code does not
+    /// expire and is therefore worth more patience — [`MfaError::IncorrectBackupCode`]
+    /// or [`MfaError::Store`].
     pub async fn redeem_backup_code(
         &self,
         subject: &str,
         code: &BackupCode,
         hasher: &dyn CodeHasher,
     ) -> MfaResult<()> {
+        self.spend_attempt(Bucket::Recovery, subject).await?;
+
         let stored = self.backups.list(subject).await.map_err(MfaError::Store)?;
         let normalised = code.normalised();
 

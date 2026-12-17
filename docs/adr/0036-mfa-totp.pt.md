@@ -125,9 +125,9 @@ pelo subject (ADR 0015). O crate não liga runtime e é zero-cost quando não us
 ## Estado da implementação (medido a 2026-12-16, a substituir a entrada de 2026-12-15)
 
 **O núcleo do TOTP, o anti-reutilização, o segredo selado, os códigos de
-recuperação e o step-up estão construídos; os endpoints, o limite de tentativas e
-um adaptador durável não.** O crate `crates/seiva-auth-mfa` é membro do workspace
-com trinta e quatro testes. A entrada de 2026-12-15 dizia que nada estava
+recuperação, o step-up e o estrangulamento da verificação estão construídos; os
+endpoints e um adaptador durável não.** O crate `crates/seiva-auth-mfa` é membro do workspace
+com cinquenta testes. A entrada de 2026-12-15 dizia que nada estava
 construído, e estava certa na altura.
 
 Medido outra vez antes de escrever, pelos dois lados: `MfaPolicy`,
@@ -170,16 +170,71 @@ este ADR e sem implementar nada dele. Esse propósito é agora o que o
 - **Três respostas públicas.** Ao cliente nunca se diz se um sujeito está
   enrolado, se um código estava malformado ou só errado, nem se um código de
   recuperação era desconhecido ou já gasto.
+- **O estrangulamento da verificação (2026-12-17)**, que este ADR nomeou como a
+  fatia seguinte e cuja razão disse sem rodeios: «um deployment que compusesse
+  isto como está seria passível de força bruta». O
+  `crates/seiva-auth-mfa/src/throttle.rs` gasta um orçamento por sujeito através
+  do `RateLimitStore` do ADR 0015, para que um cluster guarde um orçamento e não
+  um por réplica, e dezasseis testes em
+  `crates/seiva-auth-mfa/tests/verification_throttle.rs` seguram-no.
+
+  Cinco propriedades, cada uma a resposta a uma maneira de isto falhar em
+  silêncio:
+  - **Um código correcto é recusado assim que o orçamento acaba.** O teste
+    asserta sobre o código *certo*, e não sobre um errado: um limitador que só
+    recusa códigos errados não trava nada, porque uma corrida de adivinhação é
+    feita de códigos errados até ao último.
+  - **O orçamento gasta-se antes de o armazém do segredo ser lido**, o que só se
+    observa do lado do armazém — por isso o armazém conta as suas leituras e o
+    teste asserta que a tentativa recusada nunca lá chegou. Um estrangulamento
+    posto depois da leitura deixa um atacante martelar a base de dados à borla e,
+    pior, faz a *ordem* das recusas dizer se um sujeito está enrolado.
+  - **Um sujeito não enrolado também é estrangulado**, pela mesma razão: senão a
+    «mallory» responde para sempre enquanto a «ana» começa a recusar, e a
+    diferença é a resposta a «esta conta existe aqui?».
+  - **O TOTP e os códigos de recuperação têm orçamentos separados e chaves
+    distintas** (`mfa:v1:totp:<sujeito>`, `mfa:v1:recovery:<sujeito>`). Um código
+    de recuperação não caduca, por isso merece mais paciência e leva uma janela
+    mais longa; e quem fica trancado fora do autenticador tem de poder recorrer a
+    um código de recuperação, coisa que um balde partilhado lhe negaria.
+  - **Um limitador inalcançável falha fechado por omissão**, invertendo a omissão
+    documentada do próprio `RateLimitStore` — que falha *aberto* porque limitar
+    taxa é amortecer abuso, e que nomeia auth/OTP como a excepção. Falhar aberto
+    existe e tem de ser escrito: `OnStoreError::FailOpen`.
+
+  Duas coisas que a medição decidiu, ambas visíveis na API e não num comentário:
+  - **A composição diz se está estrangulada.** O `Mfa::new` fica depreciado por
+    uma versão menor a favor de `Mfa::throttled` e `Mfa::unthrottled`, porque a
+    composição passível de força bruta era a *omissão* — e uma omissão é
+    invisível numa revisão. O factor sem estrangulamento continua legítimo (atrás
+    de um gateway que já conta) e agora diz-se na linha que o constrói.
+  - **O limitador é um parâmetro de tipo e não um `Arc<dyn …>`.** Todos os outros
+    colaboradores do `Mfa` já o são, a chamada não é virtual, e um factor
+    construído de peças concretas mantém os traits automáticos que as peças têm:
+    embrulhá-lo custava ao `Mfa` o `UnwindSafe` para toda a gente, o que o
+    `cargo semver-checks` acusa como quebra maior. O `seiva-ports` ganhou
+    `impl RateLimitStore for Arc<T>` para que uma raiz de composição que *queira*
+    um objecto de trait continue a passar um.
+
+  Correram catorze sondas contra a fatia e treze matam pelo menos dois testes. A
+  décima quarta não consegue: o `RateLimitDecision` é um enum alheio e
+  `#[non_exhaustive]` com duas variantes, por isso o braço `_` obrigatório é
+  inalcançável e nenhum teste a jusante pode construir uma terceira decisão para
+  lá chegar. Pende para recusar, e fica isso registado aqui em vez de coberto por
+  um teste que só pareceria um.
 
 ### Por construir
 
 - **Sem endpoints.** Nada serve o enrolamento, a verificação ou o step-up por
   HTTP, e nenhum extractor do `seiva-http` verifica um `StepUpProof` numa rota.
-- **O limite de tentativas não está ligado.** O ADR 0036 põe a verificação atrás
-  do limitador do ADR 0015; seis dígitos é uma hipótese em um milhão e é o
-  estrangulamento que faz isso importar. O crate hoje não contém nem exige um, o
-  que quer dizer que **um deployment que compusesse isto como está seria passível
-  de força bruta**. É a fatia seguinte.
+- **O limite de tentativas não está ligado.** *(Fechado a 2026-12-17; ver
+  «Construído» acima.)* O que falta é mais estreito e tem nome: não há **backend**
+  — o único limitador na árvore é o duplo em memória, por isso a garantia
+  *distribuída* continua a ser o adaptador Redis do ADR 0015 e não deste crate;
+  uma verificação **bem sucedida** gasta uma tentativa como uma falhada, porque o
+  porto é incrementar-e-expirar sem verbo de devolução e dar-lhe um é mudança de
+  porto; e nada **tranca uma conta** nem diz a um operador que estão a adivinhar
+  um sujeito — o orçamento recusa, não avisa.
 - **Sem adaptador durável.** Os únicos armazéns são os duplos em memória atrás da
   feature `testing`.
 - **Sem superfície de administração.** Nada lista quem está enrolado, quantos

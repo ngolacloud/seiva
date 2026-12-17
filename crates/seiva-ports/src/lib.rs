@@ -598,6 +598,24 @@ pub trait RateLimitStore: Send + Sync {
         -> PortResult<RateLimitDecision>;
 }
 
+/// A shared limiter is still a limiter.
+///
+/// Composition roots hold one store behind an `Arc` and hand it to several
+/// callers; without this, each caller either takes `Arc<dyn RateLimitStore>` —
+/// which costs every type that holds it its auto traits — or re-wraps the same
+/// store in a newtype. `?Sized` so `Arc<dyn RateLimitStore>` is covered too.
+#[async_trait]
+impl<T: RateLimitStore + ?Sized> RateLimitStore for std::sync::Arc<T> {
+    async fn check(
+        &self,
+        key: &str,
+        limit: u32,
+        window: Duration,
+    ) -> PortResult<RateLimitDecision> {
+        (**self).check(key, limit, window).await
+    }
+}
+
 /// The store key for **consumer-side inbox deduplication**: processing one event
 /// at most once per consumer (ADR 0011). Compose it from the consumer's name and
 /// the event id, then claim it through [`IdempotencyStore::begin`] **in the same

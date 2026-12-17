@@ -116,8 +116,9 @@ subject (ADR 0015). The crate links no runtime and is zero-cost when unused.
 ## Implementation status (measured 2026-12-16, replacing the 2026-12-15 entry)
 
 **The TOTP core, the anti-replay, the sealed secret, the recovery codes and
-step-up are built; the endpoints, the rate limit and a durable adapter are not.**
-The crate `crates/seiva-auth-mfa` is a workspace member with thirty-four tests.
+step-up and the verification throttle are built; the endpoints and a durable
+adapter are not.**
+The crate `crates/seiva-auth-mfa` is a workspace member with fifty tests.
 The 2026-12-15 entry said nothing was built, and it was right at the time.
 
 Measured again before writing, both ways: `MfaPolicy`, `MfaSecretStore`,
@@ -155,16 +156,68 @@ of it. That purpose is now the one `KeyRingSealer` uses.
 - **Three public answers.** A client is never told whether a subject is enrolled,
   whether a code was malformed or merely wrong, or whether a recovery code was
   unknown or already spent.
+- **The verification throttle (2026-12-17)**, which this ADR named as the next
+  slice and said plainly why: "a deployment that composed this as-is would be
+  brute-forceable". `crates/seiva-auth-mfa/src/throttle.rs` spends a per-subject
+  budget through ADR 0015's `RateLimitStore`, so a cluster keeps one budget and
+  not one per replica, and sixteen tests in
+  `crates/seiva-auth-mfa/tests/verification_throttle.rs` hold it.
+
+  Five properties, each the answer to a way this goes wrong quietly:
+  - **A correct code is refused once the budget is gone.** The test asserts on the
+    *right* code, not on a wrong one: a limiter that only refuses wrong codes
+    stops nothing, because a guessing run is made of wrong codes until the last
+    one.
+  - **The budget is spent before the secret store is read**, which is only
+    observable from the store's side, so the store counts its reads and the test
+    asserts the refused attempt never reached it. A throttle placed after the read
+    lets an attacker hammer the database for free and — worse — makes the *order*
+    of refusals report whether a subject is enrolled.
+  - **An unenrolled subject is throttled too**, for the same reason: otherwise
+    "mallory" answers for ever while "ana" starts refusing, and the difference is
+    the answer to "does this account exist here?".
+  - **TOTP and recovery codes have separate budgets, keyed apart**
+    (`mfa:v1:totp:<subject>`, `mfa:v1:recovery:<subject>`). A recovery code does
+    not expire, so it is worth more patience and gets a longer window; and a user
+    locked out of their authenticator must still be able to reach for a recovery
+    code, which one shared bucket would deny.
+  - **An unreachable limiter fails closed by default**, inverting
+    `RateLimitStore`'s own documented default — which fails *open* because rate
+    limiting is abuse-dampening, and which names auth/OTP as the exception. Failing
+    open is available and has to be written: `OnStoreError::FailOpen`.
+
+  Two things the measurement decided, both visible in the API rather than in a
+  comment:
+  - **The composition states whether it is throttled.** `Mfa::new` is deprecated
+    for one minor version in favour of `Mfa::throttled` and `Mfa::unthrottled`,
+    because the brute-forceable composition was the *default* one and a default is
+    invisible in review. The unthrottled factor is still legitimate — behind a
+    gateway that already counts — and now says so on the line that builds it.
+  - **The limiter is a type parameter, not an `Arc<dyn …>`.** Every other
+    collaborator of `Mfa` already is one, the call is not virtual, and a factor
+    built from concrete parts keeps the auto traits its parts have: boxing it would
+    have cost `Mfa` `UnwindSafe` for every user, which `cargo semver-checks` reports
+    as a major break. `seiva-ports` gained `impl RateLimitStore for Arc<T>` so a
+    composition root that *wants* a trait object still passes one.
+
+  Fourteen probes were run against the slice and thirteen kill at least two tests.
+  The fourteenth cannot: `RateLimitDecision` is a foreign `#[non_exhaustive]` enum
+  with two variants, so the mandatory `_` arm is unreachable and no downstream test
+  can construct a third decision to reach it. It leans towards refusing, and that
+  is recorded here rather than covered by a test that would only look like one.
 
 ### Not built
 
 - **No endpoints.** Nothing serves enrolment, verification or step-up over HTTP,
   and no `seiva-http` extractor checks a `StepUpProof` on a route.
-- **The rate limit is not wired in.** ADR 0036 puts verification behind ADR 0015's
-  limiter; six digits is a one-in-a-million guess and the throttle is what makes
-  that matter. The crate neither contains nor requires one today, which means **a
-  deployment that composed this as-is would be brute-forceable**. This is the next
-  slice.
+- **The rate limit is not wired in.** *(Closed 2026-12-17; see Built above.)*
+  What remains is narrower and named: there is **no backend** — the only limiter
+  in the tree is the in-memory double, so the *distributed* guarantee is still
+  ADR 0015's Redis adapter and not this crate's; a **successful** verification
+  spends an attempt like a failed one, because the port is increment-and-expire
+  with no refund verb and giving it one is a port change; and nothing **locks an
+  account out** or tells an operator that a subject is being guessed at — the
+  budget refuses, it does not alert.
 - **No durable adapter.** The only stores are the in-memory doubles behind the
   `testing` feature.
 - **No admin surface.** Nothing lists who is enrolled, how many codes they have

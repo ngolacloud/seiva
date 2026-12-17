@@ -29,7 +29,9 @@ fn at(secs: u64) -> SystemTime {
 type Factor = Mfa<InMemoryMfaSecretStore, InMemoryBackupCodeStore, NotSealed, FixedClock>;
 
 fn factor(clock: FixedClock, policy: MfaPolicy) -> Factor {
-    Mfa::new(
+    // Unthrottled on purpose, and named: these tests measure the factor itself.
+    // The throttle has its own file, where the limiter is the subject.
+    Mfa::unthrottled(
         InMemoryMfaSecretStore::new(),
         InMemoryBackupCodeStore::new(),
         NotSealed,
@@ -188,7 +190,7 @@ async fn a_code_from_an_earlier_step_inside_the_window_is_refused_after_a_later_
 async fn the_counter_only_moves_forward() {
     let clock = FixedClock::at_unix_secs(1_000_000);
     let store = InMemoryMfaSecretStore::new();
-    let mfa = Mfa::new(
+    let mfa = Mfa::unthrottled(
         store,
         InMemoryBackupCodeStore::new(),
         NotSealed,
@@ -565,7 +567,7 @@ async fn a_proof_stops_authorising_when_it_lapses() {
 async fn the_stored_secret_is_a_sealed_blob_and_not_the_secret() {
     let clock = FixedClock::at_unix_secs(1_000_000);
     let store = InMemoryMfaSecretStore::new();
-    let mfa = Mfa::new(
+    let mfa = Mfa::unthrottled(
         store,
         InMemoryBackupCodeStore::new(),
         NotSealed,
