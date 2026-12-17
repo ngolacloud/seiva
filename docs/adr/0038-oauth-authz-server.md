@@ -127,10 +127,10 @@ adapters behind the `dorm` feature.
 
 ## Implementation status (measured 2026-12-16, replacing the 2026-12-15 entry)
 
-**The client registry, PKCE and the single-use authorization code are built; the
-endpoints, the token minting and everything downstream of them are not.** The
-crate `crates/seiva-oauth` is a workspace member, transport-free and
-data-layer-free, with sixteen tests. The 2026-12-15 entry said nothing was built,
+**The client registry, PKCE, the single-use authorization code and the
+`client_credentials` grant are built; the endpoints, the token minting and
+everything downstream of them are not.** The crate `crates/seiva-oauth` is a
+workspace member, transport-free and data-layer-free, with twenty-eight tests. The 2026-12-15 entry said nothing was built,
 and it was right at the time.
 
 Measured before writing, both ways: `ClientStore`, `SigningKeyStore`,
@@ -169,6 +169,26 @@ waiting for this ADR.
   `invalid_scope`. It is never silently dropped.
 - **A code lifetime capped at ten minutes**, the maximum RFC 6749 allows: a
   caller asking for a day gets ten minutes.
+- **The `client_credentials` grant** (RFC 6749 §4.4), which ADR 0048's gateway
+  is waiting for. Three things are worth naming:
+    - **It does not return a `Grant`.** A `Grant` carries a `subject` — the
+      person who approved at a consent screen — and a machine grant has no
+      person. Putting the `client_id` there would make every authorization check
+      and every audit line downstream read a service as a user, which is what
+      makes a service account's blast radius invisible. `ClientGrant` is a
+      separate type with no `subject` and no `nonce`, and a probe that added a
+      `subject` field does not compile.
+    - **A public client and a wrong secret leave by the same door.** RFC 6749
+      §4.4 restricts the grant to clients that can keep a secret; answering "that
+      client is public" differently from "that secret is wrong" would tell an
+      attacker which `client_id`s are public. Unknown client, public client and
+      wrong secret are one variant, one message and one `invalid_client`.
+    - **Deny by default, and never a silent narrowing.** A scope outside the
+      registration is refused with the offending scopes named to the operator and
+      only `invalid_scope` to the client; a request naming no scopes gets the
+      registration, which is still an allowlist. A client whose registration
+      grants nothing is refused loudly rather than handed a token that permits
+      nothing.
 - **In-memory doubles** behind the `testing` feature, with `mark_redeemed` under
   the same lock as the read.
 
@@ -181,8 +201,21 @@ waiting for this ADR.
 - **No token is minted.** `redeem` returns a `Grant` — subject, tenant, scopes,
   client and nonce — and no JWT. There is no `SigningKeyStore`, no `kid`, no
   `GET /oauth/jwks.json`, so ADR 0040's verifier has nothing to rotate against yet.
-- **No `refresh_token` or `client_credentials` grant.** ADR 0035's store is built
-  and would serve the first; the second is what ADR 0048's gateway is waiting for.
+- **No `refresh_token` grant, and ADR 0035's store cannot serve one as it
+  stands.** Measured: `RefreshTokenRecord` carries `subject`, `tenant`, `device`,
+  the expiries and the family — and **no `client_id` and no scopes**. RFC 6749
+  §6 and §10.4 need both: the refresh token must be bound to the client it was
+  issued to, or client B presents client A's refresh token and is served; and the
+  grant may only narrow the originally granted scopes, which have to be recorded
+  somewhere to be narrowed. The record models a **login session**, which is what
+  ADR 0035 set out to model, not an OAuth grant. Three ways out, and **which one
+  is the owner's call**: extend `RefreshTokenRecord` (a breaking change to
+  `seiva-ports`, so the `semver-breaking` label and a major bump); keep the
+  binding in a `seiva-oauth` port of its own, keyed on the family, leaving
+  `seiva-identity` free of OAuth concerns; or reuse `device`, which the port
+  documents as "an opaque device or session binding" and which would be a lie.
+  **Nothing was wired in the meantime**, because a refresh grant that skipped the
+  client binding would serve client B client A's session.
 - **No introspection or revocation.** `POST /oauth/introspect` (RFC 7662) and
   `POST /oauth/revoke` (RFC 7009) do not exist.
 - **No revocation cascade on reuse.** OAuth 2.1 says the server SHOULD revoke the

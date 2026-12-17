@@ -4,7 +4,7 @@
 //! It drives the REAL composed shop service ([`shop_api::build_app`], which injects
 //! an idempotency store into the `orders` controller) and proves the header →
 //! `Ctx` → bus wiring end to end: two `POST`s carrying the SAME `Idempotency-Key`
-//! create exactly ONE order and write exactly ONE `orders.placed` event to the
+//! create exactly ONE order and write exactly ONE `orders.placed.v1` event to the
 //! outbox, while the retry replays the first response. A request without the header
 //! still succeeds (idempotency is opt-in), and the choreography it drives is left
 //! untouched — see `choreography_e2e.rs`.
@@ -87,7 +87,7 @@ async fn two_posts_with_the_same_idempotency_key_place_exactly_one_order() {
     assert_eq!(
         app.outbox.pending(),
         1,
-        "exactly one `orders.placed` event was published"
+        "exactly one `orders.placed.v1` event was published"
     );
 }
 

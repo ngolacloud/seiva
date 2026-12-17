@@ -11,8 +11,9 @@ use seiva_ports::{Id, Scope};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    resolve_channels, Channel, ChannelDefaults, NewNotification, Notification, NotificationError,
-    NotificationPreferences, NotificationResult, NotificationStore,
+    resolve_channels, Channel, ChannelDefaults, InAppPublisher, NewNotification, NoLivePush,
+    Notification, NotificationError, NotificationPreferences, NotificationResult,
+    NotificationStore,
 };
 
 /// The job kind one channel delivery is dispatched by.
@@ -71,6 +72,46 @@ pub async fn fan_out(
     supported: SupportedChannels,
     new: NewNotification,
 ) -> NotificationResult<FanoutReport> {
+    fan_out_live(
+        store,
+        preferences,
+        queue,
+        &NoLivePush,
+        defaults,
+        supported,
+        new,
+    )
+    .await
+}
+
+/// Stores a notification, enqueues one job per opted-in channel, and **pushes a
+/// live notice** to whoever has the recipient's inbox open.
+///
+/// The same code path as [`fan_out`], which composes a [`NoLivePush`]: a route
+/// nobody exercises is a route nobody has tested.
+///
+/// The push happens **last**, after the store and after every channel job is on
+/// the queue. That order is the whole of its failure story: the inbox already
+/// has the notification and email is already enqueued, so a realtime hub that
+/// refuses costs a reader the *arrival*, never the notification. The error is
+/// still returned rather than swallowed, for the reason the fan-out refuses an
+/// unsupported channel: a product that wired a hub and reaches no socket would
+/// otherwise believe its pages were live.
+///
+/// # Errors
+///
+/// Everything [`fan_out`] returns, plus whatever the publisher refused —
+/// [`NotificationError::UnscopedHub`] when a tenant's notice met a hub that does
+/// not file topics by tenant.
+pub async fn fan_out_live(
+    store: &dyn NotificationStore,
+    preferences: &dyn NotificationPreferences,
+    queue: &dyn JobQueue,
+    publisher: &dyn InAppPublisher,
+    defaults: &ChannelDefaults,
+    supported: SupportedChannels,
+    new: NewNotification,
+) -> NotificationResult<FanoutReport> {
     let scope: Scope = new.scope().clone();
     let recipient = new.recipient().to_owned();
     let kind = new.kind().to_owned();
@@ -119,6 +160,8 @@ pub async fn fan_out(
             .map_err(|e| NotificationError::Backend(Box::new(e)))?;
         enqueued.push(channel);
     }
+
+    publisher.publish(&stored).await?;
 
     Ok(FanoutReport {
         notification: stored.id(),
@@ -184,7 +227,7 @@ impl SupportedChannels {
 /// a `[u8; 16]` renders as sixteen numbers, and a second id type would be a
 /// second id type. Hex is what `Id`'s own `Debug` prints, so a dead-lettered
 /// payload can be grepped for the id an operator is holding.
-mod id_hex {
+pub(crate) mod id_hex {
     use seiva_ports::Id;
     use serde::de::Error as _;
     use serde::{Deserialize, Deserializer, Serializer};

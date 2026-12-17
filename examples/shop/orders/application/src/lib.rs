@@ -14,7 +14,9 @@ use shop_orders_domain::{Line, Order};
 // here so `interface`/`cqrs` import it from `application` (never naming `domain`),
 // keeping the layer rule intact; the application maps its domain error to `PortResult`.
 pub use shop_orders_domain::{OrderRepository, RepositoryError};
-use shop_orders_facade::{LineDto, OrderDto, OrderId, OrdersError, PlaceOrder};
+use shop_orders_facade::{
+    DomainEvent, LineDto, OrderDto, OrderId, OrderPlaced, OrdersError, PlaceOrder,
+};
 
 pub mod cqrs;
 
@@ -51,13 +53,13 @@ where
     E: EventPublisher,
 {
     /// The side-effect-free part of placing an order: mint the id, build the domain
-    /// [`Order`] (enforcing its invariants) and serialise the `orders.placed` event
+    /// [`Order`] (enforcing its invariants) and build the typed `OrderPlaced` event
     /// payload. No port is touched and no transaction is opened, so a failure here
     /// is a pure validation/domain error that can be raised *before* any
     /// transactional scope — which is what lets both the direct [`place`](Self::place)
     /// and the bus's `Transactional` keep an invalid request from ever opening a
     /// transaction.
-    fn prepare(&self, cmd: PlaceOrder) -> Result<(Order, Vec<u8>), OrdersError> {
+    fn prepare(&self, cmd: PlaceOrder) -> Result<(Order, OrderPlaced), OrdersError> {
         let id = u128::from_be_bytes(self.ids.new_id().0);
         let lines: Vec<Line> = cmd
             .lines
@@ -70,19 +72,15 @@ where
         let order =
             Order::new(id, cmd.customer, lines).map_err(|e| OrdersError::Invalid(e.to_string()))?;
 
-        let event = serde_json::to_vec(&serde_json::json!({
-            "id": order.id.to_string(),
-            "customer": order.customer.clone(),
-            "lines": order
-                .lines
-                .iter()
-                .map(|l| serde_json::json!({
-                    "product_id": l.product_id.to_string(),
-                    "qty": l.qty,
-                }))
-                .collect::<Vec<_>>(),
-        }))
-        .map_err(|e| OrdersError::Invalid(e.to_string()))?;
+        // ADR 0046: a typed, versioned payload declared once in the facade, not a
+        // `json!` literal built here under a free topic string. The shape and the
+        // topic now have one source each, so a field renamed in the contract is a
+        // compile error rather than a subscriber's surprise.
+        let event = OrderPlaced {
+            id: order.id.into(),
+            customer: order.customer.clone(),
+            lines: order.lines.iter().map(to_line_dto).collect(),
+        };
 
         Ok((order, event))
     }
@@ -110,8 +108,11 @@ where
             .save_order(&order)
             .await
             .map_err(|e| OrdersError::Invalid(e.to_string()))?;
+        // The topic comes from the contract, not from a string written here.
+        let payload =
+            serde_json::to_vec(&event).map_err(|e| OrdersError::Invalid(e.to_string()))?;
         self.events
-            .publish("orders.placed", &event)
+            .publish(OrderPlaced::TOPIC, &payload)
             .await
             .map_err(|e| OrdersError::Invalid(e.to_string()))?;
         Ok(to_order_dto(order))
@@ -124,11 +125,13 @@ where
     /// module had before the bus cutover, kept for direct/unit use.
     pub async fn place(&self, cmd: PlaceOrder) -> Result<OrderDto, OrdersError> {
         let (order, event) = self.prepare(cmd)?;
+        let payload =
+            serde_json::to_vec(&event).map_err(|e| OrdersError::Invalid(e.to_string()))?;
         self.uow
             // seiva:allow-global — demo module, single-tenant illustration; per-module tenant-scoping tracked separately (ADR 0029)
             .transaction(Scope::Global, || async {
                 self.repository.save_order(&order).await?;
-                self.events.publish("orders.placed", &event).await
+                self.events.publish(OrderPlaced::TOPIC, &payload).await
             })
             .await
             .map_err(|err| OrdersError::Invalid(err.to_string()))?;
@@ -229,7 +232,9 @@ mod tests {
         assert_eq!(svc.list().await.unwrap(), vec![o]);
 
         assert_eq!(svc.uow.outcomes(), [TxOutcome::Committed]);
-        assert_eq!(svc.events.topics(), ["orders.placed"]);
+        // The topic comes from the contract, so this reads it from there too: a
+        // literal here would be a second place for the version to drift.
+        assert_eq!(svc.events.topics(), [OrderPlaced::TOPIC]);
     }
 
     #[tokio::test]

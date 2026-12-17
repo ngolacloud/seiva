@@ -29,7 +29,7 @@ namespace notes {
 - **`datasource db`** — the monolith's database, read from `DATABASE_URL`. A
   datasource named like a module (`datasource notes`, read from
   `NOTES_DATABASE_URL`) is that module's own database once
-  `seiva module split notes` made it a service; `seiva module merge` removes it.
+  `seiva service add notes` gave it a service; `seiva service remove` undoes it.
 - **`namespace <module>`** — the module boundary. DORM supports namespaces
   natively and forbids relations across them, so a module's data cannot entangle
   with another's: only identifiers cross the boundary (the same rule the facade

@@ -42,10 +42,12 @@ pub mod kms;
 mod provisioning;
 #[cfg(feature = "testing")]
 pub mod testing;
+pub mod throttle;
 pub mod totp;
 
 pub use backup::{BackupCode, StoredBackupCode, DEFAULT_BACKUP_CODES};
 pub use provisioning::{Provisioning, ProvisioningError};
+pub use throttle::{GuessBudget, Purpose, Throttle, ThrottlePolicy};
 pub use totp::{Algorithm, Totp, TotpError, TotpSecret};
 
 /// A sealed TOTP secret, as the store holds it.
@@ -389,16 +391,24 @@ pub enum MfaError {
     Hashing(BoxError),
     /// A store failed.
     Store(BoxError),
+    /// The guess budget for this subject and purpose is spent (ADR 0015). The
+    /// attempt was refused **before** the secret was looked up, so this says
+    /// nothing about whether the subject is enrolled.
+    Throttled {
+        /// How long until the window rolls over.
+        retry_after: Duration,
+    },
 }
 
 impl MfaError {
     /// What a client is told.
     ///
-    /// Every failure a caller can provoke collapses to one of three answers. A
-    /// client is never told whether a subject is enrolled, whether a code was
+    /// A client is never told whether a subject is enrolled, whether a code was
     /// malformed or merely wrong, or whether a recovery code was unknown or
     /// already spent — each of those is an oracle, and the first is an account
-    /// enumeration oracle.
+    /// enumeration oracle. [`Throttled`](MfaError::Throttled) is answered
+    /// plainly, because it is not one: the budget is spent before the secret is
+    /// read, so an unenrolled subject reaches it on exactly the same attempt.
     #[must_use]
     pub fn public_reason(&self) -> &'static str {
         match self {
@@ -408,6 +418,7 @@ impl MfaError {
             | MfaError::Totp(_) => "invalid_code",
             MfaError::ChallengeExpired | MfaError::WrongAction => "challenge_invalid",
             MfaError::AlreadyEnrolled => "already_enrolled",
+            MfaError::Throttled { .. } => "too_many_attempts",
             MfaError::Entropy(_)
             | MfaError::Sealing(_)
             | MfaError::Hashing(_)
@@ -434,6 +445,9 @@ impl fmt::Display for MfaError {
             MfaError::Sealing(error) => write!(f, "sealing the secret failed: {error}"),
             MfaError::Hashing(error) => write!(f, "hashing a recovery code failed: {error}"),
             MfaError::Store(error) => write!(f, "the MFA store failed: {error}"),
+            MfaError::Throttled { retry_after } => {
+                write!(f, "too many attempts; retry in {} s", retry_after.as_secs())
+            }
         }
     }
 }
@@ -471,6 +485,7 @@ pub struct Mfa<S, B, K, C> {
     clock: C,
     policy: MfaPolicy,
     totp: Totp,
+    throttle: Option<Throttle>,
 }
 
 impl<S, B, K, C> Mfa<S, B, K, C>
@@ -489,6 +504,36 @@ where
             clock,
             policy,
             totp: Totp::standard(),
+            throttle: None,
+        }
+    }
+
+    /// Puts ADR 0015's limiter in front of every entry point that accepts a
+    /// code, with a separate budget per [`Purpose`].
+    ///
+    /// **Composing without this leaves the factor brute-forceable.** Six digits
+    /// is a one-in-a-million guess and the verifier is cheap HMAC, so nothing but
+    /// the throttle makes that million matter. It is a builder rather than an
+    /// argument to [`new`](Self::new) only because this crate is already
+    /// published; treat it as required.
+    #[must_use]
+    pub fn with_throttle(mut self, throttle: Throttle) -> Self {
+        self.throttle = Some(throttle);
+        self
+    }
+
+    /// The limiter in force, if any. `None` means every code-accepting entry
+    /// point is unthrottled.
+    #[must_use]
+    pub fn throttle(&self) -> Option<&Throttle> {
+        self.throttle.as_ref()
+    }
+
+    /// Spends one unit of budget, or does nothing when no throttle is attached.
+    async fn spend(&self, purpose: Purpose, subject: &str) -> MfaResult<()> {
+        match &self.throttle {
+            Some(throttle) => throttle.spend(purpose, subject).await,
+            None => Ok(()),
         }
     }
 
@@ -562,14 +607,16 @@ where
     ///
     /// # Errors
     ///
-    /// [`MfaError::IncorrectCode`], [`MfaError::Sealing`], [`MfaError::Hashing`],
-    /// [`MfaError::Entropy`] or [`MfaError::Store`].
+    /// [`MfaError::Throttled`], [`MfaError::IncorrectCode`],
+    /// [`MfaError::Sealing`], [`MfaError::Hashing`], [`MfaError::Entropy`] or
+    /// [`MfaError::Store`].
     pub async fn confirm_enrolment(
         &self,
         pending: &PendingEnrolment,
         code: &str,
         hasher: &dyn CodeHasher,
     ) -> MfaResult<ArmedFactor> {
+        self.spend(Purpose::Enrolment, pending.subject()).await?;
         let now = self.clock.now();
         let counter = pending
             .totp
@@ -618,10 +665,23 @@ where
     ///
     /// # Errors
     ///
-    /// [`MfaError::NotEnrolled`], [`MfaError::IncorrectCode`] — which also covers
-    /// a replay and a lost race on the counter — [`MfaError::Sealing`] or
-    /// [`MfaError::Store`].
+    /// [`MfaError::Throttled`] when the guess budget is spent — checked first,
+    /// before the secret is read — then [`MfaError::NotEnrolled`],
+    /// [`MfaError::IncorrectCode`] (which also covers a replay and a lost race on
+    /// the counter), [`MfaError::Sealing`] or [`MfaError::Store`].
     pub async fn verify(&self, subject: &str, code: &str) -> MfaResult<()> {
+        self.spend(Purpose::Verify, subject).await?;
+        self.verify_code(subject, code).await
+    }
+
+    /// The verification itself, with no budget spent.
+    ///
+    /// Exists so [`verify_step_up`](Self::verify_step_up) spends the
+    /// [`StepUp`](Purpose::StepUp) budget and only that one: delegating to
+    /// [`verify`](Self::verify) would charge both, and a product that demands a
+    /// fresh code for every sensitive action would spend its users' sign-in
+    /// budget on routine work.
+    async fn verify_code(&self, subject: &str, code: &str) -> MfaResult<()> {
         let factor = self
             .secrets
             .get(subject)
@@ -667,13 +727,15 @@ where
     ///
     /// # Errors
     ///
-    /// [`MfaError::IncorrectBackupCode`] or [`MfaError::Store`].
+    /// [`MfaError::Throttled`], [`MfaError::IncorrectBackupCode`] or
+    /// [`MfaError::Store`].
     pub async fn redeem_backup_code(
         &self,
         subject: &str,
         code: &BackupCode,
         hasher: &dyn CodeHasher,
     ) -> MfaResult<()> {
+        self.spend(Purpose::BackupCode, subject).await?;
         let stored = self.backups.list(subject).await.map_err(MfaError::Store)?;
         let normalised = code.normalised();
 
@@ -728,18 +790,24 @@ where
     ///
     /// # Errors
     ///
-    /// [`MfaError::ChallengeExpired`], or anything [`verify`](Self::verify)
-    /// reports.
+    /// [`MfaError::ChallengeExpired`], [`MfaError::Throttled`] — spending the
+    /// [`StepUp`](Purpose::StepUp) budget, not the sign-in one — or anything
+    /// [`verify`](Self::verify) reports.
     pub async fn verify_step_up(
         &self,
         challenge: &StepUpChallenge,
         code: &str,
     ) -> MfaResult<StepUpProof> {
+        // Expiry first: it is free, and it tells the caller only what the
+        // challenge it is holding already says. Spending budget on a stale
+        // challenge would let anyone replaying a captured one drain a live
+        // subject's step-up budget without ever presenting a code.
         let now = self.clock.now();
         if now >= challenge.expires_at {
             return Err(MfaError::ChallengeExpired);
         }
-        self.verify(challenge.subject(), code).await?;
+        self.spend(Purpose::StepUp, challenge.subject()).await?;
+        self.verify_code(challenge.subject(), code).await?;
         Ok(StepUpProof {
             subject: challenge.subject.clone(),
             action: challenge.action.clone(),

@@ -56,6 +56,7 @@ use async_trait::async_trait;
 use seiva_ports::BoxError;
 
 mod address;
+pub mod budget;
 mod job;
 mod message;
 
@@ -63,6 +64,7 @@ mod message;
 pub mod testing;
 
 pub use address::Address;
+pub use budget::{budget_key, BudgetOnError, Outbox, SendBudget, SendCap, SendError};
 pub use job::{enqueue_mail, MailJobHandler, MailWire, MAIL_JOB_KIND};
 pub use message::{Attachment, Mail, MailBuilder, MAX_RECIPIENTS};
 

@@ -111,8 +111,9 @@ optional features, so a service with only an in-app inbox links neither.
 
 ## Implementation status (measured 2026-12-16)
 
-**Built in part.** The inbox, the preferences and the fan-out are in the
-workspace as `seiva-notifications`, with a real email channel. Web Push is not.
+**Built in part.** The inbox, the preferences, the fan-out and the live in-app
+push are in the workspace as `seiva-notifications`, with a real email channel.
+Web Push is not.
 
 What is built:
 
@@ -143,7 +144,35 @@ What is built:
   loads the notification **under the job's own scope, not the payload's**,
   renders it through the product's `MailRenderer`, and *enqueues* the message so
   SMTP's retries stay the mail queue's business.
-- 24 tests and a doc test, including the real `seiva_worker::run_worker`
+- **The live in-app push** (`realtime` feature) over ADR 0031 — `fan_out_live`
+  pushes a `LiveNotice` onto `notifications:{recipient}` on a `seiva-realtime`
+  hub, so a reader with the page open sees the notification **arrive** instead of
+  finding it when they come back. Four decisions carry the weight:
+    - **The notice is the envelope and the id, never `data`.** The inbox is the
+      record and the client fetches from it. `data` is the product's: an
+      invitation token, an invoice total, a one-time code. `Notification`'s own
+      `Debug` makes the same cut, and `LiveNotice` makes it in the type system
+      rather than at a call site that could forget.
+    - **The topic is per recipient, and the tenant comes from the hub.**
+      `inbox_topic` is one variable segment, last, so a recipient id carrying a
+      colon cannot be read as another topic — but on its own that is not
+      isolation. `HubPublisher::new` therefore **takes a tenant-scoped hub and
+      refuses anything else at construction**, and a product with no tenants has
+      to say so by name with `single_tenant`, where a notice that turns out to
+      carry a tenant is refused rather than filed on the shared topic. A test
+      drives the **real** hub with two tenants whose recipient ids are both
+      `bob`, subscribed to the same label, and proves only one hears it.
+    - **The push happens last**, after the store and after every channel job is
+      on the queue. That order is its whole failure story: a hub that refuses
+      costs a reader the *arrival*, never the notification and never the email.
+      The error is still returned rather than swallowed, for the reason the
+      fan-out refuses an unsupported channel — a product that wired a hub and
+      reaches no socket would otherwise believe its pages were live.
+    - **A replay pushes the same id**, because the store returns the first
+      notification. A client that upserts on the id therefore shows one entry for
+      an event an at-least-once bus delivered twice, which is what makes a
+      best-effort push safe to send more than once.
+- 39 tests and a doc test, including the real `seiva_worker::run_worker`
   carrying three events all the way to three delivered messages — the
   notification jobs and the mail jobs they enqueue, drained by one pass.
 
@@ -155,9 +184,19 @@ What is **not** built, and what it means for a deployment composed as it stands:
   would be worse than no Web Push at all. Until the slice lands, `fan_out`
   **refuses** a Web Push delivery, so a product cannot believe it is reaching
   browsers when it is not.
-- **There is no in-app publish onto a realtime `Topic`** (ADR 0031) yet. A reader
-  who comes back sees the notification; a reader with a socket open does not see
-  it arrive.
+- **Nothing subscribes a connection to its own inbox topic.** The push is
+  there; wiring a socket to `notifications:{recipient}` on connect — and
+  refusing a subscription to somebody else's inbox topic — is the product's job
+  today, and a product that forgets the refusal hands one user another's
+  notices. Whether that belongs in `seiva-realtime`'s authorisation or in a
+  helper here is **the owner's call**.
+- **A notice that nobody is connected for is simply dropped.** There is no
+  replay-on-connect, so a page that reconnects after a blip has to re-read the
+  inbox to catch up, and nothing tells it to.
+- **The live push is not a `Channel`.** It rides on every notification rather
+  than on a preference, because `Channel::InApp` is always included and storing
+  it is delivering it. A user who wants the inbox but not the live toast has no
+  way to say so.
 - **There is no durable store.** The only `NotificationStore` is the in-memory
   double behind the `testing` feature, so an inbox does not survive a restart —
   the same gap ADR 0034's own status records for the queue underneath.

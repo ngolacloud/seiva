@@ -116,9 +116,9 @@ features opcionais, para que um serviço só com inbox in-app não ligue nenhum.
 
 ## Estado da implementação (medido a 2026-12-16)
 
-**Construído em parte.** A caixa de entrada, as preferências e o fan-out estão no
-workspace como `seiva-notifications`, com um canal de email a sério. O Web Push
-não.
+**Construído em parte.** A caixa de entrada, as preferências, o fan-out e o
+empurrão in-app ao vivo estão no workspace como `seiva-notifications`, com um
+canal de email a sério. O Web Push não.
 
 O que está construído:
 
@@ -150,7 +150,37 @@ O que está construído:
   lê a notificação **com o escopo do próprio job, não o do payload**, a renderiza
   pelo `MailRenderer` do produto, e *enfileira* a mensagem, para os retries de
   SMTP continuarem a ser assunto da fila de correio.
-- 24 testes e um doc test, incluindo o `seiva_worker::run_worker` verdadeiro a
+- **O empurrão in-app ao vivo** (feature `realtime`) sobre o ADR 0031 — o
+  `fan_out_live` publica um `LiveNotice` em `notifications:{destinatário}` num
+  hub do `seiva-realtime`, pelo que um leitor com a página aberta vê a
+  notificação **chegar** em vez de a encontrar quando volta. Quatro decisões
+  levam o peso:
+    - **O aviso é o envelope e o id, nunca o `data`.** A caixa de entrada é o
+      registo e é de lá que o cliente lê. O `data` é do produto: um token de
+      convite, o total de uma factura, um código de uso único. O `Debug` do
+      próprio `Notification` faz o mesmo corte, e o `LiveNotice` fá-lo no sistema
+      de tipos em vez de num sítio de chamada que se pode esquecer.
+    - **O tópico é por destinatário, e o tenant vem do hub.** O `inbox_topic` tem
+      um único segmento variável, o último, pelo que um id de destinatário com
+      dois pontos não pode ser lido como outro tópico — mas por si só isso não é
+      isolamento. Por isso o `HubPublisher::new` **recebe um hub com escopo de
+      tenant e recusa qualquer outro na construção**, e um produto sem tenants
+      tem de o dizer por extenso com `single_tenant`, onde um aviso que afinal
+      leva um tenant é recusado em vez de arquivado no tópico partilhado. Um
+      teste conduz o hub **verdadeiro** com dois tenants cujos destinatários se
+      chamam ambos `bob`, subscritos ao mesmo rótulo, e prova que só um ouve.
+    - **O empurrão é o último passo**, depois do store e depois de todo o job de
+      canal estar na fila. Essa ordem é toda a sua história de falha: um hub que
+      recusa custa ao leitor a *chegada*, nunca a notificação nem o email. O erro
+      é devolvido mesmo assim, em vez de engolido, pela razão por que o fan-out
+      recusa um canal sem adaptador — um produto que ligou um hub e não alcança
+      socket nenhum julgaria que as suas páginas estão vivas.
+    - **Um replay empurra o mesmo id**, porque o store devolve a primeira
+      notificação. Um cliente que faça upsert pelo id mostra portanto uma só
+      entrada para um evento que um bus de «pelo menos uma vez» entregou duas,
+      que é o que torna seguro enviar um empurrão de melhor esforço mais de uma
+      vez.
+- 39 testes e um doc test, incluindo o `seiva_worker::run_worker` verdadeiro a
   levar três eventos até três mensagens entregues — os jobs de notificação e os
   jobs de correio que eles enfileiram, drenados por uma só passagem.
 
@@ -163,8 +193,18 @@ como está:
   cifrar seria pior do que não haver Web Push nenhum. Até a fatia chegar, o
   `fan_out` **recusa** uma entrega de Web Push, para um produto não poder julgar
   que alcança browsers quando não alcança.
-- **Não há publicação in-app num `Topic`** de real-time (ADR 0031). Um leitor que
-  volte vê a notificação; um leitor com socket aberto não a vê chegar.
+- **Nada subscreve uma ligação ao tópico da sua própria caixa.** O empurrão
+  existe; ligar um socket a `notifications:{destinatário}` na ligação — e recusar
+  a subscrição ao tópico alheio — é hoje trabalho do produto, e um produto que se
+  esqueça da recusa entrega a um utilizador os avisos de outro. Se isso pertence
+  à autorização do `seiva-realtime` ou a um auxiliar aqui é **decisão do dono**.
+- **Um aviso para quem não está ligado perde-se.** Não há repetição na ligação,
+  pelo que uma página que reconecta depois de uma falha tem de reler a caixa de
+  entrada para se pôr em dia, e nada lho diz.
+- **O empurrão ao vivo não é um `Channel`.** Vai em cima de toda a notificação em
+  vez de depender de uma preferência, porque o `Channel::InApp` está sempre
+  incluído e guardá-lo é entregá-lo. Um utilizador que queira a caixa de entrada
+  mas não o aviso ao vivo não tem como o dizer.
 - **Não há store durável.** O único `NotificationStore` é a dupla em memória
   atrás da feature `testing`, pelo que uma caixa de entrada não sobrevive a um
   reinício — a mesma lacuna que o estado do ADR 0034 regista para a fila por

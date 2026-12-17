@@ -117,8 +117,9 @@ library. `lettre` and the DNS checks are optional features.
 
 ## Implementation status (measured 2026-12-16)
 
-**Built in part.** The message, the port and the asynchronous send are in the
-workspace as `seiva-mail`; the transport is not.
+**Built in part.** The message, the port, the asynchronous send and the
+per-tenant send budget are in the workspace as `seiva-mail`; the transport is
+not.
 
 What is built:
 
@@ -140,8 +141,27 @@ What is built:
   worker and never handed to a transport.
 - **`MemoryMailer` / `ConsoleMailer`** behind the `testing` feature, with a
   failure injector that picks transient from permanent.
-- 33 tests and a doc test, including the real `seiva_worker::run_worker` draining
-  five mail jobs through `job_pass`.
+- **The per-tenant send budget** — `SendCap` spends one unit of ADR 0015's
+  `RateLimitStore` port per message, keyed `mail:send:{tenant}` off
+  `Mail::scope()`, and `Outbox` charges it **at admission, before the job is
+  written**. Three things follow from charging there rather than at delivery:
+  a refused message leaves nothing in the queue for a worker to find, a looping
+  caller is stopped before it fills the queue, and a relay having a bad ten
+  minutes does not spend a tenant's whole window on retries of one message — a
+  test drives a real `job_pass` retry cycle and asserts the limiter saw exactly
+  one call. The tenant is read off the message, so no argument lets a caller
+  charge somebody else's budget or dodge its own, and `Scope::Global` is counted
+  apart from every tenant.
+- **A store that cannot be reached sends the message anyway**, which is the
+  `RateLimitStore` documentation's own default and the **opposite** of what
+  `seiva-auth-mfa` does with the same port. That is deliberate, not an
+  inconsistency: a password-reset mail not sent because Redis blinked locks a
+  real person out of a real account, while an unthrottled window on a six-digit
+  code makes it brute-forceable. A deployment that would rather hold mail sets
+  `BudgetOnError::Refuse`; a limiter that *answers* "over budget" is reachable
+  and is believed under either policy.
+- 47 tests and two doc tests, including the real `seiva_worker::run_worker`
+  draining five mail jobs through `job_pass`.
 
 What is **not** built, and what that means for a deployment composed as it stands:
 
@@ -153,11 +173,21 @@ What is **not** built, and what that means for a deployment composed as it stand
 - **The queue itself has no durable backend yet** (ADR 0034's own implementation
   status). A mail job does not survive a restart, so the "retries on its own
   schedule" consequence is true of the code and not yet of a deployment.
-- **The per-tenant send budget is not wired in.** ADR 0015's `seiva-ratelimit`
-  does not appear in this crate, so nothing here caps a compromised or looping
-  caller before it burns the relay's reputation. `Mail::scope()` carries the
-  tenant the budget would be counted against; counting it is the slice that
-  installs the cap.
+- **The send budget is optional, and `enqueue_mail` is still public.** A product
+  that calls `enqueue_mail` directly, as the existing tests do, bypasses the cap
+  entirely; only an `Outbox` built `with_cap` charges anything. Making the cap
+  mandatory means `Outbox::new` taking a `SendCap` and `enqueue_mail` becoming
+  private, which is a breaking change to a published crate: it needs the
+  `semver-breaking` label and a major bump, and **whether to pay that is the
+  owner's call.**
+- **The budget counts messages per tenant, and nothing else.** There is no
+  per-recipient and no per-destination-domain budget, so one tenant inside its
+  own budget can still point every message of it at one mailbox or one domain —
+  which is what a relay's abuse desk measures. There is also no budget on
+  attachment bytes.
+- **Nothing reports the budget to the caller.** There is no header, no
+  `Retry-After` on an HTTP surface and no metric: `SendError::OverBudget`
+  carries `retry_after`, and a product has to surface it itself.
 - No template registry, no DKIM selector or envelope-sender config, no DNS/MX
   pre-check, no egress-guard (ADR 0045) path for those lookups, no provider
   fallback, no HTML escaping of a rendered body — all of which this Decision

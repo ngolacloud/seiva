@@ -605,7 +605,7 @@ fn the_secret_debug_shows_only_a_length() {
 }
 
 #[tokio::test]
-async fn every_caller_facing_failure_collapses_to_three_answers() {
+async fn every_caller_facing_failure_hides_what_it_must() {
     // A client that learns "not enrolled" learns which accounts exist.
     assert_eq!(MfaError::NotEnrolled.public_reason(), "invalid_code");
     assert_eq!(MfaError::IncorrectCode.public_reason(), "invalid_code");
@@ -622,6 +622,18 @@ async fn every_caller_facing_failure_collapses_to_three_answers() {
         "challenge_invalid"
     );
     assert_eq!(MfaError::WrongAction.public_reason(), "challenge_invalid");
+
+    // A throttle is answered plainly: it is spent before the secret is read, so
+    // an unenrolled subject reaches it on exactly the same attempt and learns
+    // nothing from the answer. Folding it into `invalid_code` would only stop a
+    // well-behaved client from backing off.
+    assert_eq!(
+        MfaError::Throttled {
+            retry_after: Duration::from_secs(30)
+        }
+        .public_reason(),
+        "too_many_attempts"
+    );
 }
 
 // --- refusals ----------------------------------------------------------------

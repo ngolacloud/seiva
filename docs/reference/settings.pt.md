@@ -38,7 +38,7 @@ for a camada de dados.
 | Variável | Significado |
 | --- | --- |
 | `DATABASE_URL` | A base de dados do monólito: o `datasource db` do `schema/<project>.schema` de um projecto novo. Lida pelo sqlx, pelo SeaORM e pelo `seiva db init` (sqlx); para o DORM, o `seiva db` passa-a como `DELONIX_ORM_DSN`. |
-| `<MODULE>_DATABASE_URL` | A base de dados própria de um módulo separado (`ORDERS_DATABASE_URL`): o `datasource <module>`, que o `seiva module split` escreve no esquema e no `compose.yaml` do serviço. |
+| `<MODULE>_DATABASE_URL` | A base de dados própria de um módulo separado (`ORDERS_DATABASE_URL`): o `datasource <module>`, que o `seiva service add` escreve no esquema e no `compose.yaml` do serviço. |
 | `DELONIX_ORM_DSN` | O único nome de onde o runtime e a CLI do DORM lêem o DSN — uma string libpq para PostgreSQL/CockroachDB (`host=… dbname=…`) ou um URL para MySQL (`mysql://…`). É também o que quer dizer um esquema sem `url` (projectos mais antigos). |
 
 Ver [a camada de dados](../topics/data-layer/index.md) e [múltiplas bases de dados](../topics/data-layer/multiple-databases.md).

@@ -195,23 +195,52 @@ Construído:
   intocado.
 - Quatro testes no módulo cobrem o catálogo, o lint de versão, os tópicos
   duplicados e o caminho da publicação tipada.
+- **Um módulo verdadeiro publica um evento tipado, e um portão passa a correr
+  sobre o registo que ele enche.** O `examples/shop/orders` declara o
+  `OrderPlaced` na sua **facade** — a mesma camada e a mesma disciplina de
+  contrato dos seus DTO de pedido e resposta — com `register_event!` e
+  `TOPIC = "orders.placed.v1"`. A sua aplicação deixou de construir um literal
+  `json!` e publica a carga tipada sob o `OrderPlaced::TOPIC`, nos **dois**
+  caminhos: o `place` (o directo, transaccional) e o `place_work` (o núcleo que o
+  bus do ADR 0020 encaixa). O teste de composição do módulo, que liga a facade e
+  por isso tem um registo de tempo de ligação não vazio, exige que o evento esteja
+  registado, que dois eventos não reclamem um mesmo tópico, que todo o tópico
+  registado leve versão, e que o registo aponte ao tipo que é publicado. O tópico
+  sob o qual publicava, a cadeia livre `"orders.placed"`, não levava versão
+  nenhuma — que é precisamente aquilo para que serve o
+  `unversioned_event_topics`, e uma sonda que o repõe faz falhar cinco testes.
 
 Por construir — a parte que a secção «Enforcement» da Decisão nomeia:
 
 - O `#[derive(Event)]` e o scaffold a emitir a forma tipada. O cabeçalho do
   próprio módulo regista-os como deliberadamente fora da primeira fatia.
-- A migração dos eventos `json!` existentes e um subcomando `seiva events`.
-- A fitness `generated_event_matches_its_registered_schema`. **Nenhum exemplo ou
-  módulo gerado regista um evento**: o `register_event!`, o `publish_event` e o
-  `DomainEvent` têm zero usos em `examples/`, e o `event_registry_conflicts()` /
-  `unversioned_event_topics()` não são chamados por nada a não ser pelos testes do
-  próprio módulo, que registam os seus próprios fixtures. Ou seja, os dois
-  diagnósticos são funções públicas que portão nenhum corre sobre os eventos reais
-  do repositório. Isto não é um descuido a tapar com um teste vazio — sobre um
-  registo vazio esse teste passava por omissão e não provava nada. Passa a ter
-  sentido quando o scaffold emitir um evento tipado, que é a fatia seguinte.
+- A migração dos **restantes** eventos `json!` e um subcomando `seiva events`.
+  Um módulo está migrado; os outros continuam a publicar corpos feitos à mão sob
+  cadeias livres.
+- A fitness `generated_event_matches_its_registered_schema` — ainda, e por uma
+  razão que vale a pena escrever em vez de tapar. O derive do `WireSchema` lê os
+  **mesmos** atributos serde que a serialização lê, pelo que, num evento escrito à
+  mão, a carga e o schema registado concordam *por construção*: uma sonda que
+  renomeou um campo com `#[serde(rename)]` moveu os dois juntos e não fez falhar
+  nada. O que o portão novo apanha é um registo a apontar ao tipo errado, ou a
+  ausência de registo, e as sondas das duas coisas mordem. O portão que a Decisão
+  nomeia é sobre um evento **gerado**, e o `#[derive(Event)]` não existe, por isso
+  continua sem nada que guardar.
+- **O `publish_event` não pode ser chamado da camada que publica.** Medido: o
+  `seiva::event::publish_event` vive no crate de runtime `seiva`, e a regra de
+  camadas que o portão `examples_layering` do `cargo-seiva` aplica diz que o
+  `application` «fica livre do runtime da framework». Por isso o módulo migrado lê
+  o `OrderPlaced::TOPIC` por uma reexportação do `DomainEvent` feita pela sua
+  própria facade e chama o porto de bytes por si — o que mantém o tópico com uma
+  única origem, mas deixa a conveniência tipada inalcançável do único sítio que a
+  usaria. Três saídas, e **qual delas é decisão do dono**: descer o `DomainEvent`,
+  o `encode` e o `publish_event` para o `seiva-ports`, ao lado do
+  `EventPublisher` (o que implica mover o `WireSchema` ou afrouxar o limite);
+  deixar a facade a reexportar, como aqui, e dizê-lo na Decisão; ou afrouxar a
+  regra de camadas só para este caminho, o que enfraquece um portão que existe por
+  boas razões.
 
-O estado passa, portanto, a **Aceite (2026-12-15; construído em parte — ver
-«Estado da implementação»)**: a Published Language existe e um módulo pode usá-la
-hoje à mão, mas nada ainda o obriga, e a lacuna A2 fica estreitada em vez de
-fechada.
+O estado mantém-se, portanto, **Aceite (construído em parte — ver «Estado da
+implementação»)**: a Published Language existe, um módulo verdadeiro passa a
+usá-la e um portão corre sobre o registo que esse módulo enche, mas nada ainda
+*obriga* um módulo a usá-la, e a lacuna A2 fica estreitada em vez de fechada.

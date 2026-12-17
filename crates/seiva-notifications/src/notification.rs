@@ -24,6 +24,10 @@ pub enum NotificationError {
     /// silent skip: a product that configured Web Push and got nothing would
     /// believe its users were reachable.
     UnsupportedChannel(Channel),
+    /// A live in-app push was asked to file a **tenant's** notice on a realtime
+    /// hub that does not file topics by tenant. Refused, not filed: two tenants
+    /// whose recipient ids collide would otherwise share one inbox topic.
+    UnscopedHub,
     /// The store or the queue failed.
     Backend(seiva_ports::BoxError),
 }
@@ -40,6 +44,10 @@ impl fmt::Display for NotificationError {
             NotificationError::UnsupportedChannel(channel) => write!(
                 f,
                 "no adapter is composed for the `{channel}` channel, so nothing would be delivered"
+            ),
+            NotificationError::UnscopedHub => f.write_str(
+                "a tenant's live notice needs a tenant-scoped realtime hub; \
+                 a shared hub would put two tenants on one inbox topic",
             ),
             NotificationError::Backend(error) => {
                 write!(f, "the notification backend failed: {error}")

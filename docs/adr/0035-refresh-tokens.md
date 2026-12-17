@@ -163,6 +163,14 @@ actionable answer and "rotate again" is not.
   exist, so nothing survives a restart yet.
 - **No transport.** No HTTP route, no `seiva-http` wiring, no CLI surface: a
   product must call `RefreshTokens` itself.
+- **The record models a login session, not an OAuth grant.**
+  `RefreshTokenRecord` carries `subject`, `tenant`, `device`, the expiries and
+  the family, and **no `client_id` and no scopes** — which is right for the thing
+  this Decision set out to build and is why ADR 0038's `refresh_token` grant
+  cannot be wired onto it as it stands: RFC 6749 §10.4 needs the token bound to
+  the client it was issued to, and OAuth 2.1 needs the originally granted scopes
+  to narrow against. See ADR 0038's implementation status for the three ways out
+  and for the one decision that belongs to the owner.
 
 The status is **Accepted (2026-12-16; built in part — see "Implementation
 status")**.

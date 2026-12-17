@@ -225,6 +225,38 @@ first time.
   is a backend candidate for the `seiva-jobs` port (ADR 0034, built 2026-12-16)
   rather than a replacement for it.
 
+- **D4 — the verb (2026-12-17).** `seiva service add <module>` and `seiva service
+  remove <module>` are the canonical pair. `module split` / `module merge` keep
+  working for one minor version and print a deprecation notice **on stderr**,
+  naming the replacement and this ADR; `generate service` stays the shorthand, as
+  D4 says it should. Three things are proved through the real binary:
+  - **The new spelling does what the old one did, byte for byte on disk.** Two
+    fresh projects, one run through each spelling, are compared file by file and
+    content by content — not by the parts a test remembered to look at. The
+    round trip (`add` then `remove`) returns the project to exactly where it
+    started, residue included.
+  - **The notice is on stderr and stdout is unchanged.** A deprecation notice on
+    stdout would break every script that pipes the command's output: a breaking
+    change wearing the word "deprecated". The test compares both streams of both
+    spellings.
+  - **The help stops undoing its own word.** The ADR's complaint was that the
+    help had to spend a sentence saying "this adds a deployment shape, it moves
+    no code". `seiva service add --help` no longer contains that retraction, and
+    no longer needs the word "split" at all, while still telling the reader the
+    module keeps serving in the monolith — as information rather than as a
+    correction.
+
+  A gate came with it, because a deprecated command that still works is a
+  deprecation nobody notices: `docs_teach_the_living_verb` fails if a
+  reader-facing page teaches a retired spelling. Twelve pages did, in both
+  languages, and now do not. A line that *says* the spelling is deprecated is not
+  an offence — so the CLI reference can document the deprecation on the page most
+  likely to drift, instead of being exempted wholesale — and a unit test with
+  fixtures on both sides keeps that exemption narrow. `audits/` and `releases/`
+  are deliberately **not** exempt: the gate refuses an exemption nobody is using,
+  so adding one "for safety" fails rather than quietly covering pages nobody
+  checks.
+
 ### Not built
 
 - **D1 — nothing has moved.** No `seiva-orm`, no `seiva-orm-derive`, no
@@ -235,9 +267,7 @@ first time.
   a fitness function over an empty set is a no-op, and would be a worse one than
   no gate, because it reports green. The rule is stated; the crate it judges has
   to exist first.
-- **D4 — the verb has not changed.** `seiva module split` is still the command and
-  its help still spends a sentence undoing the word; `seiva service add` does not
-  exist.
+- **D4 — the verb has not changed.** *(Closed 2026-12-17; see Built below.)*
 - **D5 — `seiva-git` does not exist.** No port, no `seiva-git-gix` adapter, no
   in-memory double.
 - **D6 — `examples/ngolacloud-mini` does not exist**, and neither does the gate
