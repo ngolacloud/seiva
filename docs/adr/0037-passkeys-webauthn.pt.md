@@ -172,4 +172,15 @@ Para depois, ainda neste ADR:
   atrás da feature `dorm`;
 - a `WebAuthnPolicy` por organização (quem pode ou deve inscrever, chaves residentes,
   attestation); até lá, essa política fica no produto;
+- a costura do ADR 0036, deste lado. A 2026-12-17 o `seiva-auth-mfa` já leva o
+  vocabulário — `FactorKind`, `VerifiedElsewhere::passkey`,
+  `StepUpChallenge::satisfied_by` e o directório `EnrolledFactor` que o
+  `Mfa::admit_across` lê —, por isso um `Authenticated` pode virar a mesma prova de
+  step-up que um código dá, e um sujeito cujo único factor é uma passkey é admitido
+  sob uma política obrigatória. Nada aqui o implementa ainda: este crate não depende
+  daquele. É a dependência que pode existir (aquele crate está no MSRV do
+  workspace), e altera o lockfile **deste** crate, que o trabalho `auth-webauthn`
+  constrói com `--locked`. Os tipos do sujeito diferem, `Uuid` aqui e `&str` lá,
+  por isso a implementação analisa o texto, e um sujeito que não seja um UUID tem
+  de dar erro e não um silencioso «não está enrolado»;
 - a migração do delonix-meet.

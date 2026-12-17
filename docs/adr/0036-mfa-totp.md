@@ -117,7 +117,7 @@ subject (ADR 0015). The crate links no runtime and is zero-cost when unused.
 
 **The TOTP core, the anti-replay, the sealed secret, the recovery codes, step-up
 and the guess budget are built; the endpoints and a durable adapter are not.**
-The crate `crates/seiva-auth-mfa` is a workspace member with seventy-six tests.
+The crate `crates/seiva-auth-mfa` is a workspace member with ninety-two tests.
 The 2026-12-15 entry said nothing was built, and it was right at the time; the
 first entry of 2026-12-16 said the rate limit was missing, and that was right
 until the slice below.
@@ -270,6 +270,44 @@ of it. That purpose is now the one `KeyRingSealer` uses.
 
   Ten probes, all ten killing between two and five tests.
 
+- **The seam the passkey factor crosses (2026-12-17).** ADR 0037's factor and this
+  one could not meet, and not by oversight: `seiva-auth-webauthn` is **outside the
+  workspace** (`webauthn-rs` asks Rust 1.89, above the workspace MSRV, and is
+  MPL-2.0), so this crate cannot depend on it. The dependency can only run the
+  other way — passkeys → here — which means the vocabulary has to live here, in
+  `factor.rs`, and the far side implements it.
+  - **`StepUpProof` now says which factor minted it.** `FactorKind::{Totp,
+    Passkey}`, read back by `StepUpProof::factor`. A six-digit code read off a
+    screen and a key bound to an origin are not the same assurance, and a proof
+    that cannot tell them apart makes the audit line for a phished code identical
+    to the one for a hardware key. `is_phishing_resistant` names the difference so
+    a route may hold a code to a lower ceiling than a passkey.
+  - **`StepUpChallenge::satisfied_by(verified, now)`** turns a finished ceremony
+    into the same proof a code would have produced. It checks three things and not
+    the ceremony, which is the far side's business: the challenge has not lapsed;
+    the factor names **this** challenge's subject; and the user was *verified*, not
+    merely present. The subject check is the whole point — a correctly signed
+    assertion for somebody else would otherwise satisfy this subject's challenge.
+    Expiry is read **first**, as `verify_step_up` reads it, so a stale challenge
+    does not become a way to ask whether a given subject's key would have matched.
+  - **There is no `VerifiedElsewhere::totp`.** A TOTP step-up goes through
+    `verify_step_up`, which spends the step-up budget and checks a code; a
+    constructor for `Totp` on the external path would be a way to mint that proof
+    with neither. The type offers one constructor, `passkey`.
+  - **`Mfa::admit_across`** answers the mandatory-policy question across factors.
+    Without it, the day an organisation turns the flag on, every passkey user is
+    sent to enrol a weaker factor they do not need, because `admit` reads this
+    crate's store and finds nothing. This crate's own factor is read first — its
+    store is already open — and the walk stops at the first armed factor.
+  - **A directory that is down is not a directory that said no.** The error is
+    returned. Folding it into `EnrolmentRequired` would mean the hour a passkey
+    store is unreachable is the hour every passkey user in the organisation is told
+    to enrol a TOTP factor: an outage turning itself into a fleet-wide downgrade,
+    which is the opposite of what the policy is for. A down directory also cannot
+    break the enrolment actions, which are answered before anything is asked.
+
+  Thirteen probes, all thirteen killing between one and five tests.
+
 ### Not built
 
 - **No endpoints.** Nothing serves enrolment, verification or step-up over HTTP,
@@ -292,8 +330,16 @@ of it. That purpose is now the one `KeyRingSealer` uses.
   here **authorises**, so whatever route exposes the status or the disarm still
   has to decide that the caller may act on this subject, in this tenant, which
   `Mfa` cannot know because it carries no scope.
-- **No WebAuthn interplay.** ADR 0037's passkey factor is meant to compose with
-  this as the fallback; `seiva-auth-webauthn` exists but the two do not meet.
+- **The passkey side of the seam is not written.** The vocabulary is here (see
+  above) and nothing in `seiva-auth-webauthn` implements it yet: that crate does
+  not depend on this one, so no `EnrolledFactor` speaks for a passkey directory and
+  nothing turns an `Authenticated` into a `VerifiedElsewhere`. Until it does, a
+  product composing both factors writes those few lines itself. Two things go with
+  that slice and are measured by nothing here: the **subject types differ** —
+  `Passkeys` keys on `Uuid`, this crate on `&str` — so the impl has to parse, and a
+  subject that is not a UUID must be an error rather than a quiet "not enrolled";
+  and adding the dependency changes that crate's **own lockfile**, which its
+  `auth-webauthn` CI job builds with `--locked`.
 - **No mandatory-MFA enforcement over HTTP.** The decision is built (see above);
   no route asks for it, because there are no routes. Two narrower gaps: there is
   **no rollout window** — a policy turned on is on for everyone at once, where a

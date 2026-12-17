@@ -165,4 +165,15 @@ For later, still in this ADR:
   `CredentialStore` behind the `dorm` feature;
 - `WebAuthnPolicy` per organisation (who may or must enrol, resident keys,
   attestation conveyance); until then the product holds that policy;
+- the ADR 0036 seam, from this side. As of 2026-12-17 `seiva-auth-mfa` carries the
+  vocabulary — `FactorKind`, `VerifiedElsewhere::passkey`,
+  `StepUpChallenge::satisfied_by` and the `EnrolledFactor` directory read by
+  `Mfa::admit_across` — so an `Authenticated` can become the same step-up proof a
+  code produces, and a subject whose only factor is a passkey is admitted under a
+  mandatory policy. Nothing here implements it yet: this crate does not depend on
+  that one. It is the dependency that can exist (that crate is on the workspace
+  MSRV), and it changes **this** crate's own lockfile, which the `auth-webauthn`
+  job builds with `--locked`. The subject types differ, `Uuid` here and `&str`
+  there, so the impl parses, and a subject that is not a UUID must be an error and
+  not a quiet "not enrolled";
 - the delonix-meet migration.
