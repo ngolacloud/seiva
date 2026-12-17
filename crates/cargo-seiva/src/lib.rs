@@ -1265,3 +1265,326 @@ pub fn scan_crate_publication(
     found.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(found)
 }
+
+// ---------------------------------------------------------------------------
+// ADR 0056 D2 — the core layer stays pure.
+// ---------------------------------------------------------------------------
+
+/// Which side of ADR 0056 D2's line a crate declares itself on.
+///
+/// Declared, not derived: the *rule* ("reaches no runtime, transport or driver")
+/// is satisfied by far more crates than the *taxonomy* ("the ports, the
+/// wire-contract types, and the cross-cutting values … Nothing else") admits, so
+/// membership is a statement a maintainer makes and this gate checks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CrateLayer {
+    /// `[package.metadata.seiva] layer = "core"`.
+    Core,
+    /// `layer = "satellite"`: it may touch the world, and the core may not
+    /// depend on it.
+    Satellite,
+    /// No declaration. Not an offence: most crates have not been classified, and
+    /// a gate that demanded a key on every manifest would be a gate somebody
+    /// turns off.
+    Undeclared,
+    /// A `layer` key with a value that is neither. An offence: a typo silently
+    /// means "undeclared", which is how a crate leaves the core without anybody
+    /// deciding that it should.
+    Unknown(&'static str),
+}
+
+/// A crate's D2 declaration and the dependencies that decide whether it holds.
+#[derive(Clone, Debug)]
+pub struct CrateLayering {
+    /// The package name.
+    pub name: String,
+    /// Its manifest, relative to the workspace root.
+    pub manifest: String,
+    /// What it declares itself to be.
+    pub layer: CrateLayer,
+    /// Every normal and build dependency, **including optional ones**, by name.
+    ///
+    /// Optional dependencies count: "core unless you enable this feature" is not
+    /// core, and a gate that measured only the default features would pass a
+    /// crate that reaches `tokio` the moment a product turns a feature on.
+    ///
+    /// Dev-dependencies do **not** count. A crate whose tests drive an async
+    /// runtime links none of it into a product, and counting them would
+    /// disqualify every crate with a `#[tokio::test]` — which is every crate
+    /// here, making the gate useless on its first run.
+    pub deps: Vec<String>,
+}
+
+impl CrateLayering {
+    /// Reads a manifest's D2 facts.
+    ///
+    /// `workspace_deps` maps a name in the root's `[workspace.dependencies]` to
+    /// itself; a member writing `seiva-ports = { workspace = true }` names no
+    /// path of its own, so without this the dependency would be invisible.
+    ///
+    /// # Errors
+    ///
+    /// [`LintError`] when the TOML does not parse.
+    pub fn from_manifest(manifest: &str, text: &str) -> Result<Self, LintError> {
+        let value: toml::Value = toml::from_str(text).map_err(|source| ManifestError::Parse {
+            path: manifest.to_owned(),
+            source,
+        })?;
+
+        let package = value.get("package");
+        let name = package
+            .and_then(|p| p.get("name"))
+            .and_then(toml::Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+
+        let layer = match package
+            .and_then(|p| p.get("metadata"))
+            .and_then(|m| m.get("seiva"))
+            .and_then(|s| s.get("layer"))
+            .and_then(toml::Value::as_str)
+        {
+            None => CrateLayer::Undeclared,
+            Some("core") => CrateLayer::Core,
+            Some("satellite") => CrateLayer::Satellite,
+            Some(_) => CrateLayer::Unknown("layer"),
+        };
+
+        let mut deps = Vec::new();
+        for table in ["dependencies", "build-dependencies"] {
+            let Some(table) = value.get(table).and_then(toml::Value::as_table) else {
+                continue;
+            };
+            for (dep, spec) in table {
+                // `{ package = "x" }` renames: the crate that is linked is `x`,
+                // and the forbidden list names real crates.
+                let real = spec
+                    .as_table()
+                    .and_then(|t| t.get("package"))
+                    .and_then(toml::Value::as_str)
+                    .unwrap_or(dep.as_str());
+                deps.push(real.to_owned());
+            }
+        }
+        deps.sort();
+        deps.dedup();
+
+        Ok(Self {
+            name,
+            manifest: manifest.to_string(),
+            layer,
+            deps,
+        })
+    }
+}
+
+/// What a `core` crate's dependency tree may not reach: a runtime, a transport
+/// or a driver, in ADR 0056 D2's own words.
+///
+/// Names rather than categories, because the rule has to be checkable: a reader
+/// who wonders whether their crate is core can read this list and know.
+pub const CORE_FORBIDDEN: &[&str] = &[
+    // Runtimes and their reactor.
+    "tokio",
+    "async-std",
+    "smol",
+    "mio",
+    // Transports.
+    "axum",
+    "hyper",
+    "tonic",
+    "reqwest",
+    "tungstenite",
+    "tokio-tungstenite",
+    // Drivers.
+    "sqlx",
+    "sea-orm",
+    "tokio-postgres",
+    "postgres",
+    "rusqlite",
+    "redis",
+    "mongodb",
+];
+
+/// The resolved dependency graph, as `Cargo.lock` records it: package name →
+/// the names it depends on.
+///
+/// The manifests are not enough. A crate's *manifest* names its direct
+/// dependencies; the rule in D2 is about its dependency **tree**, and an
+/// innocent-looking direct dependency can pull a runtime two levels down where
+/// no manifest in this workspace mentions it. The lockfile is the only place
+/// the whole resolved graph is written down without compiling anything, and it
+/// is feature-agnostic — it lists what *could* be linked, which is the same
+/// strict reading that counts optional dependencies.
+///
+/// # Errors
+///
+/// [`LintError`] when the lockfile does not parse.
+pub fn lock_graph(
+    path: &str,
+    text: &str,
+) -> Result<std::collections::BTreeMap<String, Vec<String>>, LintError> {
+    let value: toml::Value = toml::from_str(text).map_err(|source| ManifestError::Parse {
+        path: path.to_owned(),
+        source,
+    })?;
+    let mut graph: std::collections::BTreeMap<String, Vec<String>> =
+        std::collections::BTreeMap::new();
+    let Some(packages) = value.get("package").and_then(toml::Value::as_array) else {
+        return Ok(graph);
+    };
+    for package in packages {
+        let Some(name) = package.get("name").and_then(toml::Value::as_str) else {
+            continue;
+        };
+        let deps = package
+            .get("dependencies")
+            .and_then(toml::Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(toml::Value::as_str)
+                    // A lock entry is `name` or `name version` or
+                    // `name version (source)`; the rule needs the name.
+                    .filter_map(|d| d.split_whitespace().next())
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        // Two versions of one package are two entries under the same name: their
+        // edges are unioned, which is the strict reading again.
+        graph.entry(name.to_owned()).or_default().extend(deps);
+    }
+    for deps in graph.values_mut() {
+        deps.sort();
+        deps.dedup();
+    }
+    Ok(graph)
+}
+
+/// Checks ADR 0056 D2 over `crates`: a crate declared `core` reaches no runtime,
+/// no transport and no driver, and depends on no crate declared `satellite`.
+///
+/// The ADR says the gate "cannot be written yet: a fitness function over an
+/// empty set is a no-op, and would be a worse one than no gate, because it
+/// reports green". That objection is answered rather than waited out: the empty
+/// set is itself a **violation** here, so the gate reports red until somebody
+/// declares a core, and the set does not have to wait for an umbrella crate to
+/// exist — a crate declares its own side of the line.
+#[must_use]
+pub fn check_core_layer(
+    crates: &[CrateLayering],
+    graph: &std::collections::BTreeMap<String, Vec<String>>,
+    forbidden: &[&str],
+) -> Vec<Violation> {
+    let mut violations = Vec::new();
+
+    for subject in crates {
+        if let CrateLayer::Unknown(key) = subject.layer {
+            violations.push(Violation {
+                rule: "core-layer-unknown-value",
+                module: subject.name.clone(),
+                message: format!(
+                    "{} declares `{key}` with a value that is neither `core` nor \
+                     `satellite` ({}); a typo there silently means \"undeclared\", \
+                     which is how a crate leaves the core without anybody deciding it",
+                    subject.name, subject.manifest
+                ),
+            });
+        }
+    }
+
+    let core: Vec<&CrateLayering> = crates
+        .iter()
+        .filter(|c| c.layer == CrateLayer::Core)
+        .collect();
+    if core.is_empty() {
+        violations.push(Violation {
+            rule: "core-layer-empty",
+            module: String::from("<workspace>"),
+            message: String::from(
+                "no crate declares `[package.metadata.seiva] layer = \"core\"`, so this \
+                 gate would pass over every crate in silence — the no-op ADR 0056 D2 \
+                 names. Declare the core, or delete the gate; a green report over an \
+                 empty set is the worst of the three.",
+            ),
+        });
+        return violations;
+    }
+
+    let by_name = |n: &str| crates.iter().find(|c| c.name == n);
+
+    for subject in core {
+        // Breadth-first over the dependencies that are themselves crates of this
+        // workspace; everything else is a leaf whose name is all the rule needs.
+        let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        // Start from the MANIFEST, not the lockfile. `Cargo.lock` records a
+        // workspace member's dev-dependencies alongside its real ones — it has
+        // no column for the difference — so starting there would disqualify
+        // every crate whose tests use `#[tokio::test]`, which is the false
+        // positive that gets a gate switched off. Measured: it reported
+        // `seiva-git → tokio` on the first run, through a dev-dependency.
+        let mut queue: Vec<(String, Vec<String>)> = subject
+            .deps
+            .iter()
+            .map(|d| (d.clone(), vec![subject.name.clone()]))
+            .collect();
+
+        while let Some((dep, via)) = queue.pop() {
+            if !seen.insert(dep.clone()) {
+                continue;
+            }
+            let mut path = via.clone();
+            path.push(dep.clone());
+
+            if forbidden.contains(&dep.as_str()) {
+                violations.push(Violation {
+                    rule: "core-layer-reaches-the-world",
+                    module: subject.name.clone(),
+                    message: format!(
+                        "{} is declared `core` but its dependency tree reaches `{dep}` \
+                         via {} ({}); ADR 0056 D2: a core crate reaches no runtime, no \
+                         transport and no driver",
+                        subject.name,
+                        path.join(" → "),
+                        subject.manifest
+                    ),
+                });
+                continue;
+            }
+
+            if let Some(target) = by_name(&dep) {
+                if target.layer == CrateLayer::Satellite {
+                    violations.push(Violation {
+                        rule: "core-layer-depends-on-a-satellite",
+                        module: subject.name.clone(),
+                        message: format!(
+                            "{} is declared `core` but depends on `{dep}`, declared \
+                             `satellite`, via {} ({}); ADR 0056 D2: \"a satellite may \
+                             depend on the core; the core may depend on no satellite\"",
+                            subject.name,
+                            path.join(" → "),
+                            subject.manifest
+                        ),
+                    });
+                    continue;
+                }
+            }
+            // A crate of this workspace is walked through its MANIFEST, for the
+            // dev-dependency reason above. Everything else is walked through the
+            // resolved graph, which is the only place a transitive runtime two
+            // levels down is written without compiling anything — and for a
+            // crate that is not a workspace member the lockfile carries no
+            // dev-dependencies at all, so there is nothing to subtract.
+            let next_hops = by_name(&dep)
+                .map(|t| t.deps.clone())
+                .or_else(|| graph.get(&dep).cloned())
+                .unwrap_or_default();
+            for next in next_hops {
+                queue.push((next, path.clone()));
+            }
+        }
+    }
+
+    violations.sort_by(|a, b| (a.rule, &a.module).cmp(&(b.rule, &b.module)));
+    violations
+}

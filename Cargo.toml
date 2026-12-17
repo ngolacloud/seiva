@@ -142,6 +142,12 @@ members = [
     # backends are later slices. The ADR 0033 delivery composition root that used
     # to carry this name is now apps/webhook-delivery-service.
     "crates/seiva-jobs",
+    # Git as a PORT (ADR 0056 D5): init/commit/branch/tag/diff/push behind a
+    # trait, the reference-name validation that keeps a caller from handing a
+    # backend a name git would refuse, and a `Remote` that holds a push URL's
+    # credential apart from the URL. No git library and no subprocess here; the
+    # `seiva-git-gix` adapter and the CLI's switch to the port are later slices.
+    "crates/seiva-git",
     # The TOTP second factor (ADR 0036): sealed secrets, anti-replay, one-time
     # recovery codes and step-up. No crypto written here; the real sealer is
     # behind the `kms` feature and the only other one is named `NotSealed`.
@@ -327,6 +333,7 @@ seiva = { version = "0.4.0", path = "crates/seiva", default-features = false }
 seiva-worker = { version = "0.4.0", path = "crates/seiva-worker" }
 cargo-seiva = { version = "0.4.0", path = "crates/cargo-seiva" }
 seiva-testing = { version = "0.4.0", path = "crates/seiva-testing" }
+seiva-git = { version = "0.4.0", path = "crates/seiva-git" }
 seiva-macros = { version = "0.4.0", path = "crates/seiva-macros" }
 async-trait = "0.1"
 thiserror = "2"

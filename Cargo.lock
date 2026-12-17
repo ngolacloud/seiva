@@ -3921,6 +3921,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "seiva-git"
+version = "0.4.0"
+dependencies = [
+ "async-trait",
+ "seiva-git",
+ "tokio",
+]
+
+[[package]]
 name = "seiva-grpc"
 version = "0.4.0"
 dependencies = [

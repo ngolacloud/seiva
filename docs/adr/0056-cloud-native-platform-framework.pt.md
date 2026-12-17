@@ -269,6 +269,95 @@ este ADR corrige aconteceu da primeira vez.
   estreita. O `audits/` e o `releases/` **não** estão isentos de propósito: o
   portão recusa uma isenção que ninguém usa, pelo que acrescentar uma «por
   segurança» falha em vez de cobrir em silêncio páginas que ninguém verifica.
+- **D5 — o porto e o duplo (2026-12-17).** O `crates/seiva-git`: o `GitRepo` com
+  `init`, `stage`, `remove`, `commit`, `branch`, `tag`, `diff` e `push`,
+  object-safe, mais o repositório em memória atrás de uma feature `testing`
+  desligada por omissão. Não liga biblioteca de git nenhuma nem arranca processo
+  nenhum. A D5 põe o porto no `seiva-core`; esse crate ainda não existe (D2) e
+  cada porto daqui vive ao lado do seu próprio contrato (o `JobQueue` no
+  `seiva-jobs`, o `Mailer` no `seiva-mail`), por isso aterra em crate próprio e
+  muda-se no dia em que o `seiva-core` for montado.
+
+  São três propriedades a sustentá-lo, e uma sonda mata cada uma:
+  - **Uma credencial nunca chega a uma renderização.** Um URL de push é
+    rotineiramente `https://x-access-token:ghp_…@host/org/repo`. O `Remote` parte
+    o userinfo fora na construção: o URL guardado não leva nada dele, o `Display`
+    e um `Debug` escrito à mão imprimem o utilizador com o segredo como `***`, e
+    o segredo só se alcança pelo `Remote::credential`, pedindo-o pelo nome. O
+    `PushRejected` — o erro que um trabalho de CI tem mais probabilidade de
+    registar por inteiro — rende por esse mesmo `Display`. Derivar o `Debug` em
+    vez disso faz cair três testes. O duplo em memória grava o URL sem
+    credencial, porque um duplo que guardasse o autenticado punha o token na
+    saída de falha do próprio teste.
+  - **Um nome que o git recusaria é recusado aqui, pela regra que o recusou.** O
+    `check_ref_name` aplica as regras do próprio git para um componente único, e
+    um `-` inicial tem variante **própria** em vez de ser reportado como carácter
+    proibido: tudo o que alguma vez invoque um processo lê `--force` como opção,
+    pelo que validar aqui é também o que impede um futuro adaptador por
+    subprocesso de transformar um nome de ramo numa flag. A regra viaja até quem
+    chamou pelo `source` do `GitError::BadRefName`.
+  - **As recusas em que um chamador pode falhar são recusas.** Sem segundo `init`
+    (um segundo é quase sempre um ciclo que não deu conta de o primeiro ter
+    resultado), sem commit vazio, sem commit sem autor, sem etiqueta movida —
+    mover uma é como uma release que foi testada se torna uma que não foi — e um
+    push de um ramo que não existe é recusado antes da rede.
+
+  Duas coisas que a medição achou ao escrever:
+  - **O `Diff::removed` era um campo que nada podia preencher.** O porto não
+    tinha verbo que removesse, por isso um escritor de GitOps cujo manifesto
+    renderizado desaparecesse não tinha como o dizer: um framework que só sabe
+    acrescentar ficheiros transforma um recurso apagado num recurso que ninguém
+    apaga. O `remove` existe porque o teste do `Diff` não havia maneira de passar
+    sem ele.
+  - **«Staged» não é «diferente».** Pôr em stage um ficheiro com o conteúdo que
+    já tem não põe nada, e um framework que transformasse isso num commit enchia
+    um histórico de registos de mudança nenhuma. O duplo calcula a diferença e
+    recusa o commit.
+
+- **D2 — a regra, como portão, antes do crate (2026-12-17).** O
+  `check_core_layer` no `cargo-seiva`, com o
+  `crates/cargo-seiva/tests/core_layer_stays_pure.rs` a corrê-lo sobre cada membro
+  do workspace e sobre o lockfile resolvido em cada passagem de CI. Um crate
+  declara o seu lado da linha com `[package.metadata.seiva] layer = "core"` ou
+  `"satellite"`; o portão recusa então quatro coisas: um crate do núcleo cuja
+  árvore de dependências alcance um runtime, um transporte ou um driver (`tokio`,
+  `axum`, `hyper`, `reqwest`, `sqlx`, `sea-orm`, um cliente de base de dados —
+  dezasseis nomes), um crate do núcleo que dependa de um satélite declarado, um
+  valor de `layer` mal escrito e **um núcleo vazio**.
+
+  Esta última responde à objecção que este próprio ADR levantou contra escrever o
+  portão — «uma função de aptidão sobre um conjunto vazio é um no-op, e seria pior
+  do que não haver portão, porque dá verde». Aqui o conjunto vazio é uma
+  *violação*, por isso o no-op não pode acontecer em silêncio; e o núcleo não tem
+  de esperar por uma directoria, porque uma declaração já chega para julgar. O
+  `seiva-ports`, o `seiva-contract` e o `seiva-git` declaram-se núcleo hoje, e o
+  portão nomeia-os numa asserção, pelo que tirar a declaração a um crate para pôr
+  verde uma build vermelha também falha.
+
+  Três coisas que a medição decidiu:
+  - **A pertença é declarada, não derivada — porque as duas discordam.** Vinte e
+    um crates deste workspace já satisfazem a *regra*, entre eles o
+    `seiva-identity`, o `seiva-auth`, o `seiva-oauth` e o `seiva-scim`, enquanto a
+    *taxonomia* do próprio D2 põe a confiança nos satélites e diz do núcleo «Nada
+    mais». A regra e a taxonomia não escolhem o mesmo conjunto. **Onde cai de
+    facto a fronteira é decisão de quem mantém**; o portão segura a fronteira que
+    foi declarada e recusa-se a inventá-la.
+  - **A travessia parte do manifesto, nunca da entrada do lockfile.** O
+    `Cargo.lock` regista as dependências de *desenvolvimento* de um membro do
+    workspace ao lado das verdadeiras, por isso uma travessia semeada pelo lock
+    fazia o `seiva-git` «alcançar o `tokio`» pelo seu próprio executor de testes.
+    Contam as dependências normais e de build, as opcionais incluídas; as de
+    desenvolvimento não. Passado o primeiro salto, um crate externo é percorrido
+    pelo grafo resolvido, que é a única maneira de se ver sequer um `tokio`
+    transitivo a três crates de distância.
+  - **O relatório nomeia o caminho.** `fake-core → fake-middle → tokio`, e não
+    «este crate é impuro»: uma violação sobre a qual o leitor não consegue agir
+    acaba dispensada em vez de corrigida. Onze sondas matam cada uma pelo menos
+    dois testes, e duas delas só foram mortas depois de os fixtures ganharem um
+    salto que atravessa para o lockfile — os testes originais percorriam só
+    membros do workspace e por isso não provavam nem que o lock era lido nem que
+    uma entrada com versão (`"tokio 1.49.0"`, o aspecto de 224 das entradas deste
+    lockfile) fica sem a versão antes da comparação.
 
 ### Por construir
 
@@ -276,13 +365,21 @@ este ADR corrige aconteceu da primeira vez.
   `seiva-orm-schema`; o `seiva db` continua a chamar um binário externo para cada
   camada de dados, por isso o passo 3 do fluxo que a própria CLI imprime continua a
   falhar numa máquina limpa. O `SEIVA_ORM_DSN` não é lido em lado nenhum.
-- **D2 — o `seiva-core` não existe**, e o portão para ele ainda não pode ser
-  escrito: uma função de aptidão sobre um conjunto vazio é um no-op, e seria pior do
-  que não haver portão, porque dá verde. A regra está escrita; o crate que ela julga
-  tem de existir primeiro.
-- **D4 — o verbo não mudou.** *(Fechado a 2026-12-17; ver «Construído».)*
-- **D5 — o `seiva-git` não existe.** Sem porto, sem adaptador `seiva-git-gix`, sem
-  duplo em memória.
+- **D2 — o crate `seiva-core` não existe.** A regra está aplicada (ver
+  «Construído»), mas sobre crates que se declaram a si próprios e não sobre um
+  crate guarda-chuva, e os três que a declaram são um núcleo por afirmação, não
+  por montagem. Nada move ainda o `seiva-ports`, o `seiva-contract` e o porto
+  `GitRepo` para um único `seiva-core`, e o conjunto proibido do portão é uma
+  lista de nomes e não uma propriedade: um crate que faça E/S por algo que não
+  está na lista passa. *(A objecção da «função de aptidão sobre um conjunto
+  vazio» está respondida: um núcleo vazio é ele próprio uma violação.)*
+- **D4 — o verbo não mudou.** *(Fechado a 2026-12-17; ver «Construído» acima.)*
+- **D5 — sem adaptador.** O porto e o duplo existem (ver «Construído»); o
+  `seiva-git-gix` não, nem a troca do subprocesso pelo porto na CLI. Até o
+  adaptador aterrar, o porto torna testáveis os *chamadores* e não escreve
+  repositório nenhum. O adaptador traz o `gix` para o workspace, o que é decisão
+  de dependência — peso, licença, MSRV — e a primeira deste crate, pelo que é
+  fatia própria.
 - **D6 — o `examples/ngolacloud-mini` não existe**, e o portão que exigiria que uma
   capacidade nova lá aparecesse também não. As três fatias fundidas hoje (ADR 0038,
   0034, 0036) saíram todas sem lhe tocar, que é a regra que este ADR vai aplicar

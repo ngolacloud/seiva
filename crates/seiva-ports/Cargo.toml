@@ -18,6 +18,13 @@ description = "Trait-only ports (UnitOfWork, EventPublisher, Clock, IdGenerator)
 keywords = ["ports", "hexagonal", "traits", "framework", "backend"]
 categories = ["rust-patterns"]
 
+# ADR 0056 D2: this crate is the nucleus, not a satellite — the ports and the cross-cutting values (ids, tenant, principal, clock, error): D2's nucleus, almost word for word.
+# The `core_layer_stays_pure` gate reads this key and fails the crate if its
+# dependency tree (normal and build, optional included, dev excluded) reaches a
+# runtime, a transport or a driver, or any crate declared `satellite`.
+[package.metadata.seiva]
+layer = "core"
+
 [dependencies]
 # The single allowed dependency: async fns in traits still need boxing for
 # object safety across the `dyn Port` boundary the framework resolves. No

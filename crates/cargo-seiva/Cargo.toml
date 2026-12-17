@@ -36,3 +36,7 @@ seiva = { workspace = true, default-features = false }
 # scanning (`toml::from_str`).
 thiserror = { workspace = true }
 toml = { workspace = true }
+
+[dev-dependencies]
+# The D2 core-layer gate reads the workspace members' manifests itself.
+toml = { workspace = true }
