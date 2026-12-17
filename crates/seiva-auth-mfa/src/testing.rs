@@ -8,6 +8,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use seiva_ports::{BoxError, PortResult, RateLimitDecision, RateLimitStore};
 
+use crate::admin::{enrolment_page_size, EnrolmentDirectory};
 use crate::{
     BackupCodeStore, CodeHasher, MfaFactor, MfaSecretStore, SealedSecret, SecretSealer,
     StoredBackupCode, TotpSecret,
@@ -81,6 +82,27 @@ impl InMemoryMfaSecretStore {
             .expect("the in-memory MFA store is poisoned")
             .get(subject)
             .map(|factor| factor.secret.as_str().to_string())
+    }
+}
+
+#[async_trait]
+impl EnrolmentDirectory for InMemoryMfaSecretStore {
+    /// Sorted by subject, which is what makes `after` a cursor rather than a
+    /// guess: an offset into a `HashMap`'s own order would show the same person
+    /// twice the moment anybody enrolled.
+    async fn enrolled(&self, after: Option<&str>, limit: usize) -> PortResult<Vec<String>> {
+        let factors = self
+            .factors
+            .lock()
+            .expect("the in-memory MFA store is poisoned");
+        let mut subjects: Vec<String> = factors.keys().cloned().collect();
+        drop(factors);
+        subjects.sort_unstable();
+        Ok(subjects
+            .into_iter()
+            .filter(|s| after.is_none_or(|cursor| s.as_str() > cursor))
+            .take(enrolment_page_size(limit))
+            .collect())
     }
 }
 

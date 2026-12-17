@@ -127,7 +127,7 @@ pelo subject (ADR 0015). O crate não liga runtime e é zero-cost quando não us
 **O núcleo do TOTP, o anti-reutilização, o segredo selado, os códigos de
 recuperação, o step-up e o orçamento de tentativas estão construídos; os
 endpoints e um adaptador durável não.** O crate `crates/seiva-auth-mfa` é membro
-do workspace com cinquenta e quatro testes. A entrada de 2026-12-15 dizia que nada
+do workspace com sessenta e oito testes. A entrada de 2026-12-15 dizia que nada
 estava construído, e estava certa na altura; a primeira entrada de 2026-12-16
 dizia que faltava o limite de tentativas, e esteve certa até à fatia abaixo.
 
@@ -214,6 +214,53 @@ este ADR e sem implementar nada dele. Esse propósito é agora o que o
   estrangulamento em silêncio mudaria o comportamento sob uma mensagem que só
   fala de mudar o nome.
 
+- **O lado do operador (2026-12-17).** Um segundo factor cria uma maneira nova de
+  perder a conta, e quem pode tirar o factor é o caminho mais curto de um
+  atacante: o ataque é executado pelo balcão de apoio, a pedido. Por isso o
+  `crates/seiva-auth-mfa/src/admin.rs` existe para tornar esse caminho **estreito
+  e registado** em vez de cómodo.
+  - **O `Mfa::factor_status`** responde à pergunta com que o apoio liga de facto —
+    há factor, desde quando, quantos códigos de recuperação restam e quantos foram
+    emitidos — e não leva segredo selado, nem contador de reutilização, nem hash
+    de código. Um ecrã que os pode mostrar é um ecrã que os pode vazar, e nenhum
+    dos três responde à pergunta. Um sujeito sem factor recebe uma *resposta* e
+    não uma recusa: uma recusa lê-se como ferramenta de administração avariada e
+    manda o operador caçar um defeito em vez de ler «não está enrolado».
+  - **O `Mfa::disarm_as` exige um `StepUpProof`, não um operador autenticado.** A
+    prova tem de nomear a acção `mfa.disarm`, estar dentro da janela e ter o
+    **actor** como sujeito. O caso que importa: um operador com a prova da
+    *vítima* não a pode desarmar com ela — senão a prova é um portador para quem a
+    tiver. O `actor == subject` passa, porque o dono a dar step-up para tirar o seu
+    próprio factor é a mesma pessoa a provar a mesma coisa, e recusá-lo empurrava
+    cada telemóvel novo para o balcão de apoio. Não há maneira de cunhar uma prova
+    sem apresentar um código vivo, pelo que um operador sem segundo factor próprio
+    não desarma ninguém — é deliberado, e é a razão pela qual um deployment tem de
+    enrolar primeiro o seu apoio.
+  - **Todo o desarmar devolve um `DisarmRecord`, mesmo o que não mudou nada.**
+    Desarmar um sujeito que nunca esteve enrolado diz `was_enrolled: false`: um
+    operador a quem se diz «feito» sobre uma conta que não tem o factor deixa de
+    procurar a conta que o tem. O registo é *devolvido* e não escrito, porque este
+    crate não tem sumidouro de auditoria e inventar um punha um segundo rasto ao
+    lado do do ADR 0019. Uma razão vazia ou só com espaços é recusada — uma
+    entrada que diz quem e quando mas não porquê é uma entrada sobre a qual
+    ninguém age — e o registo conta os códigos de recuperação por gastar que
+    limpou, porque um desarmar que os deixasse para trás deixava uma segunda porta
+    aberta numa conta a cujo dono se disse que o factor estava desligado.
+  - **O directório é porto próprio e não tem página sem tecto.** O
+    `EnrolmentDirectory` é separado do `MfaSecretStore` pela mesma razão que a
+    fila de mortos do ADR 0034 é separada da fila de trabalhos: um backend que
+    guarda segredos não é obrigado a saber enumerá-los. Pagina por **cursor** (o
+    último sujeito da página anterior) e não por deslocamento, porque um
+    deslocamento mostra a mesma pessoa duas vezes assim que alguém se enrola acima
+    dela; o `count` tem tecto de 200 e pedir nenhum dá 50, não tudo.
+
+  Catorze sondas, as catorze a matar pelo menos dois testes. Duas exigiram
+  reforçar primeiro os fixtures: verificar a prova contra o sujeito em vez do
+  actor não matava nada enquanto nenhum teste cunhasse a prova de um *terceiro*, e
+  o tecto da página não matava nada enquanto o fixture tivesse cinco sujeitos —
+  cinco são cinco, haja ou não tecto, pelo que o directório desse teste passa a
+  ter mais do que o tecto.
+
 ### Por construir
 
 - **Sem endpoints.** Nada serve o enrolamento, a verificação ou o step-up por
@@ -227,9 +274,15 @@ este ADR e sem implementar nada dele. Esse propósito é agora o que o
   etiqueta `semver-breaking` e um salto maior.
 - **Sem adaptador durável.** Os únicos armazéns são os duplos em memória atrás da
   feature `testing`.
-- **Sem superfície de administração.** Nada lista quem está enrolado, quantos
-  códigos lhe restam, nem deixa um operador desarmar o factor de alguém trancado
-  fora.
+- **Sem superfície de administração por HTTP, e sem recurso de consola.** O
+  mecanismo está construído (ver acima); nada o serve. Um `AdminResource` nomeia
+  rotas e uma fachada, que este crate deliberadamente não tem, pelo que o registo
+  pertence à fatia dos endpoints. Vão com ele duas lacunas mais estreitas: o
+  `Mfa::disarm` continua a existir como caminho **não registado**, para um fluxo
+  com registo próprio como encerrar uma conta — tirá-lo é quebra e é **decisão do
+  dono**; e nada aqui **autoriza**, pelo que a rota que expuser o estado ou o
+  desarmar ainda tem de decidir que o chamador pode agir sobre este sujeito, e
+  neste tenant, coisa que o `Mfa` não pode saber porque não carrega escopo.
 - **Sem articulação com o WebAuthn.** O factor de passkey do ADR 0037 devia
   compor-se com este como alternativa; o `seiva-auth-webauthn` existe mas os dois
   não se encontram.
