@@ -40,6 +40,9 @@ seiva-jobs = { version = "0.4.0", path = "../seiva-jobs" }
 # The email channel (ADR 0041). Optional: a service with only an in-app inbox
 # links no mail stack at all.
 seiva-mail = { version = "0.4.0", path = "../seiva-mail", optional = true }
+# The live in-app push (ADR 0031). Optional: a service whose readers have no
+# socket open links no hub, no WebSocket stack and no bridge.
+seiva-realtime = { version = "0.4.0", path = "../seiva-realtime", optional = true }
 # The job payload crosses a process boundary.
 serde = { workspace = true }
 serde_json = "1"
@@ -48,12 +51,14 @@ serde_json = "1"
 default = []
 # The email channel over seiva-mail.
 email = ["dep:seiva-mail"]
+# The live in-app push onto an ADR 0031 realtime hub.
+realtime = ["dep:seiva-realtime"]
 # The in-memory store and preference doubles. Off by default: nothing in a
 # release build should reach an inbox that forgets on restart.
 testing = []
 
 [dev-dependencies]
-seiva-notifications = { path = ".", features = ["testing", "email"] }
+seiva-notifications = { path = ".", features = ["testing", "email", "realtime"] }
 seiva-jobs = { version = "0.4.0", path = "../seiva-jobs", features = ["testing"] }
 seiva-mail = { version = "0.4.0", path = "../seiva-mail", features = ["testing"] }
 # The loop the channel handlers run inside. A dev-dependency: this crate must not
@@ -63,4 +68,9 @@ seiva-mail = { version = "0.4.0", path = "../seiva-mail", features = ["testing"]
 # actually looks like.
 seiva-worker = { workspace = true }
 seiva-testing = { workspace = true }
+# One test drives the live push over the REAL ADR 0031 hub, with two tenants
+# registered and sockets open, rather than only over the recording double: a
+# double cannot prove that a tenant-scoped hub files two tenants apart.
+seiva-realtime = { version = "0.4.0", path = "../seiva-realtime" }
+seiva-identity = { version = "0.4.0", path = "../seiva-identity" }
 tokio = { workspace = true, features = ["rt", "macros", "time", "test-util"] }
