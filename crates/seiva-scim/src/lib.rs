@@ -42,6 +42,7 @@ use serde::{Deserialize, Serialize};
 pub use seiva_ports::Id;
 
 pub mod patch;
+pub mod query;
 mod sink;
 mod sync;
 
@@ -50,6 +51,10 @@ pub mod testing;
 
 pub use patch::{
     Applied, PatchError, PatchOp, PatchOperation, PatchPath, PatchSyncError, PatchVerb,
+};
+pub use query::{
+    paginate, ListQuery, ListResponse, QueryError, ResourceKind, ScimFilter, DEFAULT_PAGE_SIZE,
+    MAX_PAGE_SIZE,
 };
 pub use sink::{DirectorySink, SyncOutcome};
 pub use sync::{ProvisionError, Provisioner};

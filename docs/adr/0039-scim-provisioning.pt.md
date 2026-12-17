@@ -129,9 +129,10 @@ que um operador veja o directório sincronizado na consola.
 
 ## Estado da implementação (medido a 2026-12-16, a substituir a entrada de 2026-12-15)
 
-**O modelo de recursos, o porto, o sync idempotente e o `PATCH` do RFC 7644
-estão construídos; o transporte não.** O crate `crates/seiva-scim` é membro do
-workspace, sem camada de dados e sem transporte, com quarenta e quatro testes. A
+**O modelo de recursos, o porto, o sync idempotente, o `PATCH` do RFC 7644 e o
+lado da leitura estão construídos; o transporte não.** O crate
+`crates/seiva-scim` é membro do workspace, sem camada de dados e sem transporte,
+com sessenta e cinco testes. A
 entrada de 2026-12-15 dizia que nada estava construído, e estava certa na altura;
 a primeira entrada de 2026-12-16 contava o `PATCH` entre o que faltava, e esteve
 certa até à fatia abaixo.
@@ -194,6 +195,39 @@ certa até à fatia abaixo.
       de pertença a grupo que o Entra ID faz, e a recusa chega como falha de
       desserialização, antes de qualquer dos erros cuidados acima. Continua a sair
       em minúsculas, e um verbo que não seja um dos três continua recusado.
+- **O lado da leitura: `filter`, paginação com tecto do servidor e
+  `ListResponse`.** Um fornecedor reconcilia a perguntar — o Okta manda
+  `userName eq "…"` antes de cada criação, para saber se o utilizador já existe;
+  o Entra pagina o directório com `startIndex` e `count` — e cada uma dessas é
+  uma leitura que o chamador controla. Três coisas impedem que isso seja um
+  problema:
+    - **Não há página sem limite.** O `count` é limitado ao `MAX_PAGE_SIZE`
+      (200) e um pedido que não nomeie `count` fica com o `DEFAULT_PAGE_SIZE`
+      (50) em vez de tudo. Sem o tecto, um `?count=1000000` é um despejo do
+      directório e um pico de memória, vindo de um chamador autenticado e que
+      por isso não parece suspeito.
+    - **Só se filtra por atributos em lista branca**, por tipo de recurso:
+      `userName`, `externalId` e `active` nos utilizadores, `displayName` e
+      `externalId` nos grupos. O resto é recusado com `invalidFilter`. Honrar um
+      filtro arbitrário faria do endpoint de provisionamento um oráculo que
+      responde «existe um utilizador com este endereço?» para qualquer endereço,
+      e contra um adaptador SQL é uma varredura sem índice a pedido. Deixá-lo
+      cair em silêncio é pior ainda: um filtro ignorado devolve **tudo**.
+    - **O escopo é argumento, não reflexão tardia.** Uma listagem recebe o tenant
+      e só casa recursos desse tenant, para que o token de provisionamento de um
+      cliente não possa caçar o utilizador de outro — a regra fail-closed do ADR
+      0019 aplicada ao lado da leitura. O `userName` casa sem distinguir caixa,
+      porque o SCIM torna-o insensível para efeitos de unicidade e um fornecedor
+      que guardou `Ana@` tem de encontrar o seu próprio utilizador quando
+      pergunta por `ana@`, senão duplica a cada ciclo; o `externalId` **não**,
+      porque é a chave do próprio fornecedor e dobrar a caixa faria de duas
+      chaves distintas uma só identidade.
+
+  Os limites do RFC são limites e não recusas: o §3.4.2.4 lê um `startIndex`
+  abaixo de 1 como 1 e um `count` negativo como 0, um `count` de 0 responde
+  «quantos são?» sem os ir buscar, e um `startIndex` para lá do fim dá página
+  vazia — um fornecedor a paginar um directório que encolheu por baixo dele não
+  fez nada de errado, e um `400` pararia o sync inteiro.
 
 A validação recusa antes de qualquer escrita: um `externalId` vazio, um
 `userName` vazio, um `displayName` de grupo vazio, ou qualquer membro sem chave —
@@ -226,10 +260,27 @@ um grupo meio-sincronizado não é alcançável.
   `urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department` é
   recusado como inanalisável em vez de meio-tratado. O `extensions` viaja num
   empurrão de recurso inteiro; aplicar-lhe patch é fatia posterior.
-- **Sem `filter`, sem paginação, sem `/Bulk`.** O filtro por atributos em lista
-  branca, o cursor `startIndex`/`count` com tecto do servidor e o endpoint em
-  lote são fatias posteriores — e sem endpoint não há ainda nada que um
-  varrimento sem limites possa alcançar.
+- **Só `eq`, e sem ordenação.** O `and`, o `or`, o `not`, o `pr`, o `co`, o
+  `sw`, o `ew` e os operadores de comparação são recusados em vez de
+  meio-implementados, pela mesma razão por que o analisador de caminhos do
+  `PATCH` os recusa: um filtro casado por alto devolve as pessoas erradas. O
+  `sortBy` e o `sortOrder` não são lidos; a ordem é a do próprio directório, que
+  no sink em memória é pelo id derivado — estável, por isso paginar não mostra a
+  mesma pessoa duas vezes. Não há `/Bulk`.
+- **O porto não consegue dizer *de que tenant* é a linha, e esta fatia mediu-o.**
+  O `DirectorySink::find_user`, o `find_group` e o `set_user_active` têm chave no
+  `Id` derivado e só nele, e o `Id` derivado não inclui o tenant. Duas
+  organizações que por acaso partilhem um `externalId` colapsam portanto no mesmo
+  id, e um sink que seja uma tabela não consegue ter as duas: o segundo empurrão
+  sobrescreve o primeiro em silêncio, e a primeira organização nunca é avisada. O
+  «o mesmo id derivado em dois directórios separados» da Decisão exige
+  discretamente que o produto parta o seu armazenamento *fora* do porto; nada no
+  porto o diz, e o `Provisioner::patch_user` lê pelo id e só depois verifica o
+  tenant do que voltou. Um teste fixa o colapso, para que a falha se veja na
+  suite e não só numa discussão. **Decisão do dono:** ou os métodos de leitura do
+  porto passam a receber um escopo — quebra num trait já publicado — ou a
+  derivação passa a levar o tenant, ou o ADR escreve a exigência de partição como
+  quarta obrigação do adaptador.
 - **Sem adaptador persistente e sem consola.** O sink em memória é a única
   implementação, e os recursos provisionados não se registam como
   `AdminResource`, pelo que um operador não consegue ver o directório
