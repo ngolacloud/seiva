@@ -496,7 +496,56 @@ where
     C: Clock,
 {
     /// Assembles the factor.
+    ///
+    /// Deprecated because it does not say whether codes are throttled, and the
+    /// answer it gives silently is "no". "Treat it as required" is not a
+    /// requirement: it is a request, and a request is invisible in a diff. Use
+    /// [`throttled`](Self::throttled) or [`unthrottled`](Self::unthrottled), one
+    /// of which names what this one leaves to inference. Equivalent to
+    /// `unthrottled`, and kept for one minor version.
+    #[deprecated(
+        since = "0.4.1",
+        note = "say which: `Mfa::throttled` or `Mfa::unthrottled` (ADR 0036) — \
+                an unthrottled factor is brute-forceable and must be chosen, \
+                not defaulted into"
+    )]
     pub fn new(secrets: S, backups: B, sealer: K, clock: C, policy: MfaPolicy) -> Self {
+        Self::unthrottled(secrets, backups, sealer, clock, policy)
+    }
+
+    /// Assembles the factor **with** ADR 0015's limiter in front of every entry
+    /// point that accepts a code, with a separate budget per [`Purpose`].
+    ///
+    /// This is the composition a deployment wants. Six digits is a
+    /// one-in-a-million guess and the verifier is cheap HMAC, so nothing but the
+    /// throttle makes that million matter.
+    pub fn throttled(
+        secrets: S,
+        backups: B,
+        sealer: K,
+        clock: C,
+        policy: MfaPolicy,
+        throttle: Throttle,
+    ) -> Self {
+        Self {
+            secrets,
+            backups,
+            sealer,
+            clock,
+            policy,
+            totp: Totp::standard(),
+            throttle: Some(throttle),
+        }
+    }
+
+    /// Assembles the factor **without** a throttle, deliberately.
+    ///
+    /// **This composition is brute-forceable on its own.** It is legitimate only
+    /// where something in front already counts the attempts — a gateway limiter,
+    /// or a test measuring the factor itself — and the word is here so that a
+    /// reviewer reads the choice on the line that makes it instead of inferring
+    /// it from a call that says nothing.
+    pub fn unthrottled(secrets: S, backups: B, sealer: K, clock: C, policy: MfaPolicy) -> Self {
         Self {
             secrets,
             backups,
@@ -508,14 +557,11 @@ where
         }
     }
 
-    /// Puts ADR 0015's limiter in front of every entry point that accepts a
-    /// code, with a separate budget per [`Purpose`].
+    /// Attaches a limiter to a factor that has none.
     ///
-    /// **Composing without this leaves the factor brute-forceable.** Six digits
-    /// is a one-in-a-million guess and the verifier is cheap HMAC, so nothing but
-    /// the throttle makes that million matter. It is a builder rather than an
-    /// argument to [`new`](Self::new) only because this crate is already
-    /// published; treat it as required.
+    /// Kept for a composition root that builds in stages; building it in one go
+    /// with [`throttled`](Self::throttled) says the same thing in one line and
+    /// cannot be half-done.
     #[must_use]
     pub fn with_throttle(mut self, throttle: Throttle) -> Self {
         self.throttle = Some(throttle);

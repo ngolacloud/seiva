@@ -117,7 +117,7 @@ subject (ADR 0015). The crate links no runtime and is zero-cost when unused.
 
 **The TOTP core, the anti-replay, the sealed secret, the recovery codes, step-up
 and the guess budget are built; the endpoints and a durable adapter are not.**
-The crate `crates/seiva-auth-mfa` is a workspace member with fifty tests.
+The crate `crates/seiva-auth-mfa` is a workspace member with fifty-four tests.
 The 2026-12-15 entry said nothing was built, and it was right at the time; the
 first entry of 2026-12-16 said the rate limit was missing, and that was right
 until the slice below.
@@ -182,18 +182,32 @@ of it. That purpose is now the one `KeyRingSealer` uses.
   defaults (ten per five minutes for codes, five per hour for recovery) are
   therefore sized for a human who mistypes, and still put a full six-digit sweep
   about a year away.
+- **The composition states its own choice (2026-12-17).** `Mfa::throttled` and
+  `Mfa::unthrottled` are the two ways to assemble the factor, and `Mfa::new` is
+  deprecated for one minor version in favour of them. The throttle is still not
+  *mandatory* — that is a breaking change and the owner's call, below — but the
+  brute-forceable composition is no longer the **default**, and that distinction
+  is what a reviewer can act on: `with_throttle`'s own documentation had to ask
+  the reader to "treat it as required", and a request is invisible in a diff
+  while a word on the constructor is not. `throttled` is proved to arm exactly
+  what the builder arms, including the namespace, so the second way of attaching
+  a limiter cannot drift from the first; `unthrottled` is proved to count nothing;
+  and the deprecated spelling is exercised on purpose, because a promise nothing
+  exercises is a promise that breaks quietly — and because silently *arming* a
+  throttle there would change behaviour under a message that mentions only a
+  rename.
 
 ### Not built
 
 - **No endpoints.** Nothing serves enrolment, verification or step-up over HTTP,
   and no `seiva-http` extractor checks a `StepUpProof` on a route.
-- **The throttle is optional, not required.** `Mfa::new` still assembles a factor
-  with no limiter at all, and a test is pinned on that fact so nobody composes it
-  by accident: two hundred wrong codes in a row, every one of them answered
-  `invalid_code`. It is a builder rather than an argument because the crate is
-  already published at `0.4.0` and adding a parameter would be a breaking change.
-  **Whether to make it mandatory is the owner's call** — doing so needs the
-  `semver-breaking` label and a major bump.
+- **The throttle is optional, not required.** `Mfa::unthrottled` still assembles
+  a factor with no limiter at all, and a test is pinned on that fact so nobody
+  composes it by accident. It cannot become an argument to a single constructor
+  without a breaking change, the crate being published at `0.4.0`; what 2026-12-17
+  changed is that the choice is now *named* rather than defaulted into.
+  **Whether to make it mandatory is the owner's call** — doing so means removing
+  `unthrottled`, the `semver-breaking` label and a major bump.
 - **No durable adapter.** The only stores are the in-memory doubles behind the
   `testing` feature.
 - **No admin surface.** Nothing lists who is enrolled, how many codes they have
