@@ -79,7 +79,7 @@ fn is_split(root: &Path, module: &str) -> bool {
     root.join(format!("apps/{module}-service")).is_dir()
 }
 
-/// Modules of this project that are not yet a microservice — `module split`.
+/// Modules of this project that are not yet a microservice — `service add`.
 pub fn splittable_modules() -> Vec<CompletionCandidate> {
     let root = Path::new(".");
     project_modules(root)
@@ -89,7 +89,7 @@ pub fn splittable_modules() -> Vec<CompletionCandidate> {
         .collect()
 }
 
-/// Modules of this project that have a service to fold back — `module merge`.
+/// Modules of this project that have a service to fold back — `service remove`.
 pub fn split_modules() -> Vec<CompletionCandidate> {
     let root = Path::new(".");
     project_modules(root)

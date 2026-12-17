@@ -105,7 +105,7 @@ pub static ENTRIES: &[Entry] = &[
         group: "Topology",
         examples: &[
             (
-                "the same as `seiva module split orders`",
+                "the same as `seiva service add orders`",
                 "seiva generate service orders",
             ),
             (
@@ -113,7 +113,7 @@ pub static ENTRIES: &[Entry] = &[
                 "seiva generate service orders --dry-run",
             ),
         ],
-        see_also: &["module split", "start"],
+        see_also: &["service add", "start"],
     },
     Entry {
         path: "generate migration",
@@ -150,17 +150,26 @@ pub static ENTRIES: &[Entry] = &[
     Entry {
         path: "module",
         group: "Project",
+        examples: &[(
+            "a five-layer module on the project's data layer (sqlx by default)",
+            "seiva module new orders",
+        )],
+        see_also: &["project new", "service add", "db init", "lint"],
+    },
+    Entry {
+        path: "service",
+        group: "Project",
         examples: &[
             (
-                "a five-layer module on the project's data layer (sqlx by default)",
-                "seiva module new orders",
+                "also deploy `orders` as its own microservice, without moving a line of it",
+                "seiva service add orders",
             ),
             (
-                "the same module, also deployed as its own microservice",
-                "seiva module split orders",
+                "fold that service back into the monolith",
+                "seiva service remove orders",
             ),
         ],
-        see_also: &["project new", "db init", "lint"],
+        see_also: &["module new", "start", "project new"],
     },
     Entry {
         path: "module new",
@@ -187,29 +196,49 @@ pub static ENTRIES: &[Entry] = &[
                 "seiva module new billing --data external",
             ),
         ],
-        see_also: &["module split", "db init", "lint", "ext add"],
+        see_also: &["service add", "db init", "lint", "ext add"],
     },
     Entry {
         path: "module split",
+        group: "Topology",
+        examples: &[(
+            "the deprecated spelling of `seiva service add` (ADR 0056 D4): it does the \
+             same work and prints a notice on stderr",
+            "seiva module split orders",
+        )],
+        see_also: &["service add", "service remove"],
+    },
+    Entry {
+        path: "module merge",
+        group: "Topology",
+        examples: &[(
+            "the deprecated spelling of `seiva service remove` (ADR 0056 D4): it does the \
+             same work and prints a notice on stderr",
+            "seiva module merge orders",
+        )],
+        see_also: &["service remove", "service add"],
+    },
+    Entry {
+        path: "service add",
         group: "Topology",
         examples: &[(
             "add an apps/orders-service binary that mounts only `orders`, on the next \
              free port above the monolith's (8081, 8082, …), recorded in its module.toml; \
              its own database becomes `datasource orders` (ORDERS_DATABASE_URL) in the \
              project schema",
-            "seiva module split orders",
+            "seiva service add orders",
         )],
-        see_also: &["module merge", "module new", "start"],
+        see_also: &["service remove", "module new", "start"],
     },
     Entry {
-        path: "module merge",
+        path: "service remove",
         group: "Topology",
         examples: &[(
             "fold apps/orders-service back into the monolith and drop its `datasource \
              orders` from the project schema (the module is untouched)",
-            "seiva module merge orders",
+            "seiva service remove orders",
         )],
-        see_also: &["module split"],
+        see_also: &["service add"],
     },
     Entry {
         path: "upgrade",
@@ -268,7 +297,7 @@ pub static ENTRIES: &[Entry] = &[
                 "seiva start --service orders",
             ),
         ],
-        see_also: &["module split", "db seed", "openapi", "doctor"],
+        see_also: &["service add", "db seed", "openapi", "doctor"],
     },
     Entry {
         path: "task",
@@ -472,7 +501,7 @@ pub static ENTRIES: &[Entry] = &[
                 "seiva routes --service orders",
             ),
         ],
-        see_also: &["openapi", "module split"],
+        see_also: &["openapi", "service add"],
     },
     Entry {
         path: "proto",

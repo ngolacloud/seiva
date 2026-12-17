@@ -27,11 +27,11 @@ visar esse backend, lendo a DSN da variável que o `datasource db` nomeia.
 ## Uma base de dados por serviço separado
 
 O esquema do projecto lista todas as bases de dados que o projecto lê, seja qual for
-a camada de dados (ADR 0055). O `seiva module split orders` acrescenta
+a camada de dados (ADR 0055). O `seiva service add orders` acrescenta
 `datasource orders { provider = "postgresql"  url = env("ORDERS_DATABASE_URL") }`,
 e o `compose.yaml` do serviço define `ORDERS_DATABASE_URL` apontado ao seu próprio
 `orders-db`. Em DORM define também `DELONIX_ORM_DSN` para a mesma base de dados. O
-`seiva module merge orders` retira o bloco. A camada de dados DORM do monólito
+`seiva service remove orders` retira o bloco. A camada de dados DORM do monólito
 (`data/dorm.schema`) leva só o `datasource db`, porque o DORM guarda um único
 datasource.
 

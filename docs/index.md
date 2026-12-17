@@ -39,7 +39,7 @@ so you write behaviour, not boilerplate.
 -   :material-arrange-send-backward: **Monolith *or* microservices**
 
     Start as one modular binary; promote any module to its own service with
-    `seiva module split` when you need to — the same code, a deployment knob.
+    `seiva service add` when you need to — the same code, a deployment knob.
 
 </div>
 

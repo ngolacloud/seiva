@@ -87,7 +87,7 @@ Um comando que corre uma ferramenta (`start`, `db`, `expand`, os passos do
 
 O autocompletar é dinâmico: o script chama o `seiva` a cada TAB, por isso completa
 comandos e flags **e valores** — `--kind`, `--data`, `--backend`, as extensões
-conhecidas, e os módulos do projecto no directório actual (`seiva module split
+conhecidas, e os módulos do projecto no directório actual (`seiva service add
 <TAB>` oferece os módulos ainda não separados, `module merge <TAB>` os que já o
 estão). Continua correcto quando o `seiva` é actualizado.
 
@@ -140,7 +140,7 @@ new <name>`, e o `seiva generate` (ou `seiva g`) chega aos geradores:
 
 ```console
 $ seiva g module orders            # = seiva module new orders
-$ seiva g service orders           # = seiva module split orders
+$ seiva g service orders           # = seiva service add orders
 $ seiva g migration add_price      # = seiva db dev add_price
 $ seiva g module orders --dry-run  # lista os ficheiros que criaria e editaria; não escreve nada
 ```
@@ -292,20 +292,24 @@ ou via `SEIVA_DORM_BIN`; o `seiva db init --backend mysql | sqlite` é só do DO
 Ver [Migrações](../topics/data-layer/migrations.md) e
 [Fazer consultas](../topics/data-layer/queries.md).
 
-## 7. Dividir um módulo num microserviço — `seiva module split` / `merge`
+## 7. Dar a um módulo o seu próprio serviço — `seiva service add` / `remove`
 
-Promove um módulo ao seu próprio serviço sem mudar o seu código: `split` faz
-scaffold de um binário autónomo `apps/<name>-service` que monta apenas esse
-módulo, regista-o no workspace, e define `mode = "service"` e uma `port` no
-`module.toml` do módulo. O módulo continua a correr dentro do monólito também — isto acrescenta uma
-forma de deploy.
+Dá a um módulo o seu próprio serviço sem mudar o seu código: o `add` escreve um
+binário autónomo `apps/<name>-service` que monta apenas esse módulo, regista-o no
+workspace, e define `mode = "service"` e uma `port` no `module.toml` do módulo. O
+módulo continua a correr dentro do monólito também.
+
+O `seiva module split` e o `seiva module merge` são grafias depreciadas deste par
+(ADR 0056 D4). Continuam a funcionar durante uma versão menor e imprimem um aviso
+no stderr: «split» nomeava uma divisão que não acontece, porque o módulo nunca
+sai do monólito.
 
 ```console
-$ seiva module split polls
+$ seiva service add polls
 Split module `polls` into a service. Created apps/polls-service (mounts only `polls`), registered it in the workspace and set mode = "service" and port = 8081 in modules/polls/module.toml.
 $ seiva start --service polls         # serves ONLY polls, on http://127.0.0.1:8081
 $ seiva start                         # the monolith, still on 8080, at the same time
-$ seiva module merge polls            # fold it back: removes the service, resets mode = "library", frees the port
+$ seiva service remove polls          # fold it back: removes the service, resets mode = "library", frees the port
 ```
 
 O serviço separado é dono da sua base de dados, e o esquema do projecto regista-a

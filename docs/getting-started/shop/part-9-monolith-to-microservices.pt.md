@@ -9,11 +9,11 @@ reescrita. No Seiva é uma mudança de composição — o código do módulo nã
 ## Separar um módulo no seu próprio serviço
 
 ```console
-$ seiva module split payments
-$ seiva module split notifications
+$ seiva service add payments
+$ seiva service add notifications
 ```
 
-`seiva module split` promove um módulo a serviço autónomo: ganha a sua própria raiz
+`seiva service add` dá a um módulo um serviço autónomo: ganha a sua própria raiz
 de composição (`apps/payments-api`), a sua própria imagem e o seu próprio
 deployment, enquanto os **exactamente mesmos** crates `modules/payments/` compilam
 para dentro dele. O monólito restante (`catalog`, `inventory`, `orders`) continua a
