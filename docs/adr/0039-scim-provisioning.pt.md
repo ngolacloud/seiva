@@ -129,10 +129,12 @@ que um operador veja o directório sincronizado na consola.
 
 ## Estado da implementação (medido a 2026-12-16, a substituir a entrada de 2026-12-15)
 
-**O modelo de recursos, o porto e o sync idempotente estão construídos; o
-transporte não.** O crate `crates/seiva-scim` é membro do workspace, sem camada
-de dados e sem transporte, com doze testes. A entrada de 2026-12-15 dizia que
-nada estava construído, e estava certa na altura.
+**O modelo de recursos, o porto, o sync idempotente e o `PATCH` do RFC 7644
+estão construídos; o transporte não.** O crate `crates/seiva-scim` é membro do
+workspace, sem camada de dados e sem transporte, com quarenta e quatro testes. A
+entrada de 2026-12-15 dizia que nada estava construído, e estava certa na altura;
+a primeira entrada de 2026-12-16 contava o `PATCH` entre o que faltava, e esteve
+certa até à fatia abaixo.
 
 ### Construído
 
@@ -163,6 +165,35 @@ nada estava construído, e estava certa na altura.
   directórios separados.
 - **`InMemoryDirectorySink`** atrás da feature `testing`, a honrar as três
   obrigações do porto para que um teste sobre ele signifique alguma coisa.
+- **`PATCH` do RFC 7644 §3.5.2** — o `PatchOp`, o analisador de caminhos e o
+  `Provisioner::patch_user` / `patch_group`. Os corpos que os testes aplicam são
+  os que o Entra ID e o Okta põem no fio, a cadeia `"True"` em vez de booleano
+  incluída: uma implementação que só aceite SCIM bem formado não aceita nada.
+  Quatro propriedades que sustenta, cada uma com o seu teste próprio, porque uma
+  sonda que desligasse qualquer delas deixava o resto da suite verde:
+    - **Tudo-ou-nada.** As operações aplicam-se a uma cópia e só se escrevem de
+      volta depois de todas terem passado. Um fornecedor que mande quatro
+      operações e seja recusado na terceira não pode encontrar as duas primeiras
+      aplicadas: o RFC 7644 diz que um `PATCH` falhado deixa o recurso como
+      estava, e um patch meio-aplicado é uma deriva que nenhum dos lados vê.
+    - **Nada é ignorado.** Todo o caminho não suportado, todo o operador de
+      filtro fora do `eq` e toda a operação sobre `id` ou `externalId` volta como
+      erro com um `scimType` do SCIM. Um `200` sem nada aplicado deixa o
+      fornecedor convencido de que o directório coincide.
+    - **Convergir duas vezes não muda nada duas vezes.** Acrescentar um membro que
+      já está no grupo, substituir um valor que já é o valor e remover um membro
+      que já saiu reportam `Applied::Unchanged`, e um patch convergido **nem
+      chega a ser enviado** ao sink — provado a contar as chamadas ao sink e não
+      as suas escritas, porque um sink que reporte `Unchanged` com honestidade
+      esconde a diferença.
+    - **`id` e `externalId` são imutáveis.** O id interno deriva do `externalId`,
+      por isso aceitar um patch dele re-chavearia o recurso e deixaria a linha
+      antiga órfã sob uma derivação que ninguém reproduziria.
+    - **O verbo `op` lê-se seja qual for a caixa que o fornecedor use.** O cliente
+      da Microsoft manda `"Add"`; um servidor que o recuse recusa toda a mudança
+      de pertença a grupo que o Entra ID faz, e a recusa chega como falha de
+      desserialização, antes de qualquer dos erros cuidados acima. Continua a sair
+      em minúsculas, e um verbo que não seja um dos três continua recusado.
 
 A validação recusa antes de qualquer escrita: um `externalId` vazio, um
 `userName` vazio, um `displayName` de grupo vazio, ou qualquer membro sem chave —
@@ -171,9 +202,30 @@ um grupo meio-sincronizado não é alcançável.
 ### Por construir
 
 - **Sem transporte.** O `/Users` e o `/Groups` não existem: sem `POST`, `GET`,
-  `PUT`, `DELETE`, e sem `PATCH` (RFC 7644), que é a operação em que os
-  fornecedores de identidade mais se apoiam. Hoje um produto tem de chamar o
-  `Provisioner` por si.
+  `PUT` nem `DELETE`. O `PATCH` está agora implementado como operação sobre um
+  recurso, mas nada o serve: hoje um produto tem de chamar o
+  `Provisioner::patch_user` por si.
+- **Acrescentar um membro de grupo pelo seu `id` do SCIM não é possível, e esta
+  fatia mediu porquê.** O Entra ID manda `{"op":"add","path":"members","value":
+  [{"value":"<id>"}]}`, a nomear o membro pelo `id` que leu do `/Users`. Esse id
+  é a derivação FNV-1a do `externalId` para a frente, e o FNV-1a não corre para
+  trás, por isso sem tabela de mapeamento não há a que o resolver. A operação é
+  recusada com `PatchError::UnresolvableMember` e não adivinhada: inventar um
+  `externalId` criaria uma segunda identidade, órfã. **Remover pelo `id` do SCIM
+  funciona**, porque a comparação corre a derivação para a frente sobre os
+  membros que o grupo já tem. **Decisão do dono:** ou o `DirectorySink` ganha uma
+  consulta inversa (`id` → `externalId`, que é uma tabela de mapeamento com outro
+  nome e contradiz a decisão central deste ADR), ou exige-se ao fornecedor que
+  mande `externalId` nos objectos de membro, ou a derivação deixa de ser a tabela
+  de mapeamento. Aqui não se escolheu nada.
+- **Sem `If-Match`.** O `patch_user` lê, aplica e escreve sem nada a segurar a
+  linha pelo meio, por isso dois patches em corrida sobre um recurso podem perder
+  uma actualização. A pré-condição de ETag do RFC 7644 §3.14 fecha-a e precisa
+  primeiro do transporte.
+- **Sem caminhos de extensão enterprise.** Um caminho como
+  `urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department` é
+  recusado como inanalisável em vez de meio-tratado. O `extensions` viaja num
+  empurrão de recurso inteiro; aplicar-lhe patch é fatia posterior.
 - **Sem `filter`, sem paginação, sem `/Bulk`.** O filtro por atributos em lista
   branca, o cursor `startIndex`/`count` com tecto do servidor e o endpoint em
   lote são fatias posteriores — e sem endpoint não há ainda nada que um

@@ -59,6 +59,7 @@
 #![warn(clippy::pedantic)]
 
 mod fanout;
+mod live;
 mod notification;
 mod preferences;
 
@@ -70,7 +71,12 @@ pub mod testing;
 
 #[cfg(feature = "email")]
 pub use email::{EmailChannel, MailRenderer};
-pub use fanout::{fan_out, DeliveryJob, FanoutReport, SupportedChannels, DELIVERY_JOB_KIND};
+pub use fanout::{
+    fan_out, fan_out_live, DeliveryJob, FanoutReport, SupportedChannels, DELIVERY_JOB_KIND,
+};
+#[cfg(feature = "realtime")]
+pub use live::HubPublisher;
+pub use live::{inbox_topic, InAppPublisher, LiveNotice, NoLivePush, INBOX_TOPIC_PREFIX};
 pub use notification::{
     Channel, InboxQuery, NewNotification, Notification, NotificationError, NotificationResult,
     NotificationStore, MAX_PAGE,

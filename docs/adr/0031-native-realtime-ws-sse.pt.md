@@ -128,9 +128,9 @@ runtime é ligado à biblioteca. As pontes Redis/NATS são features opcionais.
   este é o chão de real-time in-process, com uma ponte pub/sub para escala
   horizontal normal — não um barramento de mensagens global.
 
-## Estado da implementação (medido a 2026-12-15)
+## Estado da implementação (medido a 2026-12-17, a substituir a entrada de 2026-12-15)
 
-O `seiva-realtime` está publicado na 0.4.0 e tem 17 testes.
+O `seiva-realtime` está publicado na 0.4.0 e tem 34 testes.
 
 **Construído.** O `Hub` com difusão por `Topic` e limite `max_connections`
 (`hub.rs`); o upgrade para WebSocket e o fluxo SSE sobre
@@ -139,6 +139,48 @@ O `seiva-realtime` está publicado na 0.4.0 e tem 17 testes.
 `lib.rs`); o `Frame` como carga opaca que o hub nunca interpreta (`frame.rs`); a
 costura `BroadcastBackend` (`lib.rs`) com o adaptador de difusão por Redis
 (`redis_bridge.rs`).
+
+**Presença, acrescentada a 2026-12-17.** O `PresenceBackend` da Decisão acima
+passa a existir, com o `NoPresence` como omissão sem custo — a mesma forma que o
+crate já usa para a difusão. O que a medição achou pelo caminho é a razão por que
+não podia ter existido antes: o `Hub::register` *recebia* a identidade
+`Authenticated` e **deitava fora o principal**, ficando só com um balde de
+inquilino. O hub sabia contar sockets e não sabia nomear ninguém.
+
+São três propriedades a sustentá-la, e uma sonda mata cada uma:
+
+- **Um roster nomeia sujeitos, nunca principals.** O `PresenceEntry` leva um
+  sujeito e uma contagem de ligações. Um roster é lido pelos *outros
+  participantes*, por isso um principal a viajar com ele publicava o conjunto de
+  permissões de cada membro a todos os outros — uma sala ficava a saber qual dos
+  seus membros é administrador, por uma funcionalidade que ninguém desenhou como
+  superfície de autorização. A sonda que acrescenta um campo `permissions` à
+  entrada faz cair dois testes.
+- **Uma linha por pessoa, não por socket.** Um sujeito no telemóvel e no portátil
+  é uma entrada com `connections == 2`, pelo que fechar um separador não se lê
+  como sair. Chavear pela ligação faz cair dez testes.
+- **Um roster é por scope.** Num hub por inquilino, dois inquilinos com o mesmo
+  rótulo de sala têm rosters separados, o mesmo sujeito nos dois inquilinos são
+  duas pessoas distintas, e uma saída num não é uma saída no outro. O tópico
+  reportado é a chave arquivada do inquilino, não o rótulo nu, para que as salas
+  de dois inquilinos não sejam uma só sala no armazém de presença.
+
+`join`/`leave`/`close` são as formas assíncronas que também reportam ao backend;
+`subscribe`/`unsubscribe`/`deregister` ficam como o caminho síncrono só-local, que
+é o que o descarte de consumidor lento usa — o descarte acontece dentro de uma
+difusão síncrona e não pode esperar. Uma ligação descartada sai do roster com
+ele, para que uma sala nunca mostre alguém que nunca mais vai falar. Um backend
+de presença em baixo **não** custa a um cliente as suas tramas: a subscrição
+mantém-se e o erro é devolvido para quem chamou registar. Um roster agregado que
+não se consegue ler é um **erro**, e não a metade local: um roster parcial
+apresentado como o todo diz a um cliente que as pessoas dos outros pods estão
+ausentes, o que é uma mentira que ele vai desenhar no ecrã.
+
+O `Hub::builder` chegou com ela. Com uma ponte, um backend de presença e o
+interruptor do inquilino não há conjunto sensato de construtores nomeados, e uma
+instalação que queira presença entre pods sem difusão entre pods — um painel de
+quem está em linha, com as tramas a ficar locais — não é coisa estranha de se
+querer.
 
 **Por construir.** O `PresenceBackend` da Decisão acima: a presença fica para o
 produto, e a documentação do próprio crate di-lo («Signalling, chat and presence

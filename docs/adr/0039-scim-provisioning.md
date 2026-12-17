@@ -122,10 +122,12 @@ sees the synced directory in the console.
 
 ## Implementation status (measured 2026-12-16, replacing the 2026-12-15 entry)
 
-**The resource model, the port and the idempotent sync are built; the transport
-is not.** The crate `crates/seiva-scim` is a workspace member, data-layer-free
-and transport-free, with twelve tests. The 2026-12-15 entry said nothing was
-built, and it was right at the time.
+**The resource model, the port, the idempotent sync and RFC 7644 `PATCH` are
+built; the transport is not.** The crate `crates/seiva-scim` is a workspace
+member, data-layer-free and transport-free, with forty-four tests. The
+2026-12-15 entry said nothing was built, and it was right at the time; the first
+entry of 2026-12-16 counted `PATCH` among the missing, and that was right until
+the slice below.
 
 ### Built
 
@@ -155,6 +157,36 @@ built, and it was right at the time.
   separate directories.
 - **`InMemoryDirectorySink`** behind the `testing` feature, honouring the port's
   three obligations so a test over it means something.
+- **RFC 7644 §3.5.2 `PATCH`** — `PatchOp`, the path parser and
+  `Provisioner::patch_user` / `patch_group`. The bodies the tests apply are the
+  ones Entra ID and Okta put on the wire, the string `"True"` for a boolean
+  included: an implementation that accepts only well-formed SCIM accepts nothing.
+  Four properties it holds, each with a test aimed at it alone, because a probe
+  that disabled any one of them left the rest of the suite green:
+    - **All-or-nothing.** The operations are applied to a copy and written back
+      only once every one of them succeeded. A provider that sends four
+      operations and is refused on the third must not find the first two applied:
+      RFC 7644 says a failed `PATCH` leaves the resource as it was, and a
+      half-applied patch is drift neither side can see.
+    - **Nothing is ignored.** Every unsupported path, every filter operator
+      outside `eq`, and every operation on `id` or `externalId` comes back as an
+      error carrying a SCIM `scimType`. A `200` with nothing applied leaves the
+      provider believing the directory matches.
+    - **Converging twice changes nothing twice.** Adding a member already in the
+      group, replacing a value that is already the value and removing a member
+      who already left all report `Applied::Unchanged`, and a converged patch is
+      **not even sent** to the sink — proved by counting the sink's calls, not its
+      writes, because a sink that reports `Unchanged` honestly hides the
+      difference.
+    - **`id` and `externalId` are immutable.** The internal id is derived from
+      `externalId`, so accepting a patch of it would re-key the resource and leave
+      the old row orphaned under a derivation nobody would reproduce.
+    - **The `op` verb is read however the provider capitalises it.** Microsoft's
+      client sends `"Add"`; a server that refuses that refuses every group
+      membership change Entra ID makes, and the refusal arrives as a
+      deserialisation failure, before any of the careful errors above. It still
+      goes out lowercase, and a verb that is not one of the three is still
+      refused.
 
 Validation refuses before any write: an empty `externalId`, an empty `userName`,
 an empty group `displayName`, or any member without a key — a half-synced group
@@ -162,9 +194,29 @@ is not reachable.
 
 ### Not built
 
-- **No transport.** `/Users` and `/Groups` do not exist: no `POST`, `GET`, `PUT`,
-  `DELETE`, and no `PATCH` (RFC 7644), which is the operation identity providers
-  lean on hardest. A product must call `Provisioner` itself today.
+- **No transport.** `/Users` and `/Groups` do not exist: no `POST`, `GET`, `PUT`
+  or `DELETE`. `PATCH` is now implemented as an operation on a resource, but
+  nothing serves it: a product must call `Provisioner::patch_user` itself today.
+- **Adding a group member by its SCIM `id` cannot be done, and this slice
+  measured why.** Entra ID sends `{"op":"add","path":"members","value":[{"value":
+  "<id>"}]}`, naming the member by the `id` it read back from `/Users`. That id
+  is the forward FNV-1a derivation of the `externalId`, and FNV-1a does not run
+  backwards, so with no mapping table there is nothing to resolve it to. The
+  operation is refused with `PatchError::UnresolvableMember` rather than guessed:
+  inventing an `externalId` would create a second, orphaned identity. **Removal by
+  SCIM `id` does work**, because matching runs the derivation forward over the
+  members the group already holds. **The owner's call:** either `DirectorySink`
+  gains a reverse lookup (`id` → `externalId`, which is a mapping table by another
+  name and contradicts this ADR's central decision), or the provider is required
+  to send `externalId` in member objects, or the derivation stops being the
+  mapping table. Nothing here has chosen.
+- **No `If-Match`.** `patch_user` reads, applies and writes with nothing holding
+  the row in between, so two patches racing on one resource can lose an update.
+  RFC 7644 §3.14's ETag precondition closes it and needs the transport first.
+- **No enterprise-extension paths.** A path like
+  `urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department` is
+  refused as unparseable rather than half-handled. `extensions` is carried
+  through on a whole-resource push; patching into it is a later slice.
 - **No `filter`, no pagination, no `/Bulk`.** The allowlisted attribute filter,
   the `startIndex`/`count` cursoring with a server cap, and the batched endpoint
   are all later slices — and with no endpoint there is nothing yet for an

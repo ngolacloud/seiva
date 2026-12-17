@@ -11,7 +11,8 @@ use async_trait::async_trait;
 use seiva_ports::{Clock, Id, PortResult, Scope};
 
 use crate::{
-    Channel, InboxQuery, NewNotification, Notification, NotificationPreferences, NotificationStore,
+    inbox_topic, Channel, InAppPublisher, InboxQuery, LiveNotice, NewNotification, Notification,
+    NotificationError, NotificationPreferences, NotificationResult, NotificationStore,
 };
 
 /// Keys a preference row: the tenant, the recipient, the type, the channel.
@@ -263,5 +264,100 @@ impl NotificationPreferences for FailingPreferences {
         _enabled: Option<bool>,
     ) -> PortResult<()> {
         Err("the preference store is down".into())
+    }
+}
+
+/// A live publisher that records every notice it was handed, and can be made to
+/// refuse.
+///
+/// It records the **topic it would have published on** alongside the notice, so
+/// a test asserts the routing and not merely that something was pushed: a double
+/// that only counted calls would pass a publisher that sent every notice to one
+/// topic.
+#[derive(Clone, Default)]
+pub struct RecordingPublisher {
+    pushed: std::sync::Arc<std::sync::Mutex<Vec<(String, LiveNotice)>>>,
+    failing: std::sync::Arc<std::sync::Mutex<Option<String>>>,
+}
+
+impl RecordingPublisher {
+    /// A publisher that accepts everything.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// A publisher that refuses every notice with `reason`.
+    ///
+    /// # Panics
+    ///
+    /// If another thread panicked while holding the lock.
+    #[must_use]
+    pub fn failing(reason: impl Into<String>) -> Self {
+        let publisher = Self::new();
+        *publisher.failing.lock().expect("poisoned") = Some(reason.into());
+        publisher
+    }
+
+    /// Every `(topic, notice)` pushed, in order.
+    ///
+    /// # Panics
+    ///
+    /// If another thread panicked while holding the lock.
+    #[must_use]
+    pub fn pushed(&self) -> Vec<(String, LiveNotice)> {
+        self.pushed.lock().expect("poisoned").clone()
+    }
+
+    /// The topics pushed on, in order.
+    ///
+    /// # Panics
+    ///
+    /// If another thread panicked while holding the lock.
+    #[must_use]
+    pub fn topics(&self) -> Vec<String> {
+        self.pushed().into_iter().map(|(topic, _)| topic).collect()
+    }
+
+    /// How many notices were pushed.
+    ///
+    /// # Panics
+    ///
+    /// If another thread panicked while holding the lock.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.pushed.lock().expect("poisoned").len()
+    }
+
+    /// Whether nothing was pushed.
+    ///
+    /// # Panics
+    ///
+    /// If another thread panicked while holding the lock.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+impl core::fmt::Debug for RecordingPublisher {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("RecordingPublisher")
+            .field("pushed", &self.len())
+            .finish_non_exhaustive()
+    }
+}
+
+#[async_trait]
+impl InAppPublisher for RecordingPublisher {
+    async fn publish(&self, notification: &Notification) -> NotificationResult<()> {
+        if let Some(reason) = self.failing.lock().expect("poisoned").clone() {
+            return Err(NotificationError::Backend(reason.into()));
+        }
+        self.pushed.lock().expect("poisoned").push((
+            inbox_topic(notification.recipient()),
+            LiveNotice::of(notification),
+        ));
+        Ok(())
     }
 }

@@ -40,10 +40,12 @@ use std::time::{Duration, SystemTime};
 use async_trait::async_trait;
 use seiva_ports::{BoxError, Id, PortResult, Scope};
 
+mod dead_letter;
 mod pass;
 #[cfg(feature = "testing")]
 pub mod testing;
 
+pub use dead_letter::{dead_page_size, DeadJob, DeadLetterQueue, DEFAULT_DEAD_PAGE, MAX_DEAD_PAGE};
 pub use pass::{job_pass, HandlerError, JobHandler, JobHandlers, JobPolicy, PassReport};
 
 /// Where a job is in its lifecycle.

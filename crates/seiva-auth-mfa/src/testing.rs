@@ -2,10 +2,11 @@
 //! seal.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use async_trait::async_trait;
-use seiva_ports::{BoxError, PortResult};
+use seiva_ports::{BoxError, PortResult, RateLimitDecision, RateLimitStore};
 
 use crate::{
     BackupCodeStore, CodeHasher, MfaFactor, MfaSecretStore, SealedSecret, SecretSealer,
@@ -221,5 +222,113 @@ impl CodeHasher for EchoHasher {
 
     fn verify(&self, code: &str, phc: &str) -> bool {
         phc == format!("$echo-not-a-hash${code}")
+    }
+}
+
+/// What a [`ScriptedRateLimitStore`] answers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LimiterScript {
+    /// Every check is within budget.
+    Permit,
+    /// Every check is over budget, with this `retry_after`.
+    Limit(Duration),
+    /// Every check fails, as a limiter that cannot be reached does.
+    Fail(String),
+}
+
+/// A [`RateLimitStore`] double that answers from a script and records every
+/// call.
+///
+/// Counts nothing. Its point is to let a test assert on **what the throttle
+/// asked for** — the key, the limit and the window — and on what the factor does
+/// with each answer, neither of which a counting store can show without waiting
+/// for a real window to roll over. For the counting behaviour itself use
+/// `seiva_testing::InMemoryRateLimitStore`.
+///
+/// The script can be changed mid-test with [`set_script`](Self::set_script), so
+/// one factor can be enrolled against a healthy limiter and then asked to
+/// verify against one that has gone down.
+#[derive(Clone)]
+pub struct ScriptedRateLimitStore {
+    script: Arc<Mutex<LimiterScript>>,
+    calls: Arc<Mutex<Vec<(String, u32, Duration)>>>,
+}
+
+impl ScriptedRateLimitStore {
+    /// Permits everything.
+    #[must_use]
+    pub fn permitting() -> Self {
+        Self::new(LimiterScript::Permit)
+    }
+
+    /// Refuses everything, reporting `retry_after`.
+    #[must_use]
+    pub fn limiting(retry_after: Duration) -> Self {
+        Self::new(LimiterScript::Limit(retry_after))
+    }
+
+    /// Fails every check, as an unreachable limiter does.
+    #[must_use]
+    pub fn failing(reason: impl Into<String>) -> Self {
+        Self::new(LimiterScript::Fail(reason.into()))
+    }
+
+    /// A store answering `script`.
+    #[must_use]
+    pub fn new(script: LimiterScript) -> Self {
+        Self {
+            script: Arc::new(Mutex::new(script)),
+            calls: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    /// Changes what every later check answers.
+    ///
+    /// # Panics
+    ///
+    /// If another thread panicked while holding the lock.
+    pub fn set_script(&self, script: LimiterScript) {
+        *self.script.lock().expect("limiter double poisoned") = script;
+    }
+
+    /// Every `(key, limit, window)` it was asked, in order.
+    ///
+    /// # Panics
+    ///
+    /// If another thread panicked while holding the lock.
+    #[must_use]
+    pub fn calls(&self) -> Vec<(String, u32, Duration)> {
+        self.calls.lock().expect("limiter double poisoned").clone()
+    }
+
+    /// Just the keys, in order.
+    ///
+    /// # Panics
+    ///
+    /// If another thread panicked while holding the lock.
+    #[must_use]
+    pub fn keys(&self) -> Vec<String> {
+        self.calls().into_iter().map(|(key, _, _)| key).collect()
+    }
+}
+
+#[async_trait]
+impl RateLimitStore for ScriptedRateLimitStore {
+    async fn check(
+        &self,
+        key: &str,
+        limit: u32,
+        window: Duration,
+    ) -> PortResult<RateLimitDecision> {
+        self.calls
+            .lock()
+            .expect("limiter double poisoned")
+            .push((key.to_owned(), limit, window));
+        let script = self.script.lock().expect("limiter double poisoned").clone();
+        match script {
+            LimiterScript::Permit => Ok(RateLimitDecision::Permitted),
+            LimiterScript::Limit(retry_after) => Ok(RateLimitDecision::Limited { retry_after }),
+            LimiterScript::Fail(reason) => Err(reason.into()),
+        }
     }
 }

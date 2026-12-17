@@ -38,6 +38,10 @@ shop-inventory-infrastructure = { path = "../../examples/shop/inventory/infrastr
 # from its `orders.placed` subscriber, so it needs the application + facade here.
 shop-inventory-application = { path = "../../examples/shop/inventory/application" }
 shop-inventory-facade = { path = "../../examples/shop/inventory/facade" }
+# The composition root routes an event, so it names the PRODUCER's contract to
+# get the topic: `OrderPlaced::TOPIC`, not a string retyped here. A root may
+# depend on any facade — routing is exactly its job (ADR 0021 Fase 3).
+shop-orders-facade = { path = "../../examples/shop/orders/facade" }
 shop-orders-interface = { path = "../../examples/shop/orders/interface" }
 shop-orders-infrastructure = { path = "../../examples/shop/orders/infrastructure" }
 shop-payments-interface = { path = "../../examples/shop/payments/interface" }

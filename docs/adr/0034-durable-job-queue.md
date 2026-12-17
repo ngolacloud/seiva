@@ -130,7 +130,7 @@ are optional features, so the default build links no queue backend.
 
 **The port, the lease with its fencing token and the one-pass function are built;
 no backend is.** The crate `crates/seiva-jobs` is a workspace member depending on
-`seiva-ports`, `async-trait` and `tracing` and nothing else, with twenty-nine
+`seiva-ports`, `async-trait` and `tracing` and nothing else, with forty-five
 tests. The 2026-12-15 entry said nothing was built, and it was right at the time.
 
 Measured again before writing, both ways: `JobQueue`, `JobStore`, `JobHandler`,
@@ -173,6 +173,32 @@ pull request, since it scans the whole root and ignores the workspace `exclude`.
 - **`job_pass` drives the real loop.** `tests/drives_the_shared_loop.rs` hands it
   to `seiva_worker::run_worker` and drains a five-job queue two at a time, which
   is the ADR's "it must not re-derive the loop" demonstrated rather than claimed.
+- **A dead letter a person can read, and replay.** `DeadLetterQueue` —
+  `list_dead`, `dead_payload`, `replay`, `purge` — is a **separate** port from
+  `JobQueue` on purpose: a worker needs `claim`/`ack`/`retry`/`fail` and none of
+  these, an admin surface needs these and none of those, and adding four methods
+  to `JobQueue` would break every implementation that already exists. Three
+  properties carry it, and a probe kills each one:
+  - **The listing carries the payload's size, never its bytes.** A mail job's
+    payload is a one-time code. `DeadJob` reports `payload_len`; reading the
+    bytes is a second call, `dead_payload`, which a product authorises and audits
+    on its own terms. The test that proves it does **not** search the rendering
+    for the secret — a `Vec<u8>` renders in `Debug` as decimal numbers, so that
+    assertion would pass while every byte was carried. It compares the rendered
+    length of two listings whose payloads differ in size, which no carried
+    payload survives.
+  - **Every operation is scoped, and `Scope::Global` is not a master key.** An id
+    belonging to another tenant answers exactly what an id belonging to nobody
+    answers, for all four methods, so the port is no oracle for which ids exist.
+  - **A replay puts the same job back, not a second one.** It resets the attempt
+    budget and the claim, drives a real `job_pass` to completion under the
+    original id, and returns `false` the second time so two clicks are not two
+    runs. It keeps `last_error`: erasing why a job died, at the moment an
+    operator presses the button, erases the only record of what they were
+    looking at.
+  The `last_error` is kept **verbatim** rather than redacted. It is the evidence,
+  and a handler that formats its own payload into an error message is a defect in
+  that handler, not a reason to blind the operator.
 - **A `lost` counter** for a write refused as stale — the signal that a lease is
   shorter than its handler, which an idempotent handler hides from every other
   signal.
@@ -193,8 +219,22 @@ pull request, since it scans the whole root and ignores the workspace `exclude`.
   two steps, which is at-least-once and correct only for an idempotent handler —
   as the trait's documentation says in as many words. Closing it needs the
   backend and a `UnitOfWork`, which ADR 0002 records as still absent.
-- **No admin surface.** Nothing lists, inspects or replays a dead job, so the
-  dead-letter state is evidence a human cannot yet read.
+- **The dead-letter port has no backend either.** `DeadLetterQueue` is
+  implemented only by the in-memory double, so it reads a dead letter that does
+  not survive a restart. It lands with the backend or not at all, and the two
+  belong in one slice.
+- **Nothing authorises the admin surface, and this crate must not.** `seiva-jobs`
+  has no notion of a user; `dead_payload` hands the bytes to whoever calls it.
+  Scope keeps one tenant out of another's queue, which is a different question
+  from "may *this operator* read this tenant's payloads". A product wiring an
+  HTTP route to `dead_payload` without an authorisation check publishes its own
+  one-time codes, and no test here can tell it so.
+- **A backend may implement `JobQueue` and not this.** Nothing requires the two
+  together: `DeadLetterQueue` is not a supertrait of `JobQueue`, deliberately, so
+  that a backend is a complete queue without it. Whether a *Seiva-blessed*
+  backend may ship without a readable dead letter is the owner's call: making it
+  a supertrait closes the hole and breaks every future backend that wanted to
+  ship the queue first.
 - **No metrics beyond the pass report.** `PassReport` counts; nothing exports.
 
 The status is **Accepted (2026-12-16; built in part — see "Implementation

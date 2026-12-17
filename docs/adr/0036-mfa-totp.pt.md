@@ -125,10 +125,11 @@ pelo subject (ADR 0015). O crate não liga runtime e é zero-cost quando não us
 ## Estado da implementação (medido a 2026-12-16, a substituir a entrada de 2026-12-15)
 
 **O núcleo do TOTP, o anti-reutilização, o segredo selado, os códigos de
-recuperação e o step-up estão construídos; os endpoints, o limite de tentativas e
-um adaptador durável não.** O crate `crates/seiva-auth-mfa` é membro do workspace
-com trinta e quatro testes. A entrada de 2026-12-15 dizia que nada estava
-construído, e estava certa na altura.
+recuperação, o step-up e o orçamento de tentativas estão construídos; os
+endpoints e um adaptador durável não.** O crate `crates/seiva-auth-mfa` é membro
+do workspace com cinquenta testes. A entrada de 2026-12-15 dizia que nada
+estava construído, e estava certa na altura; a primeira entrada de 2026-12-16
+dizia que faltava o limite de tentativas, e esteve certa até à fatia abaixo.
 
 Medido outra vez antes de escrever, pelos dois lados: `MfaPolicy`,
 `MfaSecretStore`, `BackupCodeStore`, `verify_step_up` e `skew_window` deram
@@ -167,19 +168,49 @@ este ADR e sem implementar nada dele. Esse propósito é agora o que o
 - **Step-up ligado à sua acção.** Uma prova cunhada para `avatar.change` não
   autoriza `organisation.delete`, e deixa de autorizar o que quer que seja quando
   caduca.
-- **Três respostas públicas.** Ao cliente nunca se diz se um sujeito está
+- **Quatro respostas públicas.** Ao cliente nunca se diz se um sujeito está
   enrolado, se um código estava malformado ou só errado, nem se um código de
-  recuperação era desconhecido ou já gasto.
+  recuperação era desconhecido ou já gasto. O `too_many_attempts` responde-se
+  sem rodeios, porque o orçamento gasta-se antes de o segredo ser lido: um
+  sujeito não enrolado chega lá exactamente na mesma tentativa e não aprende
+  nada com a resposta.
+- **O orçamento de tentativas, à frente dos quatro pontos que aceitam código.**
+  Vive neste crate, por cima do porto do ADR 0015, e não como middleware do
+  `seiva-http`: a Decisão diz que a verificação fica atrás do limitador *com
+  chave no sujeito*, e um middleware tem chave no cliente. Um atacante espalhado
+  por mil endereços passaria intocado por um middleware por cliente, e qualquer
+  chamador que não seja um pedido HTTP escaparia por completo.
+  O `Mfa::with_throttle` põe o `RateLimitStore` do ADR 0015 antes do
+  `confirm_enrolment`, do `verify`, do `verify_step_up` e do
+  `redeem_backup_code`, com **um orçamento separado por propósito**: esgotar o
+  contador da entrada deixa os códigos de recuperação utilizáveis, que é o
+  trancamento que um contador único cria — martela-se o endpoint do TOTP até o
+  orçamento partilhado acabar e o código de recuperação legítimo do dono é
+  recusado ao lado das tentativas do atacante. A chave é
+  `mfa:{namespace}:{purpose}:{subject}`, com o namespace vindo da raiz de
+  composição porque o `Mfa` não carrega escopo; o sujeito fica em último para
+  que um sujeito com dois pontos não possa colidir. A verificação corre **antes**
+  da leitura do segredo, por isso um sujeito enrolado e um não enrolado são
+  recusados ao fim do mesmo trabalho e com as mesmas palavras. Um limitador
+  inalcançável **falha fechado** — a documentação do próprio porto nomeia a
+  autenticação e o OTP como o caso para isso, e uma verificação que ninguém pôde
+  estrangular não acontece. Conta tentativas e não falhas, porque o porto não
+  oferece espreitar nem devolver; os valores por omissão (dez por cinco minutos
+  para códigos, cinco por hora para recuperação) estão portanto dimensionados
+  para um humano que se engana a escrever, e ainda assim põem uma varredura
+  completa de seis dígitos a cerca de um ano de distância.
 
 ### Por construir
 
 - **Sem endpoints.** Nada serve o enrolamento, a verificação ou o step-up por
   HTTP, e nenhum extractor do `seiva-http` verifica um `StepUpProof` numa rota.
-- **O limite de tentativas não está ligado.** O ADR 0036 põe a verificação atrás
-  do limitador do ADR 0015; seis dígitos é uma hipótese em um milhão e é o
-  estrangulamento que faz isso importar. O crate hoje não contém nem exige um, o
-  que quer dizer que **um deployment que compusesse isto como está seria passível
-  de força bruta**. É a fatia seguinte.
+- **O estrangulamento é opcional, não obrigatório.** O `Mfa::new` ainda monta um
+  factor sem limitador nenhum, e há um teste fixado nesse facto para que ninguém
+  o componha por acidente: duzentos códigos errados seguidos, todos respondidos
+  com `invalid_code`. É um builder e não um argumento porque o crate já está
+  publicado na `0.4.0` e acrescentar um parâmetro seria uma quebra. **Torná-lo
+  obrigatório é decisão do dono** — exige a etiqueta `semver-breaking` e um salto
+  maior.
 - **Sem adaptador durável.** Os únicos armazéns são os duplos em memória atrás da
   feature `testing`.
 - **Sem superfície de administração.** Nada lista quem está enrolado, quantos

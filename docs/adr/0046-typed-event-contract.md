@@ -188,23 +188,52 @@ Built:
   `EventPublisher` byte port, so ADR 0021's transport is untouched.
 - Four tests in the module cover the catalogue, the version lint, duplicate
   topics and the typed publish path.
+- **One real module publishes a typed event, and a gate now runs over the
+  registry it fills.** `examples/shop/orders` declares `OrderPlaced` in its
+  **facade** — the same layer and the same contract discipline as its
+  request/response DTOs — with `register_event!` and
+  `TOPIC = "orders.placed.v1"`. Its application stopped building a `json!`
+  literal and publishes the typed payload under `OrderPlaced::TOPIC`, on **both**
+  paths: `place` (the direct, transactional one) and `place_work` (the core the
+  ADR 0020 bus nests). The module's composition test, which links the facade and
+  therefore has a non-empty link-time registry, asserts that the event is
+  registered, that no two events claim one topic, that every registered topic
+  carries a version, and that the registration points at the type being
+  published. The topic it used to publish under, the free string
+  `"orders.placed"`, carried no version at all — which is what
+  `unversioned_event_topics` is the lint for, and a probe restoring it fails five
+  tests.
 
 Not built — the part the Decision's "Enforcement" section names:
 
 - `#[derive(Event)]` and the scaffold emitting the typed shape. The module's own
   header records these as deliberately out of the first slice.
-- The migration of the existing `json!` events, and a `seiva events` subcommand.
-- The fitness `generated_event_matches_its_registered_schema`. **No example or
-  scaffolded module registers an event**: `register_event!`, `publish_event` and
-  `DomainEvent` have zero uses in `examples/`, and `event_registry_conflicts()` /
-  `unversioned_event_topics()` are called by nothing but the module's own tests,
-  which register their own fixtures. So the two diagnostics are public functions
-  that no gate runs over the repository's real events. That is not an oversight
-  to patch with a vacuous test — over an empty registry such a test would pass by
-  default and prove nothing. It becomes meaningful once the scaffold emits a
-  typed event, which is the next slice.
+- The migration of the **remaining** `json!` events, and a `seiva events`
+  subcommand. One module is migrated; the others still publish hand-built bodies
+  under free strings.
+- The fitness `generated_event_matches_its_registered_schema` — still, and for a
+  reason worth writing down rather than papering over. `WireSchema`'s derive
+  reads the **same** serde attributes serialisation does, so for a hand-written
+  event the payload and the registered schema agree *by construction*: a probe
+  that renamed a field with `#[serde(rename)]` moved both together and made
+  nothing fail. What the new gate does catch is a registration pointing at the
+  wrong type, or no registration at all, and probes for both bite. The gate the
+  Decision names is about a **generated** event, and `#[derive(Event)]` does not
+  exist, so it still has nothing to guard.
+- **`publish_event` cannot be called from the layer that publishes.** Measured:
+  `seiva::event::publish_event` lives in the `seiva` runtime crate, and the layer
+  rule `cargo-seiva`'s `examples_layering` gate enforces says `application`
+  "stays free of the framework runtime". So the migrated module reads
+  `OrderPlaced::TOPIC` through a `DomainEvent` re-export from its own facade and
+  calls the byte port itself — which keeps the topic single-sourced but leaves
+  the typed convenience unreachable from the one place that would use it. Three
+  ways out, and **which one is the owner's call**: move `DomainEvent`, `encode`
+  and `publish_event` down to `seiva-ports`, next to `EventPublisher` (which
+  means `WireSchema` moving or the bound loosening); let the facade keep
+  re-exporting, as here, and say so in the Decision; or relax the layer rule for
+  this one path, which weakens a gate that exists for good reasons.
 
-The status therefore becomes **Accepted (2026-12-15; built in part — see
-"Implementation status")**: the Published Language exists and a module can use
-it today by hand, but nothing yet obliges it to, and gap A2 is narrowed rather
-than closed.
+The status therefore stays **Accepted (built in part — see "Implementation
+status")**: the Published Language exists, one real module now uses it and a gate
+runs over the registry that module fills, but nothing yet *obliges* a module to,
+and gap A2 is narrowed rather than closed.

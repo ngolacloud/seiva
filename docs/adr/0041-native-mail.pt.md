@@ -125,8 +125,9 @@ biblioteca. O `lettre` e as verificações DNS são features opcionais.
 
 ## Estado da implementação (medido a 2026-12-16)
 
-**Construído em parte.** A mensagem, o porto e o envio assíncrono estão no
-workspace como `seiva-mail`; o transporte não está.
+**Construído em parte.** A mensagem, o porto, o envio assíncrono e o orçamento
+de envio por tenant estão no workspace como `seiva-mail`; o transporte não
+está.
 
 O que está construído:
 
@@ -149,8 +150,28 @@ O que está construído:
   dead-lettered no worker e nunca chega a um transporte.
 - **`MemoryMailer` / `ConsoleMailer`** atrás da feature `testing`, com um
   injector de falhas que separa o transitório do permanente.
-- 33 testes e um doc test, incluindo o `seiva_worker::run_worker` verdadeiro a
-  drenar cinco jobs de correio pelo `job_pass`.
+- **O orçamento de envio por tenant** — o `SendCap` gasta uma unidade do porto
+  `RateLimitStore` do ADR 0015 por mensagem, com chave `mail:send:{tenant}`
+  tirada do `Mail::scope()`, e o `Outbox` cobra-a **na admissão, antes de o job
+  ser escrito**. Da cobrança aí, e não na entrega, saem três coisas: uma
+  mensagem recusada não deixa nada na fila para um worker encontrar, um chamador
+  em ciclo é travado antes de encher a fila, e um relay com dez minutos maus não
+  gasta a janela inteira de um tenant em retries de uma só mensagem — um teste
+  conduz um ciclo de retry do `job_pass` verdadeiro e exige que o limitador
+  tenha visto exactamente uma chamada. O tenant lê-se da mensagem, pelo que
+  nenhum argumento deixa um chamador cobrar o orçamento alheio nem fugir ao seu,
+  e o `Scope::Global` é contado à parte de qualquer tenant.
+- **Um store que não se consegue alcançar envia a mensagem na mesma**, que é a
+  omissão da própria documentação do `RateLimitStore` e o **oposto** do que o
+  `seiva-auth-mfa` faz com o mesmo porto. É deliberado, não é incoerência: um
+  mail de reposição de palavra-passe que não sai porque o Redis piscou tranca
+  uma pessoa real fora de uma conta real, ao passo que uma janela sem tecto
+  sobre um código de seis dígitos torna-o atacável por força bruta. Uma
+  instalação que prefira segurar o correio põe `BudgetOnError::Refuse`; um
+  limitador que *responde* «fora do orçamento» está alcançável e é acreditado
+  sob qualquer das políticas.
+- 47 testes e dois doc tests, incluindo o `seiva_worker::run_worker` verdadeiro
+  a drenar cinco jobs de correio pelo `job_pass`.
 
 O que **não** está construído, e o que isso significa para uma composição tal
 como está:
@@ -164,11 +185,21 @@ como está:
   ADR 0034). Um job de correio não sobrevive a um reinício, portanto a
   consequência «faz retry no seu próprio horário» é verdade do código e ainda não
   de uma instalação.
-- **O orçamento de envio por tenant não está ligado.** O `seiva-ratelimit` do
-  ADR 0015 não aparece neste crate, pelo que nada aqui tecta um chamador
-  comprometido ou em ciclo antes de queimar a reputação do relay. O
-  `Mail::scope()` leva o tenant contra o qual o orçamento seria contado; contá-lo
-  é a fatia que instala o tecto.
+- **O orçamento de envio é opcional, e o `enqueue_mail` continua público.** Um
+  produto que chame o `enqueue_mail` directamente, como os testes já existentes
+  fazem, salta o tecto por inteiro; só um `Outbox` construído `with_cap` cobra
+  alguma coisa. Tornar o tecto obrigatório é o `Outbox::new` passar a receber um
+  `SendCap` e o `enqueue_mail` passar a privado, o que é uma mudança quebrante
+  num crate publicado: exige a etiqueta `semver-breaking` e uma subida maior, e
+  **pagá-la ou não é decisão do dono.**
+- **O orçamento conta mensagens por tenant, e mais nada.** Não há orçamento por
+  destinatário nem por domínio de destino, pelo que um tenant dentro do seu
+  próprio orçamento pode ainda apontar todas as mensagens dele a uma caixa só ou
+  a um domínio só — que é o que a secretaria de abuso de um relay mede. Também
+  não há orçamento sobre bytes de anexo.
+- **Nada reporta o orçamento ao chamador.** Não há cabeçalho, nem `Retry-After`
+  numa superfície HTTP, nem métrica: o `SendError::OverBudget` leva o
+  `retry_after`, e cabe ao produto mostrá-lo.
 - Não há registo de templates, nem config de selector DKIM ou de remetente de
   envelope, nem pré-verificação DNS/MX, nem passagem desses lookups pelo egress
   guard (ADR 0045), nem fallback de provider, nem escape de HTML de um corpo
