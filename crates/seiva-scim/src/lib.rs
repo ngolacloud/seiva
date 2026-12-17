@@ -41,12 +41,16 @@ use serde::{Deserialize, Serialize};
 
 pub use seiva_ports::Id;
 
+pub mod patch;
 mod sink;
 mod sync;
 
 #[cfg(feature = "testing")]
 pub mod testing;
 
+pub use patch::{
+    Applied, PatchError, PatchOp, PatchOperation, PatchPath, PatchSyncError, PatchVerb,
+};
 pub use sink::{DirectorySink, SyncOutcome};
 pub use sync::{ProvisionError, Provisioner};
 
