@@ -117,7 +117,7 @@ subject (ADR 0015). The crate links no runtime and is zero-cost when unused.
 
 **The TOTP core, the anti-replay, the sealed secret, the recovery codes, step-up
 and the guess budget are built; the endpoints and a durable adapter are not.**
-The crate `crates/seiva-auth-mfa` is a workspace member with sixty-eight tests.
+The crate `crates/seiva-auth-mfa` is a workspace member with seventy-six tests.
 The 2026-12-15 entry said nothing was built, and it was right at the time; the
 first entry of 2026-12-16 said the rate limit was missing, and that was right
 until the slice below.
@@ -244,6 +244,32 @@ of it. That purpose is now the one `KeyRingSealer` uses.
   whether or not anything clamps, so the directory in that test now holds more
   than the cap.
 
+- **Mandatory enrolment, read at last (2026-12-17).** `MfaPolicy::mandatory` was
+  readable and unread, which is the worst state for a policy flag: an operator who
+  set it believed the organisation was protected, and the only thing that had
+  changed was a boolean in a struct. `Mfa::admit(subject, action)` reads it.
+  - **The trap it is built around:** a mandatory policy that also blocks enrolment
+    is a policy nobody can satisfy. The naive gate — "mandatory, and this subject
+    has no factor, so refuse" — locks every existing user out of the one flow that
+    would let them comply, on the day the flag goes on. So the gate is told *what*
+    is being attempted, and `ENROLMENT_ACTIONS` stays open to a subject with no
+    factor. **Signing out is on that list**: a user who can neither comply nor
+    leave has a session that is a trap.
+  - **The allowlist matches exactly, never by prefix.** A prefix rule turns an
+    allowlist into a wildcard that grows by accident —
+    `mfa.enrol.begin.export_secret` would walk through it — so the near misses are
+    tested, and the list's own length is asserted: widening what an unenrolled
+    caller may do belongs in this ADR, not in a patch.
+  - **The decision follows the store, not a cache.** A factor an operator takes
+    off at ten o'clock stops admitting its owner on the next request, and the
+    owner can enrol again rather than being stranded. `Admission` is
+    `#[must_use]`, because a decision a caller drops is a gate that is not a gate.
+  - **`mfa_enrolment_required` is its own answer**, not `invalid_code`: a client
+    that reads "enrol first" as a login failure shows the user an error a login
+    can never fix, and the user retypes their password for ever.
+
+  Ten probes, all ten killing between two and five tests.
+
 ### Not built
 
 - **No endpoints.** Nothing serves enrolment, verification or step-up over HTTP,
@@ -268,8 +294,13 @@ of it. That purpose is now the one `KeyRingSealer` uses.
   `Mfa` cannot know because it carries no scope.
 - **No WebAuthn interplay.** ADR 0037's passkey factor is meant to compose with
   this as the fallback; `seiva-auth-webauthn` exists but the two do not meet.
-- **No mandatory-MFA enforcement.** `MfaPolicy::is_mandatory` is readable and
-  nothing reads it: no route refuses a caller who has not enrolled.
+- **No mandatory-MFA enforcement over HTTP.** The decision is built (see above);
+  no route asks for it, because there are no routes. Two narrower gaps: there is
+  **no rollout window** — a policy turned on is on for everyone at once, where a
+  real deployment usually wants a deadline, and whether `MfaPolicy` grows one is
+  **the owner's call**; and the gate is told the action by its caller, so a route
+  that forgets to ask is simply not gated. Making that impossible needs the
+  extractor, which is the endpoints slice.
 
 The status is **Accepted (2026-12-16; built in part — see "Implementation
 status")**.
