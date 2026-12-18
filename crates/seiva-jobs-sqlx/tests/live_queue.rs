@@ -1,0 +1,895 @@
+//! The Postgres queue against a real Postgres.
+//!
+//! These are the only tests that can prove anything about this crate. A mock of
+//! `SKIP LOCKED` proves that the mock skips locked rows; a lease that lapses in a
+//! fake clock proves nothing about the row Postgres hands back. So the file needs
+//! a server, and **skips with a message** when `SEIVA_JOBS_TEST_DSN` is unset
+//! rather than passing quietly — a green run that touched no database would read
+//! as evidence that the durable queue works.
+//!
+//! ```console
+//! $ podman run -d --rm --name seiva-jobs-pg \
+//!     -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=seiva_jobs \
+//!     -p 127.0.0.1:55460:5432 postgres:16
+//! $ SEIVA_JOBS_TEST_DSN=postgres://postgres:postgres@127.0.0.1:55460/seiva_jobs \
+//!     cargo test --manifest-path crates/seiva-jobs-sqlx/Cargo.toml
+//! ```
+//!
+//! Every test owns its own table, named after itself, so the file runs in parallel
+//! against one database and a failure names the table left behind.
+
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use seiva_jobs::{DeadLetterQueue, DEFAULT_DEAD_PAGE};
+use seiva_jobs::{Enqueued, JobError, JobQueue, NewJob};
+use seiva_jobs_sqlx::sqlx::PgPool;
+use seiva_jobs_sqlx::{PgJobQueue, PgJobsConfig};
+use seiva_ports::Scope;
+
+/// A lease short enough to let a test watch one lapse, long enough that a loaded
+/// machine does not lapse it mid-assertion.
+const SHORT_LEASE: Duration = Duration::from_millis(300);
+/// A lease no test waits out.
+const LONG_LEASE: Duration = Duration::from_secs(60);
+
+/// A queue over its own table, or `None` with a reason printed.
+async fn queue(table: &str) -> Option<PgJobQueue> {
+    let Ok(dsn) = std::env::var("SEIVA_JOBS_TEST_DSN") else {
+        eprintln!("skipping: set SEIVA_JOBS_TEST_DSN to a Postgres to run the live queue proofs");
+        return None;
+    };
+    let pool = PgPool::connect(&dsn)
+        .await
+        .expect("SEIVA_JOBS_TEST_DSN is set, so a connection to it must succeed");
+    let config = PgJobsConfig::new()
+        .with_table(table)
+        .expect("the test's own table name is a bare identifier");
+    // Dropped from a previous failing run, so a rerun starts from an empty table
+    // rather than inheriting rows whose provenance nobody can reconstruct.
+    seiva_jobs_sqlx::sqlx::query(seiva_jobs_sqlx::sqlx::AssertSqlSafe(format!(
+        "DROP TABLE IF EXISTS {table}"
+    )))
+    .execute(&pool)
+    .await
+    .expect("dropping the test's own table must succeed");
+    let queue = PgJobQueue::new(pool, config);
+    queue.migrate().await.expect("migrate must succeed");
+    Some(queue)
+}
+
+/// The scope every test uses unless it is about scoping.
+fn acme() -> Scope {
+    Scope::tenant("acme").expect("acme is a tenant id")
+}
+
+/// Another tenant, for the isolation tests.
+fn other() -> Scope {
+    Scope::tenant("other").expect("other is a tenant id")
+}
+
+macro_rules! live {
+    ($table:expr) => {
+        match queue($table).await {
+            Some(queue) => queue,
+            None => return,
+        }
+    };
+}
+
+#[tokio::test]
+async fn a_job_outlives_the_process_that_enqueued_it() {
+    let table = "jobs_survives";
+    let queue = live!(table);
+    let id = queue
+        .enqueue(NewJob::new("invoice.email", b"to:ana".to_vec(), acme()))
+        .await
+        .expect("enqueue")
+        .id();
+
+    // The whole slice in one assertion: drop the pool that wrote the row, so
+    // nothing about this job is left in this process, then connect again and
+    // claim it. With the in-memory double this test cannot be written at all.
+    drop(queue);
+    let dsn = std::env::var("SEIVA_JOBS_TEST_DSN").expect("checked above");
+    let pool = PgPool::connect(&dsn).await.expect("reconnect");
+    let reopened = PgJobQueue::new(pool, PgJobsConfig::new().with_table(table).expect("table"));
+
+    let claimed = reopened
+        .claim(&["invoice.email"], 10, LONG_LEASE)
+        .await
+        .expect("claim");
+    assert_eq!(
+        claimed.len(),
+        1,
+        "the row written by a dead pool is still due"
+    );
+    assert_eq!(claimed[0].id(), id, "and it is the same job, by id");
+    assert_eq!(claimed[0].payload(), b"to:ana", "with its payload intact");
+    assert_eq!(claimed[0].scope(), &acme(), "and its tenant intact");
+}
+
+#[tokio::test]
+async fn two_workers_claiming_at_once_never_get_the_same_job() {
+    let table = "jobs_skip_locked";
+    let queue = live!(table);
+    for n in 0..20 {
+        queue
+            .enqueue(NewJob::new("report.build", format!("n={n}"), acme()))
+            .await
+            .expect("enqueue");
+    }
+
+    // Two real connections claiming at the same instant. Without SKIP LOCKED one
+    // of them blocks on the other's row locks and the test still passes — so the
+    // assertion is not "both got work", it is that the union is disjoint and
+    // complete.
+    let left = queue.clone();
+    let right = queue.clone();
+    let (a, b) = tokio::join!(
+        tokio::spawn(async move { left.claim(&["report.build"], 10, LONG_LEASE).await }),
+        tokio::spawn(async move { right.claim(&["report.build"], 10, LONG_LEASE).await }),
+    );
+    let a = a.expect("task").expect("claim");
+    let b = b.expect("task").expect("claim");
+
+    let mut ids: Vec<_> = a.iter().chain(b.iter()).map(|job| job.id().0).collect();
+    let total = ids.len();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), total, "no job was leased to both workers");
+    assert_eq!(total, 20, "and between them they took every due job");
+}
+
+#[tokio::test]
+async fn a_row_another_transaction_holds_is_skipped_and_never_waited_for() {
+    let table = "jobs_skip_not_wait";
+    let queue = live!(table);
+    let locked = queue
+        .enqueue(NewJob::new("contended", b"locked".to_vec(), acme()))
+        .await
+        .expect("enqueue")
+        .id();
+    // A second later, so `ORDER BY run_at` puts the locked row first and a claim
+    // that waits on it waits before it ever reaches the free one.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let free = queue
+        .enqueue(NewJob::new("contended", b"free".to_vec(), acme()))
+        .await
+        .expect("enqueue")
+        .id();
+
+    // Hold a real row lock, the way a long transaction in another service does.
+    let mut tx = queue.pool().begin().await.expect("begin");
+    seiva_jobs_sqlx::sqlx::query(seiva_jobs_sqlx::sqlx::AssertSqlSafe(format!(
+        "SELECT id FROM {table} WHERE id = $1 FOR UPDATE"
+    )))
+    .bind(locked.0.as_slice())
+    .fetch_one(&mut *tx)
+    .await
+    .expect("lock the row");
+
+    // This is the only test that can tell `FOR UPDATE SKIP LOCKED` from plain
+    // `FOR UPDATE`. Without SKIP LOCKED the statement blocks on the held lock and
+    // the timeout fires; every other test in this file passes either way, because
+    // a blocked claim eventually re-evaluates its predicate and still takes
+    // disjoint rows — correctness survives, concurrency does not.
+    let claimed = tokio::time::timeout(
+        Duration::from_secs(3),
+        queue.claim(&["contended"], 10, LONG_LEASE),
+    )
+    .await
+    .expect("a claim must not wait on a row another transaction holds")
+    .expect("claim");
+
+    assert_eq!(claimed.len(), 1, "it took the row nobody was holding");
+    assert_eq!(claimed[0].id(), free, "and that row only");
+    assert_eq!(claimed[0].payload(), b"free");
+    tx.rollback().await.expect("rollback");
+}
+
+#[tokio::test]
+async fn the_attempt_is_spent_at_claim_time_and_a_crash_does_not_refund_it() {
+    let queue = live!("jobs_attempt_spent");
+    queue
+        .enqueue(NewJob::new("poison", b"x".to_vec(), acme()).max_attempts(3))
+        .await
+        .expect("enqueue");
+
+    let first = queue
+        .claim(&["poison"], 1, SHORT_LEASE)
+        .await
+        .expect("claim");
+    assert_eq!(first[0].attempt(), 1, "the claim itself spends the attempt");
+
+    // No ack, no retry, no fail: this is a worker that died holding the lease.
+    tokio::time::sleep(SHORT_LEASE + Duration::from_millis(200)).await;
+    let second = queue
+        .claim(&["poison"], 1, SHORT_LEASE)
+        .await
+        .expect("claim");
+    assert_eq!(second.len(), 1, "the lapsed lease returned the job");
+    assert_eq!(
+        second[0].attempt(),
+        2,
+        "and the attempt the dead worker spent was not given back; otherwise a job \
+         that reliably kills its worker retries forever and never dead-letters"
+    );
+    assert_eq!(
+        second[0].max_attempts(),
+        3,
+        "the budget is the one enqueued"
+    );
+}
+
+#[tokio::test]
+async fn a_live_lease_hides_the_job_from_every_other_worker() {
+    let queue = live!("jobs_live_lease");
+    queue
+        .enqueue(NewJob::new("slow", b"x".to_vec(), acme()))
+        .await
+        .expect("enqueue");
+
+    let held = queue.claim(&["slow"], 10, LONG_LEASE).await.expect("claim");
+    assert_eq!(held.len(), 1);
+    let again = queue.claim(&["slow"], 10, LONG_LEASE).await.expect("claim");
+    assert!(
+        again.is_empty(),
+        "an in-flight job whose lease still holds is not due: {} were handed out twice",
+        again.len()
+    );
+}
+
+#[tokio::test]
+async fn a_worker_that_lost_its_lease_cannot_record_the_work() {
+    let queue = live!("jobs_fencing");
+    queue
+        .enqueue(NewJob::new("fenced", b"x".to_vec(), acme()))
+        .await
+        .expect("enqueue");
+
+    let stalled = queue
+        .claim(&["fenced"], 1, SHORT_LEASE)
+        .await
+        .expect("claim");
+    let stalled = stalled.into_iter().next().expect("one job");
+    tokio::time::sleep(SHORT_LEASE + Duration::from_millis(200)).await;
+    let current = queue
+        .claim(&["fenced"], 1, LONG_LEASE)
+        .await
+        .expect("claim");
+    let current = current.into_iter().next().expect("the orphan came back");
+    assert_eq!(current.id(), stalled.id(), "the same row, re-leased");
+    assert_ne!(
+        current.claim().get(),
+        stalled.claim().get(),
+        "with a fresh token; a reused token is no fence at all"
+    );
+
+    assert!(
+        !queue.ack(&stalled).await.expect("ack"),
+        "the stalled worker's ack must not mark done a job somebody else is running"
+    );
+    assert!(
+        !queue.retry(&stalled, Duration::ZERO).await.expect("retry"),
+        "nor reset it"
+    );
+    assert!(
+        !queue.fail(&stalled, "too late").await.expect("fail"),
+        "nor kill it"
+    );
+    assert!(
+        queue.ack(&current).await.expect("ack"),
+        "while the worker that does hold the lease records its work"
+    );
+}
+
+#[tokio::test]
+async fn retry_hands_the_job_back_and_the_same_worker_cannot_then_ack_it() {
+    let queue = live!("jobs_retry_releases");
+    queue
+        .enqueue(NewJob::new("flaky", b"x".to_vec(), acme()))
+        .await
+        .expect("enqueue");
+    let job = queue.claim(&["flaky"], 1, LONG_LEASE).await.expect("claim");
+    let job = job.into_iter().next().expect("one job");
+
+    assert!(
+        queue.retry(&job, Duration::ZERO).await.expect("retry"),
+        "the holder of the claim may hand the job back"
+    );
+    assert!(
+        !queue.ack(&job).await.expect("ack"),
+        "and may not then also ack it: retry released the claim to UNCLAIMED"
+    );
+
+    let again = queue.claim(&["flaky"], 1, LONG_LEASE).await.expect("claim");
+    assert_eq!(again.len(), 1, "it is due again, immediately");
+    assert_eq!(
+        again[0].attempt(),
+        2,
+        "retry does not touch the attempt — it was spent at the first claim and is \
+         spent again at this one"
+    );
+}
+
+#[tokio::test]
+async fn a_retry_with_a_delay_is_not_due_until_the_delay_has_passed() {
+    let queue = live!("jobs_retry_delay");
+    queue
+        .enqueue(NewJob::new("backoff", b"x".to_vec(), acme()))
+        .await
+        .expect("enqueue");
+    let job = queue
+        .claim(&["backoff"], 1, LONG_LEASE)
+        .await
+        .expect("claim")
+        .remove(0);
+    assert!(queue
+        .retry(&job, Duration::from_secs(3600))
+        .await
+        .expect("retry"));
+
+    let now = queue
+        .claim(&["backoff"], 1, LONG_LEASE)
+        .await
+        .expect("claim");
+    assert!(
+        now.is_empty(),
+        "a job due in an hour is not due now; a backoff that claims immediately is \
+         no backoff"
+    );
+    let counts = queue.counts(&acme()).await.expect("counts");
+    assert_eq!(counts.get("pending"), Some(&1), "it is waiting, not lost");
+}
+
+#[tokio::test]
+async fn a_job_scheduled_for_later_is_not_claimed_yet() {
+    let queue = live!("jobs_not_due");
+    queue
+        .enqueue(
+            NewJob::new("later", b"x".to_vec(), acme())
+                .run_at(SystemTime::now() + Duration::from_secs(3600)),
+        )
+        .await
+        .expect("enqueue");
+    let claimed = queue
+        .claim(&["later"], 10, LONG_LEASE)
+        .await
+        .expect("claim");
+    assert!(claimed.is_empty(), "run_at is honoured, not decoration");
+}
+
+#[tokio::test]
+async fn a_worker_claims_only_the_kinds_it_can_run() {
+    let queue = live!("jobs_kinds");
+    queue
+        .enqueue(NewJob::new("mine", b"x".to_vec(), acme()))
+        .await
+        .expect("enqueue");
+    queue
+        .enqueue(NewJob::new("somebody.elses", b"x".to_vec(), acme()))
+        .await
+        .expect("enqueue");
+
+    let claimed = queue.claim(&["mine"], 10, LONG_LEASE).await.expect("claim");
+    assert_eq!(claimed.len(), 1, "one kind asked for, one job leased");
+    assert_eq!(
+        claimed[0].kind(),
+        "mine",
+        "a worker that leases a kind it has no handler for holds the job for a \
+         lease and then hands it back unrun"
+    );
+}
+
+#[tokio::test]
+async fn a_worker_with_no_handlers_claims_nothing_and_is_not_an_error() {
+    let queue = live!("jobs_no_kinds");
+    queue
+        .enqueue(NewJob::new("anything", b"x".to_vec(), acme()))
+        .await
+        .expect("enqueue");
+    let claimed = queue.claim(&[], 10, LONG_LEASE).await.expect("claim");
+    assert!(
+        claimed.is_empty(),
+        "it idles rather than claiming work it cannot run"
+    );
+}
+
+#[tokio::test]
+async fn the_arguments_every_backend_must_refuse_are_refused_here_too() {
+    let queue = live!("jobs_arguments");
+    assert!(
+        matches!(
+            queue.claim(&["x"], 0, LONG_LEASE).await,
+            Err(JobError::EmptyBatch)
+        ),
+        "a zero limit is EmptyBatch, as the port's own helper says"
+    );
+    assert!(
+        matches!(
+            queue.claim(&["x"], 1, Duration::ZERO).await,
+            Err(JobError::ZeroLease)
+        ),
+        "a zero lease is ZeroLease: a job leased for no time is claimable by the \
+         next worker before this one has read it"
+    );
+    assert!(
+        matches!(
+            queue
+                .enqueue(NewJob::new("   ", b"x".to_vec(), acme()))
+                .await,
+            Err(JobError::MissingKind)
+        ),
+        "and a blank kind is MissingKind, before a row is written that no handler \
+         will ever match"
+    );
+}
+
+#[tokio::test]
+async fn one_idempotency_key_is_one_job() {
+    let queue = live!("jobs_idempotency");
+    let first = queue
+        .enqueue(NewJob::new("charge", b"inv-1".to_vec(), acme()).idempotency_key("invoice-1"))
+        .await
+        .expect("enqueue");
+    let second = queue
+        .enqueue(
+            NewJob::new("charge", b"inv-1-again".to_vec(), acme()).idempotency_key("invoice-1"),
+        )
+        .await
+        .expect("enqueue");
+
+    assert!(matches!(first, Enqueued::Accepted(_)));
+    assert!(
+        matches!(second, Enqueued::Duplicate(_)),
+        "the second call reports Duplicate rather than writing a second charge"
+    );
+    assert_eq!(
+        second.id(),
+        first.id(),
+        "and reports the id of the job that is actually queued, so a caller that \
+         stores the id stores a row that exists"
+    );
+    let claimed = queue
+        .claim(&["charge"], 10, LONG_LEASE)
+        .await
+        .expect("claim");
+    assert_eq!(claimed.len(), 1, "one row, not two");
+    assert_eq!(
+        claimed[0].payload(),
+        b"inv-1",
+        "and it is the first caller's payload; the duplicate wrote nothing"
+    );
+}
+
+#[tokio::test]
+async fn two_callers_racing_on_one_key_still_produce_one_job() {
+    let queue = live!("jobs_idempotency_race");
+    // The reason the key is a unique index and not a read-then-write: here both
+    // callers would read "absent" and both insert.
+    let left = queue.clone();
+    let right = queue.clone();
+    let (a, b) = tokio::join!(
+        tokio::spawn(async move {
+            left.enqueue(NewJob::new("charge", b"a".to_vec(), acme()).idempotency_key("k"))
+                .await
+        }),
+        tokio::spawn(async move {
+            right
+                .enqueue(NewJob::new("charge", b"b".to_vec(), acme()).idempotency_key("k"))
+                .await
+        }),
+    );
+    let a = a.expect("task").expect("enqueue");
+    let b = b.expect("task").expect("enqueue");
+    assert_eq!(a.id(), b.id(), "both callers end up pointing at one job");
+    assert_eq!(
+        usize::from(a.is_new()) + usize::from(b.is_new()),
+        1,
+        "and exactly one of them was told it was the one that queued it"
+    );
+
+    let claimed = queue
+        .claim(&["charge"], 10, LONG_LEASE)
+        .await
+        .expect("claim");
+    assert_eq!(claimed.len(), 1, "one row in the table, whoever won");
+}
+
+#[tokio::test]
+async fn the_same_key_in_two_tenants_is_two_jobs() {
+    let queue = live!("jobs_key_per_tenant");
+    let mine = queue
+        .enqueue(NewJob::new("charge", b"x".to_vec(), acme()).idempotency_key("invoice-1"))
+        .await
+        .expect("enqueue");
+    let theirs = queue
+        .enqueue(NewJob::new("charge", b"x".to_vec(), other()).idempotency_key("invoice-1"))
+        .await
+        .expect("enqueue");
+    assert!(
+        matches!(theirs, Enqueued::Accepted(_)),
+        "one tenant's invoice-1 must not swallow another's: {mine:?} vs {theirs:?}"
+    );
+    assert_ne!(mine.id(), theirs.id());
+    let claimed = queue
+        .claim(&["charge"], 10, LONG_LEASE)
+        .await
+        .expect("claim");
+    assert_eq!(claimed.len(), 2, "two tenants, two jobs");
+}
+
+#[tokio::test]
+async fn a_dead_job_is_readable_without_its_payload() {
+    let queue = live!("jobs_dead_listing");
+    queue
+        .enqueue(NewJob::new("poison", b"secret-payload".to_vec(), acme()).max_attempts(1))
+        .await
+        .expect("enqueue");
+    let job = queue
+        .claim(&["poison"], 1, LONG_LEASE)
+        .await
+        .expect("claim")
+        .remove(0);
+    assert!(
+        job.is_final_attempt(),
+        "a budget of one is spent at the first claim"
+    );
+    assert!(queue
+        .fail(&job, "the handler panicked")
+        .await
+        .expect("fail"));
+
+    let dead = queue.list_dead(&acme(), 0).await.expect("list_dead");
+    assert_eq!(dead.len(), 1);
+    assert_eq!(dead[0].id, job.id());
+    assert_eq!(dead[0].kind, "poison");
+    assert_eq!(dead[0].scope, acme());
+    assert_eq!(dead[0].attempts, 1, "the attempts it spent");
+    assert_eq!(dead[0].max_attempts, 1, "out of the budget it had");
+    assert_eq!(
+        dead[0].payload_len,
+        b"secret-payload".len(),
+        "the size is what the listing carries"
+    );
+    assert_eq!(dead[0].last_error.as_deref(), Some("the handler panicked"));
+    assert!(
+        dead[0].failed_at > SystemTime::UNIX_EPOCH,
+        "and when it gave up, not the epoch this backend falls back to"
+    );
+
+    assert!(
+        queue
+            .claim(&["poison"], 10, LONG_LEASE)
+            .await
+            .expect("claim")
+            .is_empty(),
+        "a dead job is never claimable again by a worker"
+    );
+}
+
+#[tokio::test]
+async fn a_dead_payload_is_a_separate_request_and_stops_at_the_tenant() {
+    let queue = live!("jobs_dead_payload");
+    queue
+        .enqueue(NewJob::new("poison", b"acme-secret".to_vec(), acme()).max_attempts(1))
+        .await
+        .expect("enqueue");
+    let job = queue
+        .claim(&["poison"], 1, LONG_LEASE)
+        .await
+        .expect("claim")
+        .remove(0);
+    assert!(queue.fail(&job, "boom").await.expect("fail"));
+
+    assert_eq!(
+        queue
+            .dead_payload(&acme(), job.id())
+            .await
+            .expect("dead_payload")
+            .as_deref(),
+        Some(&b"acme-secret"[..]),
+        "its own tenant reads it"
+    );
+    assert_eq!(
+        queue
+            .dead_payload(&other(), job.id())
+            .await
+            .expect("dead_payload"),
+        None,
+        "and another tenant holding the id reads nothing — the scope is in the \
+         WHERE, not compared after the row is already in this process"
+    );
+    assert_eq!(
+        queue.list_dead(&other(), 0).await.expect("list_dead").len(),
+        0,
+        "nor does it appear in that tenant's listing"
+    );
+}
+
+#[tokio::test]
+async fn a_replay_is_the_same_job_running_again_with_a_fresh_budget() {
+    let queue = live!("jobs_replay");
+    queue
+        .enqueue(
+            NewJob::new("poison", b"x".to_vec(), acme())
+                .max_attempts(1)
+                .idempotency_key("once"),
+        )
+        .await
+        .expect("enqueue");
+    let job = queue
+        .claim(&["poison"], 1, LONG_LEASE)
+        .await
+        .expect("claim")
+        .remove(0);
+    assert!(queue.fail(&job, "boom").await.expect("fail"));
+
+    assert!(
+        queue.replay(&acme(), job.id()).await.expect("replay"),
+        "the operator's replay is the call that revived it"
+    );
+    assert!(
+        !queue.replay(&acme(), job.id()).await.expect("replay"),
+        "and a second replay changes nothing, so replaying twice is not two runs"
+    );
+
+    let again = queue
+        .claim(&["poison"], 10, LONG_LEASE)
+        .await
+        .expect("claim");
+    assert_eq!(again.len(), 1, "it is due now");
+    assert_eq!(
+        again[0].id(),
+        job.id(),
+        "the id does not change on a replay"
+    );
+    assert_eq!(
+        again[0].attempt(),
+        1,
+        "with its budget reset: a replay that kept a spent budget would die on its \
+         first try with no attempt to show for it"
+    );
+    assert!(
+        queue
+            .list_dead(&acme(), 0)
+            .await
+            .expect("list_dead")
+            .is_empty(),
+        "and it has left the dead letter"
+    );
+}
+
+#[tokio::test]
+async fn another_tenant_cannot_replay_or_purge_what_is_not_theirs() {
+    let queue = live!("jobs_dead_scoping");
+    queue
+        .enqueue(NewJob::new("poison", b"x".to_vec(), acme()).max_attempts(1))
+        .await
+        .expect("enqueue");
+    let job = queue
+        .claim(&["poison"], 1, LONG_LEASE)
+        .await
+        .expect("claim")
+        .remove(0);
+    assert!(queue.fail(&job, "boom").await.expect("fail"));
+
+    assert!(
+        !queue.replay(&other(), job.id()).await.expect("replay"),
+        "a replay under the wrong tenant revives nothing"
+    );
+    assert!(
+        !queue.purge(&other(), job.id()).await.expect("purge"),
+        "and a purge under the wrong tenant destroys nothing"
+    );
+    assert_eq!(
+        queue.list_dead(&acme(), 0).await.expect("list_dead").len(),
+        1,
+        "the job is still there, dead, for its own tenant to decide about"
+    );
+}
+
+#[tokio::test]
+async fn a_purge_destroys_dead_work_and_only_dead_work() {
+    let queue = live!("jobs_purge");
+    let live_id = queue
+        .enqueue(NewJob::new("ordinary", b"x".to_vec(), acme()))
+        .await
+        .expect("enqueue")
+        .id();
+    queue
+        .enqueue(NewJob::new("poison", b"x".to_vec(), acme()).max_attempts(1))
+        .await
+        .expect("enqueue");
+    let job = queue
+        .claim(&["poison"], 1, LONG_LEASE)
+        .await
+        .expect("claim")
+        .remove(0);
+    assert!(queue.fail(&job, "boom").await.expect("fail"));
+
+    assert!(
+        !queue.purge(&acme(), live_id).await.expect("purge"),
+        "a pending job is not poison work nobody will fix"
+    );
+    assert_eq!(
+        queue
+            .claim(&["ordinary"], 10, LONG_LEASE)
+            .await
+            .expect("claim")
+            .len(),
+        1,
+        "and it is still there to be run"
+    );
+
+    assert!(queue.purge(&acme(), job.id()).await.expect("purge"));
+    assert!(
+        queue
+            .list_dead(&acme(), 0)
+            .await
+            .expect("list_dead")
+            .is_empty(),
+        "the dead one is gone for good"
+    );
+    assert_eq!(
+        queue
+            .dead_payload(&acme(), job.id())
+            .await
+            .expect("payload"),
+        None,
+        "payload included: this is the only operation here that destroys evidence"
+    );
+    assert!(
+        !queue.purge(&acme(), job.id()).await.expect("purge"),
+        "and purging it again deletes nothing"
+    );
+}
+
+#[tokio::test]
+async fn the_dead_page_is_the_ports_arithmetic_and_not_this_backends() {
+    let queue = live!("jobs_dead_page");
+    for n in 0..3 {
+        queue
+            .enqueue(NewJob::new("poison", format!("n={n}"), acme()).max_attempts(1))
+            .await
+            .expect("enqueue");
+        let job = queue
+            .claim(&["poison"], 1, LONG_LEASE)
+            .await
+            .expect("claim")
+            .remove(0);
+        assert!(queue.fail(&job, &format!("boom {n}")).await.expect("fail"));
+    }
+
+    assert_eq!(
+        queue.list_dead(&acme(), 2).await.expect("list_dead").len(),
+        2,
+        "a limit is a limit"
+    );
+    // The premise of the next assertion: three rows fit in the default page.
+    const { assert!(DEFAULT_DEAD_PAGE >= 3) };
+    assert_eq!(
+        queue.list_dead(&acme(), 0).await.expect("list_dead").len(),
+        3,
+        "and zero means the port's default page, not zero rows"
+    );
+}
+
+#[tokio::test]
+async fn the_counts_are_what_an_operator_would_see() {
+    let queue = live!("jobs_counts");
+    for n in 0..4 {
+        queue
+            .enqueue(NewJob::new("mixed", format!("n={n}"), acme()).max_attempts(1))
+            .await
+            .expect("enqueue");
+    }
+    let mut claimed = queue.claim(&["mixed"], 3, LONG_LEASE).await.expect("claim");
+    let dead = claimed.pop().expect("three");
+    let done = claimed.pop().expect("two");
+    assert!(queue.fail(&dead, "boom").await.expect("fail"));
+    assert!(queue.ack(&done).await.expect("ack"));
+
+    let counts = queue.counts(&acme()).await.expect("counts");
+    assert_eq!(counts.get("pending"), Some(&1), "one never claimed");
+    assert_eq!(counts.get("in_flight"), Some(&1), "one still leased");
+    assert_eq!(counts.get("done"), Some(&1));
+    assert_eq!(counts.get("dead"), Some(&1));
+    assert_eq!(
+        queue.counts(&other()).await.expect("counts").len(),
+        0,
+        "and another tenant's dashboard is empty, not this one's"
+    );
+}
+
+#[tokio::test]
+async fn a_global_job_and_a_tenant_job_do_not_mix() {
+    let queue = live!("jobs_global_scope");
+    queue
+        .enqueue(NewJob::new("sweep", b"x".to_vec(), Scope::Global))
+        .await
+        .expect("enqueue");
+    queue
+        .enqueue(NewJob::new("sweep", b"x".to_vec(), acme()))
+        .await
+        .expect("enqueue");
+
+    let claimed = queue
+        .claim(&["sweep"], 10, LONG_LEASE)
+        .await
+        .expect("claim");
+    assert_eq!(claimed.len(), 2, "a worker claims across scopes");
+    let scopes: Vec<_> = claimed.iter().map(seiva_jobs::LeasedJob::scope).collect();
+    assert!(
+        scopes.contains(&&Scope::Global),
+        "and the global one comes back as Global, not as a tenant called \"global\""
+    );
+    assert!(scopes.contains(&&acme()), "beside the tenant's own");
+
+    assert_eq!(
+        queue
+            .counts(&Scope::Global)
+            .await
+            .expect("counts")
+            .get("in_flight"),
+        Some(&1),
+        "and the two are counted apart"
+    );
+}
+
+#[tokio::test]
+async fn a_queue_behind_an_arc_is_a_queue() {
+    let queue = live!("jobs_arc");
+    // The composition root holds `Arc<dyn JobQueue>`; if this does not compile and
+    // run, every product has to deref at the call site.
+    let shared: Arc<dyn JobQueue> = Arc::new(queue.clone());
+    shared
+        .enqueue(NewJob::new("via.arc", b"x".to_vec(), acme()))
+        .await
+        .expect("enqueue");
+    let claimed = shared
+        .claim(&["via.arc"], 1, LONG_LEASE)
+        .await
+        .expect("claim");
+    assert_eq!(claimed.len(), 1);
+    assert!(shared.ack(&claimed[0]).await.expect("ack"));
+
+    let admin: Arc<dyn DeadLetterQueue> = Arc::new(queue);
+    assert!(admin
+        .list_dead(&acme(), 0)
+        .await
+        .expect("list_dead")
+        .is_empty());
+}
+
+#[tokio::test]
+async fn a_table_name_that_is_not_an_identifier_is_refused_before_it_reaches_sql() {
+    // No server needed: this is the one thing in the crate that reaches SQL by
+    // interpolation, so it is checked once, at construction.
+    for bad in [
+        "",
+        "1jobs",
+        "jobs; DROP TABLE users",
+        "jobs\"",
+        "jobs--",
+        "pg_catalog.jobs",
+    ] {
+        assert!(
+            PgJobsConfig::new().with_table(bad).is_err(),
+            "{bad:?} must not become part of a statement"
+        );
+    }
+    assert_eq!(
+        PgJobsConfig::new()
+            .with_table("hr_jobs_2")
+            .expect("a bare identifier")
+            .table(),
+        "hr_jobs_2"
+    );
+    assert_eq!(
+        PgJobsConfig::new().table(),
+        "seiva_jobs",
+        "the default table"
+    );
+}

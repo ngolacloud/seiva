@@ -1,0 +1,680 @@
+//! The Postgres [`JobQueue`] and [`DeadLetterQueue`] of ADR 0034.
+//!
+//! Until this crate existed the only implementation was the in-memory double, so
+//! **nothing a product enqueued survived a restart**. The port, the pass and the
+//! worker loop were all built; the word "durable" was not yet true.
+//!
+//! ## What the database is relied on for
+//!
+//! - **`claim` is one statement.** A `SELECT … FOR UPDATE SKIP LOCKED` inside an
+//!   `UPDATE … WHERE id IN (…)`, so two workers claiming at the same instant get
+//!   disjoint rows and neither waits on the other. `SKIP LOCKED` is the whole
+//!   reason this is a database and not a mutex: a lock-waiting claim turns N
+//!   workers into one.
+//! - **The lease recovers work.** A row left `in_flight` by a crashed worker
+//!   becomes claimable again once `lease_expires_at` has passed, which is why a
+//!   lease exists rather than a timeout that merely reports.
+//! - **The attempt is spent at claim time**, exactly as the in-memory double
+//!   spends it. A worker that crashes mid-handle must not get its attempt back, or
+//!   a job that reliably crashes its worker is retried forever and never
+//!   dead-lettered.
+//! - **Every transition is fenced on the claim token.** `ack`, `retry` and `fail`
+//!   carry `AND claim_token = $token` in their `WHERE`, so a worker whose lease
+//!   lapsed and whose job was re-claimed by another cannot record work it no
+//!   longer owns. They return `false` rather than erroring: losing a race is not a
+//!   failure, it is the fence doing its job.
+//! - **Idempotency is a partial unique index**, not a read-then-write. Two
+//!   concurrent `enqueue` calls under one key race in the application and agree in
+//!   the database: the loser gets a unique violation and reads back the winner's
+//!   id (ADR 0011).
+//!
+//! ## What it is not
+//!
+//! No `LISTEN/NOTIFY` wake, no recurring jobs, and no transactional
+//! claim-effect-mark — the handler still runs outside the claim's transaction, so
+//! delivery is at-least-once and a handler must be idempotent, which is what
+//! `JobQueue`'s own documentation says. ADR 0034's implementation status records
+//! each of those, and the `UnitOfWork` the third needs is still absent (ADR 0002).
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs, clippy::pedantic)]
+
+use std::time::{Duration, SystemTime};
+
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use seiva_jobs::{
+    backend, check_claim_arguments, check_new_job, dead_page_size, idempotency_scope, ClaimToken,
+    DeadJob, DeadLetterQueue, Enqueued, JobQueue, JobResult, JobStatus, LeasedJob, NewJob,
+};
+use seiva_ports::{Id, Scope};
+use sqlx::AssertSqlSafe;
+
+pub use sqlx;
+
+/// The table a queue reads and writes, with the identifier checked once.
+///
+/// A table name reaches SQL by interpolation — there is no bind parameter for an
+/// identifier in any SQL dialect — so it is validated here, at construction, and
+/// never again at the call sites. Letters, digits and underscores only, not
+/// starting with a digit: anything a quote could escape out of is refused before
+/// it is ever concatenated.
+#[derive(Debug, Clone)]
+pub struct PgJobsConfig {
+    table: String,
+}
+
+impl Default for PgJobsConfig {
+    fn default() -> Self {
+        Self {
+            table: "seiva_jobs".to_owned(),
+        }
+    }
+}
+
+impl PgJobsConfig {
+    /// The default configuration: the `seiva_jobs` table.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Reads and writes `table` instead.
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidTable`](ConfigError::InvalidTable) when the name is empty or
+    /// carries anything but ASCII letters, digits and underscores, or begins with a
+    /// digit.
+    pub fn with_table(mut self, table: impl Into<String>) -> Result<Self, ConfigError> {
+        let table = table.into();
+        let valid = !table.is_empty()
+            && !table.starts_with(|c: char| c.is_ascii_digit())
+            && table.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        if !valid {
+            return Err(ConfigError::InvalidTable(table));
+        }
+        self.table = table;
+        Ok(self)
+    }
+
+    /// The table in force.
+    #[must_use]
+    pub fn table(&self) -> &str {
+        &self.table
+    }
+}
+
+/// What a configuration can get wrong.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ConfigError {
+    /// A table name that is not a bare SQL identifier.
+    InvalidTable(String),
+}
+
+impl std::fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidTable(table) => write!(
+                f,
+                "table {table:?} is not a bare identifier (letters, digits and underscores, \
+                 not starting with a digit)"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ConfigError {}
+
+/// A durable queue over one Postgres table.
+#[derive(Debug, Clone)]
+pub struct PgJobQueue {
+    pool: sqlx::PgPool,
+    config: PgJobsConfig,
+}
+
+impl PgJobQueue {
+    /// A queue over `pool`, reading and writing the configured table.
+    #[must_use]
+    pub fn new(pool: sqlx::PgPool, config: PgJobsConfig) -> Self {
+        Self { pool, config }
+    }
+
+    /// The pool, for a product that wants to share it.
+    #[must_use]
+    pub fn pool(&self) -> &sqlx::PgPool {
+        &self.pool
+    }
+
+    /// The table in force.
+    #[must_use]
+    pub fn table(&self) -> &str {
+        self.config.table()
+    }
+
+    /// Creates the table and its indexes if they are absent.
+    ///
+    /// Idempotent, so a composition root may call it on every boot. Three indexes,
+    /// each earning its place:
+    ///
+    /// - `(status, run_at)` — ADR 0034's own index, the one `claim` reads.
+    /// - `(status, lease_expires_at)` — the orphan recovery path. Without it,
+    ///   finding the rows a crashed worker left behind is a scan of every job the
+    ///   table ever held, including the `done` ones.
+    /// - A **partial unique** index on `(scope, idempotency_key)` where the key is
+    ///   not null. Partial because most jobs carry no key, and unique because that
+    ///   is what makes a duplicate `enqueue` a no-op under concurrency rather than
+    ///   under a read-then-write that two callers can both win.
+    ///
+    /// # Errors
+    ///
+    /// [`JobError::Backend`](seiva_jobs::JobError::Backend) if the DDL fails.
+    pub async fn migrate(&self) -> JobResult<()> {
+        let table = self.table();
+        let ddl = format!(
+            "CREATE TABLE IF NOT EXISTS {table} (
+                 id               BYTEA PRIMARY KEY,
+                 kind             TEXT NOT NULL,
+                 payload          BYTEA NOT NULL,
+                 scope            TEXT NOT NULL,
+                 status           TEXT NOT NULL,
+                 run_at           TIMESTAMPTZ NOT NULL,
+                 attempt          INTEGER NOT NULL DEFAULT 0,
+                 max_attempts     INTEGER NOT NULL,
+                 claim_token      BIGINT NOT NULL DEFAULT 0,
+                 lease_expires_at TIMESTAMPTZ,
+                 idempotency_key  TEXT,
+                 last_error       TEXT,
+                 failed_at        TIMESTAMPTZ,
+                 enqueued_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+             )"
+        );
+        sqlx::query(AssertSqlSafe(ddl))
+            .execute(&self.pool)
+            .await
+            .map_err(backend)?;
+
+        for index in [
+            format!("CREATE INDEX IF NOT EXISTS {table}_due_idx ON {table} (status, run_at)"),
+            format!(
+                "CREATE INDEX IF NOT EXISTS {table}_lease_idx \
+                 ON {table} (status, lease_expires_at)"
+            ),
+            format!(
+                "CREATE UNIQUE INDEX IF NOT EXISTS {table}_key_idx \
+                 ON {table} (scope, idempotency_key) WHERE idempotency_key IS NOT NULL"
+            ),
+        ] {
+            sqlx::query(AssertSqlSafe(index))
+                .execute(&self.pool)
+                .await
+                .map_err(backend)?;
+        }
+        Ok(())
+    }
+
+    /// Counts per status, for an operator's dashboard.
+    ///
+    /// # Errors
+    ///
+    /// [`JobError::Backend`](seiva_jobs::JobError::Backend) if the read fails.
+    pub async fn counts(&self, scope: &Scope) -> JobResult<seiva_jobs::StatusCounts> {
+        let sql = format!(
+            "SELECT status, COUNT(*)::BIGINT AS n FROM {} WHERE scope = $1 GROUP BY status",
+            self.table()
+        );
+        let rows: Vec<(String, i64)> = sqlx::query_as(AssertSqlSafe(sql))
+            .bind(idempotency_scope(scope))
+            .fetch_all(&self.pool)
+            .await
+            .map_err(backend)?;
+        let mut counts = seiva_jobs::StatusCounts::new();
+        for (status, n) in rows {
+            if let Some(known) = status_from_str(&status) {
+                counts.insert(known.as_str(), usize::try_from(n).unwrap_or(usize::MAX));
+            }
+        }
+        Ok(counts)
+    }
+}
+
+/// The column spelling back to a status, or `None` for a value this build does
+/// not know.
+///
+/// A row written by a newer build is skipped rather than guessed: counting an
+/// unknown status as `pending` would tell an operator work is waiting that no
+/// worker will claim.
+fn status_from_str(value: &str) -> Option<JobStatus> {
+    match value {
+        "pending" => Some(JobStatus::Pending),
+        "in_flight" => Some(JobStatus::InFlight),
+        "done" => Some(JobStatus::Done),
+        "dead" => Some(JobStatus::Dead),
+        _ => None,
+    }
+}
+
+/// Sixteen bytes of OS entropy.
+///
+/// There is no fallback. A predictable job id in a multi-tenant queue is a handle
+/// another tenant's operator could guess, and `dead_payload` takes an id.
+fn mint_id() -> JobResult<Id> {
+    let mut bytes = [0u8; 16];
+    // `getrandom::Error` is not a `std::error::Error` (the crate is built without
+    // `std`), so it cannot be boxed; its `Display` carries the OS code, which is
+    // the part an operator needs.
+    getrandom::fill(&mut bytes)
+        .map_err(|error| backend(format!("the OS refused entropy for a job id: {error}")))?;
+    Ok(Id(bytes))
+}
+
+/// An instant as `TIMESTAMPTZ` takes it.
+fn at(time: SystemTime) -> DateTime<Utc> {
+    DateTime::<Utc>::from(time)
+}
+
+/// `TIMESTAMPTZ` back to an instant.
+fn instant(time: DateTime<Utc>) -> SystemTime {
+    SystemTime::from(time)
+}
+
+/// The claim token as `BIGINT` holds it.
+///
+/// `ClaimToken` counts in `u64` and wraps; `BIGINT` is signed. The cast is
+/// lossless in both directions because it is a bit reinterpretation, and wrapping
+/// is exactly what [`ClaimToken::next`] does — the token is a fence, never an
+/// ordering, so the only property that matters is that a fresh claim differs from
+/// the one before it.
+#[allow(
+    clippy::cast_possible_wrap,
+    reason = "a fence is a bit pattern, not a number"
+)]
+fn token_to_sql(token: ClaimToken) -> i64 {
+    token.get() as i64
+}
+
+/// `BIGINT` back to a claim token.
+#[allow(
+    clippy::cast_sign_loss,
+    reason = "a fence is a bit pattern, not a number"
+)]
+fn token_from_sql(value: i64) -> ClaimToken {
+    ClaimToken::new(value as u64)
+}
+
+/// The columns a leased job is built from, in one place so `claim` cannot drift
+/// from what `LeasedJob::new` wants.
+type LeasedRow = (
+    Vec<u8>,       // id
+    String,        // kind
+    Vec<u8>,       // payload
+    String,        // scope
+    i32,           // attempt
+    i32,           // max_attempts
+    i64,           // claim_token
+    DateTime<Utc>, // lease_expires_at
+);
+
+/// The columns one dead job is read as, beside [`LeasedRow`] so the two stay
+/// visibly different: a dead row carries the failure, never the payload.
+type DeadRow = (
+    Vec<u8>,               // id
+    String,                // kind
+    String,                // scope
+    i32,                   // attempt
+    i32,                   // max_attempts
+    i64,                   // octet_length(payload)
+    Option<DateTime<Utc>>, // failed_at
+    Option<String>,        // last_error
+);
+
+/// A stored `scope` column back to a [`Scope`].
+///
+/// The inverse of [`idempotency_scope`]. A value this build cannot read is an
+/// error rather than a guess: answering `Global` for an unreadable tenant would
+/// hand a cross-tenant job to a tenant-scoped worker.
+fn scope_from_sql(value: &str) -> JobResult<Scope> {
+    if value == "global" {
+        return Ok(Scope::Global);
+    }
+    value
+        .strip_prefix("tenant:")
+        .and_then(Scope::tenant)
+        .ok_or_else(|| {
+            backend(format!(
+                "stored scope {value:?} is neither global nor a tenant"
+            ))
+        })
+}
+
+#[async_trait]
+impl JobQueue for PgJobQueue {
+    async fn enqueue(&self, new: NewJob) -> JobResult<Enqueued> {
+        check_new_job(&new)?;
+        let table = self.table();
+        let scope = idempotency_scope(new.scope());
+        let run_at = at(new.due_at().unwrap_or_else(SystemTime::now));
+        let id = mint_id()?;
+
+        let Some(key) = new.key() else {
+            let sql = format!(
+                "INSERT INTO {table} (id, kind, payload, scope, status, run_at, max_attempts) \
+                 VALUES ($1, $2, $3, $4, 'pending', $5, $6)"
+            );
+            sqlx::query(AssertSqlSafe(sql))
+                .bind(id.0.as_slice())
+                .bind(new.kind())
+                .bind(new.payload())
+                .bind(&scope)
+                .bind(run_at)
+                .bind(i32::try_from(new.attempt_budget()).unwrap_or(i32::MAX))
+                .execute(&self.pool)
+                .await
+                .map_err(backend)?;
+            return Ok(Enqueued::Accepted(id));
+        };
+
+        // `ON CONFLICT DO NOTHING` plus a `RETURNING`: the insert either lands and
+        // returns the new id, or conflicts with the partial unique index and
+        // returns nothing, which is the signal to read the winner's id back. Doing
+        // it as a read-then-write instead would let two concurrent callers both
+        // read "absent" and both insert, which is exactly the duplicate the key is
+        // there to prevent.
+        let sql = format!(
+            "INSERT INTO {table} \
+                 (id, kind, payload, scope, status, run_at, max_attempts, idempotency_key) \
+             VALUES ($1, $2, $3, $4, 'pending', $5, $6, $7) \
+             ON CONFLICT (scope, idempotency_key) WHERE idempotency_key IS NOT NULL \
+             DO NOTHING \
+             RETURNING id"
+        );
+        let inserted: Option<(Vec<u8>,)> = sqlx::query_as(AssertSqlSafe(sql))
+            .bind(id.0.as_slice())
+            .bind(new.kind())
+            .bind(new.payload())
+            .bind(&scope)
+            .bind(run_at)
+            .bind(i32::try_from(new.attempt_budget()).unwrap_or(i32::MAX))
+            .bind(key)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(backend)?;
+
+        if inserted.is_some() {
+            return Ok(Enqueued::Accepted(id));
+        }
+
+        let sql = format!("SELECT id FROM {table} WHERE scope = $1 AND idempotency_key = $2");
+        let existing: Option<(Vec<u8>,)> = sqlx::query_as(AssertSqlSafe(sql))
+            .bind(&scope)
+            .bind(key)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(backend)?;
+        match existing {
+            Some((bytes,)) => Ok(Enqueued::Duplicate(id_from_sql(&bytes)?)),
+            // The row conflicted and then vanished: a purge ran between the two
+            // statements. Reporting it rather than retrying keeps the caller in
+            // charge of what to do about a queue somebody is emptying underneath
+            // it.
+            None => Err(backend(
+                "the idempotency key conflicted but its job is gone; a purge ran \
+                 between the insert and the read",
+            )),
+        }
+    }
+
+    async fn claim(
+        &self,
+        kinds: &[&str],
+        limit: usize,
+        lease: Duration,
+    ) -> JobResult<Vec<LeasedJob>> {
+        check_claim_arguments(limit, lease)?;
+        if kinds.is_empty() {
+            return Ok(Vec::new());
+        }
+        let table = self.table();
+        let now = SystemTime::now();
+        let expires = at(now + lease);
+        let owned: Vec<String> = kinds.iter().map(|k| (*k).to_owned()).collect();
+
+        // One statement. The inner `SELECT … FOR UPDATE SKIP LOCKED` is what keeps
+        // two workers off one row without either of them waiting; the outer
+        // `UPDATE` stamps the lease and spends the attempt in the same transaction,
+        // so there is no window in which a row is leased but un-attempted.
+        //
+        // `claim_token + 1` is the fence. It is minted in SQL rather than in Rust so
+        // that two workers racing on the *same* row — which `SKIP LOCKED` prevents
+        // but a lease expiry does not — cannot mint the same token.
+        let sql = format!(
+            "UPDATE {table} AS j
+                SET status = 'in_flight',
+                    attempt = j.attempt + 1,
+                    claim_token = j.claim_token + 1,
+                    lease_expires_at = $1
+              WHERE j.id IN (
+                      SELECT c.id FROM {table} AS c
+                       WHERE c.kind = ANY($2)
+                         AND ( (c.status = 'pending' AND c.run_at <= $3)
+                            OR (c.status = 'in_flight' AND c.lease_expires_at <= $3) )
+                       ORDER BY c.run_at
+                       LIMIT $4
+                       FOR UPDATE SKIP LOCKED
+                    )
+          RETURNING j.id, j.kind, j.payload, j.scope, j.attempt, j.max_attempts,
+                    j.claim_token, j.lease_expires_at"
+        );
+        let rows: Vec<LeasedRow> = sqlx::query_as(AssertSqlSafe(sql))
+            .bind(expires)
+            .bind(&owned[..])
+            .bind(at(now))
+            .bind(i64::try_from(limit).unwrap_or(i64::MAX))
+            .fetch_all(&self.pool)
+            .await
+            .map_err(backend)?;
+
+        let mut leased = Vec::with_capacity(rows.len());
+        for (id, kind, payload, scope, attempt, max_attempts, token, lease_expires_at) in rows {
+            leased.push(LeasedJob::new(
+                id_from_sql(&id)?,
+                kind,
+                payload,
+                scope_from_sql(&scope)?,
+                u32::try_from(attempt).unwrap_or(u32::MAX),
+                u32::try_from(max_attempts).unwrap_or(u32::MAX),
+                token_from_sql(token),
+                instant(lease_expires_at),
+            ));
+        }
+        Ok(leased)
+    }
+
+    async fn ack(&self, job: &LeasedJob) -> JobResult<bool> {
+        let sql = format!(
+            "UPDATE {} SET status = 'done', lease_expires_at = NULL \
+              WHERE id = $1 AND claim_token = $2",
+            self.table()
+        );
+        self.fenced(sql, job).await
+    }
+
+    async fn retry(&self, job: &LeasedJob, delay: Duration) -> JobResult<bool> {
+        // The claim is released to `UNCLAIMED`, so the worker that just handed the
+        // job back cannot also ack it. The attempt is **not** touched: it was spent
+        // at claim time, which is where the double spends it too.
+        let sql = format!(
+            "UPDATE {} SET status = 'pending', run_at = $3, lease_expires_at = NULL, \
+                           claim_token = $4 \
+              WHERE id = $1 AND claim_token = $2",
+            self.table()
+        );
+        let affected = sqlx::query(AssertSqlSafe(sql))
+            .bind(job.id().0.as_slice())
+            .bind(token_to_sql(job.claim()))
+            .bind(at(SystemTime::now() + delay))
+            .bind(token_to_sql(ClaimToken::UNCLAIMED))
+            .execute(&self.pool)
+            .await
+            .map_err(backend)?
+            .rows_affected();
+        Ok(affected == 1)
+    }
+
+    async fn fail(&self, job: &LeasedJob, error: &str) -> JobResult<bool> {
+        let sql = format!(
+            "UPDATE {} SET status = 'dead', lease_expires_at = NULL, \
+                           last_error = $3, failed_at = $4 \
+              WHERE id = $1 AND claim_token = $2",
+            self.table()
+        );
+        let affected = sqlx::query(AssertSqlSafe(sql))
+            .bind(job.id().0.as_slice())
+            .bind(token_to_sql(job.claim()))
+            .bind(error)
+            .bind(at(SystemTime::now()))
+            .execute(&self.pool)
+            .await
+            .map_err(backend)?
+            .rows_affected();
+        Ok(affected == 1)
+    }
+}
+
+impl PgJobQueue {
+    /// Runs a fenced, two-bind `UPDATE` and reports whether it matched.
+    async fn fenced(&self, sql: String, job: &LeasedJob) -> JobResult<bool> {
+        let affected = sqlx::query(AssertSqlSafe(sql))
+            .bind(job.id().0.as_slice())
+            .bind(token_to_sql(job.claim()))
+            .execute(&self.pool)
+            .await
+            .map_err(backend)?
+            .rows_affected();
+        Ok(affected == 1)
+    }
+}
+
+/// Sixteen stored bytes back to a [`Id`].
+fn id_from_sql(bytes: &[u8]) -> JobResult<Id> {
+    <[u8; 16]>::try_from(bytes)
+        .map(Id)
+        .map_err(|_| backend(format!("stored id is {} bytes, not 16", bytes.len())))
+}
+
+#[async_trait]
+impl DeadLetterQueue for PgJobQueue {
+    async fn list_dead(&self, scope: &Scope, limit: u32) -> JobResult<Vec<DeadJob>> {
+        // `dead_page_size` and not local arithmetic: the cap and the default are
+        // the port's, and a backend that recomputed them would be free to drift
+        // from the in-memory double that every product's tests measure against.
+        let page = dead_page_size(limit);
+        // `octet_length(payload)` rather than the payload: the size is the first
+        // thing that explains a failure and is safe to show; the bytes are the
+        // product's secret and are read only through `dead_payload`, which a
+        // product is expected to put an authorisation check in front of.
+        //
+        // `failed_at DESC NULLS LAST` because a row that reached `dead` before this
+        // column existed has none, and a null sorting first would put the least
+        // informative rows at the top of an operator's page.
+        let sql = format!(
+            "SELECT id, kind, scope, attempt, max_attempts, \
+                    octet_length(payload)::BIGINT, failed_at, last_error \
+               FROM {} \
+              WHERE scope = $1 AND status = 'dead' \
+              ORDER BY failed_at DESC NULLS LAST \
+              LIMIT $2",
+            self.table()
+        );
+        let rows: Vec<DeadRow> = sqlx::query_as(AssertSqlSafe(sql))
+            .bind(idempotency_scope(scope))
+            .bind(i64::from(page))
+            .fetch_all(&self.pool)
+            .await
+            .map_err(backend)?;
+
+        let mut dead = Vec::with_capacity(rows.len());
+        for (id, kind, stored_scope, attempt, max_attempts, len, failed_at, last_error) in rows {
+            dead.push(DeadJob {
+                id: id_from_sql(&id)?,
+                kind,
+                scope: scope_from_sql(&stored_scope)?,
+                attempts: u32::try_from(attempt).unwrap_or(u32::MAX),
+                max_attempts: u32::try_from(max_attempts).unwrap_or(u32::MAX),
+                payload_len: usize::try_from(len).unwrap_or(usize::MAX),
+                // `DeadJob::failed_at` is not optional, and a row that reached
+                // `dead` before this column existed has no value. The epoch is the
+                // honest answer — it sorts last and reads as "unknown" — where
+                // `now()` would claim the job failed during this request.
+                failed_at: failed_at.map_or(SystemTime::UNIX_EPOCH, instant),
+                last_error,
+            });
+        }
+        Ok(dead)
+    }
+
+    async fn dead_payload(&self, scope: &Scope, id: Id) -> JobResult<Option<Vec<u8>>> {
+        // The scope is in the `WHERE`, not checked on what came back: a read that
+        // fetches the row first and compares afterwards has already pulled another
+        // tenant's payload into this process.
+        let sql = format!(
+            "SELECT payload FROM {} WHERE id = $1 AND scope = $2 AND status = 'dead'",
+            self.table()
+        );
+        let row: Option<(Vec<u8>,)> = sqlx::query_as(AssertSqlSafe(sql))
+            .bind(id.0.as_slice())
+            .bind(idempotency_scope(scope))
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(backend)?;
+        Ok(row.map(|(payload,)| payload))
+    }
+
+    async fn replay(&self, scope: &Scope, id: Id) -> JobResult<bool> {
+        // Back to `pending`, due now, with the attempt counter **reset**: an
+        // operator replaying a dead job has usually fixed the thing that killed it,
+        // and a replay that kept a spent budget would die on its first try with no
+        // attempt left to show for it. `last_error` is kept — it is the evidence of
+        // why this job was ever dead, and the status is what takes the row out of
+        // `list_dead`, so keeping it costs the listing nothing. `failed_at` is
+        // cleared because a job that is running again has not failed; no listing
+        // reads it while the row is pending, and `fail` writes it afresh if this
+        // run dies too.
+        let sql = format!(
+            "UPDATE {} SET status = 'pending', run_at = $3, attempt = 0, \
+                           claim_token = 0, lease_expires_at = NULL, failed_at = NULL \
+              WHERE id = $1 AND scope = $2 AND status = 'dead'",
+            self.table()
+        );
+        let affected = sqlx::query(AssertSqlSafe(sql))
+            .bind(id.0.as_slice())
+            .bind(idempotency_scope(scope))
+            .bind(at(SystemTime::now()))
+            .execute(&self.pool)
+            .await
+            .map_err(backend)?
+            .rows_affected();
+        Ok(affected == 1)
+    }
+
+    async fn purge(&self, scope: &Scope, id: Id) -> JobResult<bool> {
+        // `AND status = 'dead'` is not decoration. Without it this is a DELETE by
+        // id that would also take a pending or in-flight job, and the port calls
+        // purge "the last resort for poison work nobody will fix" — work that is
+        // still live is not that, and a worker holding its lease would find the row
+        // gone and read every fenced write as a race it never lost.
+        let sql = format!(
+            "DELETE FROM {} WHERE id = $1 AND scope = $2 AND status = 'dead'",
+            self.table()
+        );
+        let affected = sqlx::query(AssertSqlSafe(sql))
+            .bind(id.0.as_slice())
+            .bind(idempotency_scope(scope))
+            .execute(&self.pool)
+            .await
+            .map_err(backend)?
+            .rows_affected();
+        Ok(affected == 1)
+    }
+}
