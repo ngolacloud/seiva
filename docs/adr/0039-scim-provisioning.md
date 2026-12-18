@@ -123,8 +123,8 @@ sees the synced directory in the console.
 ## Implementation status (measured 2026-12-16, replacing the 2026-12-15 entry)
 
 **The resource model, the port, the idempotent sync, RFC 7644 `PATCH`, the read
-side and the `/Users` transport are built; `/Groups` is not served and listing
-cannot be.** The crate `crates/seiva-scim` is a workspace member and
+side and both the `/Users` and `/Groups` transports are built; listing, and
+deleting a group, cannot be.** The crate `crates/seiva-scim` is a workspace member and
 data-layer-free; the transport lives behind the optional `http` feature, so
 without it the crate still links no runtime and no transport — measured as zero
 `axum`/`hyper`/`tokio` edges in `cargo tree -e normal`, against six with the
@@ -289,16 +289,56 @@ is not reachable.
      to a different row or to none while looking like the caller's own id in the
      log.
 
-Seventeen transport tests, and twelve probes each killing between one and sixteen
-of them. One of the twelve found a hole in a test rather than in the code: the
+- **The `/Groups` transport (2026-12-18).** `POST`, `GET`, `PUT` and `PATCH` on
+  `/Groups` and `/Groups/{id}`, with the same authorisation, tenant and `404`
+  rules as `/Users` but against `GROUP_SCOPE`: a product may well give an identity
+  provider one scope and not the other, and a test pins that a user-only token is
+  refused every group route while its `/Users` writes still succeed. `DELETE` and
+  the listing answer `501` for reasons below.
+- **The member object, which is a fourth model defect this transport found
+  (2026-12-18).** `ScimMember` carries an `externalId`; **the spec's member object
+  has no such attribute**. RFC 7643 §4.2.1 names a member by `value` — the
+  member's `id` — with an optional `$ref` and `display`, and Entra sends exactly
+  that. Measured: a real `POST /Groups` body was refused `missing field
+  externalId`, so group provisioning could not have worked at all. The wire shape
+  now lives in the transport, beside the `id` it already injects, and the model
+  keeps its internal shape and its tests. Both spellings are accepted: `externalId`
+  for a product that already keys on it, `value` for a provider.
+  A member named by `value` is **resolved by reading the user it names** — sound
+  because the id is the forward derivation of that user's own `externalId`, so the
+  directory is the mapping table for what it already holds. A member the directory
+  does not hold is refused with `Provision the user before the group that contains
+  it` rather than invented, and a member belonging to **another tenant** is refused
+  too, since otherwise a group's own tenant would say nothing about who is in it.
+  On the way out each member is rendered as `{"value": "<its id>"}`, because
+  serialising `ScimGroup` straight out would emit `{"externalId": …}`, which a
+  provider reading back its own group would not recognise.
+  The asymmetry ADR 0039 recorded survives and is pinned by a test: a
+  whole-resource push can resolve a member by reading, `PATCH … add members`
+  cannot and still refuses. The two paths disagree on purpose, and the open
+  decision below is what would settle it.
+
+Thirty-three transport tests, and twenty-four probes each killing between one and
+sixteen of them. One of the twelve found a hole in a test rather than in the code: the
 upper-case refusal was being proved against an empty directory, where the `404`
 came from "no such row" and not from the spelling, so the test now pushes the
 resource first.
 
 ### Not built
 
-- **`/Groups` is not served.** `/Users` is (see above); the group endpoints are
-  the next slice and reach the same `Provisioner` methods.
+- **Deleting a group cannot be served, and this slice measured why.**
+  `DELETE /Groups/{id}` answers `501`. `DirectorySink` has `upsert_group` and
+  `find_group` and **nothing else**: no `set_group_active` to mirror
+  `set_user_active`, and no removal; `Provisioner` has no `deprovision_group`
+  either. There is no call to make. Users are different on purpose — the third
+  obligation is "deactivate, never delete", and a *user* has an `active` flag to
+  clear, which a group has not. `204` is again the answer that would do damage: a
+  provider told the group is gone stops sending it, and an operator then sees a
+  group the directory still holds with every member it had. **The owner's call:**
+  either `ScimGroup` gains an `active` flag and the sink a `set_group_active`, or
+  the sink gains a real removal and the "never delete" obligation is stated as
+  applying to users only, or group lifecycle stays out of SCIM and an operator
+  removes groups through the console.
 - **Listing cannot be served, and this slice measured why.** `GET /Users` answers
   `501`, because **`DirectorySink` has no method that enumerates**: `find_user`
   and `find_group` take one id each, and `list_users`/`list_groups` exist only on

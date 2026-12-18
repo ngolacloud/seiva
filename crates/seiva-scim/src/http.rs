@@ -45,7 +45,9 @@ use crate::patch::PatchOp;
 use crate::patch::PatchSyncError;
 use crate::query::{ListQuery, QueryError, ResourceKind};
 use crate::sync::{ProvisionError, Provisioner};
-use crate::{id_from_string, DirectorySink, ScimUser, SyncOutcome, USER_SCOPE};
+use crate::{
+    id_from_string, DirectorySink, ScimGroup, ScimUser, SyncOutcome, GROUP_SCOPE, USER_SCOPE,
+};
 
 /// The media type every response here carries (RFC 7644 §3.1).
 pub const SCIM_JSON: &str = "application/scim+json";
@@ -212,7 +214,12 @@ fn tenant_of(ctx: &Ctx) -> Result<String, ScimError> {
 /// keyed on the derived id alone, which does not carry the tenant, so a row read
 /// back may belong to another organisation. `Scoped` has no `into_inner`, so a
 /// handler that forgets the check cannot reach the resource to return it.
-fn owned<T>(resource: T, resource_tenant: Option<&str>, ctx: &Ctx) -> Result<T, ScimError> {
+fn owned<T>(
+    resource: T,
+    resource_tenant: Option<&str>,
+    ctx: &Ctx,
+    noun: &str,
+) -> Result<T, ScimError> {
     // A resource with no tenant of its own in a tenant-scoped deployment is not
     // "everyone's": it is a row the sink cannot attribute, and ADR 0019 says a
     // request never widens its own scope.
@@ -222,8 +229,10 @@ fn owned<T>(resource: T, resource_tenant: Option<&str>, ctx: &Ctx) -> Result<T, 
         .map_err(|_| {
             // 404, not 403: telling a provider that an id exists in another tenant
             // is an enumeration oracle over the whole fleet, and the derivation is
-            // public — anyone who knows an `externalId` knows the id.
-            ScimError::new(404, None, "no such user")
+            // public — anyone who knows an `externalId` knows the id. The noun is
+            // passed in so a group is not told it is a missing *user*, which would
+            // leak which endpoint had actually found something.
+            ScimError::new(404, None, format!("no such {noun}"))
         })
 }
 
@@ -407,7 +416,7 @@ where
     // read it from yet.
     let external_id = match provisioner.sink().find_user(target).await {
         Ok(Some(existing)) => {
-            if let Err(error) = owned((), existing.tenant.as_deref(), &ctx) {
+            if let Err(error) = owned((), existing.tenant.as_deref(), &ctx, "user") {
                 return error.into_response();
             }
             existing.external_id
@@ -448,7 +457,7 @@ where
     // is keyed on.
     let external_id = match provisioner.sink().find_user(target).await {
         Ok(Some(existing)) => {
-            if let Err(error) = owned((), existing.tenant.as_deref(), &ctx) {
+            if let Err(error) = owned((), existing.tenant.as_deref(), &ctx, "user") {
                 return error.into_response();
             }
             existing.external_id
@@ -527,12 +536,451 @@ where
             // caller's would make the check tautological and let a write that
             // landed in another organisation's row be echoed to whoever asked.
             let owner = user.tenant.clone();
-            match owned(user, owner.as_deref(), ctx) {
+            match owned(user, owner.as_deref(), ctx, "user") {
                 Ok(user) => resource_response(status, user),
                 Err(error) => error.into_response(),
             }
         }
         Ok(None) => ScimError::new(404, None, "no such user").into_response(),
+        Err(error) => ScimError::new(500, None, error.to_string()).into_response(),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Groups
+// ---------------------------------------------------------------------------
+
+/// A group member **as SCIM puts it on the wire** (RFC 7643 §4.2.1).
+///
+/// [`ScimMember`](crate::ScimMember) is not this shape and was never meant to be:
+/// it carries an `externalId`, which the spec's member object does not have at
+/// all. The spec's member is `{"value": "<the member's id>", "$ref": …,
+/// "display": …}`, and Microsoft Entra sends exactly that. Measured: a real
+/// `POST /Groups` body is refused `missing field externalId` by the model.
+///
+/// So the wire shape lives here, in the transport, next to the `id` the transport
+/// also injects on the way out. The model keeps its internal shape and its tests.
+///
+/// Both spellings are accepted. `externalId` is what a product pushing through
+/// `Provisioner` already writes; `value` is what a provider sends.
+#[derive(Debug, Clone, Deserialize)]
+pub struct WireMember {
+    /// The member's SCIM `id` — the derivation of its `externalId`, which does
+    /// not run backwards. Resolved by **reading** the user it names.
+    #[serde(default)]
+    pub value: Option<String>,
+    /// The member's `externalId`, when the caller is a product rather than a
+    /// provider.
+    #[serde(default, rename = "externalId")]
+    pub external_id: Option<String>,
+    /// A display name the provider may send. Carried nowhere: this crate stores
+    /// the key and nothing else about a member.
+    #[serde(default)]
+    pub display: Option<String>,
+}
+
+/// A group body as it arrives, before its members are resolved.
+#[derive(Debug, Clone, Deserialize)]
+pub struct WireGroup {
+    /// The SCIM schema URNs.
+    pub schemas: Vec<String>,
+    /// The provider's own key.
+    #[serde(rename = "externalId")]
+    pub external_id: String,
+    /// The group's name.
+    #[serde(rename = "displayName")]
+    pub display_name: String,
+    /// The members, in the spec's own shape.
+    #[serde(default)]
+    pub members: Vec<WireMember>,
+}
+
+/// The `/Groups` routes, over `sink`. Mount it beside [`users_router`].
+pub fn groups_router<S>(sink: Arc<S>) -> Router
+where
+    S: DirectorySink + 'static,
+{
+    Router::new()
+        .route("/Groups", post(create_group::<S>).get(list_groups::<S>))
+        .route(
+            "/Groups/{id}",
+            get(read_group::<S>)
+                .put(replace_group::<S>)
+                .patch(patch_group::<S>)
+                .delete(delete_group::<S>),
+        )
+        .with_state(sink)
+}
+
+/// The caller's tenant for a group request, or the refusal.
+///
+/// Same two refusals as [`tenant_of`], against [`GROUP_SCOPE`](crate::GROUP_SCOPE):
+/// a product may well hand an identity provider one scope and not the other.
+fn group_tenant_of(ctx: &Ctx) -> Result<String, ScimError> {
+    require_permission(ctx.principal(), GROUP_SCOPE).map_err(|problem| {
+        ScimError::new(problem.status.as_u16(), None, problem.title.to_string())
+    })?;
+    ctx.tenant().map(ToOwned::to_owned).ok_or_else(|| {
+        ScimError::new(
+            403,
+            None,
+            "the provisioning token names no tenant; a SCIM request is never served \
+             across tenants (ADR 0019)",
+        )
+    })
+}
+
+/// Turns a wire body into a [`ScimGroup`], resolving every member.
+///
+/// A member named by `value` is named by its SCIM `id`, and the derivation does
+/// not run backwards — the same wall ADR 0039 records for `PATCH … add members`.
+/// It is resolved by **reading the user** it names, which is sound because the id
+/// is the forward derivation of that user's own `externalId`: the directory is
+/// the mapping table for the resources it already holds.
+///
+/// A member the directory does not hold is **refused**, not invented. A provider
+/// normally provisions users before the groups that contain them, so an
+/// unresolvable member means either an out-of-order sync or a member of another
+/// tenant; guessing an `externalId` from the id is impossible and inventing one
+/// would create a second, orphaned identity.
+async fn resolve_group<S>(
+    wire: WireGroup,
+    tenant: &str,
+    sink: &Arc<S>,
+    ctx: &Ctx,
+) -> Result<ScimGroup, ScimError>
+where
+    S: DirectorySink + 'static,
+{
+    let mut group = ScimGroup::new(&wire.external_id, &wire.display_name).in_tenant(tenant);
+    group.schemas = wire.schemas;
+    group.members.clear();
+
+    for member in wire.members {
+        let external_id = match (&member.external_id, &member.value) {
+            // An explicit `externalId` wins: it needs no resolution and a product
+            // that sends both means the one it can actually key on.
+            (Some(external_id), _) => external_id.clone(),
+            (None, Some(value)) => resolve_member_value(value, sink, ctx).await?,
+            (None, None) => {
+                return Err(ScimError::new(
+                    400,
+                    Some("invalidValue"),
+                    "a member carries neither `value` nor `externalId`",
+                ));
+            }
+        };
+        group.members.push(crate::ScimMember::user(&external_id));
+    }
+    Ok(group)
+}
+
+/// One member's `value`, resolved to an `externalId` by reading the user.
+async fn resolve_member_value<S>(value: &str, sink: &Arc<S>, ctx: &Ctx) -> Result<String, ScimError>
+where
+    S: DirectorySink + 'static,
+{
+    let Some(id) = id_from_string(value) else {
+        return Err(ScimError::new(
+            400,
+            Some("invalidValue"),
+            format!("member {value:?} is not an id this service minted"),
+        ));
+    };
+    match sink.find_user(id).await {
+        Ok(Some(user)) => {
+            // The member has to be one of *this* tenant's users. Without the check
+            // a group could name a user of another organisation, and the group's
+            // own tenant would then say nothing about who is in it.
+            let owner = user.tenant.clone();
+            let user = owned(user, owner.as_deref(), ctx, "user").map_err(|_| {
+                ScimError::new(
+                    400,
+                    Some("invalidValue"),
+                    format!("member {value:?} is not a user of this tenant"),
+                )
+            })?;
+            Ok(user.external_id)
+        }
+        Ok(None) => Err(ScimError::new(
+            400,
+            Some("invalidValue"),
+            format!(
+                "member {value:?} names a user this directory does not hold; the id is \
+                 the one-way derivation of an externalId, so there is nothing to \
+                 resolve it to. Provision the user before the group that contains it."
+            ),
+        )),
+        Err(error) => Err(ScimError::new(500, None, error.to_string())),
+    }
+}
+
+/// A group rendered for the wire: the injected `id`, and members as SCIM spells
+/// them.
+///
+/// Serialising a [`ScimGroup`] straight out would emit
+/// `"members": [{"externalId": …}]`, which is not the spec's member object and
+/// which a provider reading back its own group would not recognise. Each member is
+/// rendered as `{"value": "<its id>"}`, the forward derivation again.
+fn group_response(status: StatusCode, group: ScimGroup) -> Response {
+    let id = crate::id_to_string(group.id());
+    let members: Vec<serde_json::Value> = group
+        .members
+        .iter()
+        .map(|member| serde_json::json!({ "value": crate::id_to_string(member.id()) }))
+        .collect();
+    let body = match serde_json::to_value(&group) {
+        Ok(serde_json::Value::Object(mut map)) => {
+            map.insert("id".to_owned(), serde_json::Value::String(id));
+            if members.is_empty() {
+                map.remove("members");
+            } else {
+                map.insert("members".to_owned(), serde_json::Value::Array(members));
+            }
+            serde_json::Value::Object(map)
+        }
+        Ok(other) => other,
+        Err(error) => return ScimError::new(500, None, error.to_string()).into_response(),
+    };
+    let mut response = (status, Json(body)).into_response();
+    response
+        .headers_mut()
+        .insert(header::CONTENT_TYPE, HeaderValue::from_static(SCIM_JSON));
+    response
+}
+
+/// `POST /Groups`.
+async fn create_group<S>(
+    State(sink): State<Arc<S>>,
+    ctx: Ctx,
+    body: Result<Json<WireGroup>, axum::extract::rejection::JsonRejection>,
+) -> Response
+where
+    S: DirectorySink + 'static,
+{
+    let tenant = match group_tenant_of(&ctx) {
+        Ok(tenant) => tenant,
+        Err(error) => return error.into_response(),
+    };
+    let Json(wire) = match body {
+        Ok(body) => body,
+        Err(rejection) => {
+            return ScimError::new(400, Some("invalidSyntax"), rejection.body_text())
+                .into_response()
+        }
+    };
+    let group = match resolve_group(wire, &tenant, &sink, &ctx).await {
+        Ok(group) => group,
+        Err(error) => return error.into_response(),
+    };
+
+    let provisioner = Provisioner::new(Arc::clone(&sink), Some(&tenant));
+    match provisioner.provision_group(&group).await {
+        Ok((id, outcome)) => {
+            let status = if outcome == SyncOutcome::Created {
+                StatusCode::CREATED
+            } else {
+                StatusCode::OK
+            };
+            read_group_back(&provisioner, id, &ctx, status).await
+        }
+        Err(error) => ScimError::from(error).into_response(),
+    }
+}
+
+/// `GET /Groups/{id}`.
+async fn read_group<S>(State(sink): State<Arc<S>>, ctx: Ctx, Path(id): Path<String>) -> Response
+where
+    S: DirectorySink + 'static,
+{
+    let tenant = match group_tenant_of(&ctx) {
+        Ok(tenant) => tenant,
+        Err(error) => return error.into_response(),
+    };
+    let Some(id) = id_from_string(&id) else {
+        return ScimError::new(404, None, "no such group").into_response();
+    };
+    let provisioner = Provisioner::new(Arc::clone(&sink), Some(&tenant));
+    read_group_back(&provisioner, id, &ctx, StatusCode::OK).await
+}
+
+/// `PUT /Groups/{id}` — replace, with the same immutable key as `/Users`.
+async fn replace_group<S>(
+    State(sink): State<Arc<S>>,
+    ctx: Ctx,
+    Path(id): Path<String>,
+    body: Result<Json<WireGroup>, axum::extract::rejection::JsonRejection>,
+) -> Response
+where
+    S: DirectorySink + 'static,
+{
+    let tenant = match group_tenant_of(&ctx) {
+        Ok(tenant) => tenant,
+        Err(error) => return error.into_response(),
+    };
+    let Json(wire) = match body {
+        Ok(body) => body,
+        Err(rejection) => {
+            return ScimError::new(400, Some("invalidSyntax"), rejection.body_text())
+                .into_response()
+        }
+    };
+    let Some(target) = id_from_string(&id) else {
+        return ScimError::new(404, None, "no such group").into_response();
+    };
+    if wire.external_id.trim().is_empty() {
+        return ScimError::from(ProvisionError::MissingExternalId).into_response();
+    }
+    if crate::group_id(&wire.external_id) != target {
+        return ScimError::new(
+            400,
+            Some("mutability"),
+            "the body's externalId does not derive the id in the path; the id is the \
+             derivation of externalId and cannot be reassigned",
+        )
+        .into_response();
+    }
+    let group = match resolve_group(wire, &tenant, &sink, &ctx).await {
+        Ok(group) => group,
+        Err(error) => return error.into_response(),
+    };
+
+    let provisioner = Provisioner::new(Arc::clone(&sink), Some(&tenant));
+    match provisioner.provision_group(&group).await {
+        Ok((id, _)) => read_group_back(&provisioner, id, &ctx, StatusCode::OK).await,
+        Err(error) => ScimError::from(error).into_response(),
+    }
+}
+
+/// `PATCH /Groups/{id}` — the membership changes an identity provider actually
+/// sends.
+async fn patch_group<S>(
+    State(sink): State<Arc<S>>,
+    ctx: Ctx,
+    Path(id): Path<String>,
+    body: Result<Json<PatchOp>, axum::extract::rejection::JsonRejection>,
+) -> Response
+where
+    S: DirectorySink + 'static,
+{
+    let tenant = match group_tenant_of(&ctx) {
+        Ok(tenant) => tenant,
+        Err(error) => return error.into_response(),
+    };
+    let Json(patch) = match body {
+        Ok(body) => body,
+        Err(rejection) => {
+            return ScimError::new(400, Some("invalidSyntax"), rejection.body_text())
+                .into_response()
+        }
+    };
+    let Some(target) = id_from_string(&id) else {
+        return ScimError::new(404, None, "no such group").into_response();
+    };
+
+    let provisioner = Provisioner::new(Arc::clone(&sink), Some(&tenant));
+    // The tenant check and the `externalId` the port is keyed on, in one read and
+    // before anything is written.
+    let external_id = match provisioner.sink().find_group(target).await {
+        Ok(Some(existing)) => {
+            // `owned` renders its refusal as "no such user"; a group asked about by
+            // id deserves the same silence in its own words.
+            if owned((), existing.tenant.as_deref(), &ctx, "group").is_err() {
+                return ScimError::new(404, None, "no such group").into_response();
+            }
+            existing.external_id
+        }
+        Ok(None) => return ScimError::new(404, None, "no such group").into_response(),
+        Err(error) => return ScimError::new(500, None, error.to_string()).into_response(),
+    };
+
+    match provisioner.patch_group(&external_id, &patch).await {
+        Ok((id, _, _)) => read_group_back(&provisioner, id, &ctx, StatusCode::OK).await,
+        Err(error) => ScimError::from(error).into_response(),
+    }
+}
+
+/// `DELETE /Groups/{id}` — refused, because the port cannot.
+///
+/// [`DirectorySink`] has `upsert_group` and `find_group` and nothing else: no
+/// `set_group_active` to mirror `set_user_active`, and no removal. `Provisioner`
+/// has no `deprovision_group` either. There is no call to make, so this answers
+/// `501` rather than `204` — and `204` is the answer that would do damage, because
+/// a provider that is told a group was deleted stops sending it and an operator
+/// then sees a group the directory still holds with every member it had.
+///
+/// Users are different on purpose: ADR 0039's third obligation is "deactivate,
+/// never delete", and a *user* has an `active` flag to clear. A group has none,
+/// which is why this is the owner's call and not a missing line of code.
+async fn delete_group<S>(State(_sink): State<Arc<S>>, ctx: Ctx, Path(_id): Path<String>) -> Response
+where
+    S: DirectorySink + 'static,
+{
+    if let Err(error) = group_tenant_of(&ctx) {
+        return error.into_response();
+    }
+    ScimError::new(
+        501,
+        None,
+        "deleting a group is not served: DirectorySink has no group removal and no \
+         `set_group_active` to mirror `set_user_active`, so there is nothing to \
+         call. Answering 204 would tell a provider the group is gone while the \
+         directory still holds it. See ADR 0039's implementation status.",
+    )
+    .into_response()
+}
+
+/// `GET /Groups` — refused for the same reason as `GET /Users`.
+async fn list_groups<S>(
+    State(_sink): State<Arc<S>>,
+    ctx: Ctx,
+    Query(params): Query<ListParams>,
+) -> Response
+where
+    S: DirectorySink + 'static,
+{
+    if let Err(error) = group_tenant_of(&ctx) {
+        return error.into_response();
+    }
+    if let Err(error) = ListQuery::parse(
+        ResourceKind::Group,
+        params.filter.as_deref(),
+        params.start_index.as_deref(),
+        params.count.as_deref(),
+    ) {
+        return ScimError::from(error).into_response();
+    }
+
+    ScimError::new(
+        501,
+        None,
+        "listing is not served: the DirectorySink port has no method that enumerates \
+         a directory, so there is nothing to page over. An empty page would read as \
+         an empty directory to a provider reconciling it. See ADR 0039's \
+         implementation status.",
+    )
+    .into_response()
+}
+
+/// Reads the group back and answers with it.
+async fn read_group_back<S>(
+    provisioner: &Provisioner<Arc<S>>,
+    id: crate::Id,
+    ctx: &Ctx,
+    status: StatusCode,
+) -> Response
+where
+    S: DirectorySink + 'static,
+{
+    match provisioner.sink().find_group(id).await {
+        Ok(Some(group)) => {
+            let owner = group.tenant.clone();
+            match owned(group, owner.as_deref(), ctx, "group") {
+                Ok(group) => group_response(status, group),
+                Err(error) => error.into_response(),
+            }
+        }
+        Ok(None) => ScimError::new(404, None, "no such group").into_response(),
         Err(error) => ScimError::new(500, None, error.to_string()).into_response(),
     }
 }
