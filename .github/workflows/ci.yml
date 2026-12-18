@@ -576,6 +576,44 @@ jobs:
       - name: cargo-deny — the excluded lockfile
         run: cargo deny --manifest-path "$MANIFEST" check advisories bans licenses sources
 
+  # The SMTP transport of ADR 0041. `seiva-mail-smtp` is excluded from the
+  # workspace — it links lettre, rustls and ring, and a service that sends no mail
+  # must not carry them — so `check` never sees it, and without this job neither
+  # its lints nor its proofs run anywhere.
+  #
+  # No service and no guard step, unlike the other adapter jobs: the test relay is
+  # a real TLS listener compiled into the test binary, with a certificate minted
+  # per run, so every test runs on every machine. There is no environment variable
+  # to forget and therefore no dishonest green to catch.
+  mail-smtp:
+    name: mail-smtp
+    runs-on: ubuntu-latest
+    env:
+      MANIFEST: crates/seiva-mail-smtp/Cargo.toml
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the toolchain
+        run: rustup toolchain install stable --component rustfmt --component clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/seiva-mail-smtp
+      - name: Format
+        run: cargo fmt --manifest-path "$MANIFEST" --all --check
+      - name: Lint
+        run: cargo clippy --manifest-path "$MANIFEST" --all-targets --all-features --locked -- -D warnings
+      - name: Test (real SMTP over real TLS)
+        run: cargo test --manifest-path "$MANIFEST" --all-features --locked
+      - name: Docs
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --manifest-path "$MANIFEST" --no-deps --all-features --locked
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - name: cargo-deny — the excluded lockfile
+        run: cargo deny --manifest-path "$MANIFEST" check advisories bans licenses sources
+
   # The distributed rate-limit store (ADR 0015). `seiva-ratelimit-redis` IS a
   # workspace member, so `check` already formats, lints and audits it — what
   # `check` cannot do is run its live proof, which needs a server, and so that

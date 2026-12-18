@@ -15,13 +15,19 @@
 //!
 //! # What this slice is not
 //!
-//! There is **no SMTP transport here**. `SmtpMailer`, the connection pool, TLS,
-//! DKIM, the MX pre-check, the template registry and the per-tenant send budget
-//! are later slices of ADR 0041. Until one lands, the only mailers are the
-//! doubles behind the `testing` feature, so **a deployment composed as-is sends
-//! nothing** — the message is validated, enqueued, claimed and handed to a mailer
-//! that remembers it. That is a usable seam, not a delivery system, and
-//! `docs/adr/0041-native-mail.md` says so in its implementation status.
+//! There is **no SMTP transport here**, and deliberately so: a service that sends
+//! no mail must not link an SMTP stack, a TLS stack and a resolver to depend on
+//! `Mail`. The transport is `seiva-mail-smtp`, a crate outside the workspace
+//! (`crates/seiva-mail-smtp`), whose `SmtpMailer` is a pooled `lettre` transport
+//! with mandatory TLS. Compose it where the application is wired; code against
+//! [`Mailer`] everywhere else.
+//!
+//! Without a transport the only mailers are the doubles behind the `testing`
+//! feature, so **such a deployment sends nothing** — the message is validated,
+//! enqueued, claimed and handed to a mailer that remembers it. DKIM, the MX
+//! pre-check and the template registry are still later slices of ADR 0041;
+//! `docs/adr/0041-native-mail.md` says in its implementation status what each of
+//! them means for a deployment.
 //!
 //! # Example
 //!

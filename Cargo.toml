@@ -70,6 +70,11 @@ exclude = [
     # of the default members (the core build pulls no Postgres client); its own CI
     # job tests it against a `postgres:16` service.
     "crates/seiva-jobs-sqlx",
+    # The SMTP `Mailer` of seiva-mail (ADR 0041): the slice that makes a composed
+    # deployment send. DORM-free, but it links lettre + rustls + ring, so — like
+    # `seiva-llm-reqwest` — it is kept out of the default members (the core build
+    # stays SMTP- and TLS-free) and built by its own CI job via `--manifest-path`.
+    "crates/seiva-mail-smtp",
 ]
 members = [
     # Trait-only boundary the application layer codes against: UnitOfWork,
@@ -161,8 +166,9 @@ members = [
     # Transactional mail (ADR 0041): the `Mailer` port, a `Mail` that cannot be
     # built with an injected header, and the `seiva.mail.send` job that puts the
     # send OFF the request, on the seiva-jobs queue. No SMTP transport of its own
-    # — `lettre`, TLS, the pool, the templates and the per-tenant budget are later
-    # slices — so a service that sends no mail links nothing.
+    # — `lettre`, TLS and the pool are `crates/seiva-mail-smtp`, excluded above, and
+    # the templates and the DNS checks are later slices — so a service that sends
+    # no mail links nothing.
     "crates/seiva-mail",
     # The notification hub (ADR 0042): the tenant-scoped inbox, per-user and
     # per-channel preferences, and the fan-out that turns one domain event into

@@ -76,9 +76,9 @@ esquema e as migrações como sujeitas a mudar sem as garantias acima.
 O `seiva project new` gera **sqlx** a não ser que peça outra coisa, que é o
 caminho provado em produção.
 
-**Nove dos quarenta e quatro crates da árvore não estão no crates.io** — medido
-contra o registo a 2026-12-15, que tem 35 deles na `0.4.0` — e não carregam
-promessa nenhuma de compatibilidade. O que trava cada um não é a mesma coisa:
+**Onze dos cinquenta e três crates da árvore não estão no crates.io** — a árvore
+medida a 2026-12-18, o registo a 2026-12-15, quando tinha 35 deles na `0.4.0` — e
+não carregam promessa nenhuma de compatibilidade. O que trava cada um não é a mesma coisa:
 
 - O `seiva-mcp` e o `seiva-rag-worker` dependem do DORM por **revisão de git**, e
   o crates.io recusa isso à partida.
@@ -86,10 +86,12 @@ promessa nenhuma de compatibilidade. O que trava cada um não é a mesma coisa:
   `seiva-controller-test` trazem `publish = false`. Os dois primeiros são a
   fronteira do DORM; o último é um crate de prova para a macro
   `#[seiva::controller]`, não um produto.
-- O `seiva-auth-webauthn`, o `seiva-llm-reqwest` e o `seiva-rag-pgvector` podiam
-  ser publicados e simplesmente não foram. Estão fora do workspace por omissão
-  (uma dependência MPL-2.0 e Rust 1.89, no primeiro; uma pilha HTTP/TLS pesada e
-  um cliente de Postgres, nos outros), e cada um compila num job de CI próprio.
+- O `seiva-auth-webauthn`, o `seiva-llm-reqwest`, o `seiva-rag-pgvector`, o
+  `seiva-jobs-sqlx` e o `seiva-mail-smtp` podiam ser publicados e simplesmente
+  não foram. Estão fora do workspace por omissão (uma dependência MPL-2.0 e Rust
+  1.89, no primeiro; uma pilha HTTP/TLS pesada, no segundo; um cliente de
+  Postgres, nos dois seguintes; e o `lettre` com a pilha de TLS dele, no último),
+  e cada um compila num job de CI próprio.
 
 Há uma consequência que vale a pena dizer por extenso. O
 `seiva project new --data seaorm` funciona e o projecto compila, porque o

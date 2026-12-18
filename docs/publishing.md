@@ -31,7 +31,8 @@ builds it.
 
 ## Not on crates.io
 
-Nine of the 44 crates in the tree are absent, and the reason differs:
+Eleven of the 53 crates in the tree are absent (measured 2026-12-18), and the
+reason differs:
 
 | Crate | Why |
 | --- | --- |
@@ -39,7 +40,7 @@ Nine of the 44 crates in the tree are absent, and the reason differs:
 | `seiva-data-dorm`, `seiva-outbox-relay` | `publish = false`: the DORM boundary, kept out of the published surface ([ADR 0004](adr/0004-dorm-data-layer-gateway.md)) |
 | `seiva-data-seaorm` | `publish = false`, unlike its sqlx sibling. `--data seaorm` records the layer and the project builds, but the reference adapter cannot be installed from the registry |
 | `seiva-controller-test` | `publish = false`: a proof crate for the `#[seiva::controller]` macro, not a product |
-| `seiva-auth-webauthn`, `seiva-llm-reqwest`, `seiva-rag-pgvector` | Publishable, simply never published. Each sits outside the default workspace — an MPL-2.0 dependency and Rust 1.89 for the first, a heavy HTTP/TLS stack and a Postgres client for the others — and builds in a CI job of its own |
+| `seiva-auth-webauthn`, `seiva-llm-reqwest`, `seiva-rag-pgvector`, `seiva-jobs-sqlx`, `seiva-mail-smtp` | Publishable, simply never published. Each sits outside the default workspace — an MPL-2.0 dependency and Rust 1.89 for the first, a heavy HTTP/TLS stack for the second, a Postgres client for the next two, `lettre` with its own TLS stack for the last — and each builds in a CI job of its own |
 
 ## The order to publish in
 
@@ -71,14 +72,14 @@ once `seiva-ports` and `seiva-sql-ambient-tx` of the same version are in the ind
 
 A bump is not only the `version` field:
 
-- **The sixteen lockfiles outside the root.** Every workspace-excluded crate and
+- **The eighteen lockfiles outside the root.** Every workspace-excluded crate and
   app keeps its own `Cargo.lock`, and the CI jobs that build them run `--locked`:
   `apps/ai-gateway`, `apps/admin-data-e2e`, `apps/dorm-e2e`, `apps/webhook-delivery-service`,
   `apps/webhook-delivery-e2e`, `benchmarks/hot-path`, `crates/seiva-auth-webauthn`,
   `crates/seiva-data-dorm`, `crates/seiva-data-seaorm`, `crates/seiva-data-sqlx`,
-  `crates/seiva-llm-reqwest`, `crates/seiva-mcp`, `crates/seiva-outbox-relay`,
-  `crates/seiva-rag-pgvector`, `crates/seiva-rag-worker` and
-  `benchmarks/rust-frameworks/seiva`. Let cargo reconcile each one
+  `crates/seiva-jobs-sqlx`, `crates/seiva-llm-reqwest`, `crates/seiva-mail-smtp`,
+  `crates/seiva-mcp`, `crates/seiva-outbox-relay`, `crates/seiva-rag-pgvector`,
+  `crates/seiva-rag-worker` and `benchmarks/rust-frameworks/seiva`. Let cargo reconcile each one
   (`cargo metadata --manifest-path <dir>/Cargo.toml`) — never edit a lockfile by
   hand, and never by search-and-replace on a version string: a third-party crate
   can carry the same number.

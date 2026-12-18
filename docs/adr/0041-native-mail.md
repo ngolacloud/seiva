@@ -1,6 +1,6 @@
 # ADR 0041 — Native mail: a `Mailer` port with an SMTP adapter and asynchronous send
 
-- Status: Accepted (2026-12-16; built in part — see "Implementation status")
+- Status: Accepted (2026-12-18; built in part — see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0002 (core ports and in-memory doubles), ADR 0034 (durable job queue + leases)
@@ -115,11 +115,13 @@ library. `lettre` and the DNS checks are optional features.
   only its email copy and sender identities as policy; every future platform gets
   transactional mail by depending on one crate.
 
-## Implementation status (measured 2026-12-16)
+## Implementation status (measured 2026-12-18)
 
 **Built in part.** The message, the port, the asynchronous send and the
-per-tenant send budget are in the workspace as `seiva-mail`; the transport is
-not.
+per-tenant send budget are in the workspace as `seiva-mail`, and since 2026-12-18
+the SMTP transport is in `crates/seiva-mail-smtp`, outside it. **A composed
+deployment now sends.** What this Decision still names and nothing implements is
+everything above the wire: the template registry, DKIM, the DNS pre-check.
 
 What is built:
 
@@ -141,6 +143,65 @@ What is built:
   worker and never handed to a transport.
 - **`MemoryMailer` / `ConsoleMailer`** behind the `testing` feature, with a
   failure injector that picks transient from permanent.
+- **`SmtpMailer`** — the pooled SMTP transport, in `seiva-mail-smtp`. **TLS is
+  not a setting**: there is no plaintext constructor, only `implicit_tls` (TLS
+  from the first byte, usually 465) and `starttls` (`STARTTLS` **required**, so a
+  relay that answers an `EHLO` without it is refused rather than quietly
+  continuing in the clear, usually 587). There is no switch that skips
+  certificate or hostname verification either — an internal relay with a private
+  CA is served by `root_certificate_pem`, which **adds** a trust anchor rather
+  than removing the check — and credentials are only ever bound to a transport
+  that cannot open an unencrypted connection. The built mailer's `Debug` prints
+  the relay and nothing else, because the transport holds the relay password.
+- **The transport is a crate, not the `lettre` feature this Decision names.**
+  `seiva-mail` is a default workspace member, and an optional dependency on a
+  member writes `lettre` and its whole encoder tree into the root `Cargo.lock`,
+  where the `check` job's `--all-features` build then compiles it on every pull
+  request — which is the cost this ADR's "a service that sends no mail links
+  nothing" exists to avoid. So the
+  transport follows the house pattern for live adapters (`seiva-ratelimit-redis`,
+  `seiva-jobs-sqlx`, `seiva-rag-pgvector`, `seiva-llm-reqwest`): a crate excluded
+  from the workspace, with its own lockfile and its own CI job. The root lockfile
+  still has **zero** occurrences of `lettre`.
+- **The transient/permanent classification, measured against real replies.**
+  `MailJobHandler` spends an attempt on a transient failure and dead-letters
+  everything else, so getting this wrong is expensive in both directions: a 5xx
+  treated as transient retries a message five times against a relay that will
+  never take it, and a 4xx treated as permanent dead-letters a message because
+  the relay was busy for a second. A 4xx reply, a timeout, a dropped connection
+  and a refused connection are transient; a 5xx reply and a message `lettre`
+  itself refuses are not. A refused message is reported as a non-transient
+  `MailError::Transport` and deliberately **not** as `MailError::Payload`, which
+  means the job payload failed to deserialise.
+- **The relay never reads a `Bcc`.** `lettre` drops the header once it has built
+  the envelope from it, and nothing here calls `keep_bcc`, so a blind recipient
+  is in `RCPT TO` and absent from the message — proved by reading the bytes the
+  relay received, not by trusting the library.
+- **21 tests and one doc test over a real SMTP conversation.** The test relay is
+  a TLS listener compiled into the test binary, with a CA and a leaf certificate
+  minted per run, speaking real SMTP (`EHLO`, `AUTH`, `MAIL FROM`, `RCPT TO`,
+  `DATA`, `RSET`, `NOOP`, `QUIT`). It needs no service and no environment
+  variable, so every test runs on every machine and there is no skip to mistake
+  for a pass. Three of them drive the whole chain a deployment composes —
+  `enqueue_mail`, `job_pass`, `SmtpMailer`, the relay — and assert that three
+  messages arrive, that a `451` comes back as one *retried* job with nothing
+  delivered, and that a `550` is one *dead* job on the first attempt. Twenty
+  probes were run against the finished code — each one a deliberate break, to see
+  whether a test says so — and seventeen bite. The three that survive are each
+  named below.
+- **Three things the relay settled that reading the library would not have.**
+  `pool_size` is **not** a ceiling on connections in flight: a burst wider than
+  the pool opens as many connections as it needs, and the number decides how many
+  survive the burst, so the test that proves the knob is read at all had to be
+  about the *second* burst. A relay whose certificate cannot be verified is
+  reported as a **connection** failure and is therefore **transient**, which
+  means a missing trust anchor costs the whole retry budget before the message is
+  dead-lettered — the right answer while an operator is fixing it, the wrong one
+  if nobody is; it is pinned by a test so a change in it is visible. And
+  `lettre`'s own `timeout` did **not** end a handshake deadlock: a probe that
+  pointed an implicit-TLS client at a `STARTTLS` relay hung both sides for 36
+  minutes with a 10-second timeout configured, which is why the test relay now
+  bounds its own side of a connection.
 - **The per-tenant send budget** — `SendCap` spends one unit of ADR 0015's
   `RateLimitStore` port per message, keyed `mail:send:{tenant}` off
   `Mail::scope()`, and `Outbox` charges it **at admission, before the job is
@@ -165,11 +226,36 @@ What is built:
 
 What is **not** built, and what that means for a deployment composed as it stands:
 
-- **There is no SMTP transport.** `lettre` still appears **zero** times in
-  `Cargo.lock`. `SmtpMailer`, mandatory TLS, the connection pool and relay
-  authentication are the next slice, so **a deployment composed as-is sends
-  nothing**: the message is validated, enqueued, claimed and handed to a mailer
-  that remembers it.
+- **The transport is proved against our own relay, not against a provider.**
+  The test relay is a real TLS listener speaking real SMTP, so it proves our side
+  of the protocol: the handshake, the refusal when `STARTTLS` is absent, the
+  refusal of a certificate nothing trusts, that the credentials are never offered
+  in the clear, and the exact bytes of the message. It proves **nothing** about
+  interoperability — not SES, SendGrid or a Postfix relay; not `PIPELINING`,
+  `8BITMIME` or `SMTPUTF8` negotiation; not DSNs, bounces or what a provider's
+  filter does with our MIME tree. The first send against a real provider is still
+  a first.
+- **A canned third-party relay was tried and set aside.** The obvious candidate's
+  bundled certificate carries no `subjectAltName`, so no current verifier can
+  accept it and testing against it would have meant building the one switch this
+  adapter must not have. That is why the relay is ours and the certificate is
+  minted per run.
+- **One refused recipient refuses the whole message.** A send is one `Mailer`
+  call for one `Mail`, so a `550` on the third of five recipients dead-letters
+  the message and the other four never receive it. Splitting a message per
+  recipient, or reading a per-recipient response, is not in the port's shape and
+  is not done here.
+- **Three assertions no test makes.** `is_client` — `lettre` refusing on its own
+  behalf, a required extension the relay does not offer, an `AUTH` with nothing
+  configured — is classified as permanent, and no relay this suite can build
+  provokes it, so the clause is reasoned and not measured. A pool ceiling *above*
+  the burst cannot be told apart from any other ceiling above it. And the built
+  mailer's `Debug` is proved to omit the password, which is the property that
+  matters; that it omits everything but the relay is a choice no test defends.
+- **Nothing reports a send to observability.** The transport emits no metric and
+  opens no span, so relay latency, the pool's hit rate and the transient/permanent
+  split are invisible to ADR 0010's instruments. The only trace of a failed send
+  is the job the queue retried or dead-lettered.
 - **The queue itself has no durable backend yet** (ADR 0034's own implementation
   status). A mail job does not survive a restart, so the "retries on its own
   schedule" consequence is true of the code and not yet of a deployment.
