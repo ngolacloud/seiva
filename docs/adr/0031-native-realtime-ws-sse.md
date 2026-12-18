@@ -119,9 +119,10 @@ runtime is linked into the library. The Redis/NATS bridges are optional features
   subscribers): this is the in-process real-time floor, with a pub/sub bridge for
   normal horizontal scale — not a global message bus.
 
-## Implementation status (measured 2026-12-17, replacing the 2026-12-15 entry)
+## Implementation status (measured 2026-12-18, replacing the 2026-12-17 entry)
 
-`seiva-realtime` is published at 0.4.0 and carries 34 tests.
+`seiva-realtime` is published at 0.4.0 and carries 42 tests with the
+`redis-bridge` feature on, 34 without it.
 
 **Built.** `Hub` with `Topic` fan-out and a `max_connections` bound (`hub.rs`);
 the WebSocket upgrade and the SSE stream over `axum::response::sse` with
@@ -170,7 +171,63 @@ switch there is no sensible set of named constructors, and a deployment that
 wants cross-pod presence without cross-pod fan-out — a dashboard of who is
 online, frames staying local — is not a strange thing to want.
 
+**The bridge, proven against a real Redis 2026-12-18.** Until this date the
+guarantee the adapter exists for — a frame published on pod A reaches a
+subscriber on pod B — had no test, and could not have had one in the shape the
+module was tested: its single test proved that a frame survives the one-byte
+wire format, which is a property of one function, not of two processes and a
+server. Worse, that test never *ran*. The module sits behind the non-default
+`redis-bridge` feature, which `cargo test --workspace` does not turn on, so CI
+compiled the adapter and executed nothing in it.
+
+Six live proofs now run against a real Redis in CI (the `realtime-redis` job).
+Each owns its own channel prefix, so the file runs in parallel against one
+server, and the job refuses a green that carries the skip message: a test gated
+on an environment variable no job sets has never run.
+
+The first run found a defect the wire format could never have shown.
+
+- **Every subscriber on the publishing pod received each frame twice.** Redis
+  delivers a `PUBLISH` to every matching pattern subscriber, the publisher's own
+  included, and `Hub::publish` has already delivered the frame to its local
+  subscribers before it reaches the bridge — by design, so a Redis outage never
+  costs them their frame. The pod therefore passed its own echo back into
+  `deliver_local`. In a chat room, everybody sharing a pod with the sender saw
+  each message doubled. Nothing in the Decision above was wrong: the adapter
+  simply had no way to tell its own traffic from another pod's.
+
+  The fix is a sixteen-byte id per `RedisBridge`, stamped on what it publishes
+  and dropped when it comes back bearing it. The stamp is **backward
+  compatible**: an older build's payload opens with the frame tag (`T` or `B`)
+  and never with the stamp's `#`, so an un-stamped payload is delivered rather
+  than dropped, and a rolling deployment doubles frames on the pods not yet
+  updated instead of losing them on the ones that are.
+
+Eleven probes against the adapter, eleven dead tests. Two are worth naming,
+because they are what the file was written for: deleting the echo guard kills the
+no-echo proof, and minting one constant id for every pod kills every cross-pod
+delivery — two bridges sharing an id each drop the other's frames as their own
+echo, which is a silent, total loss between those two pods.
+
+Keeping two deployments apart on one Redis has **two** independent locks, and the
+first version of the proof could not tell them apart: the subscription pattern
+carries the pod's prefix, and the receive loop strips that prefix off the channel
+to get the topic. Widening the pattern to `*` alone changed nothing observable,
+because the strip then missed and the frame was delivered under a topic nobody
+subscribes to. The proof now also holds a listener whose topic is spelled as the
+stranger's whole channel name, which is precisely what a bridge on `*` hands
+`deliver_local` once the strip misses.
+
 **Not built.**
+
+- **A dropped subscription is never re-established.** `run` returns `Ok(())` when
+  the Redis stream ends, so a pod that loses its connection for a moment goes on
+  publishing and stops receiving — silently, and for good. `ConnectionManager`
+  reconnects the publish side; the pub/sub side is a plain connection and does
+  not. Whether the adapter should reconnect itself or return an error the
+  composition root is told to restart is the **owner's call**: the current
+  signature promises neither, and the six proofs run against a server that stays
+  up, so nothing here is measured under a Redis that goes away and comes back.
 
 - **No distributed presence adapter.** `PresenceBackend` ships with `NoPresence`
   and nothing else, so cross-pod presence is a seam a deployment must fill. The
