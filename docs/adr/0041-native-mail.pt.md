@@ -129,8 +129,8 @@ biblioteca. O `lettre` e as verificações DNS são features opcionais.
 de envio por tenant estão no workspace como `seiva-mail`, e desde 2026-12-18 o
 transporte SMTP está em `crates/seiva-mail-smtp`, fora dele, e o registo de
 templates está em `crates/seiva-mail-templates`, dentro dele. **Uma composição já
-renderiza, assina e envia.** O que esta Decisão ainda nomeia e nada implementa é
-o remetente de envelope e a pré-verificação DNS.
+renderiza, assina, envia e diz para onde voltam as devoluções.** O que esta
+Decisão ainda nomeia e nada implementa é a pré-verificação DNS.
 
 O que está construído:
 
@@ -189,7 +189,7 @@ O que está construído:
   construiu o envelope a partir dele, e nada aqui chama o `keep_bcc`, pelo que um
   destinatário em cópia oculta está no `RCPT TO` e ausente da mensagem — provado a
   ler os bytes que o relay recebeu, não a acreditar na biblioteca.
-- **31 testes e um doc test sobre uma conversa SMTP verdadeira.** O relay de
+- **38 testes e um doc test sobre uma conversa SMTP verdadeira.** O relay de
   teste é um listener TLS compilado dentro do binário de teste, com uma CA e um
   certificado-folha cunhados por corrida, a falar SMTP a sério (`EHLO`, `AUTH`,
   `MAIL FROM`, `RCPT TO`, `DATA`, `RSET`, `NOOP`, `QUIT`). Não precisa de serviço
@@ -198,9 +198,45 @@ O que está construído:
   a cadeia inteira que uma composição monta — `enqueue_mail`, `job_pass`,
   `SmtpMailer`, o relay — e exigem que três mensagens cheguem, que um `451` volte
   como um job *retried* sem nada entregue, e que um `550` seja um job *dead* à
-  primeira tentativa. Correram trinta e seis sondas contra o código acabado — cada
-  uma uma avaria deliberada, para ver se algum teste a denuncia — e trinta e três
-  mordem. As três que sobrevivem estão nomeadas mais abaixo.
+  primeira tentativa. Correram quarenta e nove sondas contra o código acabado —
+  cada uma uma avaria deliberada, para ver se algum teste a denuncia — e quarenta e
+  seis mordem. As três que sobrevivem estão nomeadas mais abaixo.
+- **O remetente de envelope** — o `envelope_sender` define o `MAIL FROM` da
+  plataforma, o `envelope_sender_for` dá a um tenant o seu, e a escolha segue a
+  mesma regra de três vias da identidade de assinatura: o do tenant desloca o da
+  plataforma, um tenant sem o seu fica com o da plataforma, e o `Scope::Global` é
+  da plataforma. Sem nenhum dos dois configurado o envelope sai do próprio `From`
+  da mensagem, pelo que toda a composição que nunca pensou em devoluções continua
+  a funcionar exactamente como funcionava — e há um teste que o exige, porque é o
+  caminho em que quase toda a gente está.
+  - **O envelope não é um cabeçalho, e é esse o ponto.** O SPF autentica o
+    domínio do *envelope*, e o DMARC passa quando o SPF **ou** o DKIM alinha com o
+    domínio do `From`. Portanto o envelope da plataforma sob o `From` de um tenant
+    é uma configuração vulgar e que passa, desde que o correio desse tenant seja
+    assinado como o tenant — que é o que a fatia anterior construiu. O envelope
+    próprio de um tenant compra-lhe as suas devoluções e custa-lhe um registo SPF
+    que autorize o relay; sem esse registo piora a entrega, pelo que não
+    configurar nenhum é uma resposta sensata e está escrita na documentação como
+    tal.
+  - **O `MAIL FROM:<>` existe e está à parte.** O `EnvelopeSender::null` é o
+    caminho inverso vazio do RFC 5321 §4.5.5 — «isto é uma notificação, não
+    devolvas» —, que é o que impede dois sistemas de correio de se devolverem
+    mensagens um ao outro para sempre. É um método próprio em vez de uma string
+    vazia, para não se lá chegar por acidente; nada impede que seja usado em
+    correio normal, e um relay pode recusar isso.
+  - **Forçar um envelope substitui-o todo, destinatários incluídos.** O caminho
+    de ida é reconstruído a partir do `To`, do `Cc` e do `Bcc` juntos. Deixar o
+    `Bcc` de fora e um destinatário em cópia oculta deixa de receber a mensagem em
+    silêncio enquanto todas as asserções sobre os *cabeçalhos* continuam a passar,
+    pelo que um teste envia para os três, conta os `RCPT TO` e só depois confere
+    que o cabeçalho `Bcc` continua a desaparecer. Duas sondas cobrem exactamente
+    esse erro e as duas mordem.
+  - **Um endereço que o `lettre` recusa é uma falha de arranque que o nomeia.** O
+    `Address` do `seiva-mail` exige `local@domínio` sem carácter de controlo, sem
+    espaço e sem etiqueta vazia; o `lettre` recusa também um domínio que comece
+    por hífen ou leve um carácter que um domínio não pode ter. Um remetente de
+    envelope não é segredo — todos os relays do caminho o registam —, por isso o
+    erro nomeia-o, que é como se encontra a gralha.
 - **A assinatura (DKIM)** — o `dkim` dá à plataforma uma identidade de
   assinatura, e o `dkim_for` dá a um tenant a sua, que assina o correio desse
   tenant no lugar da da plataforma. Um tenant sem identidade própria fica com a da
@@ -396,12 +432,22 @@ como está:
   — o transporte recebe uma string da config e nunca escreve nenhuma em lado
   nenhum. Assinar por tenant quer dizer uma chave privada por tenant, que é o
   custo verdadeiro da decisão acima.
-- Não há config de remetente de envelope, nem pré-verificação DNS/MX, nem passagem
-  desses lookups pelo egress guard (ADR 0045), nem fallback de provider — tudo
-  coisas que esta Decisão nomeia e nenhuma delas existe. O remetente de envelope é
-  a fatia seguinte: hoje o envelope é o próprio `From` da mensagem, que está certo
-  para uma plataforma que envia como ela mesma e errado para uma que queira as
-  devoluções numa morada que alguém lê.
+- **Nada lê uma devolução.** O envelope diz para onde vai uma devolução; nada
+  aqui a recebe, a interpreta, nem suprime um endereço que já devolveu. Sem isso,
+  uma morada de devoluções é uma caixa que alguém vê à mão, e um destinatário que
+  já não existe é retentado como se nada fosse — que é o que a mesa de abusos de
+  um relay mede.
+- **O envelope é por tenant, nunca por mensagem.** Não há VERP nem caminho
+  inverso por destinatário, pelo que uma devolução não se liga à mensagem que a
+  causou sem se ler o corpo dela. É isso que um *interpretador* de devoluções
+  haveria de querer, e é uma fatia à parte.
+- **Nada confere nem publica SPF.** O transporte recebe um domínio e envia com
+  ele. Se o registo SPF desse domínio autoriza o relay é coisa da composição e
+  nada aqui o mede, pelo que um envelope mal configurado é mais silencioso do que
+  envelope nenhum.
+- Não há pré-verificação DNS/MX, nem passagem desses lookups pelo egress guard
+  (ADR 0045), nem fallback de provider — tudo coisas que esta Decisão nomeia e
+  nenhuma delas existe.
 
 O estado passa, portanto, a **Aceite, construído em parte**: a forma contra a
 qual uma aplicação programa é real e está provada, a entrega não.

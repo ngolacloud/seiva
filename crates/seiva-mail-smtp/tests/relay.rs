@@ -1108,7 +1108,7 @@ mod dkim {
 
     /// An Ed25519 key for this run, as RFC 8463 asks for it: the base64 of the 32
     /// raw private bytes, no armour.
-    fn ed25519_key() -> String {
+    pub(super) fn ed25519_key() -> String {
         base64_encode(&SigningKey::generate(&mut rand::rngs::OsRng).to_bytes())
     }
 
@@ -1154,7 +1154,7 @@ mod dkim {
     /// The header is folded on the wire, and `headers_of` unfolds it by joining
     /// the continuations; whitespace inside a base64 tag is ignorable, which is
     /// why the folding does not have to be reproduced to read `bh=` and `b=`.
-    fn signature_tags(message: &str) -> BTreeMap<String, String> {
+    pub(super) fn signature_tags(message: &str) -> BTreeMap<String, String> {
         let header = headers_of(message)
             .remove("dkim-signature")
             .unwrap_or_else(|| panic!("no DKIM-Signature in: {message}"));
@@ -1200,6 +1200,11 @@ mod dkim {
             out.truncate(out.len() - 2);
         }
         out
+    }
+
+    /// The body hash a correct signature must carry for this message.
+    pub(super) fn body_hash(message: &str) -> String {
+        base64_encode(&Sha256::digest(relaxed_body(message)))
     }
 
     /// A message to `ana@example.test`, scoped as asked.
@@ -1666,6 +1671,323 @@ mod dkim {
         assert!(
             !format!("{identity:?}").contains(KEY),
             "and the identity on its own says no more: {identity:?}"
+        );
+    }
+}
+
+// --------------------------------------------------------- the envelope sender
+
+/// Where the bounces go back to (ADR 0041), against the same relay, because the
+/// reverse path is a thing the relay is *told* and not a thing the message
+/// carries: the only way to see it is to read `MAIL FROM`.
+///
+/// The distinction that makes this slice worth having: SPF authenticates the
+/// **envelope's** domain, not the `From`'s, and DMARC passes when either SPF or
+/// DKIM aligns with the `From` domain. So an envelope at the platform's domain
+/// under a tenant's `From` is an ordinary passing configuration, as long as the
+/// tenant's mail is signed as the tenant — which is what the slice before this
+/// one built.
+mod envelope {
+    use super::{headers_of, Relay};
+    use seiva_mail::{Address, Mail, Mailer};
+    use seiva_mail_smtp::{ConfigError, EnvelopeSender, SmtpMailer};
+    use seiva_ports::{Scope, TenantId};
+
+    fn address(address: &str) -> Address {
+        Address::new(address).expect("an address")
+    }
+
+    fn mail_scoped(scope: Scope) -> Mail {
+        Mail::builder(
+            address("no-reply@example.test"),
+            scope,
+            "Verify your address",
+        )
+        .to(address("ana@example.test"))
+        .text("Open the link to verify your address.")
+        .build()
+        .expect("a valid message")
+    }
+
+    fn acme() -> TenantId {
+        TenantId::new("acme").expect("a tenant")
+    }
+
+    /// The relay is told the configured address, and the message is not touched:
+    /// the `From` a reader sees is still the `From` the product composed.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn the_configured_sender_is_what_the_relay_is_told() {
+        let relay = Relay::start(super::Behaviour::default()).await;
+        let mailer = relay
+            .mailer_builder()
+            .envelope_sender(EnvelopeSender::address(address("bounces@seiva.test")))
+            .build()
+            .expect("a mailer");
+
+        mailer
+            .send(&mail_scoped(Scope::Global))
+            .await
+            .expect("accepted");
+
+        let heard = relay.heard();
+        assert!(
+            heard.mail_from[0].contains("<bounces@seiva.test>"),
+            "the reverse path is the one configured: {:?}",
+            heard.mail_from[0]
+        );
+        let headers = headers_of(&heard.messages[0]);
+        assert_eq!(
+            headers.get("from").map(String::as_str),
+            Some("no-reply@example.test"),
+            "and the From a reader sees is untouched — the envelope is not a \
+             header"
+        );
+        assert!(
+            !headers.contains_key("return-path"),
+            "nothing writes a Return-Path either: that is the receiving side's to \
+             add, from the envelope it was given"
+        );
+        assert!(
+            heard.rcpt_to[0].contains("<ana@example.test>"),
+            "and the recipient is still the recipient: {:?}",
+            heard.rcpt_to
+        );
+    }
+
+    /// Nothing configured leaves the envelope where it was: derived from the
+    /// message's own `From`. That is every deployment that has not thought about
+    /// bounces, and it must keep working exactly as it did.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn without_one_the_envelope_is_still_the_messages_from() {
+        let relay = Relay::start(super::Behaviour::default()).await;
+
+        relay
+            .mailer()
+            .send(&mail_scoped(Scope::Global))
+            .await
+            .expect("accepted");
+
+        assert!(
+            relay.heard().mail_from[0].contains("<no-reply@example.test>"),
+            "{:?}",
+            relay.heard().mail_from[0]
+        );
+    }
+
+    /// A tenant's own reverse path displaces the platform's, for that tenant and
+    /// for nobody else — the same three-way choice the signing identity makes,
+    /// and deliberately the same, because a deployment that configures one will
+    /// reach for the other.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_tenants_sender_displaces_the_platforms() {
+        let relay = Relay::start(super::Behaviour::default()).await;
+        let mailer = relay
+            .mailer_builder()
+            .envelope_sender(EnvelopeSender::address(address("bounces@seiva.test")))
+            .envelope_sender_for(
+                &acme(),
+                EnvelopeSender::address(address("bounces@acme.test")),
+            )
+            .build()
+            .expect("a mailer");
+
+        for scope in [
+            Scope::tenant("acme").expect("a tenant"),
+            Scope::tenant("globex").expect("another tenant"),
+            Scope::Global,
+        ] {
+            mailer.send(&mail_scoped(scope)).await.expect("accepted");
+        }
+
+        let heard = relay.heard();
+        assert!(
+            heard.mail_from[0].contains("<bounces@acme.test>"),
+            "the tenant with one of its own: {:?}",
+            heard.mail_from[0]
+        );
+        assert!(
+            heard.mail_from[1].contains("<bounces@seiva.test>"),
+            "a tenant without one keeps the platform's: {:?}",
+            heard.mail_from[1]
+        );
+        assert!(
+            heard.mail_from[2].contains("<bounces@seiva.test>"),
+            "and a global message is the platform's: {:?}",
+            heard.mail_from[2]
+        );
+    }
+
+    /// `MAIL FROM:<>` crosses as an empty pair of brackets, which is the whole
+    /// point of it: a relay reads that as "do not bounce this".
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn the_null_reverse_path_is_an_empty_pair_of_brackets() {
+        let relay = Relay::start(super::Behaviour::default()).await;
+        let mailer = relay
+            .mailer_builder()
+            .envelope_sender(EnvelopeSender::null())
+            .build()
+            .expect("a mailer");
+
+        mailer
+            .send(&mail_scoped(Scope::Global))
+            .await
+            .expect("accepted");
+
+        let heard = relay.heard();
+        assert!(
+            heard.mail_from[0].contains("<>"),
+            "an empty reverse path, not an absent one: {:?}",
+            heard.mail_from[0]
+        );
+        assert!(
+            !heard.mail_from[0].contains("no-reply@example.test"),
+            "and it really replaced the From: {:?}",
+            heard.mail_from[0]
+        );
+        let headers = headers_of(&heard.messages[0]);
+        assert_eq!(
+            headers.get("from").map(String::as_str),
+            Some("no-reply@example.test"),
+            "while the message still says who wrote it"
+        );
+    }
+
+    /// Forcing the envelope replaces **all** of it, the recipients included. This
+    /// is the one that would catch the obvious mistake: rebuild the reverse path,
+    /// forget the forward path, and a `Bcc` recipient silently stops receiving
+    /// the message while every assertion about the headers still passes.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn every_recipient_still_gets_the_message_when_the_envelope_is_forced() {
+        let relay = Relay::start(super::Behaviour::default()).await;
+        let message = Mail::builder(
+            address("no-reply@example.test"),
+            Scope::tenant("acme").expect("a tenant"),
+            "Receipt",
+        )
+        .to(address("ana@example.test"))
+        .cc(address("carlos@example.test"))
+        .bcc(address("auditor@example.test"))
+        .text("Your receipt.")
+        .build()
+        .expect("a valid message");
+
+        relay
+            .mailer_builder()
+            .envelope_sender(EnvelopeSender::address(address("bounces@seiva.test")))
+            .build()
+            .expect("a mailer")
+            .send(&message)
+            .await
+            .expect("accepted");
+
+        let heard = relay.heard();
+        let recipients: Vec<&str> = heard.rcpt_to.iter().map(String::as_str).collect();
+        assert_eq!(
+            recipients.len(),
+            3,
+            "all three are still delivered to: {recipients:?}"
+        );
+        for expected in [
+            "<ana@example.test>",
+            "<carlos@example.test>",
+            "<auditor@example.test>",
+        ] {
+            assert!(
+                recipients.iter().any(|line| line.contains(expected)),
+                "{expected} is in RCPT TO, or they never receive it: \
+                 {recipients:?}"
+            );
+        }
+        let body = &heard.messages[0];
+        assert!(
+            !body.to_ascii_lowercase().contains("auditor@example.test"),
+            "and the blind recipient is still blind — `lettre` drops the Bcc \
+             header whether the envelope was derived or given, and this is the \
+             proof it does the latter too"
+        );
+        assert!(!headers_of(body).contains_key("bcc"));
+    }
+
+    /// An address this transport cannot put in an envelope is a start-up failure
+    /// naming it, not a message dead-lettered on the first send.
+    ///
+    /// `seiva-mail`'s `Address` demands `local@domain` with no control character,
+    /// no whitespace, and no empty label; `lettre` goes further and refuses a
+    /// domain that starts with a hyphen or carries a character a domain may not.
+    /// Those pass the first check and fail the second, which is exactly the gap
+    /// this error exists for — measured, because an empty label (`a@b..c`), the
+    /// first thing tried here, turned out to be refused by `seiva-mail` already.
+    #[tokio::test]
+    async fn a_sender_a_relay_would_refuse_fails_at_start_up() {
+        for refused in ["bounces@-seiva.test", "bounces@seiva!.test"] {
+            let error = SmtpMailer::starttls("relay.example.test")
+                .envelope_sender(EnvelopeSender::address(address(refused)))
+                .build()
+                .expect_err("an address lettre refuses");
+            let ConfigError::EnvelopeSender { ref address, .. } = error else {
+                panic!("the wrong error for {refused}: {error:?}");
+            };
+            assert_eq!(address, refused);
+            assert!(
+                error.to_string().contains(refused),
+                "it names the address, because an envelope sender is not a \
+                 secret and naming it is how a typo is found: {error}"
+            );
+        }
+
+        // And the same check does not refuse an address a relay would take.
+        SmtpMailer::starttls("relay.example.test")
+            .envelope_sender(EnvelopeSender::address(address("bounces@seiva.test")))
+            .envelope_sender_for(
+                &acme(),
+                EnvelopeSender::address(address("bounces@acme.test")),
+            )
+            .build()
+            .expect("two addresses a relay accepts");
+    }
+
+    /// The two halves of deliverability do not tread on each other: the envelope
+    /// is what the relay is told, the signature is over what the message says,
+    /// and configuring both leaves each doing its own job.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn the_envelope_and_the_signature_do_not_interfere() {
+        let relay = Relay::start(super::Behaviour::default()).await;
+        let mailer = relay
+            .mailer_builder()
+            .envelope_sender_for(
+                &acme(),
+                EnvelopeSender::address(address("bounces@acme.test")),
+            )
+            .dkim_for(
+                &acme(),
+                seiva_mail_smtp::SigningIdentity::new(
+                    "acme2026",
+                    "acme.test",
+                    super::dkim::ed25519_key(),
+                    seiva_mail_smtp::SigningAlgorithm::Ed25519,
+                ),
+            )
+            .build()
+            .expect("a mailer");
+
+        mailer
+            .send(&mail_scoped(Scope::tenant("acme").expect("a tenant")))
+            .await
+            .expect("accepted");
+
+        let heard = relay.heard();
+        assert!(
+            heard.mail_from[0].contains("<bounces@acme.test>"),
+            "{:?}",
+            heard.mail_from[0]
+        );
+        let wire = heard.messages[0].clone();
+        let tags = super::dkim::signature_tags(&wire);
+        assert_eq!(tags.get("d").map(String::as_str), Some("acme.test"));
+        assert_eq!(
+            tags.get("bh").map(String::as_str),
+            Some(super::dkim::body_hash(&wire).as_str()),
+            "and the body hash still covers the body that crossed: {wire}"
         );
     }
 }
