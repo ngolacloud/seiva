@@ -121,7 +121,7 @@ biblioteca; o adapter Redis do challenge store é uma feature opcional.
   parte completo (emitir + rodar sessões, TOTP, passkeys) atrás do único `Principal` do
   ADR 0006, não apenas um *verificador* de tokens.
 
-## Estado da implementação (2026-12-11)
+## Estado da implementação (2026-12-18, a substituir a entrada de 2026-12-11)
 
 Construído e testado (`crates/seiva-auth-webauthn`):
 
@@ -141,6 +141,27 @@ Construído e testado (`crates/seiva-auth-webauthn`):
 - A verificação do utilizador é **obrigatória** nas duas cerimónias (as cerimónias de
   passkey do `webauthn-rs`); a presença sozinha é recusada.
 - Dobros em memória dos dois portos, atrás da feature `testing` do crate.
+- **O `ChallengeStore` em Redis, para uma cerimónia começada numa réplica
+  terminar noutra** (2026-12-18), atrás da feature `redis`, desligada por omissão.
+  O `take` é um único **`GETDEL`**: dois términos a chegar ao mesmo tempo — um
+  botão clicado duas vezes, uma resposta repetida — resolvem-se no servidor, por
+  isso exactamente um recebe o estado. Um `GET` seguido de um `DEL` passa todas as
+  outras provas do crate e falha só a da corrida, e isso está medido: com a versão
+  em dois passos as outras treze provas vivas ficam verdes. O `put` é `SET … PX`,
+  por isso a chave leva o seu prazo e ninguém tem de varrer; um TTL que arredonda
+  a zero milissegundos **não guarda nada**, em vez de uma chave sem prazo, e um que
+  não caiba num prazo do Redis é recusado em vez de limitado — estado de
+  autenticação em curso guardado para sempre é o modo de falha por que vale a pena
+  recusar. O `connect` pergunta ao servidor vivo pelo `GETDEL` (Redis 6.2) e recusa
+  ali, e não no primeiro término de passkey; um segundo serviço no CI, um
+  `redis:6.0` de propósito velho, é o que prova essa recusa. Vive neste crate e não
+  num seu porque o porto vive aqui: um crate à parte teria de depender deste e
+  arrastava o `webauthn-rs` — MPL-2.0 e Rust 1.89 — só para ver um trait de dois
+  métodos sobre `Vec<u8>`.
+- **Os dois portos atrás de um `Arc` são esses portos.** Uma raiz de composição
+  tem uma ligação para o processo inteiro; sem as implementações em bloco cada
+  sítio de chamada tem de desreferenciar, e o teste dos dois pods não podia
+  partilhar entre eles um único directório de credenciais.
 - Doze testes conduzem as duas cerimónias contra um **autenticador simulado** (uma
   chave P-256 que responde como um browser, `fmt: none`), que o `webauthn-rs` verifica
   como verificaria um real: registar e entrar com o contador a avançar, um contador
@@ -202,19 +223,16 @@ Emendas à decisão:
 
 Para depois, ainda neste ADR:
 
-- o `ChallengeStore` em Redis, para terminar noutro pod, e o `CredentialStore` em DORM,
-  atrás da feature `dorm`;
+- **A instalação multi-pod ainda não está acabada, e o Redis sozinho não a
+  acaba.** O `InMemoryCredentialStore` continua a ser o único `CredentialStore`:
+  as passkeys registadas vivem no mapa de um processo, logo duas réplicas a
+  partilhar um Redis partilham as *cerimónias* e não as *credenciais*, e uma
+  entrada que chegue à réplica que não registou a passkey é recusada por «não há
+  tal credencial». O teste dos dois pods só passa porque entrega aos dois um
+  `Arc` do mesmo directório em memória — o que é equipamento de teste, não uma
+  instalação. O `CredentialStore` durável atrás da feature `dorm` é a outra
+  metade, e até ela aterrar a frase honesta é que a metade do desafio está
+  resolvida e a instalação não está;
 - a `WebAuthnPolicy` por organização (quem pode ou deve inscrever, chaves residentes,
   attestation); até lá, essa política fica no produto;
-- a costura do ADR 0036, deste lado. A 2026-12-17 o `seiva-auth-mfa` já leva o
-  vocabulário — `FactorKind`, `VerifiedElsewhere::passkey`,
-  `StepUpChallenge::satisfied_by` e o directório `EnrolledFactor` que o
-  `Mfa::admit_across` lê —, por isso um `Authenticated` pode virar a mesma prova de
-  step-up que um código dá, e um sujeito cujo único factor é uma passkey é admitido
-  sob uma política obrigatória. Nada aqui o implementa ainda: este crate não depende
-  daquele. É a dependência que pode existir (aquele crate está no MSRV do
-  workspace), e altera o lockfile **deste** crate, que o trabalho `auth-webauthn`
-  constrói com `--locked`. Os tipos do sujeito diferem, `Uuid` aqui e `&str` lá,
-  por isso a implementação analisa o texto, e um sujeito que não seja um UUID tem
-  de dar erro e não um silencioso «não está enrolado»;
 - a migração do delonix-meet.
