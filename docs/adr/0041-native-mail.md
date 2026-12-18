@@ -119,9 +119,10 @@ library. `lettre` and the DNS checks are optional features.
 
 **Built in part.** The message, the port, the asynchronous send and the
 per-tenant send budget are in the workspace as `seiva-mail`, and since 2026-12-18
-the SMTP transport is in `crates/seiva-mail-smtp`, outside it. **A composed
-deployment now sends.** What this Decision still names and nothing implements is
-everything above the wire: the template registry, DKIM, the DNS pre-check.
+the SMTP transport is in `crates/seiva-mail-smtp`, outside it, and the template
+registry is in `crates/seiva-mail-templates`, inside it. **A composed deployment
+now renders and sends.** What this Decision still names and nothing implements is
+DKIM and the DNS pre-check.
 
 What is built:
 
@@ -189,6 +190,47 @@ What is built:
   probes were run against the finished code — each one a deliberate break, to see
   whether a test says so — and seventeen bite. The three that survive are each
   named below.
+- **The template registry** — `MailTemplates` holds named `TemplateSet`s (a
+  subject, a text body, an optional HTML body), compiles them when they are
+  registered so a syntax error is a start-up failure and not a first-send one, and
+  renders one against anything `Serialize` into a `Rendered` the caller turns into
+  a `Mail`. Three decisions carry the whole slice, and each is proved by a test
+  that fails if it is reversed:
+  - **The HTML part is escaped and the text part is not.** A display name of
+    `<script>…</script>` arrives as text in a client that renders HTML, and the
+    same name arrives byte for byte in the plain-text body — because a text body
+    reading `Ana &amp; Co` is a bug, not a defence. The escaping follows the
+    *part*, not the product's name for the template, so a template called
+    `welcome.html` does not get its text body escaped. Measured while proving it:
+    the engine escapes `/` as `&#x2f;` too, so a URL in an `href` reaches the
+    message as `https:&#x2f;&#x2f;…`, which the client decodes back.
+  - **A value the context does not carry fails the render.** The engine runs
+    strict, so `{{ link }}` against a context with no `link` dead-letters the job
+    instead of sending a verification email whose button does nothing — the
+    failure mode where the queue reports success and the recipient asks support.
+  - **No error and no `Debug` form carries the context.** `minijinja`'s own error
+    prints "Referenced variables" with their values under `{:?}` — measured, not
+    assumed — so `TemplateError` holds the kind, the template's name and the
+    line, and never that error; `Rendered`'s `Debug` prints lengths. The body of
+    a transactional email is the one-time code, which is the line `Mail` already
+    draws.
+
+  A tenant's set shadows the default for that tenant alone and every other tenant
+  keeps the default, while `Scope::Global` always takes the default. The registry
+  keys a tenant's set with U+0001, a name cannot contain it, and a name cannot
+  contain a control character either — a pair, because a separator moved to
+  ordinary punctuation would let a *default* template named `acme:verify` answer
+  acme's lookup for `verify`. 16 tests and one doc test; of 19 probes against the
+  finished code, 18 bite.
+- **The registry is a crate, not a feature.** Like the transport, and for the
+  port's own reason: an application codes against `Mailer` and `Mail`, and a
+  service that renders no template should not carry an engine in order to depend
+  on them. Unlike the transport it is a workspace **member**, because the cost
+  was measured rather than assumed: `minijinja` 3 with its `serde` feature
+  resolves to exactly one package the workspace did not already have, declares
+  `rust-version = "1.70"` so the 1.88 floor is untouched, and is Apache-2.0. No
+  new CI job either — `check` already formats, lints, tests and documents every
+  member.
 - **Three things the relay settled that reading the library would not have.**
   `pool_size` is **not** a ceiling on connections in flight: a burst wider than
   the pool opens as many connections as it needs, and the number decides how many
@@ -245,6 +287,21 @@ What is **not** built, and what that means for a deployment composed as it stand
   the message and the other four never receive it. Splitting a message per
   recipient, or reading a per-recipient response, is not in the port's shape and
   is not done here.
+- **No store for a tenant's templates.** `register_for` takes a set in memory,
+  so a tenant's copy is whatever the composition root registered at start-up.
+  Letting a tenant *edit* its own copy needs a store, a validation pass at write
+  time and an answer to who may change the text of a password-reset mail — none
+  of which exists, and the last of which is a decision rather than a slice.
+- **The registry renders; it does not build the message.** A product writes the
+  three lines that put a `Rendered` into `Mail::builder`, and that is deliberate
+  — the subject is a constructor argument, so a helper could not set it without
+  taking the envelope too, and `Mail` must stay the one choke point. The cost is
+  that those three lines are copied per product.
+- **Nothing renders a layout.** There is no shared wrapper, no per-tenant
+  branding block and no inlining of CSS, which every mail client needs and none
+  of which the engine does by itself. A product that wants one writes it into
+  each HTML template, or registers one template that `include`s another — which
+  works, and which nothing here tests.
 - **Three assertions no test makes.** `is_client` — `lettre` refusing on its own
   behalf, a required extension the relay does not offer, an `AUTH` with nothing
   configured — is classified as permanent, and no relay this suite can build

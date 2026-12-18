@@ -2500,6 +2500,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6877bb514081ee2a7ff5ef9de3281f14a4dd4bceac4c09388074a6b5df8a139a"
 
 [[package]]
+name = "minijinja"
+version = "3.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "509eeb2603a84eccabb4d75f6ec8ba23b46bbf441aaeb863d6b83a5887fd51e4"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "minimal-lexical"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4064,6 +4073,18 @@ dependencies = [
  "seiva-ports",
  "seiva-testing",
  "seiva-worker",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "seiva-mail-templates"
+version = "0.4.0"
+dependencies = [
+ "minijinja",
+ "seiva-mail",
+ "seiva-ports",
  "serde",
  "serde_json",
  "tokio",

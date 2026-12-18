@@ -166,10 +166,16 @@ members = [
     # Transactional mail (ADR 0041): the `Mailer` port, a `Mail` that cannot be
     # built with an injected header, and the `seiva.mail.send` job that puts the
     # send OFF the request, on the seiva-jobs queue. No SMTP transport of its own
-    # — `lettre`, TLS and the pool are `crates/seiva-mail-smtp`, excluded above, and
-    # the templates and the DNS checks are later slices — so a service that sends
-    # no mail links nothing.
+    # — `lettre`, TLS and the pool are `crates/seiva-mail-smtp`, excluded above —
+    # and no template engine either, so a service that sends no mail links nothing.
     "crates/seiva-mail",
+    # The template registry of ADR 0041: named subject/text/HTML sets, rendered
+    # from typed context, with the HTML part escaped and the text part NOT. A
+    # member rather than an excluded crate because the cost is measured and small
+    # (minijinja 3 + serde is one package the workspace did not already have), and
+    # a crate rather than a feature on seiva-mail so that depending on `Mail` does
+    # not drag an engine in.
+    "crates/seiva-mail-templates",
     # The notification hub (ADR 0042): the tenant-scoped inbox, per-user and
     # per-channel preferences, and the fan-out that turns one domain event into
     # one job per opted-in channel on the seiva-jobs queue. The email channel is

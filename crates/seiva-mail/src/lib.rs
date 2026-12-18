@@ -24,8 +24,12 @@
 //!
 //! Without a transport the only mailers are the doubles behind the `testing`
 //! feature, so **such a deployment sends nothing** — the message is validated,
-//! enqueued, claimed and handed to a mailer that remembers it. DKIM, the MX
-//! pre-check and the template registry are still later slices of ADR 0041;
+//! enqueued, claimed and handed to a mailer that remembers it.
+//!
+//! There is no template engine here either, for the same reason. The copy lives
+//! in `seiva-mail-templates`, which renders a named subject, text body and HTML
+//! body from typed context, escaping the HTML part and never the text one. DKIM
+//! and the MX pre-check are still later slices of ADR 0041;
 //! `docs/adr/0041-native-mail.md` says in its implementation status what each of
 //! them means for a deployment.
 //!

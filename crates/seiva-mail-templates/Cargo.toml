@@ -1,0 +1,47 @@
+# seiva-mail-templates — the template registry of ADR 0041.
+#
+# A thin registry over a standard engine, which is what the ADR's Decision asks
+# for and all it asks for: "the engine is the mechanism; the templates and copy
+# are the product's policy, overridable per tenant". Nothing here knows what a
+# verification email says.
+#
+# A crate of its own rather than a feature on `seiva-mail`, for the reason the
+# port exists: an application codes against `Mailer` and `Mail`, and a service
+# that renders no template should not carry an engine to depend on them. A
+# workspace MEMBER rather than an excluded crate, unlike `seiva-mail-smtp`,
+# because the cost is measured and small: `minijinja` 3 with its `serde` feature
+# resolves to exactly one package the workspace did not already have.
+[package]
+name = "seiva-mail-templates"
+version = "0.4.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+authors = ["NgolaCloud <angolar.devops@gmail.com>"]
+repository = "https://github.com/ngolacloud/seiva"
+homepage = "https://github.com/ngolacloud/seiva"
+rust-version = "1.88"
+description = "The transactional-mail template registry for seiva-mail: text and HTML from typed context, HTML-escaped by default, overridable per tenant."
+keywords = ["email", "template", "render", "seiva"]
+categories = ["email", "template-engine"]
+
+[dependencies]
+# The scope a template is looked up under, and the message a rendering becomes.
+seiva-mail = { version = "0.4.0", path = "../seiva-mail" }
+seiva-ports = { version = "0.4.0", path = "../seiva-ports" }
+serde = "1"
+# Jinja2 syntax, pure Rust, and `AutoEscape` per template — which is the one
+# thing this registry cannot do without, because the HTML body must be escaped
+# and the text body must NOT be. Measured at 3.1.0: one package beyond `serde`,
+# `rust-version = "1.70"` (so the 1.88 floor is untouched), Apache-2.0.
+minijinja = { version = "3", default-features = false, features = [
+    "builtins",
+    "serde",
+] }
+
+[dev-dependencies]
+seiva-mail = { version = "0.4.0", path = "../seiva-mail", features = ["testing"] }
+serde = { version = "1", features = ["derive"] }
+# One test renders a context that is not a struct, to prove the registry takes
+# anything `Serialize`; another drives the double, which is `async`.
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "macros"] }

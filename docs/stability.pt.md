@@ -76,7 +76,7 @@ esquema e as migrações como sujeitas a mudar sem as garantias acima.
 O `seiva project new` gera **sqlx** a não ser que peça outra coisa, que é o
 caminho provado em produção.
 
-**Onze dos cinquenta e três crates da árvore não estão no crates.io** — a árvore
+**Onze dos cinquenta e quatro crates da árvore não estão no crates.io** — a árvore
 medida a 2026-12-18, o registo a 2026-12-15, quando tinha 35 deles na `0.4.0` — e
 não carregam promessa nenhuma de compatibilidade. O que trava cada um não é a mesma coisa:
 

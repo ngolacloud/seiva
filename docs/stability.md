@@ -73,7 +73,7 @@ the guarantees above.
 `seiva project new` scaffolds **sqlx** unless you ask for something else, which
 is the production-proven path.
 
-**Eleven of the fifty-three crates in the tree are not on crates.io** — the tree
+**Eleven of the fifty-four crates in the tree are not on crates.io** — the tree
 measured 2026-12-18, the registry on 2026-12-15, when it held 35 of them at
 `0.4.0` — and they carry no compatibility promise at all. What keeps each one off is not the same
 thing:
