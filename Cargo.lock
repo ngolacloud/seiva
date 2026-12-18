@@ -4228,11 +4228,16 @@ name = "seiva-scim"
 version = "0.4.0"
 dependencies = [
  "async-trait",
+ "axum",
+ "http-body-util",
+ "seiva-http",
+ "seiva-identity",
  "seiva-ports",
  "seiva-scim",
  "serde",
  "serde_json",
  "tokio",
+ "tower",
 ]
 
 [[package]]

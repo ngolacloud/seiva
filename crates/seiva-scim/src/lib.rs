@@ -46,6 +46,9 @@ pub mod query;
 mod sink;
 mod sync;
 
+#[cfg(feature = "http")]
+pub mod http;
+
 #[cfg(feature = "testing")]
 pub mod testing;
 
@@ -95,6 +98,43 @@ pub fn id_to_string(id: Id) -> String {
     s
 }
 
+/// Reads back the [`Id`] [`id_to_string`] wrote, or `None` if the text is not one.
+///
+/// The exact inverse, and only that: thirty-two lowercase hex digits. A SCIM `id`
+/// arrives in a URL path, so a transport has to turn it back into an `Id` before
+/// it can ask the directory anything — and must not *guess*. Upper-case hex, a
+/// `urn:` prefix, a UUID with dashes and a truncated id are all refused rather
+/// than coerced, because each would resolve to a different row or to none while
+/// looking like the caller's own id in the log.
+///
+/// This is not the reverse of the `externalId` derivation, which does not run
+/// backwards and which ADR 0039 records as an open question. It only undoes the
+/// hex rendering.
+#[must_use]
+pub fn id_from_string(text: &str) -> Option<Id> {
+    if text.len() != 32 {
+        return None;
+    }
+    let mut bytes = [0u8; 16];
+    let raw = text.as_bytes();
+    for (i, byte) in bytes.iter_mut().enumerate() {
+        let hi = nibble(raw[i * 2])?;
+        let lo = nibble(raw[i * 2 + 1])?;
+        *byte = (hi << 4) | lo;
+    }
+    Some(Id(bytes))
+}
+
+/// One lowercase hex digit, or `None`. Upper case is refused: `id_to_string`
+/// never writes it, so accepting it would mean two spellings of one id.
+fn nibble(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        _ => None,
+    }
+}
+
 /// The SCIM `meta` envelope: what kind of resource this is and where it lives.
 ///
 /// `version` is the resource's ETag, which an identity provider may send back as
@@ -106,7 +146,7 @@ pub struct ScimMeta {
     #[serde(rename = "resourceType")]
     pub resource_type: String,
     /// The resource's ETag, if the sink keeps one.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
 }
 
@@ -114,13 +154,17 @@ pub struct ScimMeta {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScimName {
     /// The display form the provider sent.
-    #[serde(rename = "formatted", skip_serializing_if = "Option::is_none")]
+    #[serde(default, rename = "formatted", skip_serializing_if = "Option::is_none")]
     pub formatted: Option<String>,
     /// Family name.
-    #[serde(rename = "familyName", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        rename = "familyName",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub family_name: Option<String>,
     /// Given name.
-    #[serde(rename = "givenName", skip_serializing_if = "Option::is_none")]
+    #[serde(default, rename = "givenName", skip_serializing_if = "Option::is_none")]
     pub given_name: Option<String>,
 }
 
@@ -130,7 +174,7 @@ pub struct ScimEmail {
     /// The address.
     pub value: String,
     /// `"work"`, `"home"`, …
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub r#type: Option<String>,
     /// Whether the provider marks this as the primary address.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -157,7 +201,11 @@ pub struct ScimUser {
     #[serde(default, skip_serializing_if = "is_default_name")]
     pub name: ScimName,
     /// A human-readable display name.
-    #[serde(rename = "displayName", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        rename = "displayName",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub display_name: Option<String>,
     /// The user's email addresses.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -175,7 +223,28 @@ pub struct ScimUser {
     #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extensions: serde_json::Map<String, serde_json::Value>,
     /// The SCIM envelope.
+    ///
+    /// Server-assigned and read-only (RFC 7644 §3.1), so a provider does not send
+    /// it: an absent `meta` deserialises to this resource's own kind rather than
+    /// failing. Microsoft Entra's `POST /Users` body carries no `meta` at all.
+    #[serde(default = "user_meta")]
     pub meta: ScimMeta,
+}
+
+/// The `meta` a `User` carries when the wire did not.
+fn user_meta() -> ScimMeta {
+    ScimMeta {
+        resource_type: "User".to_owned(),
+        version: None,
+    }
+}
+
+/// The `meta` a `Group` carries when the wire did not.
+fn group_meta() -> ScimMeta {
+    ScimMeta {
+        resource_type: "Group".to_owned(),
+        version: None,
+    }
 }
 
 fn is_default_name(name: &ScimName) -> bool {
@@ -273,6 +342,7 @@ pub struct ScimGroup {
     #[serde(skip)]
     pub tenant: Option<String>,
     /// The SCIM envelope.
+    #[serde(default = "group_meta")]
     pub meta: ScimMeta,
 }
 

@@ -1,9 +1,10 @@
 # seiva-scim — SCIM 2.0 provisioning for Seiva (ADR 0039).
 #
-# Data-layer-free and transport-free: this crate carries the SCIM resource model,
-# the `DirectorySink` port and the idempotent sync, and names no HTTP type. The
-# `/Users` and `/Groups` endpoints are a later slice on top of it, so a product
-# can provision from a test or a job today without a server.
+# Data-layer-free. The SCIM resource model, the `DirectorySink` port and the
+# idempotent sync name no HTTP type and link no server, so a product can
+# provision from a test or a job without one. The `/Users` transport lives behind
+# the optional `http` feature: off, this crate is still zero-cost for a platform
+# that offers no provisioning, which is what ADR 0039's Consequences promise.
 [package]
 name = "seiva-scim"
 version = "0.4.0"
@@ -21,6 +22,12 @@ categories = ["authentication", "web-programming"]
 [features]
 # The in-memory `DirectorySink` double.
 testing = []
+# The `/Users` endpoints (ADR 0039). Optional because the Decision's own
+# Consequences promise a crate that "links no runtime and is zero-cost for a
+# platform that does not offer provisioning" — which an unconditional axum
+# dependency would not be. Same shape as `seiva-realtime`'s `ws` and
+# `seiva-ai-gateway`'s `server`.
+http = ["dep:axum", "dep:seiva-http"]
 
 [dependencies]
 # `Id`, `PortResult` and `external_id` — the deterministic key derivation the
@@ -30,6 +37,24 @@ async-trait = { workspace = true }
 serde = { workspace = true }
 serde_json = "1"
 
+# The transport, behind `http`. `seiva-http` brings the pieces this crate must
+# not re-invent: the `Ctx` extractor that carries the authenticated `Principal`,
+# `require_permission` for the function level and `Scoped::owned_by` for the
+# object level. SCIM errors are *not* RFC 9457 problems, so `Problem` is mapped
+# into the SCIM envelope rather than returned.
+axum = { version = "0.8", default-features = false, features = [
+    "json",
+    "query",
+    "tokio",
+    "http1",
+], optional = true }
+seiva-http = { version = "0.4.0", path = "../seiva-http", default-features = false, optional = true }
+
 [dev-dependencies]
-seiva-scim = { path = ".", features = ["testing"] }
+seiva-scim = { path = ".", features = ["testing", "http"] }
 tokio = { workspace = true, features = ["rt", "macros"] }
+# Driving the router in-process: `oneshot` on the `Router` itself, so the tests
+# bind no port and race no other test's listener.
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+seiva-identity = { version = "0.4.0", path = "../seiva-identity" }

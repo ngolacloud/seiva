@@ -129,8 +129,13 @@ que um operador veja o directório sincronizado na consola.
 
 ## Estado da implementação (medido a 2026-12-16, a substituir a entrada de 2026-12-15)
 
-**O modelo de recursos, o porto, o sync idempotente, o `PATCH` do RFC 7644 e o
-lado da leitura estão construídos; o transporte não.** O crate
+**O modelo de recursos, o porto, o sync idempotente, o `PATCH` do RFC 7644, o
+lado da leitura e o transporte do `/Users` estão construídos; o `/Groups` não é
+servido e a listagem não pode ser.** O transporte vive atrás da feature opcional
+`http`, por isso sem ela o crate continua a não ligar runtime nem transporte —
+medido como zero arestas de `axum`/`hyper`/`tokio` no `cargo tree -e normal`,
+contra seis com a feature ligada, que é o «zero-cost para uma plataforma que não
+oferece aprovisionamento» das Consequências cumprido em vez de afirmado. O crate
 `crates/seiva-scim` é membro do workspace, sem camada de dados e sem transporte,
 com sessenta e cinco testes. A
 entrada de 2026-12-15 dizia que nada estava construído, e estava certa na altura;
@@ -233,12 +238,100 @@ A validação recusa antes de qualquer escrita: um `externalId` vazio, um
 `userName` vazio, um `displayName` de grupo vazio, ou qualquer membro sem chave —
 um grupo meio-sincronizado não é alcançável.
 
+- **O transporte do `/Users` (2026-12-18).** `POST`, `GET`, `PUT`, `PATCH` e
+  `DELETE` em `/Users` e `/Users/{id}`, atrás da feature opcional `http`. Três
+  coisas que os handlers não decidem, porque as camadas de baixo já decidiram.
+  *Quem é o chamador*: o `Ctx` do `seiva_http` lê o `Principal` autenticado das
+  extensões do pedido, por isso um router montado **sem** o `seiva_http::authn` vê
+  o principal anónimo e responde `403` a tudo — esquecer o middleware falha
+  fechado, o que um teste fixa mandando um pedido sem principal nenhum. *Qual
+  inquilino*: vem do token pelo `Ctx::tenant`, nunca de um corpo, e um principal
+  que tenha a permissão mas **não** nomeie inquilino é recusado em vez de ser lido
+  como «todos os inquilinos» — que é a forma de um token de aprovisionamento que
+  uma instalação se esqueceu de escopar. *O que o corpo quer dizer*: o
+  `Provisioner` e o analisador do patch validam, e o seu `status`/`scimType` são
+  escritos e não re-derivados. O `POST` responde `201` só quando o directório não
+  tinha o recurso, para que um re-push horário do directório inteiro não seja
+  informado de que criou tudo outra vez. Um `PUT` cujo corpo derive um id
+  diferente do do caminho é recusado com `mutability`, porque servi-lo criaria um
+  segundo recurso e deixaria o primeiro órfão. O `DELETE` responde `204` e
+  **desactiva**, guardando a linha e o seu rasto de auditoria. O `PATCH` e o
+  `DELETE` chegam ao recurso pelo `id` do SCIM mesmo com o porto indexado por
+  `externalId`: o id é resolvido **lendo a linha**, que é o mesmo movimento para a
+  frente que permite remover um membro de grupo pelo `id` do SCIM, e é por isso
+  que acrescentar um assim continua recusado — ainda não há linha de onde o ler.
+- **Erros de SCIM, não problemas do RFC 9457 (2026-12-18).** Toda a recusa —
+  incluindo as de autorização, que chegam como `seiva_http::Problem` — é escrita
+  no envelope do RFC 7644 §3.12 como `application/scim+json`, com o `status` em
+  **texto** e o `scimType` do próprio porto quando existe. O Entra e o Okta
+  ramificam no `scimType` para decidir se repetem, se põem o recurso de quarentena
+  ou se assinalam o atributo, por isso um documento de problema transformaria uma
+  recusa precisa numa falha opaca. Uma recusa de inquilino não leva `scimType` de
+  propósito: o corpo está bem formado e nenhuma correção nele ajudaria, e um
+  provedor a quem se diga `invalidValue` poria o recurso de quarentena e
+  continuaria a repetir.
+- **Leituras entre inquilinos respondem `404` e não `403` (2026-12-18).** O
+  directório é indexado só pelo id derivado, que não carrega inquilino, por isso
+  uma linha lida de volta pode pertencer a outra organização. A verificação é o
+  `Scoped::owned_by`, que não tem `into_inner`, por isso um handler que a
+  esquecesse não conseguiria alcançar o recurso para o devolver. `404` e não `403`
+  porque a derivação é pública: quem souber um `externalId` sabe o id, e um `403`
+  confirmaria que ids existem noutros inquilinos — um oráculo de enumeração sobre
+  a frota inteira. O `PATCH` e o `DELETE` correm a verificação **antes** de agir,
+  já que ler a linha de volta depois disso já teria escrito os dados de outra
+  organização.
+- **Três defeitos que o transporte achou no modelo de recursos, e corrigiu
+  (2026-12-18).** Nenhum era alcançável antes, porque nada tinha alguma vez
+  desserializado o corpo de um provedor nem escrito um recurso para um cliente.
+  1. **O `meta` era obrigatório à entrada.** É atribuído pelo servidor e só de
+     leitura (RFC 7644 §3.1), e o `POST /Users` do Entra não leva nenhum, por isso
+     toda a criação real teria sido recusada com `invalidSyntax`. O `meta` passa a
+     ter por omissão o género do próprio recurso. O `displayName`, o `type` de um
+     email e cada parte do `name` eram obrigatórios da mesma maneira e pela mesma
+     razão — o modelo só tinha viajado *para fora*, onde o `skip_serializing_if`
+     parece opcionalidade mas nada diz sobre o caminho de entrada.
+  2. **O recurso devolvido não levava `id`.** O `ScimUser` não tem campo `id` de
+     propósito, e um teste fixa essa ausência para que um corpo de entrada não
+     tenha nada a forjar — mas o RFC 7644 §3.1 exige `id` num recurso
+     *devolvido*, e um provedor lê-o da resposta do `POST` para construir todos os
+     URLs seguintes. O transporte injecta-o à saída, o que mantém as duas
+     propriedades.
+  3. **Um `id` do SCIM não se conseguia ler de volta.** O `id_to_string` não tinha
+     inverso, por isso um segmento de caminho não conseguia virar `Id`. O
+     `id_from_string` é o inverso exacto e só isso: hex em maiúsculas, prefixo
+     `urn:`, um UUID com traços e um id truncado são todos recusados em vez de
+     coagidos, pois cada um deles resolveria para outra linha ou para nenhuma
+     parecendo, no registo, o id do próprio chamador.
+
+Dezassete testes de transporte, e doze sondas, cada uma a matar entre um e
+dezasseis deles. Uma das doze achou um buraco num teste e não no código: a recusa
+das maiúsculas estava a ser provada contra um directório vazio, onde o `404` vinha
+de «não há tal linha» e não da grafia, por isso o teste passa a empurrar o recurso
+primeiro.
+
 ### Por construir
 
-- **Sem transporte.** O `/Users` e o `/Groups` não existem: sem `POST`, `GET`,
-  `PUT` nem `DELETE`. O `PATCH` está agora implementado como operação sobre um
-  recurso, mas nada o serve: hoje um produto tem de chamar o
-  `Provisioner::patch_user` por si.
+- **O `/Groups` não é servido.** O `/Users` é (ver acima); os pontos do grupo são
+  a fatia seguinte e chegam aos mesmos métodos do `Provisioner`.
+- **A listagem não pode ser servida, e esta fatia mediu porquê.** O `GET /Users`
+  responde `501`, porque o **`DirectorySink` não tem método nenhum que enumere**:
+  o `find_user` e o `find_group` levam um id cada, e o `list_users`/`list_groups`
+  só existem no duplo em memória, onde leem o `BTreeMap` do próprio duplo. A
+  gramática do filtro, a paginação com tecto no servidor e o envelope
+  `ListResponse` estão todos construídos e testados — simplesmente não há nada a
+  pedir a um adaptador real. A Decisão acima já assume o contrário, quando fala de
+  «um IdP a enumerar um directório grande». O `501` é deliberado e a resposta
+  perigosa aqui é a bem-sucedida: um provedor a reconciliar o seu directório lê
+  uma página vazia como *desapareceram todos os utilizadores que eu conheço* e
+  pode a seguir mandar uma vaga de desaprovisionamento, por isso um `200` com um
+  `ListResponse` vazio seria pior do que uma recusa. Um filtro inválido continua a
+  ser respondido com `400` e o seu `scimType` **antes** do `501`, para que o
+  provedor saiba de um erro que consegue corrigir em vez de lhe dizerem que o
+  ponto inteiro não existe. **Decisão do dono:** ou o `DirectorySink` ganha
+  métodos de leitura que enumeram — acrescentá-los com corpo por omissão que
+  recusa mantém a mudança não-quebrante, enquanto exigi-los é mudança quebrante a
+  um trait publicado — ou um porto de leitura à parte leva-os, deixando o
+  sumidouro de escrita como está.
 - **Acrescentar um membro de grupo pelo seu `id` do SCIM não é possível, e esta
   fatia mediu porquê.** O Entra ID manda `{"op":"add","path":"members","value":
   [{"value":"<id>"}]}`, a nomear o membro pelo `id` que leu do `/Users`. Esse id
