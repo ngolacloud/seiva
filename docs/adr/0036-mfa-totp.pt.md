@@ -194,7 +194,12 @@ este ADR e sem implementar nada dele. Esse propósito é agora o que o
   recusados ao fim do mesmo trabalho e com as mesmas palavras. Um limitador
   inalcançável **falha fechado** — a documentação do próprio porto nomeia a
   autenticação e o OTP como o caso para isso, e uma verificação que ninguém pôde
-  estrangular não acontece. Conta tentativas e não falhas, porque o porto não
+  estrangular não acontece. **A espera que ele comunica é a resposta do próprio
+  limitador** (2026-12-18), devolvida inteira em vez de recalculada a partir da
+  política local, para que um transporte possa escrever um `Retry-After`
+  verdadeiro: num aglomerado é o limitador que guarda a única janela que existe,
+  e a ideia que este crate tem dela é um palpite sobre um contador que vários nós
+  partilham. Conta tentativas e não falhas, porque o porto não
   oferece espreitar nem devolver; os valores por omissão (dez por cinco minutos
   para códigos, cinco por hora para recuperação) estão portanto dimensionados
   para um humano que se engana a escrever, e ainda assim põem uma varredura

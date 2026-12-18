@@ -177,8 +177,12 @@ of it. That purpose is now the one `KeyRingSealer` uses.
   secret lookup, so an enrolled and an unenrolled subject are refused after the
   same work and with the same words. A limiter that cannot be reached **fails
   closed** — the port's own documentation names auth and OTP as the case for it,
-  and a verification nobody could throttle does not happen. It counts attempts
-  rather than failures, because the port offers no peek and no refund; the
+  and a verification nobody could throttle does not happen. **The wait it reports
+  is the limiter's own answer** (2026-12-18), carried back whole rather than
+  recomputed from the local policy, so a transport can render a truthful
+  `Retry-After`: in a cluster the limiter keeps the only window that exists, and
+  this crate's view of it is a guess at a counter several nodes share. It counts
+  attempts rather than failures, because the port offers no peek and no refund; the
   defaults (ten per five minutes for codes, five per hour for recovery) are
   therefore sized for a human who mistypes, and still put a full six-digit sweep
   about a year away.
