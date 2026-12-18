@@ -127,9 +127,10 @@ biblioteca. O `lettre` e as verificações DNS são features opcionais.
 
 **Construído em parte.** A mensagem, o porto, o envio assíncrono e o orçamento
 de envio por tenant estão no workspace como `seiva-mail`, e desde 2026-12-18 o
-transporte SMTP está em `crates/seiva-mail-smtp`, fora dele. **Uma composição já
-envia.** O que esta Decisão ainda nomeia e nada implementa é tudo o que fica
-acima do fio: o registo de templates, o DKIM, a pré-verificação DNS.
+transporte SMTP está em `crates/seiva-mail-smtp`, fora dele, e o registo de
+templates está em `crates/seiva-mail-templates`, dentro dele. **Uma composição já
+renderiza e envia.** O que esta Decisão ainda nomeia e nada implementa é o DKIM e
+a pré-verificação DNS.
 
 O que está construído:
 
@@ -200,6 +201,47 @@ O que está construído:
   primeira tentativa. Correram vinte sondas contra o código acabado — cada uma
   uma avaria deliberada, para ver se algum teste a denuncia — e dezassete mordem.
   As três que sobrevivem estão nomeadas mais abaixo.
+- **O registo de templates** — o `MailTemplates` guarda `TemplateSet`s com nome
+  (um assunto, um corpo de texto, um corpo HTML opcional), compila-os no registo,
+  de modo que um erro de sintaxe é falha no arranque e não no primeiro envio, e
+  renderiza um contra qualquer coisa `Serialize` para um `Rendered` que o
+  chamador transforma num `Mail`. Três decisões carregam a fatia inteira, e cada
+  uma está provada por um teste que falha se for revertida:
+  - **A parte HTML é escapada e a parte de texto não.** Um nome de exibição que
+    seja `<script>…</script>` chega como texto num cliente que renderiza HTML, e
+    o mesmo nome chega byte a byte no corpo de texto — porque um corpo de texto a
+    ler `Ana &amp; Co` é um defeito, não uma defesa. O escape segue a *parte*, e
+    não o nome que o produto deu ao template, pelo que um template chamado
+    `welcome.html` não fica com o corpo de texto escapado. Medido ao prová-lo: o
+    motor também escapa a `/` como `&#x2f;`, pelo que um URL num `href` chega à
+    mensagem como `https:&#x2f;&#x2f;…`, que o cliente volta a descodificar.
+  - **Um valor que o contexto não traz faz a renderização falhar.** O motor corre
+    em modo estrito, por isso um `{{ link }}` contra um contexto sem `link` manda
+    o job para dead-letter em vez de enviar um email de verificação cujo botão não
+    faz nada — o modo de falha em que a fila dá sucesso e o destinatário vai
+    perguntar ao apoio.
+  - **Nenhum erro e nenhum `Debug` leva o contexto.** O erro do próprio
+    `minijinja` imprime «Referenced variables» com os valores sob `{:?}` — medido,
+    não assumido — por isso o `TemplateError` leva o género, o nome do template e
+    a linha, e nunca esse erro; o `Debug` do `Rendered` imprime comprimentos. O
+    corpo de um email transaccional é o código de uso único, que é a linha que o
+    `Mail` já traça.
+
+  O conjunto de um tenant tapa o de omissão só para esse tenant e todos os outros
+  ficam com o de omissão, enquanto o `Scope::Global` pega sempre no de omissão. O
+  registo guarda o conjunto de um tenant com um U+0001, um nome não o pode conter,
+  e um nome também não pode conter carácter de controlo — um par, porque um
+  separador movido para pontuação normal deixaria um template *de omissão* chamado
+  `acme:verify` responder pela procura de `verify` da acme. 16 testes e um doc
+  test; de 19 sondas contra o código acabado, 18 mordem.
+- **O registo é um crate, não uma feature.** Como o transporte, e pela razão do
+  próprio porto: uma aplicação programa contra o `Mailer` e o `Mail`, e um serviço
+  que não renderiza template nenhum não deve carregar um motor para depender
+  deles. Ao contrário do transporte é membro do workspace, porque o custo foi
+  medido e não assumido: o `minijinja` 3 com a feature `serde` resolve exactamente
+  um pacote que o workspace ainda não tinha, declara `rust-version = "1.70"`, pelo
+  que o piso de 1.88 fica intacto, e é Apache-2.0. Também não leva job de CI novo
+  — o `check` já formata, analisa, testa e documenta todos os membros.
 - **Três coisas que o relay resolveu e que ler a biblioteca não resolvia.** O
   `pool_size` **não** é um tecto de ligações em voo: uma rajada mais larga do que
   o pool abre tantas ligações quantas precisar, e o número decide é quantas
@@ -259,6 +301,22 @@ como está:
   manda a mensagem para dead-letter e os outros quatro nunca a recebem. Partir uma
   mensagem por destinatário, ou ler uma resposta por destinatário, não está na
   forma do porto e não se faz aqui.
+- **Não há armazém para os templates de um tenant.** O `register_for` recebe um
+  conjunto em memória, pelo que a cópia de um tenant é aquilo que a raiz da
+  composição registou no arranque. Deixar um tenant *editar* a cópia dele exige um
+  armazém, uma validação na escrita e uma resposta a quem pode mudar o texto de um
+  mail de reposição de palavra-passe — nada disso existe, e o último é decisão e
+  não fatia.
+- **O registo renderiza; não constrói a mensagem.** Um produto escreve as três
+  linhas que metem um `Rendered` no `Mail::builder`, e é deliberado — o assunto é
+  argumento do construtor, pelo que um atalho não o poderia pôr sem receber também
+  o envelope, e o `Mail` tem de continuar a ser o único ponto de estrangulamento.
+  O custo é que essas três linhas se copiam por produto.
+- **Nada renderiza um layout.** Não há embrulho partilhado, nem bloco de marca por
+  tenant, nem inlining de CSS, que todo o cliente de correio precisa e que o motor
+  não faz sozinho. Um produto que queira um escreve-o em cada template HTML, ou
+  regista um template que faça `include` de outro — o que funciona, e que nada aqui
+  testa.
 - **Três afirmações que nenhum teste faz.** O `is_client` — o `lettre` a recusar
   por conta própria, uma extensão obrigatória que o relay não oferece, um `AUTH`
   sem nada configurado — é classificado como permanente, e nenhum relay que esta

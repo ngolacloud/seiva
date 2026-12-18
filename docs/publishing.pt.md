@@ -31,7 +31,7 @@ um projecto, afirma que o manifesto não traz secção de patch, e compila-o.
 
 ## Fora do crates.io
 
-Onze dos 53 crates da árvore não estão lá (medido a 2026-12-18), e a razão não é
+Onze dos 54 crates da árvore não estão lá (medido a 2026-12-18), e a razão não é
 a mesma:
 
 | Crate | Porquê |
@@ -51,16 +51,26 @@ que o `seiva-testing` tem de vir antes dos onze crates cujos testes o usam.
 
 Ordena topologicamente os membros publicáveis do workspace pelo array
 `dependencies` do `cargo metadata --format-version 1` (que também lista as
-dependências de tipo `dev`). A ordem que vale hoje:
+dependências de tipo `dev`), **deitando fora a aresta de um crate para si
+próprio**. Esta última parte não é pormenor: um crate que liga a sua própria
+feature `testing` para os testes dele declara uma dependência `dev` de **si
+mesmo**, e uma ordenação que leve essa aresta a sério nunca o consegue colocar.
+Sete crates faltavam à ordem que esta página dava até 2026-12-18 exactamente por
+isso — o `seiva-auth-mfa`, o `seiva-git`, o `seiva-jobs`, o `seiva-mail`, o
+`seiva-notifications`, o `seiva-oauth` e o `seiva-scim` — que é o que uma
+derivação reportou como ciclo e um leitor tomou por lista completa. Os 42 membros
+publicáveis, numa ordem que vale hoje:
 
 ```
-seiva-auth → seiva-config → seiva-identity → seiva-kms → seiva-macros →
+seiva-auth → seiva-config → seiva-git → seiva-kms → seiva-macros →
 seiva-messaging → seiva-observability → seiva-ports → seiva-resilience →
 seiva-client → seiva-contract → seiva-llm → seiva-ratelimit-redis →
-seiva-realtime → seiva-sql-ambient-tx → seiva-storage → seiva-webhooks →
-seiva-worker → seiva-testing → seiva → seiva-ai-gateway → seiva-cqrs →
-cargo-seiva → seiva-events → seiva-grpc → seiva-openapi → seiva-cli →
-seiva-http → seiva-webhook-delivery → seiva-console-admin → seiva-mcp-server →
+seiva-sql-ambient-tx → seiva-storage → seiva-webhooks → seiva-worker →
+seiva-testing → seiva → seiva-auth-mfa → seiva-cqrs → seiva-identity →
+seiva-jobs → seiva-oauth → cargo-seiva → seiva-ai-gateway → seiva-events →
+seiva-grpc → seiva-mail → seiva-openapi → seiva-realtime → seiva-cli →
+seiva-http → seiva-mail-templates → seiva-notifications →
+seiva-webhook-delivery → seiva-console-admin → seiva-mcp-server → seiva-scim →
 seiva-server → seiva-agent → seiva-rag
 ```
 

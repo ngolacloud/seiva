@@ -39,10 +39,15 @@ mailers are `MemoryMailer` and `ConsoleMailer`, behind the `testing` feature, so
 **that deployment validates, enqueues, claims and remembers — it does not
 deliver.**
 
-Still later slices: the template registry, the DKIM selector and the DNS/MX
-pre-check. The per-tenant send budget (ADR 0015) **is** here, as `SendCap` and
-`Outbox`, charged at admission — but only a product that goes through `Outbox`
-pays it; `enqueue_mail` is still public and bypasses it.
+**No template engine either.** The copy is `seiva-mail-templates`: named
+subject/text/HTML sets rendered from typed context, with the HTML part escaped
+and the text part not, overridable per tenant. Depending on `Mail` does not drag
+an engine in.
+
+Still later slices: the DKIM selector and the DNS/MX pre-check. The per-tenant
+send budget (ADR 0015) **is** here, as `SendCap` and `Outbox`, charged at
+admission — but only a product that goes through `Outbox` pays it; `enqueue_mail`
+is still public and bypasses it.
 
 No loop either: `MailJobHandler` is a plain `seiva_jobs::JobHandler`, registered
 in the pass a product already runs under `seiva_worker::run_worker`.

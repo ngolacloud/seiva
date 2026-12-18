@@ -31,7 +31,7 @@ builds it.
 
 ## Not on crates.io
 
-Eleven of the 53 crates in the tree are absent (measured 2026-12-18), and the
+Eleven of the 54 crates in the tree are absent (measured 2026-12-18), and the
 reason differs:
 
 | Crate | Why |
@@ -51,16 +51,25 @@ has to precede the eleven crates whose tests use it:
 
 Sort the publishable workspace members topologically over the `dependencies`
 array of `cargo metadata --format-version 1` (which lists dev-kind dependencies
-too). The order that holds today:
+too), **dropping a crate's edge to itself**. That last part is not a detail: a
+crate that switches on its own `testing` feature for its tests declares a
+dev-dependency on *itself*, and a sort that takes that edge at face value can
+never place it. Seven crates were missing from the order this page gave until
+2026-12-18 for exactly that reason — `seiva-auth-mfa`, `seiva-git`, `seiva-jobs`,
+`seiva-mail`, `seiva-notifications`, `seiva-oauth`, `seiva-scim` — which is what
+a derivation reported as a cycle and a reader took for a complete list. The 42
+publishable members, in an order that holds today:
 
 ```
-seiva-auth → seiva-config → seiva-identity → seiva-kms → seiva-macros →
+seiva-auth → seiva-config → seiva-git → seiva-kms → seiva-macros →
 seiva-messaging → seiva-observability → seiva-ports → seiva-resilience →
 seiva-client → seiva-contract → seiva-llm → seiva-ratelimit-redis →
-seiva-realtime → seiva-sql-ambient-tx → seiva-storage → seiva-webhooks →
-seiva-worker → seiva-testing → seiva → seiva-ai-gateway → seiva-cqrs →
-cargo-seiva → seiva-events → seiva-grpc → seiva-openapi → seiva-cli →
-seiva-http → seiva-webhook-delivery → seiva-console-admin → seiva-mcp-server →
+seiva-sql-ambient-tx → seiva-storage → seiva-webhooks → seiva-worker →
+seiva-testing → seiva → seiva-auth-mfa → seiva-cqrs → seiva-identity →
+seiva-jobs → seiva-oauth → cargo-seiva → seiva-ai-gateway → seiva-events →
+seiva-grpc → seiva-mail → seiva-openapi → seiva-realtime → seiva-cli →
+seiva-http → seiva-mail-templates → seiva-notifications →
+seiva-webhook-delivery → seiva-console-admin → seiva-mcp-server → seiva-scim →
 seiva-server → seiva-agent → seiva-rag
 ```
 
