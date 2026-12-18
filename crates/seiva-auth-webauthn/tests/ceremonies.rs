@@ -572,3 +572,108 @@ async fn the_directory_counts_a_registered_passkey_and_stops_counting_a_removed_
         "and the day it is removed the policy sees that too, on the next request"
     );
 }
+
+/// The same ceremonies across two replicas, over a real Redis `ChallengeStore`.
+///
+/// Everything above runs both halves of a ceremony in one process, which is the
+/// one thing a multi-replica deployment cannot promise. These drive the real
+/// authenticator and `webauthn-rs` against two **separately connected** stores,
+/// so what is proved is that a ceremony begun on one pod finishes on another —
+/// the ADR 0037 item this store exists for. Skips without
+/// `SEIVA_REDIS_TEST_URL`.
+#[cfg(feature = "redis")]
+mod across_pods {
+    use super::{ana, b64, Authenticator, ORIGIN, RP_ID};
+    use seiva_auth_webauthn::memory::InMemoryCredentialStore;
+    use seiva_auth_webauthn::redis_challenges::RedisChallengeStore;
+    use seiva_auth_webauthn::{Passkeys, RelyingParty};
+    use std::sync::Arc;
+    use std::time::Duration;
+    use uuid::Uuid;
+
+    type Pod = Passkeys<Arc<InMemoryCredentialStore>, RedisChallengeStore>;
+
+    /// One pod: its own Redis connection, the cluster's shared credential store.
+    async fn pod(credentials: &Arc<InMemoryCredentialStore>, url: &str) -> Pod {
+        let rp = RelyingParty {
+            id: RP_ID.into(),
+            origin: ORIGIN.parse().unwrap(),
+            name: "Example".into(),
+        };
+        let challenges = RedisChallengeStore::connect(url)
+            .await
+            .expect("connect to the test Redis")
+            .with_prefix("seiva:test:across_pods:");
+        Passkeys::new(&rp, Arc::clone(credentials), challenges)
+            .unwrap()
+            .with_ttl(Duration::from_secs(60))
+    }
+
+    #[tokio::test]
+    async fn a_ceremony_begun_on_one_pod_finishes_on_the_other() {
+        let Ok(url) = std::env::var("SEIVA_REDIS_TEST_URL") else {
+            eprintln!("skipping: set SEIVA_REDIS_TEST_URL to run the two-pod passkey proof");
+            return;
+        };
+        // One cluster: two pods, one directory of credentials, two connections.
+        let credentials = Arc::new(InMemoryCredentialStore::new());
+        let pod_a = pod(&credentials, &url).await;
+        let pod_b = pod(&credentials, &url).await;
+
+        let authenticator = Authenticator::new(1);
+        let (id, subject) = ana();
+
+        // Registration: the browser gets its options from A and posts the
+        // response to B. With the in-memory store this is where a real
+        // deployment's sign-up breaks.
+        let begun = pod_a.begin_registration(&subject).await.unwrap();
+        let response = authenticator.register(&begun.options);
+        let stored = pod_b
+            .finish_registration(id, &begun.ceremony, &response)
+            .await
+            .expect("the pod that did not begin it must be able to finish it");
+        assert_eq!(stored.id, b64(&authenticator.credential_id));
+        assert_eq!(stored.subject, id);
+        assert_eq!(
+            pod_a.list(id).await.unwrap().len(),
+            1,
+            "and the credential B wrote is the one A lists"
+        );
+
+        // Authentication, the other way round.
+        let begun = pod_b.begin_authentication(id).await.unwrap();
+        let signed = pod_a
+            .finish_authentication(&begun.ceremony, &authenticator.sign(&begun.options, 2))
+            .await
+            .expect("and back the other way");
+        assert_eq!(signed.subject, id);
+        assert!(signed.user_verified);
+
+        // The challenge is spent, wherever it is asked from: a captured response
+        // replayed against the other pod is refused too.
+        let begun = pod_a.begin_authentication(id).await.unwrap();
+        let signed = authenticator.sign(&begun.options, 3);
+        pod_b
+            .finish_authentication(&begun.ceremony, &signed)
+            .await
+            .expect("first finish");
+        pod_a
+            .finish_authentication(&begun.ceremony, &signed)
+            .await
+            .expect_err("a replay against ANOTHER pod must be refused: the ceremony was taken");
+    }
+
+    #[tokio::test]
+    async fn an_unknown_subject_is_refused_before_redis_is_asked_to_invent_one() {
+        let Ok(url) = std::env::var("SEIVA_REDIS_TEST_URL") else {
+            eprintln!("skipping: set SEIVA_REDIS_TEST_URL to run the two-pod passkey proof");
+            return;
+        };
+        let credentials = Arc::new(InMemoryCredentialStore::new());
+        let pod_a = pod(&credentials, &url).await;
+        pod_a
+            .begin_authentication(Uuid::from_u128(0xDEAD))
+            .await
+            .expect_err("a subject with no passkey cannot begin an authentication");
+    }
+}

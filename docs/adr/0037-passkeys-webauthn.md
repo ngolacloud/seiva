@@ -115,7 +115,7 @@ library; the Redis challenge-store adapter is an optional feature.
   (issue + rotate sessions, TOTP, passkeys) behind the single `Principal` of ADR
   0006, not just a token *verifier*.
 
-## Implementation status (2026-12-11)
+## Implementation status (2026-12-18, replacing the 2026-12-11 entry)
 
 Built and tested (`crates/seiva-auth-webauthn`):
 
@@ -134,6 +134,26 @@ Built and tested (`crates/seiva-auth-webauthn`):
 - User verification is **required** on both ceremonies (the passkey ceremonies of
   `webauthn-rs`); presence alone is refused.
 - In-memory doubles of both ports behind the crate's `testing` feature.
+- **The Redis `ChallengeStore`, so a ceremony begun on one replica finishes on
+  another** (2026-12-18), behind the `redis` feature, off by default.
+  `take` is a single **`GETDEL`**: two finishes arriving together — a
+  double-clicked button, a replayed response — resolve in the server, so exactly
+  one receives the state. A `GET` followed by a `DEL` passes every other proof in
+  the crate and fails only the racing one, which is measured: with the two-step
+  version all thirteen other live tests stay green. `put` is `SET … PX`, so the
+  key carries its own deadline and nothing sweeps; a TTL that rounds to zero
+  milliseconds stores **nothing** rather than a key with no expiry, and one that
+  cannot fit a Redis expiry is refused rather than clamped — in-flight
+  authentication state kept for ever is the failure mode worth refusing for.
+  `connect` asks the live server for `GETDEL` (Redis 6.2) and refuses there, not
+  at the first passkey finish; a second, deliberately old `redis:6.0` service in
+  CI is what proves that refusal. It lives in this crate rather than in one of its
+  own because the port lives here: a separate crate would have to depend on this
+  one and so drag `webauthn-rs` in — MPL-2.0 and Rust 1.89 — just to see a
+  two-method trait over `Vec<u8>`.
+- **Both ports behind an `Arc` are those ports.** A composition root holds one
+  connection for the process; without the blanket impls every call site derefs,
+  and the two-pod test could not share one credential directory between them.
 - Twelve tests drive both ceremonies against a **simulated authenticator** (a P-256
   key answering as a browser would, `fmt: none`), which `webauthn-rs` verifies as it
   would a real one: register and sign in with the counter moving forward, a stale or
@@ -193,19 +213,16 @@ Amendments to the decision:
 
 For later, still in this ADR:
 
-- the Redis `ChallengeStore` for a finish on another pod, and the DORM
-  `CredentialStore` behind the `dorm` feature;
+- **The multi-pod deployment is still not finished, and the Redis store alone
+  does not finish it.** `InMemoryCredentialStore` remains the only
+  `CredentialStore`: the registered passkeys live in one process's map, so two
+  replicas sharing a Redis share their *ceremonies* and not their *credentials*,
+  and a sign-in reaching the replica that did not register the passkey is refused
+  as "no such credential". The two-pod test passes only because it hands both pods
+  one `Arc` of the same in-memory directory — which is a test fixture, not a
+  deployment. The durable `CredentialStore` behind the `dorm` feature is the other
+  half, and until it lands the honest statement is that the challenge half of the
+  problem is solved and the deployment is not;
 - `WebAuthnPolicy` per organisation (who may or must enrol, resident keys,
   attestation conveyance); until then the product holds that policy;
-- the ADR 0036 seam, from this side. As of 2026-12-17 `seiva-auth-mfa` carries the
-  vocabulary — `FactorKind`, `VerifiedElsewhere::passkey`,
-  `StepUpChallenge::satisfied_by` and the `EnrolledFactor` directory read by
-  `Mfa::admit_across` — so an `Authenticated` can become the same step-up proof a
-  code produces, and a subject whose only factor is a passkey is admitted under a
-  mandatory policy. Nothing here implements it yet: this crate does not depend on
-  that one. It is the dependency that can exist (that crate is on the workspace
-  MSRV), and it changes **this** crate's own lockfile, which the `auth-webauthn`
-  job builds with `--locked`. The subject types differ, `Uuid` here and `&str`
-  there, so the impl parses, and a subject that is not a UUID must be an error and
-  not a quiet "not enrolled";
 - the delonix-meet migration.

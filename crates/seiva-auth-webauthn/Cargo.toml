@@ -22,6 +22,16 @@ categories = ["authentication", "web-programming"]
 [features]
 # The in-memory `ChallengeStore` and `CredentialStore` doubles.
 testing = []
+# The Redis `ChallengeStore`: the shared ceremony state a multi-replica
+# deployment needs, so a browser that begins on one pod can finish on another
+# (ADR 0037). OFF by default — a single-replica deployment links no Redis client.
+# It lives HERE rather than in a crate of its own because the `ChallengeStore`
+# port lives here: a separate crate would have to depend on this one and so drag
+# `webauthn-rs` (MPL-2.0, Rust 1.89) in just to see a two-method trait over
+# `Vec<u8>`. `seiva-realtime`'s `redis-bridge` is the same shape; a separate
+# crate (`seiva-ratelimit-redis`) is what a port that lives in a workspace
+# MEMBER gets.
+redis = ["dep:redis"]
 
 [dependencies]
 seiva-ports = { version = "0.4.0", path = "../seiva-ports" }
@@ -41,13 +51,21 @@ uuid = { version = "1", features = ["v4", "serde"] }
 url = "2"
 # Credential ids as text (base64url without padding, as the browser sends them).
 base64 = "0.23"
+# The shared ceremony store, behind the `redis` feature. Same client and features
+# as `seiva-ratelimit-redis` and `seiva-realtime`, so one deployment runs one
+# Redis client: no `script`, because `GETDEL` already spends a ceremony in one
+# atomic command and a Lua script would be a second way to do the same thing.
+redis = { version = "0.27", default-features = false, features = [
+    "tokio-comp",
+    "connection-manager",
+], optional = true }
 
 [dev-dependencies]
-seiva-auth-webauthn = { path = ".", features = ["testing"] }
+seiva-auth-webauthn = { path = ".", features = ["testing", "redis"] }
 # The far side of the seam, with its own doubles: the tests mint a real
 # `StepUpChallenge` rather than asserting against a hand-built look-alike.
 seiva-auth-mfa = { path = "../seiva-auth-mfa", features = ["testing"] }
-tokio = { version = "1", features = ["rt", "macros"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "time"] }
 # The simulated authenticator: a P-256 key, the CBOR of the attestation object and
 # the COSE key, and the SHA-256 the signature covers.
 p256 = { version = "0.14", features = ["ecdsa"] }

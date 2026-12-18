@@ -49,6 +49,8 @@ use webauthn_rs::{Webauthn, WebauthnBuilder};
 
 #[cfg(feature = "testing")]
 pub mod memory;
+#[cfg(feature = "redis")]
+pub mod redis_challenges;
 pub mod step_up;
 
 /// How long a ceremony may take, browser prompt included, when not configured.
@@ -198,6 +200,42 @@ pub trait CredentialStore: Send + Sync {
 
     /// Remove the subject's passkey `id`; `false` if the subject has none by that id.
     async fn remove(&self, subject: Uuid, id: &str) -> Result<bool, BoxError>;
+}
+
+/// A challenge store behind an `Arc` is a challenge store.
+///
+/// Every composition root holds `Arc<dyn ChallengeStore>` — one Redis connection
+/// shared by the whole process — and without this each one has to deref at the
+/// call site.
+#[async_trait]
+impl<T: ChallengeStore + ?Sized> ChallengeStore for Arc<T> {
+    async fn put(&self, ceremony: &str, state: Vec<u8>, ttl: Duration) -> Result<(), BoxError> {
+        (**self).put(ceremony, state, ttl).await
+    }
+
+    async fn take(&self, ceremony: &str) -> Result<Option<Vec<u8>>, BoxError> {
+        (**self).take(ceremony).await
+    }
+}
+
+/// A credential store behind an `Arc` is a credential store.
+#[async_trait]
+impl<T: CredentialStore + ?Sized> CredentialStore for Arc<T> {
+    async fn of_subject(&self, subject: Uuid) -> Result<Vec<StoredCredential>, BoxError> {
+        (**self).of_subject(subject).await
+    }
+
+    async fn insert(&self, credential: &StoredCredential) -> Result<(), BoxError> {
+        (**self).insert(credential).await
+    }
+
+    async fn update(&self, credential: &StoredCredential) -> Result<(), BoxError> {
+        (**self).update(credential).await
+    }
+
+    async fn remove(&self, subject: Uuid, id: &str) -> Result<bool, BoxError> {
+        (**self).remove(subject, id).await
+    }
 }
 
 /// What a ceremony keeps between begin and finish.
