@@ -1077,3 +1077,595 @@ mod through_the_queue {
         );
     }
 }
+
+// --------------------------------------------------------- the DKIM signature
+
+/// Signing (ADR 0041), against the same relay, because a signature is only worth
+/// anything on the bytes that crossed the wire.
+///
+/// What is proved here: that an identity configured is an identity that signs,
+/// that a tenant's own identity displaces the platform's for that tenant's mail
+/// and only for it, that the body hash in the signature is the hash of the body
+/// that crossed (recomputed here, not read back), and that neither the key nor
+/// anything derived from it reaches an error or a `Debug`.
+///
+/// What is **not** proved here, and what ADR 0041 says is not built: that a
+/// receiver verifies the signature. Verifying means fetching the public key from
+/// `<selector>._domainkey.<domain>` and checking the header hash against it —
+/// this suite publishes no DNS, so the first real verification of a Seiva
+/// signature is a receiver's. The keys are minted per run; nothing here is a key
+/// anyone can use.
+mod dkim {
+    use super::{headers_of, Relay};
+    use ed25519_dalek::SigningKey;
+    use rsa::pkcs1::{EncodeRsaPrivateKey, LineEnding};
+    use rsa::RsaPrivateKey;
+    use seiva_mail::{Address, Mail, Mailer};
+    use seiva_mail_smtp::{ConfigError, SigningAlgorithm, SigningIdentity, SmtpMailer};
+    use seiva_ports::{Scope, TenantId};
+    use sha2::{Digest, Sha256};
+    use std::collections::BTreeMap;
+
+    /// An Ed25519 key for this run, as RFC 8463 asks for it: the base64 of the 32
+    /// raw private bytes, no armour.
+    fn ed25519_key() -> String {
+        base64_encode(&SigningKey::generate(&mut rand::rngs::OsRng).to_bytes())
+    }
+
+    /// An RSA key for this run, as a PKCS#1 PEM.
+    ///
+    /// 1024 bits, which is the floor the transport enforces and takes about a
+    /// second to mint in a debug build; a deployment wants 2048, and the DNS
+    /// record for one is what most providers' wizards write.
+    fn rsa_key(bits: usize) -> String {
+        RsaPrivateKey::new(&mut rand::rngs::OsRng, bits)
+            .expect("a key")
+            .to_pkcs1_pem(LineEnding::LF)
+            .expect("a pkcs#1 pem")
+            .to_string()
+    }
+
+    /// Base64, written here rather than taken as a dependency: see this crate's
+    /// `Cargo.toml` for why a second major of `base64` is not worth eleven lines.
+    fn base64_encode(bytes: &[u8]) -> String {
+        const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for chunk in bytes.chunks(3) {
+            let mut block = [0u8; 3];
+            block[..chunk.len()].copy_from_slice(chunk);
+            let bits =
+                (u32::from(block[0]) << 16) | (u32::from(block[1]) << 8) | u32::from(block[2]);
+            for index in 0..4 {
+                if index <= chunk.len() {
+                    let six = (bits >> (18 - 6 * index)) & 0x3F;
+                    out.push(char::from(
+                        ALPHABET[usize::try_from(six).expect("six bits")],
+                    ));
+                } else {
+                    out.push('=');
+                }
+            }
+        }
+        out
+    }
+
+    /// The tags of the `DKIM-Signature` header of a captured message, by name.
+    ///
+    /// The header is folded on the wire, and `headers_of` unfolds it by joining
+    /// the continuations; whitespace inside a base64 tag is ignorable, which is
+    /// why the folding does not have to be reproduced to read `bh=` and `b=`.
+    fn signature_tags(message: &str) -> BTreeMap<String, String> {
+        let header = headers_of(message)
+            .remove("dkim-signature")
+            .unwrap_or_else(|| panic!("no DKIM-Signature in: {message}"));
+        header
+            .split(';')
+            .filter_map(|tag| tag.trim().split_once('='))
+            .map(|(name, value)| {
+                (
+                    name.trim().to_owned(),
+                    value.chars().filter(|c| !c.is_whitespace()).collect(),
+                )
+            })
+            .collect()
+    }
+
+    /// The body of a captured message, canonicalized the way `relaxed` asks:
+    /// every run of whitespace inside a line down to one space, whitespace at the
+    /// end of a line gone, and empty lines at the end of the body gone.
+    ///
+    /// Written out rather than imported, because importing the signer's own
+    /// canonicalization would make the test agree with itself.
+    fn relaxed_body(message: &str) -> Vec<u8> {
+        let body = message.split_once("\r\n\r\n").map_or("", |(_, body)| body);
+        let mut out: Vec<u8> = Vec::with_capacity(body.len());
+        let mut pending_space = false;
+        for byte in body.bytes() {
+            match byte {
+                b' ' | b'\t' => pending_space = true,
+                b'\r' | b'\n' => {
+                    pending_space = false;
+                    out.push(byte);
+                }
+                other => {
+                    if pending_space {
+                        out.push(b' ');
+                        pending_space = false;
+                    }
+                    out.push(other);
+                }
+            }
+        }
+        while out.ends_with(b"\r\n\r\n") {
+            out.truncate(out.len() - 2);
+        }
+        out
+    }
+
+    /// A message to `ana@example.test`, scoped as asked.
+    fn mail_scoped(scope: Scope, body: &str) -> Mail {
+        Mail::builder(
+            Address::new("no-reply@example.test").expect("a sender"),
+            scope,
+            "Verify your address",
+        )
+        .to(Address::new("ana@example.test").expect("a recipient"))
+        .text(body)
+        .build()
+        .expect("a valid message")
+    }
+
+    fn acme() -> TenantId {
+        TenantId::new("acme").expect("a tenant")
+    }
+
+    /// The platform's identity signs, and the signature says who signed, with
+    /// what, and over which headers.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_configured_identity_signs_and_the_signature_names_it() {
+        let relay = Relay::start(super::Behaviour::default()).await;
+        let mailer = relay
+            .mailer_builder()
+            .dkim(SigningIdentity::new(
+                "seiva2026",
+                "seiva.test",
+                ed25519_key(),
+                SigningAlgorithm::Ed25519,
+            ))
+            .build()
+            .expect("a mailer");
+
+        mailer
+            .send(&mail_scoped(Scope::Global, "Open the link."))
+            .await
+            .expect("accepted");
+
+        let wire = relay.heard().messages[0].clone();
+        let tags = signature_tags(&wire);
+        assert_eq!(tags.get("v").map(String::as_str), Some("1"));
+        assert_eq!(
+            tags.get("d").map(String::as_str),
+            Some("seiva.test"),
+            "the domain the receiver looks the key up under"
+        );
+        assert_eq!(
+            tags.get("s").map(String::as_str),
+            Some("seiva2026"),
+            "and the selector under it"
+        );
+        assert_eq!(
+            tags.get("a").map(String::as_str),
+            Some("ed25519-sha256"),
+            "the algorithm, which must match the key that was configured"
+        );
+        let signed = tags.get("h").cloned().unwrap_or_default();
+        for header in ["From", "Subject", "To", "Date"] {
+            assert!(
+                signed.contains(header),
+                "{header} is signed, or the signature does not cover what DMARC \
+                 aligns on: h={signed}"
+            );
+            assert!(
+                headers_of(&wire).contains_key(&header.to_ascii_lowercase()),
+                "and {header} is really in the message — a signed header that is \
+                 absent is a signature a receiver cannot check: {wire}"
+            );
+        }
+        assert!(
+            !tags.get("b").cloned().unwrap_or_default().is_empty(),
+            "and there is a signature, not just a description of one"
+        );
+    }
+
+    /// The body hash is the hash of the body that crossed. Recomputed here from
+    /// the bytes the relay kept, so a signature over something else — a body the
+    /// transport rewrote, or a hash of nothing — fails this.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn the_body_hash_is_the_hash_of_the_body_that_crossed() {
+        let relay = Relay::start(super::Behaviour::default()).await;
+        let mailer = relay
+            .mailer_builder()
+            .dkim(SigningIdentity::new(
+                "s",
+                "seiva.test",
+                ed25519_key(),
+                SigningAlgorithm::Ed25519,
+            ))
+            .build()
+            .expect("a mailer");
+
+        mailer
+            .send(&mail_scoped(Scope::Global, "Open the link to verify."))
+            .await
+            .expect("accepted");
+
+        let wire = relay.heard().messages[0].clone();
+        let expected = base64_encode(&Sha256::digest(relaxed_body(&wire)));
+        assert_eq!(
+            signature_tags(&wire).get("bh").map(String::as_str),
+            Some(expected.as_str()),
+            "bh= is sha256 of the canonicalized body: {wire}"
+        );
+        assert_eq!(
+            signature_tags(&wire).get("c").map(String::as_str),
+            Some("simple/relaxed"),
+            "and that is the canonicalization the signature declares"
+        );
+    }
+
+    /// Every message carries its own body hash, recomputed per send rather than
+    /// once per mailer.
+    ///
+    /// Note what this does **not** claim. Two sends of the same text do not hash
+    /// the same here either, and not because of the text: `seiva-mail` renders
+    /// even a text-only message as a MIME part, and the boundary is fresh per
+    /// message, so two identical messages differ by a line of bytes the signature
+    /// covers. Measured, not assumed — the earlier draft of this test asserted the
+    /// opposite and failed. Which is why the assertion below is that each `bh=` is
+    /// the hash of *its own* body; a hash computed once and reused would pass a
+    /// "they differ" test for the wrong reason and fails this one.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn every_message_carries_its_own_body_hash() {
+        let relay = Relay::start(super::Behaviour::default()).await;
+        let mailer = relay
+            .mailer_builder()
+            .dkim(SigningIdentity::new(
+                "s",
+                "seiva.test",
+                ed25519_key(),
+                SigningAlgorithm::Ed25519,
+            ))
+            .build()
+            .expect("a mailer");
+
+        mailer
+            .send(&mail_scoped(Scope::Global, "One."))
+            .await
+            .expect("accepted");
+        mailer
+            .send(&mail_scoped(Scope::Global, "Another, longer body."))
+            .await
+            .expect("accepted");
+
+        let messages = relay.heard().messages.clone();
+        assert_eq!(messages.len(), 2);
+        let hashes: Vec<String> = messages
+            .iter()
+            .map(|message| {
+                let tags = signature_tags(message);
+                let expected = base64_encode(&Sha256::digest(relaxed_body(message)));
+                assert_eq!(
+                    tags.get("bh").map(String::as_str),
+                    Some(expected.as_str()),
+                    "each message's bh= is the hash of that message's body: {message}"
+                );
+                tags.get("b").cloned().unwrap_or_default()
+            })
+            .collect();
+        assert_ne!(
+            hashes[0], hashes[1],
+            "and two bodies that differ are signed differently"
+        );
+        let identities: Vec<Option<String>> = messages
+            .iter()
+            .map(|message| signature_tags(message).get("d").cloned())
+            .collect();
+        assert_eq!(identities[0], identities[1], "by the same identity, though");
+    }
+
+    /// `b=` is a signature of the shape the configured algorithm produces: 64
+    /// bytes for Ed25519 (RFC 8032), 128 for a 1024-bit RSA key. A placeholder, a
+    /// truncated value, or a signature made by the other arm fails this.
+    ///
+    /// It is as far as this suite goes, and the reason is worth writing down.
+    /// Verifying `b=` for real means rebuilding what the signer hashed: the
+    /// covered headers, then the `DKIM-Signature` header itself with `b=` empty —
+    /// and `lettre` hashes that one *folded for an empty `b=`* while writing it to
+    /// the wire folded for a full one. Reconstructing it from the wire would mean
+    /// reproducing the signer's folding, so a test that did it would be measuring
+    /// `lettre`'s line breaks rather than Seiva's signing. The body hash, which is
+    /// the half that covers the message, IS recomputed here — see
+    /// `the_body_hash_is_the_hash_of_the_body_that_crossed` — and the first real
+    /// verification of `b=` is a receiver's, as ADR 0041 says.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn the_signature_is_of_the_length_the_algorithm_produces() {
+        for (algorithm, key, bytes) in [
+            (SigningAlgorithm::Ed25519, ed25519_key(), 64),
+            (SigningAlgorithm::Rsa, rsa_key(1024), 128),
+        ] {
+            let relay = Relay::start(super::Behaviour::default()).await;
+            let mailer = relay
+                .mailer_builder()
+                .dkim(SigningIdentity::new("s", "seiva.test", key, algorithm))
+                .build()
+                .expect("a mailer");
+            mailer
+                .send(&mail_scoped(Scope::Global, "Open the link."))
+                .await
+                .expect("accepted");
+
+            let wire = relay.heard().messages[0].clone();
+            let signature = signature_tags(&wire).remove("b").unwrap_or_default();
+            assert_eq!(
+                super::base64_decode(&signature).len(),
+                bytes,
+                "{algorithm:?} signs with {bytes} bytes: b={signature}"
+            );
+        }
+    }
+
+    /// RSA is what receivers verify, so the RSA arm is not a branch taken on
+    /// trust. The key is minted at 1024 bits, which is the floor.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn an_rsa_identity_signs_with_rsa_sha256() {
+        let relay = Relay::start(super::Behaviour::default()).await;
+        let mailer = relay
+            .mailer_builder()
+            .dkim(SigningIdentity::new(
+                "s",
+                "seiva.test",
+                rsa_key(1024),
+                SigningAlgorithm::Rsa,
+            ))
+            .build()
+            .expect("a mailer");
+
+        mailer
+            .send(&mail_scoped(Scope::Global, "Open the link."))
+            .await
+            .expect("accepted");
+
+        let wire = relay.heard().messages[0].clone();
+        let tags = signature_tags(&wire);
+        assert_eq!(tags.get("a").map(String::as_str), Some("rsa-sha256"));
+        let expected = base64_encode(&Sha256::digest(relaxed_body(&wire)));
+        assert_eq!(
+            tags.get("bh").map(String::as_str),
+            Some(expected.as_str()),
+            "the same body hash, whatever signs it"
+        );
+    }
+
+    /// A tenant's own identity displaces the platform's — for that tenant's mail,
+    /// and for nobody else's. This is the whole point of signing per tenant: a
+    /// receiver aligns `d=` against the `From` domain, and a tenant sending as
+    /// their own domain needs the signature to say so.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_tenants_identity_signs_only_that_tenants_mail() {
+        let relay = Relay::start(super::Behaviour::default()).await;
+        let mailer = relay
+            .mailer_builder()
+            .dkim(SigningIdentity::new(
+                "platform",
+                "seiva.test",
+                ed25519_key(),
+                SigningAlgorithm::Ed25519,
+            ))
+            .dkim_for(
+                &acme(),
+                SigningIdentity::new(
+                    "acme2026",
+                    "acme.test",
+                    ed25519_key(),
+                    SigningAlgorithm::Ed25519,
+                ),
+            )
+            .build()
+            .expect("a mailer");
+
+        for scope in [
+            Scope::tenant("acme").expect("a tenant"),
+            Scope::tenant("globex").expect("another tenant"),
+            Scope::Global,
+        ] {
+            mailer
+                .send(&mail_scoped(scope, "Open the link."))
+                .await
+                .expect("accepted");
+        }
+
+        let messages = relay.heard().messages.clone();
+        let identity = |index: usize| {
+            let tags = signature_tags(&messages[index]);
+            (
+                tags.get("d").cloned().unwrap_or_default(),
+                tags.get("s").cloned().unwrap_or_default(),
+            )
+        };
+        assert_eq!(
+            identity(0),
+            ("acme.test".to_owned(), "acme2026".to_owned()),
+            "the tenant with an identity signs as itself"
+        );
+        assert_eq!(
+            identity(1),
+            ("seiva.test".to_owned(), "platform".to_owned()),
+            "a tenant without one keeps the platform's, rather than going unsigned"
+        );
+        assert_eq!(
+            identity(2),
+            ("seiva.test".to_owned(), "platform".to_owned()),
+            "and a global message is the platform's by definition"
+        );
+    }
+
+    /// With nothing configured nothing is signed, and the message still goes.
+    ///
+    /// That is the right default for the common deployment, where the relay signs
+    /// on submission and a second signature from here would be noise. It is the
+    /// wrong one for a relay that does not, which is why the ADR says so and why
+    /// `dkim` is one call.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn nothing_is_signed_when_no_identity_is_configured() {
+        let relay = Relay::start(super::Behaviour::default()).await;
+
+        relay
+            .mailer()
+            .send(&mail_scoped(Scope::Global, "Open the link."))
+            .await
+            .expect("accepted");
+
+        let wire = relay.heard().messages[0].clone();
+        assert!(
+            !headers_of(&wire).contains_key("dkim-signature"),
+            "an unconfigured transport adds no signature: {wire}"
+        );
+        assert!(
+            wire.contains("Open the link."),
+            "and the message was still sent"
+        );
+    }
+
+    /// A key that is not a key is a start-up failure, not a message that dies on
+    /// its third attempt. The error names which identity is wrong, and nothing
+    /// else.
+    /// Both algorithms, because they fail on different lines: an RSA key is read
+    /// here first, to measure it, and an Ed25519 key is read only by `lettre`. A
+    /// test for one says nothing about the other.
+    #[tokio::test]
+    async fn a_key_that_cannot_be_read_fails_at_start_up_and_never_names_the_key() {
+        const SECRET: &str = "bm90LWEta2V5LWF0LWFsbA";
+        let keys = [
+            (
+                SigningAlgorithm::Rsa,
+                format!(
+                    "-----BEGIN RSA PRIVATE KEY-----\n{SECRET}\n-----END RSA PRIVATE KEY-----\n"
+                ),
+            ),
+            // Not base64, so it does not even decode to 32 bytes.
+            (SigningAlgorithm::Ed25519, format!("{SECRET}%%%")),
+        ];
+        for (algorithm, key) in keys {
+            let error = SmtpMailer::starttls("relay.example.test")
+                .dkim(SigningIdentity::new(
+                    "seiva2026",
+                    "seiva.test",
+                    key,
+                    algorithm,
+                ))
+                .build()
+                .expect_err("a key that is not a key");
+
+            let ConfigError::Dkim {
+                ref selector,
+                ref domain,
+                ..
+            } = error
+            else {
+                panic!("the wrong error for {algorithm:?}: {error:?}");
+            };
+            assert_eq!(selector, "seiva2026");
+            assert_eq!(domain, "seiva.test");
+            let shown = format!("{error} / {error:?}");
+            assert!(
+                shown.contains("seiva2026._domainkey.seiva.test"),
+                "it names the record to go and look at: {shown}"
+            );
+            assert!(
+                !shown.contains(SECRET),
+                "and never the key, which is the one thing that must not reach a \
+                 log ({algorithm:?}): {shown}"
+            );
+        }
+    }
+
+    /// A key too short for a receiver to honour is refused here, rather than
+    /// signing mail that arrives as good as unsigned.
+    // `#[tokio::test]`, not `#[test]`: a mailer that builds holds a connection
+    // pool, and the pool wants a reactor. The two tests either side of this one
+    // never get that far.
+    #[tokio::test]
+    async fn an_rsa_key_shorter_than_the_rfc_allows_is_refused() {
+        let error = SmtpMailer::starttls("relay.example.test")
+            .dkim(SigningIdentity::new(
+                "small",
+                "seiva.test",
+                rsa_key(512),
+                SigningAlgorithm::Rsa,
+            ))
+            .build()
+            .expect_err("512 bits is below the floor");
+        let shown = error.to_string();
+        assert!(
+            shown.contains("512") && shown.contains("1024"),
+            "it says what was given and what is required: {shown}"
+        );
+
+        // And the floor is a floor, not a fixed size: the same code path accepts
+        // the shortest key the RFC allows.
+        SmtpMailer::starttls("relay.example.test")
+            .dkim(SigningIdentity::new(
+                "ok",
+                "seiva.test",
+                rsa_key(1024),
+                SigningAlgorithm::Rsa,
+            ))
+            .build()
+            .expect("1024 bits is allowed");
+    }
+
+    /// Nothing that holds the key prints it.
+    ///
+    /// The built mailer hid the relay password from the day it existed; the
+    /// builder did not, because its `Debug` was derived — and a builder is what a
+    /// deployment logs, since it is what configuration code holds. Now it holds a
+    /// private key too.
+    #[test]
+    fn neither_the_builder_nor_the_identity_prints_what_it_must_not() {
+        const KEY: &str = "cHJldGVuZC10aGlzLWlzLWEta2V5LW9mLXRoaXJ0eS10d28";
+        const PASSWORD: &str = "s3cret-password";
+        let builder = SmtpMailer::starttls("relay.example.test")
+            .port(2525)
+            .credentials("relay-user", PASSWORD)
+            .dkim(SigningIdentity::new(
+                "seiva2026",
+                "seiva.test",
+                KEY,
+                SigningAlgorithm::Ed25519,
+            ))
+            .dkim_for(
+                &acme(),
+                SigningIdentity::new("acme2026", "acme.test", KEY, SigningAlgorithm::Ed25519),
+            );
+
+        let shown = format!("{builder:?}");
+        assert!(
+            !shown.contains(KEY),
+            "a builder is what configuration code holds, and holds the key: {shown}"
+        );
+        assert!(
+            !shown.contains(PASSWORD),
+            "and the relay password with it: {shown}"
+        );
+        assert!(
+            shown.contains("seiva2026") && shown.contains("acme.test"),
+            "what it does show is enough to tell two identities apart: {shown}"
+        );
+
+        let identity = SigningIdentity::new("s", "seiva.test", KEY, SigningAlgorithm::Ed25519);
+        assert!(
+            !format!("{identity:?}").contains(KEY),
+            "and the identity on its own says no more: {identity:?}"
+        );
+    }
+}

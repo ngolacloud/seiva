@@ -38,14 +38,14 @@ categories = ["email", "network-programming"]
 
 [dependencies]
 # The port, the validated message and the error this crate speaks. `seiva-ports`
-# is deliberately NOT here: a transport never names a scope or a clock, and the
-# tests reach for `Scope` only to build a message.
+# is here for `Scope`: the DKIM identity is chosen per tenant, and that is the
+# only thing in this transport that reads the message's scope.
 seiva-mail = { version = "0.4.0", path = "../seiva-mail" }
+seiva-ports = { version = "0.4.0", path = "../seiva-ports" }
 async-trait = "0.1"
 # The SMTP client. `default-features = false` keeps native-tls/OpenSSL out;
 # `tokio1-rustls-tls` + `ring` is the same TLS stack `seiva-llm-reqwest` already
-# resolves, so a deployment that links both runs one. No `dkim` feature: signing
-# is a later slice of ADR 0041 and needs a key and a selector from config.
+# resolves, so a deployment that links both runs one.
 lettre = { version = "0.11", default-features = false, features = [
     "builder",
     "smtp-transport",
@@ -54,12 +54,39 @@ lettre = { version = "0.11", default-features = false, features = [
     "tokio1-rustls-tls",
     "ring",
     "hostname",
+    # DKIM signing (ADR 0041). It brings `rsa` 0.9, which carries
+    # RUSTSEC-2023-0071 — the Marvin timing attack — fixed only in `rsa` 0.10,
+    # and no published `lettre` uses 0.10. `deny.toml` carries the scoped ignore
+    # and the reason: the attack needs the timing of a private-key operation to
+    # be observable to whoever provoked it, and ADR 0041 puts the signing in a
+    # worker, off the request.
+    "dkim",
 ] }
+
+# `rsa` only to read how long an RSA DKIM key is, so a key no receiver will
+# honour is refused at start-up (RFC 8301: a signer uses at least 1024 bits) —
+# `lettre`'s `DkimSigningKey` parses the key and then hides it, so there is
+# nothing to measure once it is in there. It adds no package: `lettre`'s `dkim`
+# feature already depends on exactly this version. It is NOT used to sign, hash,
+# or generate anything; see `deny.toml` for why RUSTSEC-2023-0071 is accepted on
+# this path.
+rsa = { version = "0.9", default-features = false, features = ["std", "pem"] }
 
 [dev-dependencies]
 seiva-mail = { version = "0.4.0", path = "../seiva-mail", features = ["testing"] }
-seiva-ports = { version = "0.4.0", path = "../seiva-ports" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time"] }
+# The DKIM keys are minted per run, like the TLS certificate, so no private key
+# is committed anywhere — not even a throwaway one, which is how a throwaway key
+# ends up in a deployment. `sha2` recomputes a body hash the signature claims, so
+# the test verifies the hash rather than reading it back. All three are already in
+# this crate's tree through `lettre`'s `dkim` feature, so none adds a package;
+# `base64` is deliberately NOT here, because `lettre` resolves 0.23 and asking for
+# 0.22 (what the rest of the workspace carries) would put a second major of it in
+# this lockfile for the sake of eleven lines of test code, which `base64_encode`
+# below writes instead.
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+rand = "0.8"
+sha2 = "0.10"
 # The test relay: a real TLS listener speaking real SMTP, with a certificate
 # minted for this run. `rcgen` so no private key is ever committed; `tokio-rustls`
 # on the same rustls and provider the client resolves, so the handshake under

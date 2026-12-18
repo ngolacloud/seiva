@@ -121,8 +121,8 @@ library. `lettre` and the DNS checks are optional features.
 per-tenant send budget are in the workspace as `seiva-mail`, and since 2026-12-18
 the SMTP transport is in `crates/seiva-mail-smtp`, outside it, and the template
 registry is in `crates/seiva-mail-templates`, inside it. **A composed deployment
-now renders and sends.** What this Decision still names and nothing implements is
-DKIM and the DNS pre-check.
+now renders, signs and sends.** What this Decision still names and nothing
+implements is the envelope sender and the DNS pre-check.
 
 What is built:
 
@@ -178,7 +178,7 @@ What is built:
   the envelope from it, and nothing here calls `keep_bcc`, so a blind recipient
   is in `RCPT TO` and absent from the message — proved by reading the bytes the
   relay received, not by trusting the library.
-- **21 tests and one doc test over a real SMTP conversation.** The test relay is
+- **31 tests and one doc test over a real SMTP conversation.** The test relay is
   a TLS listener compiled into the test binary, with a CA and a leaf certificate
   minted per run, speaking real SMTP (`EHLO`, `AUTH`, `MAIL FROM`, `RCPT TO`,
   `DATA`, `RSET`, `NOOP`, `QUIT`). It needs no service and no environment
@@ -186,10 +186,40 @@ What is built:
   for a pass. Three of them drive the whole chain a deployment composes —
   `enqueue_mail`, `job_pass`, `SmtpMailer`, the relay — and assert that three
   messages arrive, that a `451` comes back as one *retried* job with nothing
-  delivered, and that a `550` is one *dead* job on the first attempt. Twenty
-  probes were run against the finished code — each one a deliberate break, to see
-  whether a test says so — and seventeen bite. The three that survive are each
-  named below.
+  delivered, and that a `550` is one *dead* job on the first attempt. Thirty-six
+  probes have been run against the finished code — each one a deliberate break, to
+  see whether a test says so — and thirty-three bite. The three that survive are
+  each named below.
+- **The signature (DKIM)** — `dkim` gives the platform a signing identity, and
+  `dkim_for` gives one tenant its own, which signs that tenant's mail in place of
+  the platform's. A tenant without one keeps the platform's identity rather than
+  going out unsigned, and a `Scope::Global` message is the platform's by
+  definition; with neither configured nothing is signed, which is what a
+  deployment whose relay signs on submission wants. The identity comes off the
+  message's own scope, so no argument lets a caller sign as somebody else — the
+  same rule the budget already follows. Four decisions carry the slice:
+  - **Per tenant, with the platform as the fallback.** A receiver's DMARC check
+    aligns the signature's domain against the `From` domain, so a tenant sending
+    as their own domain needs `d=` to be their domain. The cost is a key and a DNS
+    record per tenant, and the fallback is what keeps a tenant who has neither
+    from losing a signature altogether. Proved by one test that sends three
+    messages — a tenant with an identity, a tenant without, and a global one — and
+    reads `d=` and `s=` off each.
+  - **The key is parsed when the mailer is built.** A key that is not a key is a
+    start-up failure naming the selector and the domain, rather than a message
+    that dies on its third attempt with nothing in the log to say why. Both
+    algorithms are tested, because they fail on different lines.
+  - **An RSA key shorter than 1024 bits is refused.** RFC 8301 says a signer uses
+    at least that, and a receiver that follows it treats a shorter signature as
+    *no* signature: the mail is accepted here and fails DMARC at the far end for a
+    reason nothing on this side records. `lettre` parses the key and then hides
+    it, so the transport reads the PEM once itself, for the length, and throws it
+    away.
+  - **Nothing prints the key.** Not the identity's `Debug`, not the builder's, not
+    the mailer's, and not the error. The builder's `Debug` was **derived** until
+    this slice, which means it printed the relay password too — a pre-existing
+    leak this found and closed, and the reason it matters is that a builder is
+    what configuration code holds and logs.
 - **The template registry** — `MailTemplates` holds named `TemplateSet`s (a
   subject, a text body, an optional HTML body), compiles them when they are
   registered so a syntax error is a start-up failure and not a first-send one, and
@@ -331,10 +361,28 @@ What is **not** built, and what that means for a deployment composed as it stand
 - **Nothing reports the budget to the caller.** There is no header, no
   `Retry-After` on an HTTP surface and no metric: `SendError::OverBudget`
   carries `retry_after`, and a product has to surface it itself.
-- No template registry, no DKIM selector or envelope-sender config, no DNS/MX
-  pre-check, no egress-guard (ADR 0045) path for those lookups, no provider
-  fallback, no HTML escaping of a rendered body — all of which this Decision
-  names, and none of which exists.
+- **Nothing verifies a signature, here or anywhere.** Verifying means fetching
+  the public key from `<selector>._domainkey.<domain>` and checking the header
+  hash against it, and this suite publishes no DNS: the first real verification of
+  a Seiva signature is a receiver's. The tests recompute `bh=` — the half that
+  covers the message — from the bytes the relay kept, and stop at the *length* of
+  `b=`, 64 bytes for Ed25519 and 128 for a 1024-bit RSA key. The reason they stop
+  there is worth recording: `lettre` hashes the `DKIM-Signature` header folded for
+  an empty `b=` and writes it folded for a full one, so reconstructing what was
+  signed from the wire would mean reproducing `lettre`'s line breaks, and a test
+  that did that would be measuring the library's folding rather than Seiva's
+  signing.
+- **Nothing publishes or rotates a key.** The DNS record is written by hand, the
+  selector is rotated by hand, and where a tenant's private key lives is the
+  deployment's problem — the transport takes a string from config and never writes
+  one anywhere. Signing per tenant means one private key per tenant, which is the
+  real cost of the decision above.
+- No envelope-sender config, no DNS/MX pre-check, no egress-guard (ADR 0045) path
+  for those lookups, and no provider fallback — all of which this Decision names,
+  and none of which exists. The envelope sender is the next slice: today the
+  envelope is the message's own `From`, which is right for a platform sending as
+  itself and wrong for one that wants bounces to come back to an address a human
+  reads.
 
 The status is therefore **Accepted, built in part**: the shape an application
 codes against is real and proved, the delivery is not.

@@ -53,6 +53,42 @@
 //! across" would be a leak: it belongs in the envelope and must never reach the
 //! message's headers, where every other recipient would read it.
 //!
+//! The one header it adds is `DKIM-Signature`, and only when a deployment
+//! configured an identity to sign with. That is not a rewrite of the message: it
+//! is a statement *about* the message, computed over the bytes as they are, and
+//! it is why it is added last.
+//!
+//! # Signing (DKIM)
+//!
+//! [`dkim`](SmtpMailerBuilder::dkim) gives the platform an identity — a selector,
+//! a domain and a private key — and [`dkim_for`](SmtpMailerBuilder::dkim_for)
+//! gives one tenant its own, used for that tenant's mail in place of the
+//! platform's. A tenant without one keeps the platform's identity rather than
+//! going out unsigned, and a [`Scope::Global`] message is the platform's by
+//! definition. With neither configured nothing is signed, which is the right
+//! default for the common deployment whose relay signs on submission and the
+//! wrong one for a relay that does not.
+//!
+//! Why per tenant at all: a receiver's DMARC check aligns the signature's domain
+//! with the `From` domain, so a tenant sending as their own domain needs the
+//! signature to say that domain. The cost is a private key per tenant and a DNS
+//! record per tenant, and the key is config — an environment variable, a mounted
+//! file, a secret manager — never a literal in a repository. Nothing here prints
+//! a key: not [`SigningIdentity`]'s `Debug`, not the builder's, not the mailer's,
+//! and not [`ConfigError::Dkim`], which names the selector and the domain so an
+//! operator knows which record to look at.
+//!
+//! The key is parsed when the mailer is built, so a key that is not a key is a
+//! start-up failure rather than a message that dies on its third attempt, and an
+//! RSA key shorter than RFC 8301's 1024 bits is refused outright — a receiver
+//! that follows the RFC treats such a signature as no signature, which is a
+//! DMARC failure at the far end with nothing in the log on this side.
+//!
+//! What is **not** here: nothing publishes the DNS record, nothing rotates a
+//! selector, and nothing verifies a signature. Verification is a receiver's, and
+//! `docs/adr/0041-native-mail.md` says what the tests measure and what they
+//! cannot.
+//!
 //! ```no_run
 //! # async fn f() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 //! use std::sync::Arc;
@@ -74,9 +110,12 @@
 #![forbid(unsafe_code)]
 #![warn(clippy::pedantic)]
 
+use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use lettre::message::dkim::{DkimConfig, DkimSigningAlgorithm, DkimSigningKey};
 use lettre::message::header::{ContentType, HeaderName, HeaderValue};
 use lettre::message::{Attachment as LettreAttachment, Mailbox, MultiPart, SinglePart};
 use lettre::transport::smtp::authentication::Credentials;
@@ -84,6 +123,7 @@ use lettre::transport::smtp::client::{Certificate, Tls, TlsParameters};
 use lettre::transport::smtp::PoolConfig;
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 use seiva_mail::{Mail, MailError, MailResult, Mailer};
+use seiva_ports::{Scope, TenantId};
 
 /// How many connections a mailer keeps when nothing says otherwise.
 pub const DEFAULT_POOL_SIZE: u32 = 4;
@@ -108,6 +148,9 @@ enum Handshake {
 pub struct SmtpMailer {
     transport: AsyncSmtpTransport<Tokio1Executor>,
     relay: String,
+    /// Shared with every clone, because a `DkimConfig` holds a parsed key and
+    /// two clones of a mailer sign as the same platform.
+    signing: Arc<Signing>,
 }
 
 impl std::fmt::Debug for SmtpMailer {
@@ -115,6 +158,146 @@ impl std::fmt::Debug for SmtpMailer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SmtpMailer")
             .field("relay", &self.relay)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Which DKIM identity signs a message, by scope.
+#[derive(Debug, Default)]
+struct Signing {
+    /// The platform's own identity: every tenant without one of its own, and
+    /// every [`Scope::Global`] message.
+    default: Option<DkimConfig>,
+    /// One identity per tenant, keyed by tenant id.
+    per_tenant: BTreeMap<String, DkimConfig>,
+}
+
+impl Signing {
+    /// The identity that signs a message in `scope`, or `None` when nothing is
+    /// configured — in which case the message goes out unsigned, which is what a
+    /// deployment whose relay signs on submission wants.
+    fn for_scope(&self, scope: &Scope) -> Option<&DkimConfig> {
+        if let Some(tenant) = scope.tenant_id() {
+            if let Some(config) = self.per_tenant.get(tenant.as_str()) {
+                return Some(config);
+            }
+        }
+        self.default.as_ref()
+    }
+}
+
+/// The algorithm a DKIM key signs with, and therefore the format the key is read
+/// in.
+///
+/// RSA is what receivers verify: Ed25519 (RFC 8463) is published and ignored by
+/// most of them, and a message signed *only* with Ed25519 counts as unsigned
+/// wherever it is not understood. Sign with RSA unless a receiver asked for
+/// Ed25519.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SigningAlgorithm {
+    /// `rsa-sha256`. The key is a **PKCS#1** PEM document
+    /// (`-----BEGIN RSA PRIVATE KEY-----`). A PKCS#8 one
+    /// (`-----BEGIN PRIVATE KEY-----`), which is what `openssl genrsa` writes
+    /// since OpenSSL 3.0, is refused — `openssl pkey -traditional` converts it.
+    Rsa,
+    /// `ed25519-sha256`. The key is the base64 of the 32 raw private bytes, with
+    /// no PEM armour and no trailing newline.
+    Ed25519,
+}
+
+impl From<SigningAlgorithm> for DkimSigningAlgorithm {
+    fn from(value: SigningAlgorithm) -> Self {
+        match value {
+            SigningAlgorithm::Rsa => Self::Rsa,
+            SigningAlgorithm::Ed25519 => Self::Ed25519,
+        }
+    }
+}
+
+/// A DKIM signing identity: the selector published in DNS, the domain it is
+/// published under, and the private key.
+///
+/// The key is a **secret from config** — an environment variable, a mounted file,
+/// a secret manager — and never a literal in a repository. Nothing here prints
+/// it: this type's `Debug`, the builder's and the built mailer's all leave it
+/// out, and so does every error, which is proved by a test.
+#[derive(Clone)]
+pub struct SigningIdentity {
+    selector: String,
+    domain: String,
+    private_key: String,
+    algorithm: SigningAlgorithm,
+}
+
+impl SigningIdentity {
+    /// The selector, the domain and the key, read from config.
+    ///
+    /// The key is parsed when the mailer is built, so a malformed one is a
+    /// start-up failure rather than a failure on the first send.
+    pub fn new(
+        selector: impl Into<String>,
+        domain: impl Into<String>,
+        private_key: impl Into<String>,
+        algorithm: SigningAlgorithm,
+    ) -> Self {
+        Self {
+            selector: selector.into(),
+            domain: domain.into(),
+            private_key: private_key.into(),
+            algorithm,
+        }
+    }
+
+    /// Parses the key and builds what `lettre` signs with.
+    fn into_config(self) -> Result<DkimConfig, ConfigError> {
+        let refuse = |reason: String| ConfigError::Dkim {
+            selector: self.selector.clone(),
+            domain: self.domain.clone(),
+            reason,
+        };
+        if self.algorithm == SigningAlgorithm::Rsa {
+            let bits = rsa_modulus_bits(&self.private_key).map_err(refuse)?;
+            if bits < MINIMUM_RSA_BITS {
+                return Err(refuse(format!(
+                    "an RSA key of {bits} bits, and a signer uses at least \
+                     {MINIMUM_RSA_BITS} (RFC 8301)"
+                )));
+            }
+        }
+        let key = DkimSigningKey::new(&self.private_key, self.algorithm.into())
+            // The parse error names the format it refused, and never the bytes.
+            .map_err(|error| refuse(error.to_string()))?;
+        Ok(DkimConfig::default_config(self.selector, self.domain, key))
+    }
+}
+
+/// The shortest RSA key a DKIM signer may use (RFC 8301 §3.2). A shorter one is
+/// not a weaker signature but no signature at all: a receiver that follows the
+/// RFC treats it as unsigned, so the mail is sent, accepted here, and fails
+/// DMARC at the other end for a reason no log on this side records.
+const MINIMUM_RSA_BITS: usize = 1024;
+
+/// How long the RSA key in `pem` is, or why it could not be read.
+///
+/// `lettre` parses the key and then hides it behind a type with no accessor, so
+/// this reads the PEM once, for the length, and throws the key away. The key
+/// never leaves this function and is never in the error.
+fn rsa_modulus_bits(pem: &str) -> Result<usize, String> {
+    use rsa::pkcs1::DecodeRsaPrivateKey as _;
+    use rsa::traits::PublicKeyParts as _;
+
+    let key = rsa::RsaPrivateKey::from_pkcs1_pem(pem).map_err(|error| error.to_string())?;
+    Ok(key.n().bits())
+}
+
+impl std::fmt::Debug for SigningIdentity {
+    /// Everything but the key.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SigningIdentity")
+            .field("selector", &self.selector)
+            .field("domain", &self.domain)
+            .field("algorithm", &self.algorithm)
             .finish_non_exhaustive()
     }
 }
@@ -142,7 +325,7 @@ impl SmtpMailer {
 }
 
 /// Builds an [`SmtpMailer`]. Every knob is optional; TLS is not a knob.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct SmtpMailerBuilder {
     host: String,
     port: u16,
@@ -151,6 +334,32 @@ pub struct SmtpMailerBuilder {
     roots: Vec<Vec<u8>>,
     pool_size: u32,
     timeout: Duration,
+    dkim: Option<SigningIdentity>,
+    dkim_per_tenant: BTreeMap<String, SigningIdentity>,
+}
+
+impl std::fmt::Debug for SmtpMailerBuilder {
+    /// Hand-written for the reason the built mailer's is: a builder holds the
+    /// relay password and the DKIM private key, and a derived `Debug` prints
+    /// both. The built mailer hid them from the day it existed; the builder did
+    /// not, which is the sort of thing that reaches a log through a
+    /// `tracing::debug!` on a configuration struct.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SmtpMailerBuilder")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("handshake", &self.handshake)
+            .field(
+                "credentials",
+                &self.credentials.as_ref().map(|(user, _)| user),
+            )
+            .field("root_certificates", &self.roots.len())
+            .field("pool_size", &self.pool_size)
+            .field("timeout", &self.timeout)
+            .field("dkim", &self.dkim)
+            .field("dkim_per_tenant", &self.dkim_per_tenant)
+            .finish()
+    }
 }
 
 impl SmtpMailerBuilder {
@@ -163,6 +372,8 @@ impl SmtpMailerBuilder {
             roots: Vec::new(),
             pool_size: DEFAULT_POOL_SIZE,
             timeout: DEFAULT_TIMEOUT,
+            dkim: None,
+            dkim_per_tenant: BTreeMap::new(),
         }
     }
 
@@ -213,13 +424,40 @@ impl SmtpMailerBuilder {
         self
     }
 
+    /// The platform's own DKIM identity: it signs every message whose tenant has
+    /// no identity of its own, and every [`Scope::Global`] one.
+    ///
+    /// Without this and without [`dkim_for`](SmtpMailerBuilder::dkim_for),
+    /// nothing is signed here — which is right for a deployment whose relay signs
+    /// on submission, and wrong for one that sends through a relay that does not.
+    #[must_use]
+    pub fn dkim(mut self, identity: SigningIdentity) -> Self {
+        self.dkim = Some(identity);
+        self
+    }
+
+    /// One tenant's own DKIM identity, used in place of the platform's for every
+    /// message scoped to it.
+    ///
+    /// This is what lets a tenant's mail be signed as *their* domain, which is
+    /// what a receiver's DMARC check aligns against when the `From` is theirs
+    /// too. It costs them a key and a DNS record; a tenant without one keeps the
+    /// platform's identity and nothing breaks.
+    #[must_use]
+    pub fn dkim_for(mut self, tenant: &TenantId, identity: SigningIdentity) -> Self {
+        self.dkim_per_tenant
+            .insert(tenant.as_str().to_owned(), identity);
+        self
+    }
+
     /// Builds the mailer.
     ///
     /// # Errors
     ///
     /// [`ConfigError::EmptyHost`] when the host is blank,
     /// [`ConfigError::Tls`] when a root certificate cannot be read or the TLS
-    /// parameters cannot be built.
+    /// parameters cannot be built, and [`ConfigError::Dkim`] when a signing key
+    /// cannot be parsed.
     pub fn build(self) -> Result<SmtpMailer, ConfigError> {
         if self.host.trim().is_empty() {
             return Err(ConfigError::EmptyHost);
@@ -247,9 +485,22 @@ impl SmtpMailerBuilder {
         if let Some((user, password)) = self.credentials {
             builder = builder.credentials(Credentials::new(user, password));
         }
+
+        // Parsed here, so a key that is not a key fails at start-up rather than
+        // on the first send — where it would be a dead-lettered message per
+        // attempt and a product wondering why.
+        let mut signing = Signing {
+            default: self.dkim.map(SigningIdentity::into_config).transpose()?,
+            per_tenant: BTreeMap::new(),
+        };
+        for (tenant, identity) in self.dkim_per_tenant {
+            signing.per_tenant.insert(tenant, identity.into_config()?);
+        }
+
         Ok(SmtpMailer {
             transport: builder.build(),
             relay: format!("{}:{}", self.host, self.port),
+            signing: Arc::new(signing),
         })
     }
 }
@@ -263,6 +514,17 @@ pub enum ConfigError {
     /// A root certificate could not be read, or the TLS parameters could not be
     /// built.
     Tls(String),
+    /// A DKIM signing key could not be parsed. Names the selector and the
+    /// domain, so a deployment knows **which** identity is wrong, and the format
+    /// the parser refused — never the key.
+    Dkim {
+        /// The selector of the identity whose key was refused.
+        selector: String,
+        /// The domain of that identity.
+        domain: String,
+        /// Why the parser refused it.
+        reason: String,
+    },
 }
 
 impl std::fmt::Display for ConfigError {
@@ -270,6 +532,14 @@ impl std::fmt::Display for ConfigError {
         match self {
             Self::EmptyHost => f.write_str("the relay host is empty"),
             Self::Tls(why) => write!(f, "the relay's TLS could not be configured: {why}"),
+            Self::Dkim {
+                selector,
+                domain,
+                reason,
+            } => write!(
+                f,
+                "the DKIM key for {selector}._domainkey.{domain} could not be read: {reason}"
+            ),
         }
     }
 }
@@ -279,7 +549,13 @@ impl std::error::Error for ConfigError {}
 #[async_trait]
 impl Mailer for SmtpMailer {
     async fn send(&self, message: &Mail) -> MailResult<()> {
-        let built = render(message)?;
+        let mut built = render(message)?;
+        // Signed after the message is built and before it is handed over, because
+        // a DKIM signature covers the bytes that cross the wire. The tenant comes
+        // off the message, so no argument lets a caller sign as somebody else.
+        if let Some(config) = self.signing.for_scope(message.scope()) {
+            lettre::message::dkim::dkim_sign(&mut built, config);
+        }
         match self.transport.send(built).await {
             Ok(_) => Ok(()),
             Err(error) => Err(MailError::Transport {
