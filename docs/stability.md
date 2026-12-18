@@ -73,9 +73,9 @@ the guarantees above.
 `seiva project new` scaffolds **sqlx** unless you ask for something else, which
 is the production-proven path.
 
-**Nine of the forty-four crates in the tree are not on crates.io** — measured
-against the registry on 2026-12-15, which holds 35 of them at `0.4.0` — and they
-carry no compatibility promise at all. What keeps each one off is not the same
+**Eleven of the fifty-three crates in the tree are not on crates.io** — the tree
+measured 2026-12-18, the registry on 2026-12-15, when it held 35 of them at
+`0.4.0` — and they carry no compatibility promise at all. What keeps each one off is not the same
 thing:
 
 - `seiva-mcp` and `seiva-rag-worker` depend on DORM by **git revision**, which
@@ -84,10 +84,12 @@ thing:
   `seiva-controller-test` carry `publish = false`. The first two are the DORM
   boundary; the last is a proof crate for the `#[seiva::controller]` macro, not a
   product.
-- `seiva-auth-webauthn`, `seiva-llm-reqwest` and `seiva-rag-pgvector` could be
-  published and simply have not been. They sit outside the default workspace (an
-  MPL-2.0 dependency and Rust 1.89 for the first, a heavy HTTP/TLS stack and a
-  Postgres client for the others), and each builds in a CI job of its own.
+- `seiva-auth-webauthn`, `seiva-llm-reqwest`, `seiva-rag-pgvector`,
+  `seiva-jobs-sqlx` and `seiva-mail-smtp` could be published and simply have not
+  been. They sit outside the default workspace (an MPL-2.0 dependency and Rust
+  1.89 for the first, a heavy HTTP/TLS stack for the second, a Postgres client
+  for the next two, and `lettre` with its own TLS stack for the last), and each
+  builds in a CI job of its own.
 
 One consequence is worth spelling out. `seiva project new --data seaorm` works
 and the project builds, because the scaffold only records the layer in

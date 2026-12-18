@@ -75,6 +75,13 @@ exceptions = [
     { allow = ["MPL-2.0"], crate = "webauthn-rs-proto" },
     { allow = ["MPL-2.0"], crate = "webauthn-attestation-ca" },
     { allow = ["MPL-2.0"], crate = "crypto-glue" },
+    # 0BSD — BSD Zero Clause — is MIT without the attribution clause, so it is
+    # strictly more permissive than what the general allow-list already grants.
+    # It is not listed there because nothing should pick a licence by accident:
+    # this one crate encodes `Content-Transfer-Encoding: quoted-printable` for
+    # `lettre`, and is pulled only by `seiva-mail-smtp` (ADR 0041), which is
+    # outside the workspace and checked by its own CI job.
+    { allow = ["0BSD"], crate = "quoted_printable" },
 ]
 
 [bans]

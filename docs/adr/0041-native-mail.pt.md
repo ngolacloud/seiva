@@ -1,6 +1,6 @@
 # ADR 0041 — Mail nativo: um port `Mailer` com um adapter SMTP e envio assíncrono
 
-- Estado: Aceite (2026-12-16; construído em parte — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-18; construído em parte — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0002 (core ports e doubles in-memory), ADR 0034 (fila de trabalhos durável + leases)
@@ -123,11 +123,13 @@ biblioteca. O `lettre` e as verificações DNS são features opcionais.
   mantendo só o seu texto de email e identidades de remetente como política; toda a
   plataforma futura ganha mail transaccional ao depender de um crate.
 
-## Estado da implementação (medido a 2026-12-16)
+## Estado da implementação (medido a 2026-12-18)
 
 **Construído em parte.** A mensagem, o porto, o envio assíncrono e o orçamento
-de envio por tenant estão no workspace como `seiva-mail`; o transporte não
-está.
+de envio por tenant estão no workspace como `seiva-mail`, e desde 2026-12-18 o
+transporte SMTP está em `crates/seiva-mail-smtp`, fora dele. **Uma composição já
+envia.** O que esta Decisão ainda nomeia e nada implementa é tudo o que fica
+acima do fio: o registo de templates, o DKIM, a pré-verificação DNS.
 
 O que está construído:
 
@@ -150,6 +152,68 @@ O que está construído:
   dead-lettered no worker e nunca chega a um transporte.
 - **`MemoryMailer` / `ConsoleMailer`** atrás da feature `testing`, com um
   injector de falhas que separa o transitório do permanente.
+- **`SmtpMailer`** — o transporte SMTP com pool, no `seiva-mail-smtp`. **O TLS
+  não é uma opção**: não há construtor em texto-claro, só `implicit_tls` (TLS
+  desde o primeiro byte, normalmente 465) e `starttls` (`STARTTLS`
+  **obrigatório**, pelo que um relay que responde a um `EHLO` sem ele é recusado
+  em vez de continuar caladamente em claro, normalmente 587). Também não há
+  interruptor que salte a verificação do certificado ou do nome — um relay
+  interno com CA privada é servido pelo `root_certificate_pem`, que **acrescenta**
+  uma âncora de confiança em vez de tirar a verificação — e as credenciais só se
+  ligam a um transporte que não consegue abrir uma ligação sem cifra. O `Debug` do
+  mailer construído imprime o relay e mais nada, porque o transporte guarda a
+  palavra-passe do relay.
+- **O transporte é um crate, não a feature `lettre` que esta Decisão nomeia.**
+  O `seiva-mail` é membro por omissão do workspace, e uma dependência opcional num
+  membro escreve o `lettre` e a árvore de codificadores dele no `Cargo.lock` da
+  raiz, onde a compilação `--all-features` do job `check` passa a compilá-lo em
+  cada pedido de integração — que é exactamente o custo que o «um serviço que não
+  envia correio não liga nada» deste ADR existe para evitar. Assim, o transporte segue o padrão da casa para
+  adaptadores vivos (`seiva-ratelimit-redis`, `seiva-jobs-sqlx`,
+  `seiva-rag-pgvector`, `seiva-llm-reqwest`): um crate excluído do workspace, com
+  lockfile próprio e job de CI próprio. O lockfile da raiz continua com **zero**
+  ocorrências de `lettre`.
+- **A classificação transitório/permanente, medida contra respostas reais.**
+  O `MailJobHandler` gasta uma tentativa numa falha transitória e manda tudo o
+  resto para dead-letter, pelo que errar aqui é caro nos dois sentidos: um 5xx
+  tratado como transitório repete uma mensagem cinco vezes contra um relay que
+  nunca a vai aceitar, e um 4xx tratado como permanente manda para dead-letter uma
+  mensagem só porque o relay esteve ocupado um segundo. Uma resposta 4xx, um
+  timeout, uma ligação caída e uma ligação recusada são transitórios; uma resposta
+  5xx e uma mensagem que o próprio `lettre` recusa não são. Uma mensagem recusada
+  é reportada como `MailError::Transport` não-transitório e deliberadamente
+  **não** como `MailError::Payload`, que quer dizer que o payload do job não
+  desserializou.
+- **O relay nunca lê um `Bcc`.** O `lettre` deita fora o cabeçalho assim que
+  construiu o envelope a partir dele, e nada aqui chama o `keep_bcc`, pelo que um
+  destinatário em cópia oculta está no `RCPT TO` e ausente da mensagem — provado a
+  ler os bytes que o relay recebeu, não a acreditar na biblioteca.
+- **21 testes e um doc test sobre uma conversa SMTP verdadeira.** O relay de
+  teste é um listener TLS compilado dentro do binário de teste, com uma CA e um
+  certificado-folha cunhados por corrida, a falar SMTP a sério (`EHLO`, `AUTH`,
+  `MAIL FROM`, `RCPT TO`, `DATA`, `RSET`, `NOOP`, `QUIT`). Não precisa de serviço
+  nem de variável de ambiente, pelo que todos os testes correm em todas as
+  máquinas e não há salto nenhum que se confunda com um passe. Três deles conduzem
+  a cadeia inteira que uma composição monta — `enqueue_mail`, `job_pass`,
+  `SmtpMailer`, o relay — e exigem que três mensagens cheguem, que um `451` volte
+  como um job *retried* sem nada entregue, e que um `550` seja um job *dead* à
+  primeira tentativa. Correram vinte sondas contra o código acabado — cada uma
+  uma avaria deliberada, para ver se algum teste a denuncia — e dezassete mordem.
+  As três que sobrevivem estão nomeadas mais abaixo.
+- **Três coisas que o relay resolveu e que ler a biblioteca não resolvia.** O
+  `pool_size` **não** é um tecto de ligações em voo: uma rajada mais larga do que
+  o pool abre tantas ligações quantas precisar, e o número decide é quantas
+  sobrevivem à rajada, pelo que o teste que prova que o botão é lido sequer teve
+  de ser sobre a *segunda* rajada. Um relay cujo certificado não se consegue
+  verificar é reportado como falha de **ligação** e portanto como
+  **transitório**, o que quer dizer que uma âncora de confiança em falta custa o
+  orçamento inteiro de tentativas antes de a mensagem ir para dead-letter — a
+  resposta certa enquanto um operador a está a corrigir, a errada se ninguém a
+  corrige; está fixado por um teste para que uma mudança nisso se veja. E o
+  `timeout` do próprio `lettre` **não** acabou com um impasse de handshake: uma
+  sonda que apontou um cliente de TLS implícito a um relay de `STARTTLS` deixou os
+  dois lados pendurados 36 minutos com um tecto de 10 segundos configurado, e é
+  por isso que o relay de teste limita agora o lado dele da ligação.
 - **O orçamento de envio por tenant** — o `SendCap` gasta uma unidade do porto
   `RateLimitStore` do ADR 0015 por mensagem, com chave `mail:send:{tenant}`
   tirada do `Mail::scope()`, e o `Outbox` cobra-a **na admissão, antes de o job
@@ -176,11 +240,38 @@ O que está construído:
 O que **não** está construído, e o que isso significa para uma composição tal
 como está:
 
-- **Não há transporte SMTP.** O `lettre` continua a aparecer **zero** vezes no
-  `Cargo.lock`. O `SmtpMailer`, o TLS obrigatório, o pool de ligações e a
-  autenticação ao relay são a fatia seguinte, pelo que **uma composição tal como
-  está não envia nada**: a mensagem é validada, metida na fila, reclamada e
-  entregue a um mailer que a guarda na memória.
+- **O transporte está provado contra o nosso relay, não contra um provider.**
+  O relay de teste é um listener TLS verdadeiro a falar SMTP verdadeiro, pelo que
+  prova o nosso lado do protocolo: o handshake, a recusa quando falta o
+  `STARTTLS`, a recusa de um certificado em que nada confia, que as credenciais
+  nunca são oferecidas em claro, e os bytes exactos da mensagem. Não prova **nada**
+  sobre interoperabilidade — nem SES, nem SendGrid, nem um relay Postfix; nem
+  negociação de `PIPELINING`, `8BITMIME` ou `SMTPUTF8`; nem DSNs, nem devoluções,
+  nem o que o filtro de um provider faz à nossa árvore MIME. O primeiro envio
+  contra um provider verdadeiro continua a ser um primeiro.
+- **Um relay de terceiros enlatado foi tentado e posto de lado.** O certificado
+  que o candidato óbvio traz não leva `subjectAltName`, pelo que nenhum verificador
+  actual o aceita e testar contra ele teria obrigado a construir o único
+  interruptor que este adaptador não pode ter. É por isso que o relay é nosso e o
+  certificado é cunhado por corrida.
+- **Um destinatário recusado recusa a mensagem inteira.** Um envio é uma chamada
+  ao `Mailer` para um `Mail`, pelo que um `550` no terceiro de cinco destinatários
+  manda a mensagem para dead-letter e os outros quatro nunca a recebem. Partir uma
+  mensagem por destinatário, ou ler uma resposta por destinatário, não está na
+  forma do porto e não se faz aqui.
+- **Três afirmações que nenhum teste faz.** O `is_client` — o `lettre` a recusar
+  por conta própria, uma extensão obrigatória que o relay não oferece, um `AUTH`
+  sem nada configurado — é classificado como permanente, e nenhum relay que esta
+  suite consiga montar o provoca, pelo que a cláusula é raciocinada e não medida.
+  Um tecto de pool *acima* da rajada não se distingue de qualquer outro tecto
+  acima dela. E o `Debug` do mailer construído está provado a omitir a
+  palavra-passe, que é a propriedade que interessa; que omita tudo menos o relay é
+  uma escolha que nenhum teste defende.
+- **Nada reporta um envio à observabilidade.** O transporte não emite métrica nem
+  abre span, pelo que a latência do relay, a taxa de acerto do pool e a divisão
+  transitório/permanente são invisíveis aos instrumentos do ADR 0010. O único
+  rasto de um envio falhado é o job que a fila repetiu ou mandou para
+  dead-letter.
 - **A própria fila ainda não tem backend durável** (o estado de implementação do
   ADR 0034). Um job de correio não sobrevive a um reinício, portanto a
   consequência «faz retry no seu próprio horário» é verdade do código e ainda não

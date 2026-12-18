@@ -1,7 +1,7 @@
 # seiva-mail
 
 The ADR 0041 mail capability: the **message**, the **port**, and a send that runs
-**off the request**. No SMTP transport.
+**off the request**. The transport lives next door, in `seiva-mail-smtp`.
 
 Seiva had no mail at all, so the one consumer that needed it wired `lettre` by
 hand and sent **inline inside the request** — coupling a signup's latency to a
@@ -30,12 +30,19 @@ reaches a transport.
 
 ## What is not here
 
-**No SMTP.** `lettre` appears zero times in the lockfile. `SmtpMailer`, mandatory
-TLS, the connection pool, relay authentication, the template registry, the DKIM
-selector, the DNS/MX pre-check and the per-tenant send budget (ADR 0015) are
-later slices. The only mailers today are `MemoryMailer` and `ConsoleMailer`,
-behind the `testing` feature, so **a deployment composed as it stands validates,
-enqueues, claims and remembers — it does not deliver.**
+**No SMTP in this crate**, and that is the point: `lettre` appears zero times in
+*this* lockfile, so a service that sends no mail links no SMTP stack, no TLS
+stack and no resolver to depend on `Mail`. `SmtpMailer` — mandatory TLS, the
+connection pool, relay authentication — is `seiva-mail-smtp`, a crate outside the
+workspace, composed where the application is wired. Compose nothing and the only
+mailers are `MemoryMailer` and `ConsoleMailer`, behind the `testing` feature, so
+**that deployment validates, enqueues, claims and remembers — it does not
+deliver.**
+
+Still later slices: the template registry, the DKIM selector and the DNS/MX
+pre-check. The per-tenant send budget (ADR 0015) **is** here, as `SendCap` and
+`Outbox`, charged at admission — but only a product that goes through `Outbox`
+pays it; `enqueue_mail` is still public and bypasses it.
 
 No loop either: `MailJobHandler` is a plain `seiva_jobs::JobHandler`, registered
 in the pass a product already runs under `seiva_worker::run_worker`.
