@@ -127,7 +127,7 @@ pelo subject (ADR 0015). O crate não liga runtime e é zero-cost quando não us
 **O núcleo do TOTP, o anti-reutilização, o segredo selado, os códigos de
 recuperação, o step-up e o orçamento de tentativas estão construídos; os
 endpoints e um adaptador durável não.** O crate `crates/seiva-auth-mfa` é membro
-do workspace com setenta e seis testes. A entrada de 2026-12-15 dizia que nada
+do workspace com noventa e dois testes. A entrada de 2026-12-15 dizia que nada
 estava construído, e estava certa na altura; a primeira entrada de 2026-12-16
 dizia que faltava o limite de tentativas, e esteve certa até à fatia abaixo.
 
@@ -290,6 +290,47 @@ este ADR e sem implementar nada dele. Esse propósito é agora o que o
 
   Dez sondas, as dez a matar entre dois e cinco testes.
 
+- **A costura que o factor de passkey atravessa (2026-12-17).** O factor do ADR
+  0037 e este não se encontravam, e não por esquecimento: o `seiva-auth-webauthn`
+  está **fora do workspace** (o `webauthn-rs` pede Rust 1.89, acima do MSRV do
+  workspace, e é MPL-2.0), por isso este crate não pode depender dele. A
+  dependência só pode correr no outro sentido — passkeys → aqui —, o que obriga o
+  vocabulário a viver aqui, no `factor.rs`, e o outro lado a implementá-lo.
+  - **O `StepUpProof` passa a dizer que factor o emitiu.** `FactorKind::{Totp,
+    Passkey}`, lido pelo `StepUpProof::factor`. Seis dígitos lidos de um ecrã e
+    uma chave presa a uma origem não dão a mesma garantia, e uma prova que não os
+    distingue deixa a linha de auditoria de um código phishado igual à de uma
+    chave de hardware. O `is_phishing_resistant` nomeia a diferença, para uma rota
+    poder pôr um tecto mais baixo ao código do que à passkey.
+  - **O `StepUpChallenge::satisfied_by(verified, now)`** transforma uma cerimónia
+    terminada na mesma prova que um código daria. Verifica três coisas e não a
+    cerimónia, que é assunto do outro lado: o desafio não expirou; o factor nomeia
+    **este** sujeito do desafio; e o utilizador foi *verificado*, não apenas
+    estava presente. A prova do sujeito é o ponto todo — uma asserção
+    correctamente assinada de outra pessoa satisfaria, sem ela, o desafio deste
+    sujeito. A expiração lê-se **primeiro**, como o `verify_step_up` a lê, para um
+    desafio velho não virar uma forma de perguntar se a chave de um dado sujeito
+    teria servido.
+  - **Não existe `VerifiedElsewhere::totp`.** Um step-up por TOTP passa pelo
+    `verify_step_up`, que gasta o orçamento de step-up e confere um código; um
+    construtor de `Totp` no caminho externo seria uma forma de emitir essa mesma
+    prova sem nenhum dos dois. O tipo oferece um construtor, o `passkey`.
+  - **O `Mfa::admit_across`** responde à pergunta da política obrigatória
+    atravessando factores. Sem ele, no dia em que uma organização liga a bandeira,
+    todo o utilizador de passkey é mandado enrolar um factor mais fraco de que não
+    precisa, porque o `admit` lê o armazém deste crate e não encontra nada. O
+    factor deste crate lê-se primeiro — o armazém já está aberto — e a travessia
+    pára no primeiro factor armado.
+  - **Um directório em baixo não é um directório que disse que não.** O erro é
+    devolvido. Dobrá-lo em `EnrolmentRequired` faria com que a hora em que um
+    armazém de passkeys fica inalcançável fosse a hora em que toda a organização é
+    mandada enrolar um factor TOTP: uma avaria a transformar-se numa degradação de
+    frota inteira, que é o contrário do que a política serve. Um directório em
+    baixo também não consegue partir as acções de enrolamento, respondidas antes
+    de se perguntar seja o que for.
+
+  Treze sondas, as treze a matar entre um e cinco testes.
+
 ### Por construir
 
 - **Sem endpoints.** Nada serve o enrolamento, a verificação ou o step-up por
@@ -312,9 +353,17 @@ este ADR e sem implementar nada dele. Esse propósito é agora o que o
   dono**; e nada aqui **autoriza**, pelo que a rota que expuser o estado ou o
   desarmar ainda tem de decidir que o chamador pode agir sobre este sujeito, e
   neste tenant, coisa que o `Mfa` não pode saber porque não carrega escopo.
-- **Sem articulação com o WebAuthn.** O factor de passkey do ADR 0037 devia
-  compor-se com este como alternativa; o `seiva-auth-webauthn` existe mas os dois
-  não se encontram.
+- **O lado de passkey da costura não está escrito.** O vocabulário está aqui (ver
+  acima) e nada no `seiva-auth-webauthn` o implementa ainda: aquele crate não
+  depende deste, por isso nenhum `EnrolledFactor` fala por um directório de
+  passkeys e nada transforma um `Authenticated` num `VerifiedElsewhere`. Até lá, um
+  produto que componha os dois factores escreve essas poucas linhas por si. Duas
+  coisas vão com essa fatia e nada aqui as mede: os **tipos do sujeito diferem** —
+  o `Passkeys` indexa por `Uuid`, este crate por `&str` —, por isso a
+  implementação tem de analisar o texto, e um sujeito que não seja um UUID tem de
+  dar erro em vez de um silencioso «não está enrolado»; e acrescentar a dependência
+  altera o **lockfile próprio** daquele crate, que o seu trabalho de CI
+  `auth-webauthn` constrói com `--locked`.
 - **Sem imposição de MFA obrigatório por HTTP.** A decisão está construída (ver
   acima); nenhuma rota a pede, porque não há rotas. Duas lacunas mais estreitas:
   não há **janela de adopção** — uma política ligada fica ligada para toda a gente

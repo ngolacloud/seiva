@@ -39,6 +39,7 @@ use seiva_ports::{BoxError, Clock, PortResult};
 pub mod admin;
 pub mod admission;
 pub mod backup;
+pub mod factor;
 #[cfg(feature = "kms")]
 pub mod kms;
 mod provisioning;
@@ -53,6 +54,7 @@ pub use admin::{
 };
 pub use admission::{is_enrolment_action, Admission, ENROLMENT_ACTIONS};
 pub use backup::{BackupCode, StoredBackupCode, DEFAULT_BACKUP_CODES};
+pub use factor::{EnrolledFactor, FactorKind, VerifiedElsewhere};
 pub use provisioning::{Provisioning, ProvisioningError};
 pub use throttle::{GuessBudget, Purpose, Throttle, ThrottlePolicy};
 pub use totp::{Algorithm, Totp, TotpError, TotpSecret};
@@ -337,6 +339,55 @@ impl StepUpChallenge {
     pub fn expires_at(&self) -> SystemTime {
         self.expires_at
     }
+
+    /// Satisfies this challenge with a factor verified somewhere else.
+    ///
+    /// This is the seam ADR 0037's passkey factor crosses: `seiva-auth-webauthn`
+    /// finishes its own ceremony, against its own origin and counter, and hands
+    /// the result here to become the same [`StepUpProof`] a code would have
+    /// produced — one that remembers it came from a passkey.
+    ///
+    /// Three things are checked, and none of them is the ceremony, which is the
+    /// far side's business:
+    ///
+    /// 1. the challenge has not lapsed, read against `now` from the caller's own
+    ///    clock, exactly as [`Mfa::verify_step_up`] reads it;
+    /// 2. `verified` names **this** challenge's subject — a passkey assertion
+    ///    carries the subject it was signed for, and one naming anybody else must
+    ///    not satisfy this challenge, however valid that assertion is;
+    /// 3. the user was verified, not merely present.
+    ///
+    /// No budget is spent: the far side's ceremony is single-use and already
+    /// taken by the time it reports, so there is nothing here for a guesser to
+    /// repeat.
+    ///
+    /// # Errors
+    ///
+    /// [`MfaError::ChallengeExpired`], [`MfaError::FactorSubjectMismatch`],
+    /// [`MfaError::UserNotVerified`].
+    ///
+    /// [`Mfa::verify_step_up`]: crate::Mfa::verify_step_up
+    pub fn satisfied_by(
+        &self,
+        verified: &VerifiedElsewhere,
+        now: SystemTime,
+    ) -> MfaResult<StepUpProof> {
+        if now >= self.expires_at {
+            return Err(MfaError::ChallengeExpired);
+        }
+        if verified.subject() != self.subject {
+            return Err(MfaError::FactorSubjectMismatch);
+        }
+        if !verified.is_user_verified() {
+            return Err(MfaError::UserNotVerified);
+        }
+        Ok(StepUpProof {
+            subject: self.subject.clone(),
+            action: self.action.clone(),
+            expires_at: self.expires_at,
+            factor: verified.kind(),
+        })
+    }
 }
 
 /// The proof a satisfied challenge produces, for a route to check.
@@ -345,6 +396,7 @@ pub struct StepUpProof {
     subject: String,
     action: String,
     expires_at: SystemTime,
+    factor: FactorKind,
 }
 
 impl StepUpProof {
@@ -368,6 +420,16 @@ impl StepUpProof {
     pub fn action(&self) -> &str {
         &self.action
     }
+
+    /// Which factor satisfied the challenge.
+    ///
+    /// Carried so a route may hold a code to a lower ceiling than a passkey, and
+    /// so the audit line says which one was presented. See
+    /// [`FactorKind::is_phishing_resistant`].
+    #[must_use]
+    pub fn factor(&self) -> FactorKind {
+        self.factor
+    }
 }
 
 /// Why an MFA operation failed.
@@ -388,6 +450,14 @@ pub enum MfaError {
     ChallengeExpired,
     /// The step-up proof was presented for a different action or subject.
     WrongAction,
+    /// A factor verified elsewhere named a different subject than the challenge.
+    ///
+    /// Distinct from [`WrongAction`](Self::WrongAction) because it is not a user
+    /// mistake: a passkey assertion carries the subject it was signed for, so one
+    /// naming somebody else means the two came from different places.
+    FactorSubjectMismatch,
+    /// A factor verified elsewhere reported presence without user verification.
+    UserNotVerified,
     /// The OS refused entropy.
     Entropy(String),
     /// A TOTP-level failure.
@@ -430,9 +500,16 @@ impl MfaError {
             | MfaError::IncorrectCode
             | MfaError::IncorrectBackupCode
             | MfaError::Totp(_) => "invalid_code",
-            MfaError::ChallengeExpired | MfaError::WrongAction | MfaError::StepUpRequired => {
-                "challenge_invalid"
-            }
+            // The three ways a step-up can be refused read the same to a
+            // client, which is the point: "start over" is the only useful
+            // instruction, and saying *which* of them it was would tell an
+            // attacker whether the subject they named exists and what it has
+            // armed. The variants stay distinct for the operator's log.
+            MfaError::ChallengeExpired
+            | MfaError::WrongAction
+            | MfaError::StepUpRequired
+            | MfaError::FactorSubjectMismatch
+            | MfaError::UserNotVerified => "challenge_invalid",
             // A caller's own mistake, not something a client provoked: it never
             // reaches an end user, and folding it into `challenge_invalid` would
             // send an operator hunting for an expired challenge.
@@ -459,6 +536,12 @@ impl fmt::Display for MfaError {
             MfaError::ChallengeExpired => f.write_str("the step-up challenge has expired"),
             MfaError::WrongAction => {
                 f.write_str("the step-up proof was minted for a different action or subject")
+            }
+            MfaError::FactorSubjectMismatch => f.write_str(
+                "the factor verified elsewhere names a different subject than the challenge",
+            ),
+            MfaError::UserNotVerified => {
+                f.write_str("the factor verified elsewhere reported presence without verification")
             }
             MfaError::Entropy(why) => write!(f, "the OS refused entropy: {why}"),
             MfaError::Totp(error) => write!(f, "{error}"),
@@ -882,6 +965,7 @@ where
             subject: challenge.subject.clone(),
             action: challenge.action.clone(),
             expires_at: challenge.expires_at,
+            factor: FactorKind::Totp,
         })
     }
 
@@ -916,6 +1000,51 @@ where
         } else {
             Ok(Admission::EnrolmentRequired)
         }
+    }
+
+    /// Like [`admit`](Self::admit), but counting factors this crate did not build.
+    ///
+    /// A subject whose only factor is a passkey (ADR 0037) has a second factor,
+    /// and `admit` cannot see it: it reads this crate's secret store, where that
+    /// subject has nothing. Under a mandatory policy that answer sends somebody
+    /// who is *already* protected off to enrol a weaker factor, which is both
+    /// insulting and a downgrade. `others` are the directories that know.
+    ///
+    /// This crate's own factor is read first, because it is the one whose store
+    /// is already open; the rest are asked in the order given, and the first
+    /// armed factor ends the walk, so a product may put its cheapest directory
+    /// first.
+    ///
+    /// **A directory that fails is not a directory that said no.** The error is
+    /// returned. Folding it into [`Admission::EnrolmentRequired`] would mean that
+    /// the hour a passkey store is unreachable is the hour every passkey user in
+    /// the organisation is told to enrol a TOTP factor — an outage turning itself
+    /// into a fleet-wide downgrade, which is the opposite of what the policy is
+    /// for.
+    ///
+    /// # Errors
+    ///
+    /// [`MfaError::Store`], whether from this crate's store or from one of
+    /// `others`.
+    pub async fn admit_across(
+        &self,
+        subject: &str,
+        action: &str,
+        others: &[&dyn EnrolledFactor],
+    ) -> MfaResult<Admission> {
+        if self.admit(subject, action).await?.is_satisfied() {
+            return Ok(Admission::Satisfied);
+        }
+        for directory in others {
+            if directory
+                .is_enrolled(subject)
+                .await
+                .map_err(MfaError::Store)?
+            {
+                return Ok(Admission::Satisfied);
+            }
+        }
+        Ok(Admission::EnrolmentRequired)
     }
 
     /// One subject's factor, as an operator may be told about it.
