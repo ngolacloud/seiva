@@ -552,6 +552,49 @@ jobs:
       - name: cargo-deny — the excluded lockfile
         run: cargo deny --manifest-path "$MANIFEST" check advisories bans licenses sources
 
+  # The distributed rate-limit store (ADR 0015). `seiva-ratelimit-redis` IS a
+  # workspace member, so `check` already formats, lints and audits it — what
+  # `check` cannot do is run its live proof, which needs a server, and so that
+  # proof skipped on every pull request from the day it was written until
+  # 2026-12-18. This job is only that: the live budget, against a real Redis.
+  ratelimit-redis:
+    name: ratelimit-redis
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      SEIVA_REDIS_TEST_URL: "redis://127.0.0.1:6379"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the toolchain
+        run: rustup toolchain install stable --profile minimal --no-self-update
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ratelimit-redis
+      - name: Test (one budget shared across callers, against a real Redis)
+        # `tee` + the next step because these tests are green WITHOUT a Redis too:
+        # they skip, loudly, when the URL is unset. A green run here must mean the
+        # budget was exercised, not that the service name drifted — which is the
+        # exact failure this job exists to end.
+        run: cargo test -p seiva-ratelimit-redis --locked -- --nocapture | tee ratelimit-redis.log
+      - name: The live budget really ran
+        run: |
+          set -euo pipefail
+          if grep -q 'skipping: set SEIVA_REDIS_TEST_URL' ratelimit-redis.log; then
+            echo "::error::the live rate-limit proof skipped; SEIVA_REDIS_TEST_URL did not reach it"
+            exit 1
+          fi
+          grep -q 'live_distributed_budget_is_shared_across_callers \.\.\. ok' ratelimit-redis.log
+          grep -q 'live_the_deadline_is_set_once_and_the_wait_is_what_is_left_of_it \.\.\. ok' ratelimit-redis.log
+
   # The DORM-coupled crates (the DORM data-layer gateway and its relay/RAG/MCP
   # companions) are EXCLUDED from the workspace, so the jobs above stay DORM-free.
   # This job builds and tests them against DORM, which is public (Apache-2.0):

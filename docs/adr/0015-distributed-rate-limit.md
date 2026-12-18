@@ -39,11 +39,30 @@ in-process limiter as the default.**
 ### Proof
 
 Unit: `rate_limit_with_store` permits up to the limit then `429`s, and exempts
-health, driven by the in-memory store. **Live** (`seiva-ratelimit-redis`, gated on
-`SEIVA_REDIS_TEST_URL`) against a real Redis: 50 concurrent clients share one
-budget and exactly `limit` are permitted (the rest `Limited` with a positive
-retry-after) — the cross-replica guarantee the in-process limiter cannot give.
-Ran green against Redis 7.
+health, driven by the in-memory store.
+
+**Live** (`seiva-ratelimit-redis`, gated on `SEIVA_REDIS_TEST_URL`) against a real
+Redis, and since 2026-12-18 in a CI job of its own (`ratelimit-redis`, a `redis:7`
+service). Until that job existed **the live proof had never run on a pull
+request**: `seiva-ratelimit-redis` is a workspace member, so `check` formatted,
+linted and audited it, but no job set the variable, so the test skipped on every
+run and an earlier entry here claiming it "ran green against Redis 7" rested on a
+developer's laptop. The job now fails if the skip message appears, so a green
+cannot mean "nobody asked Redis anything".
+
+Five live tests: one budget shared across 50 concurrent callers, with exactly
+`limit` permitted; the window reopening once it has passed; the deadline being set
+**once** and the reported wait being what is left of it; the wait when the key has
+lost its expiry; and two prefixes being two budgets. The first of those was the
+only one that existed before, and it held only the ceiling: of eight mutations of
+the store, **two** killed it. Seven of the eight now do.
+
+The one survivor is named rather than hidden: replacing the single Lua script with
+`INCR`, `PEXPIRE` and `PTTL` as three commands leaves every test green. `INCR` is
+atomic on its own, so the count is right either way; what the script buys is one
+round trip and a TTL read belonging to the same operation as the increment. No
+deterministic test here tells the two apart, and a racy one would be worse than
+this sentence.
 
 ## Consequences
 

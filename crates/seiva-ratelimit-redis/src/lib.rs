@@ -120,12 +120,20 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
-    /// Live proof against a real Redis (ADR 0015): many concurrent clients share
+    /// Live proof against a real Redis (ADR 0015): many concurrent callers share
     /// one budget, so exactly `limit` are permitted and the rest are limited —
     /// the guarantee a single-process limiter cannot give across replicas. Gated
     /// on `SEIVA_REDIS_TEST_URL`; skips cleanly when unset.
+    ///
+    /// It is **not** a proof that the one Lua script is atomic as a whole:
+    /// replacing it with `INCR`, `PEXPIRE` and `PTTL` as three commands leaves
+    /// this green, measured. `INCR` is atomic on its own, so the count is right
+    /// either way; what the script buys is one round trip and a TTL read that
+    /// belongs to the same operation as the increment. No deterministic test
+    /// here distinguishes the two, and inventing a racy one would be worse than
+    /// saying so.
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    async fn live_distributed_budget_is_shared_and_atomic() {
+    async fn live_distributed_budget_is_shared_across_callers() {
         let Ok(url) = std::env::var("SEIVA_REDIS_TEST_URL") else {
             eprintln!("skipping: set SEIVA_REDIS_TEST_URL to run the live Redis proof");
             return;
@@ -184,5 +192,215 @@ mod tests {
             .query_async(&mut conn)
             .await
             .expect("cleanup");
+    }
+    /// Deletes `key` under `prefix`, so a rerun starts from an empty budget.
+    async fn clear(store: &RedisRateLimitStore, key: &str) {
+        let mut conn = store.conn.clone();
+        let _: () = redis::cmd("DEL")
+            .arg(format!("{}{key}", store.prefix))
+            .query_async(&mut conn)
+            .await
+            .expect("clean the test key");
+    }
+
+    /// A store over its own prefix, or `None` with a reason printed.
+    async fn live(prefix: &str) -> Option<RedisRateLimitStore> {
+        let Ok(url) = std::env::var("SEIVA_REDIS_TEST_URL") else {
+            eprintln!("skipping: set SEIVA_REDIS_TEST_URL to run the live Redis proof");
+            return None;
+        };
+        Some(
+            RedisRateLimitStore::connect(&url)
+                .await
+                .expect("connect to the test Redis")
+                .with_prefix(format!("seiva:rltest:{prefix}:")),
+        )
+    }
+
+    /// The budget comes back when the window has passed.
+    ///
+    /// This is the property a fixed window exists for, and nothing held it: with
+    /// the `PEXPIRE` deleted from the script the key never expires, so a client
+    /// that spends its budget once is limited **for ever** — and `PTTL` then
+    /// answers -1, so the limiter cheerfully tells it to retry in one window and
+    /// refuses it again at every try. Measured: that mutation left the only
+    /// other live test green.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn live_the_window_reopens_once_it_has_passed() {
+        let Some(store) = live("window").await else {
+            return;
+        };
+        let key = "client";
+        clear(&store, key).await;
+
+        const LIMIT: u32 = 2;
+        let window = Duration::from_millis(400);
+        for expected in [true, true, false] {
+            let decision = store.check(key, LIMIT, window).await.expect("check");
+            assert_eq!(
+                decision == RateLimitDecision::Permitted,
+                expected,
+                "the first {LIMIT} are permitted and the next is not: got {decision:?}"
+            );
+        }
+
+        tokio::time::sleep(window + Duration::from_millis(300)).await;
+        assert_eq!(
+            store.check(key, LIMIT, window).await.expect("check"),
+            RateLimitDecision::Permitted,
+            "and once the window has passed the budget is whole again; a limiter \
+             that never reopens is an outage with a retry-after on it"
+        );
+        clear(&store, key).await;
+    }
+
+    /// What a limited caller is told to wait.
+    ///
+    /// Two things, and the second is the one no test held: the wait is inside the
+    /// window, and when the key has somehow lost its expiry — `PTTL` answers -1,
+    /// which is exactly what a missing `PEXPIRE` or an operator's `PERSIST`
+    /// leaves behind — the caller is told to wait one window rather than
+    /// "immediately", which would turn a limited client into a hot loop.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn live_the_wait_is_inside_the_window_even_when_the_key_lost_its_expiry() {
+        let Some(store) = live("retry_after").await else {
+            return;
+        };
+        let key = "client";
+        clear(&store, key).await;
+
+        const LIMIT: u32 = 1;
+        let window = Duration::from_secs(60);
+        assert_eq!(
+            store.check(key, LIMIT, window).await.expect("check"),
+            RateLimitDecision::Permitted
+        );
+        match store.check(key, LIMIT, window).await.expect("check") {
+            RateLimitDecision::Limited { retry_after } => {
+                assert!(
+                    retry_after > Duration::ZERO && retry_after <= window,
+                    "a wait outside the window is a wait nobody can act on: {retry_after:?}"
+                );
+            }
+            other => panic!("over budget should be Limited, got {other:?}"),
+        }
+
+        // Take the expiry away, the way a missing PEXPIRE would.
+        let mut conn = store.conn.clone();
+        let persisted: i64 = redis::cmd("PERSIST")
+            .arg(format!("{}{key}", store.prefix))
+            .query_async(&mut conn)
+            .await
+            .expect("PERSIST");
+        assert_eq!(persisted, 1, "the key had an expiry to take away");
+
+        match store.check(key, LIMIT, window).await.expect("check") {
+            RateLimitDecision::Limited { retry_after } => {
+                assert_eq!(
+                    retry_after, window,
+                    "with no TTL to read, the whole window is the only honest answer; \
+                     zero would be an instruction to hammer"
+                );
+            }
+            other => panic!("over budget should be Limited, got {other:?}"),
+        }
+        clear(&store, key).await;
+    }
+
+    /// One server, two deployments: the prefix is what keeps their budgets apart.
+    ///
+    /// Without it a staging smoke test spends production's budget for the same
+    /// client key — and nothing held that either.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn live_two_prefixes_are_two_budgets() {
+        let Some(staging) = live("ns_staging").await else {
+            return;
+        };
+        let production = live("ns_production").await.expect("the URL is set");
+        let key = "same-client";
+        clear(&staging, key).await;
+        clear(&production, key).await;
+
+        const LIMIT: u32 = 1;
+        let window = Duration::from_secs(60);
+        assert_eq!(
+            staging.check(key, LIMIT, window).await.expect("check"),
+            RateLimitDecision::Permitted
+        );
+        assert!(
+            matches!(
+                staging.check(key, LIMIT, window).await.expect("check"),
+                RateLimitDecision::Limited { .. }
+            ),
+            "staging has spent its own budget"
+        );
+        assert_eq!(
+            production.check(key, LIMIT, window).await.expect("check"),
+            RateLimitDecision::Permitted,
+            "and the other deployment's is untouched"
+        );
+        clear(&staging, key).await;
+        clear(&production, key).await;
+    }
+    /// The deadline is the window's, set once, and the wait reported is that
+    /// deadline's remainder.
+    ///
+    /// Two mutations survived everything else and this one kills both. The first
+    /// moves the `PEXPIRE` out of its `n == 1` guard, so every call pushes the
+    /// deadline forward: a fixed window silently becomes a sliding one, and a
+    /// client that keeps trying while limited never reaches the end of its window.
+    /// The second returns the whole window as the wait instead of the remaining
+    /// TTL, which tells a caller to sleep a minute when it had seconds left.
+    ///
+    /// Measured by the clock Redis keeps, not by the test's own: `PTTL` after a
+    /// pause must have shrunk by that pause, and the reported wait must be
+    /// shorter than the window by it too. No sleeping out a window, so nothing
+    /// here depends on how loaded the machine is.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn live_the_deadline_is_set_once_and_the_wait_is_what_is_left_of_it() {
+        let Some(store) = live("deadline").await else {
+            return;
+        };
+        let key = "client";
+        clear(&store, key).await;
+
+        const LIMIT: u32 = 1;
+        let window = Duration::from_secs(60);
+        let pause = Duration::from_millis(500);
+        // A margin well inside the pause, so a slow machine lengthens the pause
+        // and makes the assertion easier, never harder.
+        let margin = Duration::from_millis(200);
+
+        assert_eq!(
+            store.check(key, LIMIT, window).await.expect("check"),
+            RateLimitDecision::Permitted,
+            "the first call opens the window"
+        );
+        tokio::time::sleep(pause).await;
+
+        let retry = match store.check(key, LIMIT, window).await.expect("check") {
+            RateLimitDecision::Limited { retry_after } => retry_after,
+            other => panic!("over budget should be Limited, got {other:?}"),
+        };
+        assert!(
+            retry < window - margin,
+            "the wait must be what is left of the window, not the whole window \
+             again: {retry:?} after a {pause:?} pause"
+        );
+
+        let mut conn = store.conn.clone();
+        let ttl_ms: i64 = redis::cmd("PTTL")
+            .arg(format!("{}{key}", store.prefix))
+            .query_async(&mut conn)
+            .await
+            .expect("PTTL");
+        let ttl = Duration::from_millis(u64::try_from(ttl_ms).expect("a positive TTL"));
+        assert!(
+            ttl < window - margin,
+            "and the deadline must not have moved when the limited call arrived; a \
+             PEXPIRE on every call turns this fixed window into a sliding one and \
+             a client that keeps trying is limited for ever: PTTL said {ttl:?}"
+        );
+        clear(&store, key).await;
     }
 }
