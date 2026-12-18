@@ -329,6 +329,12 @@ este ADR e sem implementar nada dele. Esse propósito é agora o que o
     baixo também não consegue partir as acções de enrolamento, respondidas antes
     de se perguntar seja o que for.
 
+  **O outro lado também está escrito**, no mesmo dia: o `seiva-auth-webauthn`
+  depende deste crate, o `Passkeys` implementa `EnrolledFactor` e o
+  `step_up::verified` transforma um `Authenticated` num `VerifiedElsewhere` — ver o
+  estado do ADR 0037, onde está escrita a única forma de texto que os dois têm de
+  partilhar.
+
   Treze sondas, as treze a matar entre um e cinco testes.
 
 ### Por construir
@@ -353,17 +359,6 @@ este ADR e sem implementar nada dele. Esse propósito é agora o que o
   dono**; e nada aqui **autoriza**, pelo que a rota que expuser o estado ou o
   desarmar ainda tem de decidir que o chamador pode agir sobre este sujeito, e
   neste tenant, coisa que o `Mfa` não pode saber porque não carrega escopo.
-- **O lado de passkey da costura não está escrito.** O vocabulário está aqui (ver
-  acima) e nada no `seiva-auth-webauthn` o implementa ainda: aquele crate não
-  depende deste, por isso nenhum `EnrolledFactor` fala por um directório de
-  passkeys e nada transforma um `Authenticated` num `VerifiedElsewhere`. Até lá, um
-  produto que componha os dois factores escreve essas poucas linhas por si. Duas
-  coisas vão com essa fatia e nada aqui as mede: os **tipos do sujeito diferem** —
-  o `Passkeys` indexa por `Uuid`, este crate por `&str` —, por isso a
-  implementação tem de analisar o texto, e um sujeito que não seja um UUID tem de
-  dar erro em vez de um silencioso «não está enrolado»; e acrescentar a dependência
-  altera o **lockfile próprio** daquele crate, que o seu trabalho de CI
-  `auth-webauthn` constrói com `--locked`.
 - **Sem imposição de MFA obrigatório por HTTP.** A decisão está construída (ver
   acima); nenhuma rota a pede, porque não há rotas. Duas lacunas mais estreitas:
   não há **janela de adopção** — uma política ligada fica ligada para toda a gente

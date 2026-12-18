@@ -49,6 +49,7 @@ use webauthn_rs::{Webauthn, WebauthnBuilder};
 
 #[cfg(feature = "testing")]
 pub mod memory;
+pub mod step_up;
 
 /// How long a ceremony may take, browser prompt included, when not configured.
 pub const DEFAULT_CEREMONY_TTL: Duration = Duration::from_secs(300);
