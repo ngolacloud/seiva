@@ -130,8 +130,8 @@ que um operador veja o directório sincronizado na consola.
 ## Estado da implementação (medido a 2026-12-16, a substituir a entrada de 2026-12-15)
 
 **O modelo de recursos, o porto, o sync idempotente, o `PATCH` do RFC 7644, o
-lado da leitura e o transporte do `/Users` estão construídos; o `/Groups` não é
-servido e a listagem não pode ser.** O transporte vive atrás da feature opcional
+lado da leitura e os transportes do `/Users` e do `/Groups` estão construídos; a
+listagem, e apagar um grupo, não podem ser.** O transporte vive atrás da feature opcional
 `http`, por isso sem ela o crate continua a não ligar runtime nem transporte —
 medido como zero arestas de `axum`/`hyper`/`tokio` no `cargo tree -e normal`,
 contra seis com a feature ligada, que é o «zero-cost para uma plataforma que não
@@ -303,16 +303,60 @@ um grupo meio-sincronizado não é alcançável.
      coagidos, pois cada um deles resolveria para outra linha ou para nenhuma
      parecendo, no registo, o id do próprio chamador.
 
-Dezassete testes de transporte, e doze sondas, cada uma a matar entre um e
-dezasseis deles. Uma das doze achou um buraco num teste e não no código: a recusa
+- **O transporte do `/Groups` (2026-12-18).** `POST`, `GET`, `PUT` e `PATCH` em
+  `/Groups` e `/Groups/{id}`, com as mesmas regras de autorização, inquilino e
+  `404` do `/Users`, mas contra o `GROUP_SCOPE`: um produto bem pode dar a um
+  provedor de identidade um escopo e não o outro, e há um teste que fixa que um
+  token só de utilizadores é recusado em todas as rotas de grupo enquanto as suas
+  escritas em `/Users` continuam a passar. O `DELETE` e a listagem respondem `501`
+  pelas razões abaixo.
+- **O objecto de membro, que é um quarto defeito do modelo achado por este
+  transporte (2026-12-18).** O `ScimMember` carrega um `externalId`; **o objecto de
+  membro da especificação não tem tal atributo**. O RFC 7643 §4.2.1 nomeia um
+  membro por `value` — o `id` do membro — com `$ref` e `display` opcionais, e o
+  Entra manda exactamente isso. Medido: um corpo real de `POST /Groups` era
+  recusado com `missing field externalId`, por isso o aprovisionamento de grupos
+  não podia ter funcionado de todo. A forma de fio passa a viver no transporte, ao
+  lado do `id` que ele já injecta, e o modelo fica com a sua forma interna e os
+  seus testes. As duas grafias são aceites: `externalId` para um produto que já
+  indexa por ela, `value` para um provedor.
+  Um membro nomeado por `value` é **resolvido lendo o utilizador que ele nomeia** —
+  o que é sólido porque o id é a derivação para a frente do `externalId` desse
+  utilizador, logo o directório é a tabela de mapeamento daquilo que já tem. Um
+  membro que o directório não tenha é recusado com «aprovisione o utilizador antes
+  do grupo que o contém» em vez de inventado, e um membro de **outro inquilino** é
+  recusado também, pois de outro modo o inquilino do próprio grupo nada diria sobre
+  quem está dentro dele. À saída cada membro é escrito como
+  `{"value": "<o seu id>"}`, porque serializar o `ScimGroup` directamente daria
+  `{"externalId": …}`, que um provedor a reler o seu próprio grupo não
+  reconheceria.
+  A assimetria que o ADR 0039 registou sobrevive e tem teste: um push do recurso
+  inteiro consegue resolver um membro lendo, o `PATCH … add members` não consegue e
+  continua a recusar. Os dois caminhos discordam de propósito, e a decisão em
+  aberto abaixo é o que os reconciliaria.
+
+Trinta e três testes de transporte, e vinte e quatro sondas, cada uma a matar
+entre um e dezasseis deles. Uma das doze achou um buraco num teste e não no código: a recusa
 das maiúsculas estava a ser provada contra um directório vazio, onde o `404` vinha
 de «não há tal linha» e não da grafia, por isso o teste passa a empurrar o recurso
 primeiro.
 
 ### Por construir
 
-- **O `/Groups` não é servido.** O `/Users` é (ver acima); os pontos do grupo são
-  a fatia seguinte e chegam aos mesmos métodos do `Provisioner`.
+- **Apagar um grupo não pode ser servido, e esta fatia mediu porquê.** O
+  `DELETE /Groups/{id}` responde `501`. O `DirectorySink` tem o `upsert_group` e o
+  `find_group` e **mais nada**: não há `set_group_active` a espelhar o
+  `set_user_active`, nem remoção; e o `Provisioner` também não tem
+  `deprovision_group`. Não há chamada a fazer. Os utilizadores são diferentes de
+  propósito — a terceira obrigação é «desactivar, nunca apagar», e um *utilizador*
+  tem uma bandeira `active` para limpar, que um grupo não tem. O `204` é outra vez
+  a resposta que faria estrago: um provedor a quem se diga que o grupo
+  desapareceu deixa de o mandar, e um operador passa a ver um grupo que o
+  directório ainda tem, com todos os membros que tinha. **Decisão do dono:** ou o
+  `ScimGroup` ganha uma bandeira `active` e o sumidouro um `set_group_active`, ou
+  o sumidouro ganha remoção a sério e a obrigação do «nunca apagar» passa a ser
+  dita só para utilizadores, ou o ciclo de vida dos grupos fica fora do SCIM e um
+  operador remove grupos pela consola.
 - **A listagem não pode ser servida, e esta fatia mediu porquê.** O `GET /Users`
   responde `501`, porque o **`DirectorySink` não tem método nenhum que enumere**:
   o `find_user` e o `find_group` levam um id cada, e o `list_users`/`list_groups`
