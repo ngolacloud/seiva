@@ -49,6 +49,8 @@ use webauthn_rs::{Webauthn, WebauthnBuilder};
 
 #[cfg(feature = "testing")]
 pub mod memory;
+#[cfg(feature = "postgres")]
+pub mod pg_credentials;
 #[cfg(feature = "redis")]
 pub mod redis_challenges;
 pub mod step_up;
@@ -91,6 +93,33 @@ pub struct StoredCredential {
     /// them. Serialisable; no secret: the private key never leaves the
     /// authenticator.
     pub passkey: Passkey,
+}
+
+/// The signature counter inside a passkey.
+///
+/// `webauthn-rs` keeps the counter in `Passkey`'s private `Credential` and
+/// exposes it only behind its `danger-credential-internals` feature, so short of
+/// turning that on the one way to read it is the serialisation that crate
+/// documents as the thing to keep in a database. Reading it is what lets a store
+/// refuse to walk the counter backwards — the comparison clone detection rests
+/// on, which a last-writer-wins update can otherwise lower.
+///
+/// A passkey with no readable counter is an **error**, not a zero: failing closed
+/// means the first test run after a `webauthn-rs` upgrade says the shape moved,
+/// where a default would quietly switch the fence off and leave clone detection
+/// resting on nothing.
+#[cfg(any(feature = "postgres", feature = "testing"))]
+pub(crate) fn counter_of(passkey: &Passkey) -> Result<i64, BoxError> {
+    let value = serde_json::to_value(passkey)?;
+    value
+        .get("cred")
+        .and_then(|cred| cred.get("counter"))
+        .and_then(serde_json::Value::as_i64)
+        .ok_or_else(|| {
+            BoxError::from(
+                "this build of webauthn-rs serialises a passkey without a readable                  cred.counter, so a store cannot fence the signature counter",
+            )
+        })
 }
 
 /// A ceremony begun: the options the browser needs, and the ceremony id to send
@@ -196,6 +225,14 @@ pub trait CredentialStore: Send + Sync {
     async fn insert(&self, credential: &StoredCredential) -> Result<(), BoxError>;
 
     /// Replace a kept passkey (same id, same subject): the counter moved.
+    ///
+    /// A store **must not** let the kept signature counter go backwards, and a
+    /// `credential` carrying one no newer than what is kept must be accepted and
+    /// ignored rather than refused. Clone detection is a comparison against the
+    /// kept counter, so lowering it opens a replay window; and the caller that
+    /// offers the lower one is the loser of a legitimate race between two pods,
+    /// whose sign-in has already verified and must not now fail. An unknown
+    /// credential is still an error.
     async fn update(&self, credential: &StoredCredential) -> Result<(), BoxError>;
 
     /// Remove the subject's passkey `id`; `false` if the subject has none by that id.
