@@ -65,3 +65,35 @@ pub trait DirectorySink: Send + Sync {
     /// Read a group back, or `None`.
     async fn find_group(&self, id: Id) -> PortResult<Option<ScimGroup>>;
 }
+
+/// A shared sink is a sink.
+///
+/// The transport needs this: [`Provisioner`](crate::Provisioner) takes the sink
+/// **by value** and is scoped to one tenant, so a router that builds one per
+/// request — which is how the tenant reaches it, from the authenticated token
+/// rather than from a body — would otherwise need a sink it could clone. Without
+/// the blanket impl a product has to write it, and the obvious shortcut is to
+/// build one `Provisioner` for the whole process and let the tenant come from
+/// the request instead, which is the cross-tenant hole ADR 0019 exists to close.
+#[async_trait::async_trait]
+impl<T: DirectorySink + ?Sized> DirectorySink for std::sync::Arc<T> {
+    async fn upsert_user(&self, user: &ScimUser) -> PortResult<SyncOutcome> {
+        (**self).upsert_user(user).await
+    }
+
+    async fn upsert_group(&self, group: &ScimGroup) -> PortResult<SyncOutcome> {
+        (**self).upsert_group(group).await
+    }
+
+    async fn set_user_active(&self, id: Id, active: bool) -> PortResult<SyncOutcome> {
+        (**self).set_user_active(id, active).await
+    }
+
+    async fn find_user(&self, id: Id) -> PortResult<Option<ScimUser>> {
+        (**self).find_user(id).await
+    }
+
+    async fn find_group(&self, id: Id) -> PortResult<Option<ScimGroup>> {
+        (**self).find_group(id).await
+    }
+}

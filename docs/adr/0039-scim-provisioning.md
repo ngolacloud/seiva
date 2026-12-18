@@ -122,9 +122,14 @@ sees the synced directory in the console.
 
 ## Implementation status (measured 2026-12-16, replacing the 2026-12-15 entry)
 
-**The resource model, the port, the idempotent sync, RFC 7644 `PATCH` and the
-read side are built; the transport is not.** The crate `crates/seiva-scim` is a
-workspace member, data-layer-free and transport-free, with sixty-five tests. The
+**The resource model, the port, the idempotent sync, RFC 7644 `PATCH`, the read
+side and the `/Users` transport are built; `/Groups` is not served and listing
+cannot be.** The crate `crates/seiva-scim` is a workspace member and
+data-layer-free; the transport lives behind the optional `http` feature, so
+without it the crate still links no runtime and no transport — measured as zero
+`axum`/`hyper`/`tokio` edges in `cargo tree -e normal`, against six with the
+feature on, which is the Consequences' "zero-cost for a platform that does not
+offer provisioning" kept rather than asserted. The
 2026-12-15 entry said nothing was built, and it was right at the time; the first
 entry of 2026-12-16 counted `PATCH` among the missing, and that was right until
 the slice below.
@@ -223,11 +228,94 @@ Validation refuses before any write: an empty `externalId`, an empty `userName`,
 an empty group `displayName`, or any member without a key — a half-synced group
 is not reachable.
 
+- **The `/Users` transport (2026-12-18).** `POST`, `GET`, `PUT`, `PATCH` and
+  `DELETE` on `/Users` and `/Users/{id}`, behind the optional `http` feature.
+  Three things the handlers do not decide, because the layers below already did.
+  *Who the caller is*: `seiva_http`'s `Ctx` reads the authenticated `Principal`
+  from the request extensions, so a router mounted **without** `seiva_http::authn`
+  sees the anonymous principal and answers `403` to everything — forgetting the
+  middleware fails closed, which a test pins by sending a request with no principal
+  at all. *Which tenant*: from the token via `Ctx::tenant`, never from a body, and
+  a principal holding the permission but naming **no** tenant is refused rather
+  than read as "every tenant" — the shape of a provisioning token a deployment
+  forgot to scope. *What the body means*: `Provisioner` and the patch parser
+  validate, and their `status`/`scimType` are rendered rather than re-derived.
+  `POST` answers `201` only when the directory did not hold the resource, so an
+  hourly re-push of a whole directory is not told it created everything again. A
+  `PUT` whose body derives a different id than the path is refused `mutability`,
+  because serving it would create a second resource and orphan the first. `DELETE`
+  answers `204` and **deactivates**, keeping the row and its audit trail. `PATCH`
+  and `DELETE` reach the resource by its SCIM `id` even though the port is keyed on
+  `externalId`: the id is resolved by **reading the row**, which is the same
+  forward move that lets a group member be removed by SCIM `id`, and is why adding
+  one that way stays refused — there is no row to read it from yet.
+- **SCIM errors, not RFC 9457 problems (2026-12-18).** Every refusal — including
+  the authorisation ones, which arrive as a `seiva_http::Problem` — is rendered
+  into RFC 7644 §3.12's envelope as `application/scim+json`, with `status` as a
+  **string** and the port's own `scimType` where there is one. Entra and Okta
+  branch on `scimType` to decide whether to retry, quarantine or flag an
+  attribute, so a problem document would turn a precise refusal into an opaque
+  failure. A tenant refusal deliberately carries **no** `scimType`: the body is
+  well-formed and no correction to it would help, and a provider told
+  `invalidValue` would quarantine the resource and keep retrying.
+- **Cross-tenant reads answer `404`, not `403` (2026-12-18).** The directory is
+  keyed on the derived id alone, which carries no tenant, so a row read back may
+  belong to another organisation. The check is `Scoped::owned_by`, which has no
+  `into_inner`, so a handler that forgot it could not reach the resource to return
+  it. `404` rather than `403` because the derivation is public: anyone who knows an
+  `externalId` knows the id, and a `403` would confirm which ids exist in other
+  tenants — an enumeration oracle over the whole fleet. `PATCH` and `DELETE` run
+  the check **before** acting, since reading the row back afterwards would already
+  have written another organisation's data.
+- **Three defects the transport found in the resource model, and fixed
+  (2026-12-18).** None was reachable before, because nothing had ever
+  deserialized a provider's body or rendered a resource for a client.
+  1. **`meta` was mandatory on input.** It is server-assigned and read-only
+     (RFC 7644 §3.1), and Entra's `POST /Users` carries none, so every real
+     create would have been refused `invalidSyntax`. `meta` now defaults to the
+     resource's own kind. `displayName`, an email's `type` and each part of `name`
+     were mandatory the same way, for the same reason — the model had only ever
+     travelled *outward*, where `skip_serializing_if` reads like optionality but
+     says nothing about the way in.
+  2. **The returned resource carried no `id`.** `ScimUser` has no `id` field on
+     purpose, and a test pins that absence so an inbound body has nothing to
+     forge — but RFC 7644 §3.1 requires `id` on a *returned* resource, and a
+     provider reads it from the `POST` response to build every later URL. The
+     transport injects it on the way out, which keeps both properties.
+  3. **A SCIM `id` could not be read back.** `id_to_string` had no inverse, so a
+     path segment could not become an `Id`. `id_from_string` is the exact inverse
+     and only that: upper-case hex, a `urn:` prefix, a dashed UUID and a truncated
+     id are all refused rather than coerced, each of which would otherwise resolve
+     to a different row or to none while looking like the caller's own id in the
+     log.
+
+Seventeen transport tests, and twelve probes each killing between one and sixteen
+of them. One of the twelve found a hole in a test rather than in the code: the
+upper-case refusal was being proved against an empty directory, where the `404`
+came from "no such row" and not from the spelling, so the test now pushes the
+resource first.
+
 ### Not built
 
-- **No transport.** `/Users` and `/Groups` do not exist: no `POST`, `GET`, `PUT`
-  or `DELETE`. `PATCH` is now implemented as an operation on a resource, but
-  nothing serves it: a product must call `Provisioner::patch_user` itself today.
+- **`/Groups` is not served.** `/Users` is (see above); the group endpoints are
+  the next slice and reach the same `Provisioner` methods.
+- **Listing cannot be served, and this slice measured why.** `GET /Users` answers
+  `501`, because **`DirectorySink` has no method that enumerates**: `find_user`
+  and `find_group` take one id each, and `list_users`/`list_groups` exist only on
+  the in-memory double, where they read the double's own `BTreeMap`. The filter
+  grammar, the server-capped paging and the `ListResponse` envelope are all built
+  and tested — there is simply nothing for a real adapter to be asked. The
+  Decision above already assumes otherwise, where it speaks of "an IdP enumerating
+  a large directory". The `501` is deliberate and the successful answer is the
+  dangerous one: a provider reconciling its directory reads an empty page as
+  *every user I know is gone* and can follow it with a deprovisioning sweep, so a
+  `200` with an empty `ListResponse` would be worse than a refusal. A bad filter
+  is still answered `400` with its own `scimType` **before** the `501`, so a
+  provider learns about a mistake it can fix rather than being told the whole
+  endpoint is missing. **The owner's call:** either `DirectorySink` gains read
+  methods that enumerate — adding them with a default body that refuses keeps it
+  non-breaking, while requiring them is a breaking change to a published trait —
+  or a separate read port carries them, leaving the write sink as it is.
 - **Adding a group member by its SCIM `id` cannot be done, and this slice
   measured why.** Entra ID sends `{"op":"add","path":"members","value":[{"value":
   "<id>"}]}`, naming the member by the `id` it read back from `/Users`. That id
