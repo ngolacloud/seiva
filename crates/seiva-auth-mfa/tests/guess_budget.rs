@@ -615,3 +615,61 @@ async fn the_retired_constructor_still_builds_an_unthrottled_factor() {
         MfaError::IncorrectCode
     ));
 }
+
+#[tokio::test]
+async fn the_wait_a_caller_is_told_is_the_limiters_own_answer() {
+    // Everything else here pins *that* a spent budget refuses. This pins the
+    // number that travels with the refusal, because a transport renders it into
+    // a `Retry-After` header and a client sleeps on it. A window this crate
+    // invented from its own policy would look right in every test above — the
+    // range assertion in `the_budget_runs_out_and_then_even_a_correct_code_is_refused`
+    // accepts any wait up to the policy window — and would still be a lie in a
+    // cluster, where the limiter keeps the only window that exists: ours is a
+    // local guess at a counter several nodes share.
+    let clock = FixedClock::at(at(1_700_000_000));
+    let store = Arc::new(ScriptedRateLimitStore::limiting(Duration::from_secs(77)));
+    let mfa = throttled(
+        clock.clone(),
+        Throttle::new(Arc::clone(&store) as Arc<dyn RateLimitStore>, "acme"),
+    );
+
+    // 77 s is not a number this crate could have reached by accident: the default
+    // `Verify` window is 300 s and the `BackupCode` one 3600 s.
+    match mfa.verify("ana", "000000").await.expect_err("limited") {
+        MfaError::Throttled { retry_after } => assert_eq!(
+            retry_after,
+            Duration::from_secs(77),
+            "the limiter said 77 s; anything else is this crate guessing"
+        ),
+        other => panic!("expected Throttled, got {other}"),
+    }
+
+    // And it is read from the answer each time, not captured once. A second,
+    // different answer has to arrive just as whole — which also rules out a
+    // constant that happens to be 77.
+    store.set_script(LimiterScript::Limit(Duration::from_secs(9)));
+    match mfa.verify("ana", "000000").await.expect_err("limited") {
+        MfaError::Throttled { retry_after } => assert_eq!(
+            retry_after,
+            Duration::from_secs(9),
+            "the second answer must travel too"
+        ),
+        other => panic!("expected Throttled, got {other}"),
+    }
+
+    // The same answer reaches the step-up path, which has its own budget and so
+    // its own call into the limiter.
+    let challenge = mfa.challenge("ana", "billing.payout");
+    match mfa
+        .verify_step_up(&challenge, "000000")
+        .await
+        .expect_err("limited")
+    {
+        MfaError::Throttled { retry_after } => assert_eq!(
+            retry_after,
+            Duration::from_secs(9),
+            "a second purpose must not fall back to its policy window"
+        ),
+        other => panic!("expected Throttled, got {other}"),
+    }
+}
