@@ -121,7 +121,7 @@ biblioteca; o adapter Redis do challenge store é uma feature opcional.
   parte completo (emitir + rodar sessões, TOTP, passkeys) atrás do único `Principal` do
   ADR 0006, não apenas um *verificador* de tokens.
 
-## Estado da implementação (2026-12-18, a substituir a entrada de 2026-12-11)
+## Estado da implementação (2026-12-18, a substituir as entradas anteriores de 2026-12-18 e 2026-12-11)
 
 Construído e testado (`crates/seiva-auth-webauthn`):
 
@@ -221,18 +221,86 @@ Emendas à decisão:
     satisfaz um step-up e o que o directório conta. Oito sondas, as oito a matar
     entre um e dois testes.
 
+**O directório durável, acrescentado a 2026-12-18 — a instalação fica acabada.**
+O `PgCredentialStore` (feature `postgres`, desligada por omissão) guarda as
+passkeys registadas numa tabela de Postgres, por isso duas réplicas, cada uma com
+a sua ligação, passam a partilhar as *credenciais* além das *cerimónias*. Antes
+dele as passkeys viviam no mapa de um processo: uma entrada que chegasse à
+réplica que não registou a passkey era recusada por «não há tal credencial», e um
+reinício perdia todas as passkeys que alguém tivesse inscrito — numa conta sem
+outro factor, isso é ficar trancado de fora. O teste dos dois pods de 2026-12-11
+só passava porque entregava aos dois um `Arc` do mesmo directório em memória, que
+é equipamento de teste e não uma instalação; os testes novos dão a cada pod a sua
+própria ligação.
+
+`sqlx` e não a feature `dorm` que a entrada anterior deste ADR nomeava, pela
+razão que o `seiva-jobs-sqlx` dá para o ADR 0034: a árvore do DORM carrega a
+dívida de avisos registada no `deny.excluded.toml`, o ADR 0030 tornou a camada de
+dados substituível justamente para que um port da framework não fique preso a um
+ORM, e o `seiva-rag-pgvector` e o `seiva-jobs-sqlx` são o precedente de adaptador
+vivo deste repositório. Vive neste crate e não num seu, porque o
+`StoredCredential` carrega o `Passkey` do `webauthn-rs`: um crate à parte teria de
+ligar o `webauthn-rs` (MPL-2.0, Rust 1.89) de qualquer maneira, e só acrescentaria
+um segundo crate excluído e um segundo trabalho de CI.
+
+Escrevê-lo achou um buraco no próprio port, que a metade do Redis não tinha como
+mostrar:
+
+- **O contador de assinatura guardado podia andar para trás.** A detecção de
+  clone é uma comparação: o `webauthn-rs` recusa uma asserção cujo contador não
+  passe o que a sua cerimónia viu ao começar, e essa comparação vale exactamente
+  o que vale o contador guardado. Duas cerimónias para a mesma passkey começam
+  juntas no contador 5, o autenticador assina 6 para uma e 7 para a outra, as
+  duas verificam, e as escritas correm uma contra a outra: um `UPDATE` em que
+  ganha o último pode deixar lá 6. Uma repetição posterior da asserção de
+  contador 7 encontra então uma cerimónia começada em 6, passa-a, e é aceite. O
+  port passa a dizer que um store **não pode** baixar o contador guardado, e que
+  tem de aceitar-e-ignorar em vez de recusar a escrita mais baixa — quem a
+  oferece é o perdedor dessa corrida, uma entrada legítima que já verificou, e
+  falhá-la seria transformar uma corrida numa avaria.
+- **A vedação tem de ler a linha, e não um valor trazido ao lado dela.** Está
+  escrita `UPDATE … WHERE … AND COALESCE((passkey->'cred'->>'counter')::BIGINT,
+  -1) <= $4`. Uma vedação lida primeiro numa CTE — `WITH kept AS (SELECT counter
+  …)` — lê-se bem e não segura nada: a subconsulta é avaliada uma vez, antes do
+  bloqueio da linha, e quando a transacção bloqueada acorda o Postgres volta a
+  verificar o `WHERE` do próprio `UPDATE` contra a **nova** versão da linha, e não
+  contra a CTE. As duas formas foram medidas contra um Postgres a sério: a forma
+  com CTE perde a corrida, e a sonda que a escreve mata a prova de concorrência.
+- **Uma passkey sincronizada nunca mexe o contador.** Uma passkey do iCloud ou da
+  Google não tem contador de dispositivo, por isso o `update_credential` só
+  reporta mudança quando um sinalizador de cópia se mexe. A vedação é portanto
+  `<=` e não `<`: escrita `<`, deitaria fora em silêncio todas as actualizações
+  das passkeys que a maioria das pessoas de facto carrega.
+- **O duplo em memória segura a mesma vedação**, e as asserções ao nível do store
+  estão escritas **uma vez** e correm sobre os dois, para que um produto que se
+  desenvolveu contra o duplo encontre as mesmas respostas em produção. A
+  conformidade do duplo não precisa de base de dados, por isso é provada em todas
+  as passagens.
+
+Nove testes, sete deles contra um Postgres a sério: a entrada em dois pods, uma
+repetição recusada como `PossibleClone` no pod que nunca viu a primeira asserção
+(com um directório por pod o segundo pod lê um contador zero e deixa passar — a
+detecção de clone seria por pod, que é o mesmo que não existir), a revogação
+vista dos dois pods, o directório a sobreviver ao processo que o escreveu,
+dezasseis voltas de duas actualizações em corrida, a migração a ser idempotente, e
+a suite do port sobre os dois stores. Catorze sondas, treze a matar entre um e
+dois testes.
+
 Para depois, ainda neste ADR:
 
-- **A instalação multi-pod ainda não está acabada, e o Redis sozinho não a
-  acaba.** O `InMemoryCredentialStore` continua a ser o único `CredentialStore`:
-  as passkeys registadas vivem no mapa de um processo, logo duas réplicas a
-  partilhar um Redis partilham as *cerimónias* e não as *credenciais*, e uma
-  entrada que chegue à réplica que não registou a passkey é recusada por «não há
-  tal credencial». O teste dos dois pods só passa porque entrega aos dois um
-  `Arc` do mesmo directório em memória — o que é equipamento de teste, não uma
-  instalação. O `CredentialStore` durável atrás da feature `dorm` é a outra
-  metade, e até ela aterrar a frase honesta é que a metade do desafio está
-  resolvida e a instalação não está;
+- **O índice do sujeito é um plano, não uma resposta.** O `migrate` cria um sobre
+  `subject`, que é por onde cada `begin_authentication` lê; apagá-lo deixa todos
+  os testes verdes, porque uma suite de correcção não distingue uma varredura de
+  uma procura. Fica porque a forma da leitura diz que deve ficar, e a frase
+  honesta é que nada aqui o mede;
+- **Nada aqui falha fechado se um `webauthn-rs` futuro tirar o contador de
+  `cred.counter`.** O crate só expõe o contador atrás da
+  `danger-credential-internals`, por isso o store lê-o da serialização que esse
+  crate documenta como a coisa a guardar numa base de dados, e uma forma sem
+  contador legível é um erro e não um zero. Esse erro não se consegue provocar num
+  teste, porque esta construção não consegue *construir* uma passkey sem contador
+  — o alarme é a suite deixar de compilar ou de passar na actualização, não uma
+  asserção;
 - a `WebAuthnPolicy` por organização (quem pode ou deve inscrever, chaves residentes,
   attestation); até lá, essa política fica no produto;
 - a migração do delonix-meet.

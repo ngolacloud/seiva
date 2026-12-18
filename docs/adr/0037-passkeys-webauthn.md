@@ -115,7 +115,7 @@ library; the Redis challenge-store adapter is an optional feature.
   (issue + rotate sessions, TOTP, passkeys) behind the single `Principal` of ADR
   0006, not just a token *verifier*.
 
-## Implementation status (2026-12-18, replacing the 2026-12-11 entry)
+## Implementation status (2026-12-18, replacing the earlier 2026-12-18 and 2026-12-11 entries)
 
 Built and tested (`crates/seiva-auth-webauthn`):
 
@@ -211,18 +211,80 @@ Amendments to the decision:
     step-up and what the directory counts. Eight probes, all eight killing between
     one and two tests.
 
+**The durable directory, added 2026-12-18 — the deployment is now finished.**
+`PgCredentialStore` (feature `postgres`, off by default) keeps the registered
+passkeys in one Postgres table, so two replicas each with their own connection
+share their *credentials* as well as their *ceremonies*. Before it, the passkeys
+lived in one process's map: a sign-in reaching the replica that did not register
+the passkey was refused as "no such credential", and a restart lost every passkey
+anybody had enrolled — for an account with no other factor, a lockout. The
+two-pod test of 2026-12-11 passed only because it handed both pods one `Arc` of
+the same in-memory directory, which is a test fixture and not a deployment; the
+new tests give each pod its own connection.
+
+`sqlx` and not the `dorm` feature this ADR's earlier entry named, for the reason
+`seiva-jobs-sqlx` states for ADR 0034: DORM's tree carries the advisory debt
+tracked in `deny.excluded.toml`, ADR 0030 made the data layer pluggable so a
+framework port is not bound to one ORM, and `seiva-rag-pgvector` and
+`seiva-jobs-sqlx` are the repo's live-adapter precedent. It lives in this crate
+rather than one of its own because `StoredCredential` carries `webauthn-rs`'s
+`Passkey`: a separate crate would link `webauthn-rs` (MPL-2.0, Rust 1.89) anyway,
+and would only add a second excluded crate and a second CI job.
+
+Writing it found a hole in the port itself, which the Redis half had no way to
+show:
+
+- **The kept signature counter could be walked backwards.** Clone detection is a
+  comparison: `webauthn-rs` refuses an assertion whose counter did not move past
+  the one its ceremony began with, and that comparison is worth exactly what the
+  kept counter is worth. Two ceremonies for one passkey begin together at counter
+  5, the authenticator signs 6 for one and 7 for the other, both verify, and the
+  writes race: a last-writer-wins `UPDATE` can leave 6. A later replay of the
+  counter-7 assertion then meets a ceremony begun at 6, moves past it, and is
+  accepted. The port now says a store **must not** lower the kept counter, and
+  must accept-and-ignore rather than refuse the lower write — the loser of that
+  race is a legitimate sign-in that has already verified, and failing it would
+  turn a race into an outage.
+- **The fence has to read the row, not a value carried in beside it.** It is
+  written `UPDATE … WHERE … AND COALESCE((passkey->'cred'->>'counter')::BIGINT,
+  -1) <= $4`. A fence read first in a CTE — `WITH kept AS (SELECT counter …)` —
+  reads correctly and holds nothing: the sub-select is evaluated once, before the
+  row lock, and when the blocked transaction wakes Postgres re-checks the
+  `UPDATE`'s own `WHERE` against the **new** version of the row and not the CTE.
+  Both forms were measured against a real Postgres: the CTE form loses the race,
+  and the probe that writes it kills the concurrency proof.
+- **A synced passkey never moves its counter at all.** An iCloud or Google
+  passkey has no device counter, so `update_credential` reports a change only
+  when a backup flag moves. The fence is therefore `<=` and not `<`: written `<`
+  it would silently drop every update for the passkeys most people carry.
+- **The in-memory double holds the same fence**, and the store-level assertions
+  are written once and run over both, so a product that developed against the
+  double meets the same answers in production. The double's conformance needs no
+  database, so it is proven in every run.
+
+Nine tests, seven of them against a real Postgres: the two-pod sign-in, a replay
+refused as `PossibleClone` on the pod that never saw the first assertion (with a
+per-pod directory the second pod reads a counter of zero and lets it through —
+clone detection would be per-pod, which is the same as absent), revocation seen
+from both pods, the directory outliving the process that wrote it, sixteen rounds
+of two racing updates, migration being idempotent, and the port suite over both
+stores. Fourteen probes, thirteen killing between one and two tests.
+
 For later, still in this ADR:
 
-- **The multi-pod deployment is still not finished, and the Redis store alone
-  does not finish it.** `InMemoryCredentialStore` remains the only
-  `CredentialStore`: the registered passkeys live in one process's map, so two
-  replicas sharing a Redis share their *ceremonies* and not their *credentials*,
-  and a sign-in reaching the replica that did not register the passkey is refused
-  as "no such credential". The two-pod test passes only because it hands both pods
-  one `Arc` of the same in-memory directory — which is a test fixture, not a
-  deployment. The durable `CredentialStore` behind the `dorm` feature is the other
-  half, and until it lands the honest statement is that the challenge half of the
-  problem is solved and the deployment is not;
+- **The subject index is a plan, not an answer.** `migrate` creates one on
+  `subject`, which every `begin_authentication` reads by; deleting it leaves every
+  test green, because a correctness suite cannot tell a scan from a lookup. It
+  stays because the shape of the read says it should, and the honest statement is
+  that nothing here measures it;
+- **Nothing here fails closed if a future `webauthn-rs` moves the counter out of
+  `cred.counter`.** The crate exposes the counter only behind
+  `danger-credential-internals`, so the store reads it from the serialisation
+  that crate documents as the thing to keep in a database, and a shape with no
+  readable counter is an error rather than a zero. That error cannot be provoked
+  by a test, because this build cannot *build* a passkey without a counter — the
+  tripwire is that the suite stops compiling or stops passing on the upgrade, not
+  an assertion;
 - `WebAuthnPolicy` per organisation (who may or must enrol, resident keys,
   attestation conveyance); until then the product holds that policy;
 - the delonix-meet migration.

@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use seiva_ports::BoxError;
 use uuid::Uuid;
 
-use crate::{ChallengeStore, CredentialStore, StoredCredential};
+use crate::{counter_of, ChallengeStore, CredentialStore, StoredCredential};
 
 /// A [`ChallengeStore`] in a map; an entry older than its TTL is gone.
 #[derive(Default)]
@@ -96,7 +96,13 @@ impl CredentialStore for InMemoryCredentialStore {
         let mut all = self.credentials.lock().expect("lock");
         match all.get_mut(&credential.id) {
             Some(kept) if kept.subject == credential.subject => {
-                *kept = credential.clone();
+                // The same fence the durable store holds, so a product that
+                // tested against this double meets no surprise in production:
+                // state no newer than what is kept is accepted and ignored, and
+                // the kept signature counter never goes backwards.
+                if counter_of(&kept.passkey)? <= counter_of(&credential.passkey)? {
+                    *kept = credential.clone();
+                }
                 Ok(())
             }
             _ => Err("no such passkey to update".into()),

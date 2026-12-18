@@ -32,6 +32,14 @@ testing = []
 # crate (`seiva-ratelimit-redis`) is what a port that lives in a workspace
 # MEMBER gets.
 redis = ["dep:redis"]
+# The Postgres `CredentialStore`: the registered passkeys, shared by every
+# replica and surviving a restart (ADR 0037). OFF by default — a single-replica
+# deployment that keeps its passkeys elsewhere links no database driver. Same
+# reasoning as `redis` for living HERE: `StoredCredential` carries `webauthn-rs`'s
+# `Passkey`, so a crate of its own would link `webauthn-rs` (MPL-2.0, Rust 1.89)
+# anyway, and would only add a second excluded crate and a second CI job. `sqlx`
+# and not DORM, as `seiva-jobs-sqlx` and `seiva-rag-pgvector` are.
+postgres = ["dep:sqlx"]
 
 [dependencies]
 seiva-ports = { version = "0.4.0", path = "../seiva-ports" }
@@ -59,9 +67,20 @@ redis = { version = "0.27", default-features = false, features = [
     "tokio-comp",
     "connection-manager",
 ], optional = true }
+# The durable passkey directory, behind the `postgres` feature. Same version and
+# features as `seiva-jobs-sqlx`, so one deployment runs one Postgres driver; the
+# `uuid` feature because a subject is a `Uuid` and belongs in a `UUID` column, and
+# no `json` feature because the passkey travels as text and is cast to `JSONB` in
+# the statement — the store reads `passkey->'cred'->>'counter'` in SQL, which is
+# what fences the signature counter under a real race.
+sqlx = { version = "0.9", default-features = false, features = [
+    "runtime-tokio",
+    "postgres",
+    "uuid",
+], optional = true }
 
 [dev-dependencies]
-seiva-auth-webauthn = { path = ".", features = ["testing", "redis"] }
+seiva-auth-webauthn = { path = ".", features = ["testing", "redis", "postgres"] }
 # The far side of the seam, with its own doubles: the tests mint a real
 # `StepUpChallenge` rather than asserting against a hand-built look-alike.
 seiva-auth-mfa = { path = "../seiva-auth-mfa", features = ["testing"] }
@@ -71,3 +90,11 @@ tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "time"] 
 p256 = { version = "0.14", features = ["ecdsa"] }
 sha2 = "0.11"
 serde_cbor_2 = "0.13"
+# The durable-directory tests drop and re-create their own table, so each owns
+# one and the file runs in parallel against one server. Same version and features
+# as the optional dependency above: a test must not link a second Postgres driver.
+sqlx = { version = "0.9", default-features = false, features = [
+    "runtime-tokio",
+    "postgres",
+    "uuid",
+] }
