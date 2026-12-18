@@ -595,6 +595,52 @@ jobs:
           grep -q 'live_distributed_budget_is_shared_across_callers \.\.\. ok' ratelimit-redis.log
           grep -q 'live_the_deadline_is_set_once_and_the_wait_is_what_is_left_of_it \.\.\. ok' ratelimit-redis.log
 
+  # The multi-pod bridge of ADR 0031. `check` compiles this module (it lints with
+  # `--all-features`) but never RUNS a line of it: the tests sit behind the
+  # non-default `redis-bridge` feature, which `cargo test --workspace` does not
+  # turn on. fmt/clippy/deny stay with `check` and `audit`, which already cover a
+  # workspace member; this job exists for the one thing they cannot do — put two
+  # pods and a real Redis in the same room.
+  realtime-redis:
+    name: realtime-redis
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      SEIVA_REDIS_TEST_URL: "redis://127.0.0.1:6379"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the toolchain
+        run: rustup toolchain install stable --profile minimal --no-self-update
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: realtime-redis
+      - name: Test (a frame crossing between two pods, against a real Redis)
+        # `tee` + the next step because these tests are green WITHOUT a Redis too:
+        # they skip, loudly, when the URL is unset. A green here must mean the
+        # frames really crossed.
+        run: |
+          cargo test -p seiva-realtime --features redis-bridge --locked \
+            -- --nocapture | tee realtime-redis.log
+      - name: The live bridge really ran
+        run: |
+          set -euo pipefail
+          if grep -q 'skipping: set SEIVA_REDIS_TEST_URL' realtime-redis.log; then
+            echo "::error::the live bridge proofs skipped; SEIVA_REDIS_TEST_URL did not reach them"
+            exit 1
+          fi
+          grep -q 'a_frame_published_on_one_pod_reaches_a_subscriber_on_the_other \.\.\. ok' realtime-redis.log
+          grep -q 'a_remote_frame_is_delivered_locally_and_never_echoed_back \.\.\. ok' realtime-redis.log
+          grep -q 'two_prefixes_are_two_clusters \.\.\. ok' realtime-redis.log
+
   # The DORM-coupled crates (the DORM data-layer gateway and its relay/RAG/MCP
   # companions) are EXCLUDED from the workspace, so the jobs above stay DORM-free.
   # This job builds and tests them against DORM, which is public (Apache-2.0):

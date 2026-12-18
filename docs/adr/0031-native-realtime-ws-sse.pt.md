@@ -128,9 +128,10 @@ runtime é ligado à biblioteca. As pontes Redis/NATS são features opcionais.
   este é o chão de real-time in-process, com uma ponte pub/sub para escala
   horizontal normal — não um barramento de mensagens global.
 
-## Estado da implementação (medido a 2026-12-17, a substituir a entrada de 2026-12-15)
+## Estado da implementação (medido a 2026-12-18, a substituir a entrada de 2026-12-17)
 
-O `seiva-realtime` está publicado na 0.4.0 e tem 34 testes.
+O `seiva-realtime` está publicado na 0.4.0 e tem 42 testes com a funcionalidade
+`redis-bridge` ligada, 34 sem ela.
 
 **Construído.** O `Hub` com difusão por `Topic` e limite `max_connections`
 (`hub.rs`); o upgrade para WebSocket e o fluxo SSE sobre
@@ -182,8 +183,88 @@ instalação que queira presença entre pods sem difusão entre pods — um pain
 quem está em linha, com as tramas a ficar locais — não é coisa estranha de se
 querer.
 
-**Por construir.** O `PresenceBackend` da Decisão acima: a presença fica para o
-produto, e a documentação do próprio crate di-lo («Signalling, chat and presence
-are the product's policy», em `lib.rs`). O adaptador NATS a reaproveitar o
-`seiva-messaging` existe apenas como menção num comentário (`bridge.rs`); o Redis
-é o único backend de difusão entregue.
+**A ponte, provada contra um Redis a sério a 2026-12-18.** Até esta data a
+garantia por que o adaptador existe — uma trama publicada no pod A chega a um
+subscritor no pod B — não tinha teste nenhum, e não podia ter na forma em que o
+módulo era testado: o único teste que levava provava que uma trama sobrevive ao
+formato de um byte, que é propriedade de uma função, e não de dois processos e um
+servidor. Pior: esse teste nunca *correu*. O módulo fica atrás da funcionalidade
+`redis-bridge`, que não é omissão, e que o `cargo test --workspace` não liga, por
+isso o CI compilava o adaptador e não executava uma linha dele.
+
+São agora seis provas vivas a correr contra um Redis a sério no CI (o trabalho
+`realtime-redis`). Cada uma é dona do seu prefixo de canal, para que o ficheiro
+corra em paralelo contra um só servidor, e o trabalho recusa um verde que leve a
+mensagem de salto: um teste atrás de uma variável de ambiente que nenhum trabalho
+define nunca correu.
+
+A primeira passagem achou um defeito que o formato de fio nunca poderia mostrar.
+
+- **Todo o subscritor no pod que publica recebia cada trama duas vezes.** O Redis
+  entrega um `PUBLISH` a *todos* os subscritores de padrão que casem, o do próprio
+  emissor incluído, e o `Hub::publish` já entregou a trama aos seus subscritores
+  locais antes de ela chegar à ponte — de propósito, para que uma queda do Redis
+  nunca lhes custe a trama. O pod passava então o seu próprio eco de volta ao
+  `deliver_local`. Numa sala de conversa, toda a gente que partilha pod com quem
+  escreve via cada mensagem a dobrar. Nada na Decisão acima estava errado: o
+  adaptador é que não tinha como distinguir o seu próprio tráfego do de outro pod.
+
+  A correcção é um identificador de dezasseis bytes por `RedisBridge`, carimbado
+  no que publica e deitado fora quando volta com ele. O carimbo é **compatível
+  para trás**: a carga de uma construção mais antiga abre com a etiqueta da trama
+  (`T` ou `B`) e nunca com o `#` do carimbo, por isso uma carga sem carimbo é
+  entregue em vez de descartada, e uma actualização a rolar duplica tramas nos
+  pods ainda por actualizar em vez de as perder nos que já estão.
+
+Onze sondas contra o adaptador, onze testes mortos. Duas valem o nome, porque são
+aquilo para que o ficheiro foi escrito: apagar a guarda do eco mata a prova de
+não-eco, e cunhar um identificador constante para todos os pods mata toda a
+entrega entre pods — duas pontes a partilhar um identificador deitam fora as
+tramas uma da outra como se fossem o seu próprio eco, que é uma perda silenciosa
+e total entre esses dois pods.
+
+Manter duas instalações separadas num só Redis tem **duas** fechaduras
+independentes, e a primeira versão da prova não as distinguia: o padrão da
+subscrição leva o prefixo do pod, e o laço de recepção tira esse prefixo do canal
+para obter o tópico. Alargar o padrão para `*` sozinho não mudava nada de
+observável, porque a remoção do prefixo passava a falhar e a trama era entregue
+num tópico a que ninguém subscreve. A prova passa a ter também um ouvinte cujo
+tópico está escrito como o nome inteiro do canal do estranho, que é exactamente o
+que uma ponte em `*` entrega ao `deliver_local` quando a remoção falha.
+
+**Por construir.**
+
+- **Não há adaptador de presença distribuída.** O `PresenceBackend` é entregue com
+  o `NoPresence` e mais nada, por isso a presença entre pods é uma costura que a
+  instalação tem de preencher. A ponte Redis é a vizinha óbvia para isso e não a
+  implementa.
+- **O adaptador NATS** a reaproveitar o `seiva-messaging` existe apenas como
+  menção num comentário (`bridge.rs`); o Redis é o único backend de difusão
+  entregue.
+- **Nada autoriza a leitura de um roster, e este crate não o pode fazer.** O
+  `roster_for` e o `roster` respondem a quem os chamar. O scope mantém um
+  inquilino fora das salas do outro, que é pergunta diferente de «pode *este
+  membro* ver quem mais está nesta sala» — num produto onde a sala é privada, o
+  roster é a lista de membros. Um produto que ligue uma rota directa ao
+  `roster_for` publica-a.
+- **A presença não é empurrada.** Um roster é puxado; nada emite uma entrada ou
+  uma saída como trama para a sala. Se o hub deve publicar deltas de presença num
+  tópico reservado, ou deixar isso ao produto como o `lib.rs` do crate diz da
+  presença em geral, é **decisão do dono**: fazê-lo na framework fixa um formato
+  de fio para todos os produtos de uma vez, e deixá-lo de fora faz cada produto
+  re-derivar o mesmo amortecimento para a pessoa cujo telemóvel se volta a ligar.
+- **Uma ligação descartada não reporta nada.** O caminho do consumidor lento chama
+  o `deregister` síncrono, por isso os outros pods nunca sabem que aquela pessoa
+  saiu. Corrigi-lo exige ou um descarte assíncrono — que punha o `publish` a
+  segurar uma chamada ao backend dentro da sua difusão — ou um ceifeiro que a raiz
+  de composição lança. É **decisão do dono**, e é a única falha que torna um roster
+  agregado errado com o tempo, em vez de apenas incompleto.
+- **Uma subscrição que cai nunca se volta a estabelecer.** O `run` devolve
+  `Ok(())` quando o fluxo do Redis acaba, por isso um pod que perca a ligação por
+  um instante continua a publicar e deixa de receber — em silêncio, e para sempre.
+  O `ConnectionManager` volta a ligar o lado da publicação; o lado do pub/sub é
+  uma ligação simples e não volta. Se o adaptador se deve voltar a ligar sozinho,
+  ou devolver um erro que se manda a raiz de composição reiniciar, é **decisão do
+  dono**: a assinatura actual não promete nem uma coisa nem outra, e as seis provas
+  correm contra um servidor que se mantém de pé, pelo que nada aqui está medido
+  com um Redis que se vai embora e volta.
