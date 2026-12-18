@@ -129,8 +129,8 @@ biblioteca. O `lettre` e as verificações DNS são features opcionais.
 de envio por tenant estão no workspace como `seiva-mail`, e desde 2026-12-18 o
 transporte SMTP está em `crates/seiva-mail-smtp`, fora dele, e o registo de
 templates está em `crates/seiva-mail-templates`, dentro dele. **Uma composição já
-renderiza e envia.** O que esta Decisão ainda nomeia e nada implementa é o DKIM e
-a pré-verificação DNS.
+renderiza, assina e envia.** O que esta Decisão ainda nomeia e nada implementa é
+o remetente de envelope e a pré-verificação DNS.
 
 O que está construído:
 
@@ -189,7 +189,7 @@ O que está construído:
   construiu o envelope a partir dele, e nada aqui chama o `keep_bcc`, pelo que um
   destinatário em cópia oculta está no `RCPT TO` e ausente da mensagem — provado a
   ler os bytes que o relay recebeu, não a acreditar na biblioteca.
-- **21 testes e um doc test sobre uma conversa SMTP verdadeira.** O relay de
+- **31 testes e um doc test sobre uma conversa SMTP verdadeira.** O relay de
   teste é um listener TLS compilado dentro do binário de teste, com uma CA e um
   certificado-folha cunhados por corrida, a falar SMTP a sério (`EHLO`, `AUTH`,
   `MAIL FROM`, `RCPT TO`, `DATA`, `RSET`, `NOOP`, `QUIT`). Não precisa de serviço
@@ -198,9 +198,40 @@ O que está construído:
   a cadeia inteira que uma composição monta — `enqueue_mail`, `job_pass`,
   `SmtpMailer`, o relay — e exigem que três mensagens cheguem, que um `451` volte
   como um job *retried* sem nada entregue, e que um `550` seja um job *dead* à
-  primeira tentativa. Correram vinte sondas contra o código acabado — cada uma
-  uma avaria deliberada, para ver se algum teste a denuncia — e dezassete mordem.
-  As três que sobrevivem estão nomeadas mais abaixo.
+  primeira tentativa. Correram trinta e seis sondas contra o código acabado — cada
+  uma uma avaria deliberada, para ver se algum teste a denuncia — e trinta e três
+  mordem. As três que sobrevivem estão nomeadas mais abaixo.
+- **A assinatura (DKIM)** — o `dkim` dá à plataforma uma identidade de
+  assinatura, e o `dkim_for` dá a um tenant a sua, que assina o correio desse
+  tenant no lugar da da plataforma. Um tenant sem identidade própria fica com a da
+  plataforma em vez de sair sem assinatura, e uma mensagem `Scope::Global` é da
+  plataforma por definição; sem nenhuma das duas configurada nada é assinado, que
+  é o que quer uma composição cujo relay assina na submissão. A identidade sai do
+  âmbito da própria mensagem, pelo que nenhum argumento deixa um chamador assinar
+  como outro — a mesma regra que o orçamento já segue. Quatro decisões carregam a
+  fatia:
+  - **Por tenant, com a plataforma como recurso.** A verificação DMARC de um
+    receptor alinha o domínio da assinatura com o domínio do `From`, pelo que um
+    tenant que envia como o seu próprio domínio precisa que o `d=` seja o domínio
+    dele. O custo é uma chave e um registo DNS por tenant, e o recurso é o que
+    impede que um tenant sem nenhum dos dois fique sem assinatura nenhuma. Provado
+    por um teste que envia três mensagens — um tenant com identidade, um tenant
+    sem, e uma global — e lê o `d=` e o `s=` de cada uma.
+  - **A chave é lida quando o mailer é construído.** Uma chave que não é uma chave
+    é uma falha de arranque que nomeia o selector e o domínio, em vez de uma
+    mensagem que morre à terceira tentativa sem nada no log que diga porquê. Os
+    dois algoritmos são testados, porque falham em linhas diferentes.
+  - **Uma chave RSA com menos de 1024 bits é recusada.** O RFC 8301 manda que um
+    assinante use pelo menos isso, e um receptor que o siga trata uma assinatura
+    mais curta como *nenhuma* assinatura: o correio é aceite aqui e falha o DMARC
+    do outro lado por um motivo que nada deste lado regista. O `lettre` lê a chave
+    e depois esconde-a, pelo que o transporte lê o PEM uma vez, só para o
+    comprimento, e deita-o fora.
+  - **Nada imprime a chave.** Nem o `Debug` da identidade, nem o do builder, nem o
+    do mailer, nem o erro. O `Debug` do builder era **derivado** até esta fatia, o
+    que quer dizer que também imprimia a palavra-passe do relay — uma fuga
+    pré-existente que isto encontrou e fechou, e importa porque um builder é o que
+    o código de configuração guarda e regista.
 - **O registo de templates** — o `MailTemplates` guarda `TemplateSet`s com nome
   (um assunto, um corpo de texto, um corpo HTML opcional), compila-os no registo,
   de modo que um erro de sintaxe é falha no arranque e não no primeiro envio, e
@@ -349,10 +380,28 @@ como está:
 - **Nada reporta o orçamento ao chamador.** Não há cabeçalho, nem `Retry-After`
   numa superfície HTTP, nem métrica: o `SendError::OverBudget` leva o
   `retry_after`, e cabe ao produto mostrá-lo.
-- Não há registo de templates, nem config de selector DKIM ou de remetente de
-  envelope, nem pré-verificação DNS/MX, nem passagem desses lookups pelo egress
-  guard (ADR 0045), nem fallback de provider, nem escape de HTML de um corpo
-  renderizado — tudo coisas que esta Decisão nomeia e nenhuma delas existe.
+- **Nada verifica uma assinatura, aqui nem em lado nenhum.** Verificar é ir
+  buscar a chave pública a `<selector>._domainkey.<domínio>` e conferir com ela o
+  hash dos cabeçalhos, e esta suite não publica DNS nenhum: a primeira verificação
+  a sério de uma assinatura do Seiva é a de um receptor. Os testes recalculam o
+  `bh=` — a metade que cobre a mensagem — a partir dos bytes que o relay guardou,
+  e param no *comprimento* do `b=`, 64 bytes para Ed25519 e 128 para uma chave RSA
+  de 1024 bits. O motivo de pararem aí vale a pena ficar escrito: o `lettre` faz o
+  hash do cabeçalho `DKIM-Signature` dobrado para um `b=` vazio e escreve-o
+  dobrado para um cheio, pelo que reconstruir o que foi assinado a partir do fio
+  seria reproduzir as quebras de linha do `lettre`, e um teste que o fizesse estava
+  a medir a dobragem da biblioteca em vez da assinatura do Seiva.
+- **Nada publica nem roda uma chave.** O registo DNS escreve-se à mão, o selector
+  roda-se à mão, e onde mora a chave privada de um tenant é problema da composição
+  — o transporte recebe uma string da config e nunca escreve nenhuma em lado
+  nenhum. Assinar por tenant quer dizer uma chave privada por tenant, que é o
+  custo verdadeiro da decisão acima.
+- Não há config de remetente de envelope, nem pré-verificação DNS/MX, nem passagem
+  desses lookups pelo egress guard (ADR 0045), nem fallback de provider — tudo
+  coisas que esta Decisão nomeia e nenhuma delas existe. O remetente de envelope é
+  a fatia seguinte: hoje o envelope é o próprio `From` da mensagem, que está certo
+  para uma plataforma que envia como ela mesma e errado para uma que queira as
+  devoluções numa morada que alguém lê.
 
 O estado passa, portanto, a **Aceite, construído em parte**: a forma contra a
 qual uma aplicação programa é real e está provada, a entrega não.
