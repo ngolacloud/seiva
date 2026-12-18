@@ -148,6 +148,31 @@ vive onde está a saída.
   registado e não para onde um `302` enviaria o POST assinado. O comentário de
   `ReqwestSender::new` (`:66`) manda cada implementador fazer o mesmo.
 
+- **Um redireccionamento é recusado, e provado em dois sítios (2026-12-19).** A
+  entrada de 2026-12-16 registava que `redirect`, `302` e `307` apareciam **zero**
+  vezes em todas as suites de teste do repositório — uma linha de configuração a
+  segurar metade de uma guarda de SSRF, e apagá-la deixava a suite inteira verde.
+  Agora: o `webhook-delivery-service/tests/no_redirects.rs` segura o cliente
+  sozinho (com um teste de controlo, para a afirmação não ser vazia: um cliente
+  por omissão **segue** o mesmo `302`), e o `webhook-delivery-e2e` segura a cadeia
+  inteira — subscritor, livro-razão, motor, aperto de mão TLS a sério — contra um
+  endpoint que responde `302` a apontar para a única rota que dispara o sinal de
+  «chegou um pedido correctamente assinado». A prova é o sinal nunca disparar, e
+  nada fora do processo é contactado. Apagar a política do cliente do teste
+  ponta-a-ponta avermelha esse teste, que é precisamente o que antes não
+  acontecia.
+- **O que o motor faz com um `3xx` está preso (2026-12-19).** É uma falha
+  permanente: o `is_success` é `200..300` e o `is_retryable_status` é
+  `408 | 425 | 429 | 5xx`, pelo que um redireccionamento — a resposta do próprio
+  endpoint, e não uma aceitação — cai em `Failed` à primeira tentativa, com o
+  estado registado no livro-razão e o disjuntor do endpoint fechado, pelo mesmo
+  motivo que um `4xx` o deixa fechado: o endpoint respondeu. Esse comportamento
+  estava certo e por exigir; a versão dele com um carácter trocado, `200..400`, é
+  uma forma vulgar de escrever aquela linha e teria registado como entregue um
+  POST que o endpoint nunca aceitou. Quatro sondas contra isto, e as quatro
+  mordem: o `200..400`, um `3xx` metido no conjunto dos retentáveis, um `3xx`
+  metido nas falhas do disjuntor, e a política apagada do cliente ponta-a-ponta.
+
 ### Por construir
 
 - **A `EgressPolicy` partilhada que esta Decisão pede.** O que existe é local ao
@@ -157,14 +182,6 @@ vive onde está a saída.
   discovery/JWKS do OIDC é o ADR 0040 — ambos ainda Propostos, sem nada
   construído, pelo que não há ali saída desprotegida de que falar. Medido, não
   suposto.
-- **Nenhum teste prova que um redireccionamento é recusado.** `redirect`, `302`
-  e `307` aparecem **zero** vezes em todas as suites de teste do repositório. O
-  `Policy::none()` é uma linha de configuração a segurar metade de uma guarda de
-  SSRF, e apagá-la deixa a suite inteira verde. O
-  `apps/webhook-delivery-e2e/tests/e2e.rs:133` constrói o seu próprio cliente
-  **sem** essa política, pelo que o teste ponta-a-ponta também não exerce o
-  comportamento de produção. Um teste de regressão para isto segue com esta
-  correcção.
 
 O estado passa a **Aceite** (2026-12-16): o desenho é a direcção acordada. A
 Decisão é uma primitiva partilhada e essa continua por construir — mas um vector

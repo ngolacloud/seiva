@@ -56,6 +56,14 @@ impl SigningSecrets for OneSecret {
 /// Start a local HTTPS server that verifies the Standard Webhooks signature of
 /// every POST and signals the first verified delivery. Returns the bound port and
 /// a receiver that fires once a correctly-signed request has arrived.
+///
+/// Two routes. `/ingest` is the endpoint a tenant would register, and it fires the
+/// signal. `/bounce` answers `302 Location: …/ingest` and nothing else: it is a
+/// public endpoint doing what the egress guard cannot check, since the guard vets
+/// the URL that was **registered**. The two together let one test prove that the
+/// signed POST never arrives at the place the redirect points to — and because
+/// that place is `/ingest` on this same server, the proof is the signal staying
+/// silent, and no real address is ever contacted.
 async fn start_verifying_https_server() -> (u16, oneshot::Receiver<()>) {
     // rustls 0.23 needs a process-wide provider before a ServerConfig is built.
     let _ = rustls::crypto::ring::default_provider().install_default();
@@ -72,6 +80,11 @@ async fn start_verifying_https_server() -> (u16, oneshot::Receiver<()>) {
 
     let (tx, rx) = oneshot::channel::<()>();
     let tx = Arc::new(std::sync::Mutex::new(Some(tx)));
+
+    // Bind a std listener to an ephemeral port so the port is known before the
+    // router is built: `/bounce` needs it to redirect to `/ingest` on itself.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
 
     let app = Router::new().route(
         "/ingest",
@@ -107,10 +120,19 @@ async fn start_verifying_https_server() -> (u16, oneshot::Receiver<()>) {
             }
         }),
     );
+    let app = app.route(
+        "/bounce",
+        post(move || async move {
+            (
+                StatusCode::FOUND,
+                [(
+                    axum::http::header::LOCATION,
+                    format!("https://webhook.test:{port}/ingest"),
+                )],
+            )
+        }),
+    );
 
-    // Bind a std listener to an ephemeral port so we learn the port before serving.
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {
         axum_server::from_tcp_rustls(listener, tls)
             .expect("wrap the bound listener in the rustls acceptor")
@@ -122,6 +144,25 @@ async fn start_verifying_https_server() -> (u16, oneshot::Receiver<()>) {
     (port, rx)
 }
 
+/// The client the engine posts with: the production policy plus the two things a
+/// test needs.
+///
+/// `redirect(Policy::none())` is the line `webhook-delivery-service`'s
+/// `delivery_http_client` carries, and it is here rather than imported because
+/// importing it would pull the whole delivery service — DORM, a Postgres client —
+/// into an end-to-end test that needs neither. It is one line, and the test below
+/// is what gives it teeth: delete it and that test goes red, which is the thing
+/// that was not true of this suite before.
+fn delivery_client(port: u16) -> reqwest::Client {
+    reqwest::Client::builder()
+        .resolve("webhook.test", format!("127.0.0.1:{port}").parse().unwrap())
+        // A self-signed test certificate: skip verification on the client side.
+        .danger_accept_invalid_certs(true)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap()
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_published_event_is_delivered_over_real_https_and_recorded() {
     let (port, verified) = start_verifying_https_server().await;
@@ -130,12 +171,7 @@ async fn a_published_event_is_delivered_over_real_https_and_recorded() {
     // reqwest resolves it to the local server's loopback address + port. The
     // destination URL carries the real port so the connect targets it.
     let endpoint = format!("https://webhook.test:{port}/ingest");
-    let client = reqwest::Client::builder()
-        .resolve("webhook.test", format!("127.0.0.1:{port}").parse().unwrap())
-        // A self-signed test certificate: skip verification on the client side.
-        .danger_accept_invalid_certs(true)
-        .build()
-        .unwrap();
+    let client = delivery_client(port);
 
     // The ledger (the durable source of truth) and the engine over the REAL sender.
     let ledger = InMemoryLedger::new();
@@ -205,4 +241,92 @@ async fn a_published_event_is_delivered_over_real_https_and_recorded() {
     );
     assert_eq!(row.last_http_status, Some(200));
     assert_eq!(row.attempt, 1, "delivered on the first attempt");
+}
+
+/// A public endpoint that answers `302` does not get the signed POST delivered
+/// where it points, and the ledger records a permanent failure.
+///
+/// This is the end-to-end half of the guard. `validate_egress` vets the URL the
+/// tenant **registered**, so an endpoint that answers
+/// `302 Location: http://169.254.169.254/` would hand the signed POST to the
+/// cloud metadata service — with `reqwest`'s default policy, which follows up to
+/// ten redirects, and without the guard ever being wrong. The unit test in
+/// `webhook-delivery-service/tests/no_redirects.rs` holds the client alone; this
+/// one holds the whole chain: subscriber, ledger, engine, a real TLS handshake,
+/// and the ledger row at the end of it.
+///
+/// The redirect points at `/ingest` on the same server, the one route that fires
+/// the "a correctly-signed request arrived" signal. So the proof is that the
+/// signal **never fires**, and nothing outside this process is ever contacted.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_redirecting_endpoint_is_not_followed_and_is_recorded_as_failed() {
+    let (port, verified) = start_verifying_https_server().await;
+    let endpoint = format!("https://webhook.test:{port}/bounce");
+
+    let ledger = InMemoryLedger::new();
+    let mut breaker = DeliveryConfig::default().breaker;
+    breaker.failure_threshold = 100;
+    let config = DeliveryConfig {
+        post_timeout: Duration::from_secs(10),
+        breaker,
+        ..Default::default()
+    };
+    let engine = DeliveryEngine::new(
+        ledger.clone(),
+        ReqwestSender::new(delivery_client(port)),
+        OneSecret,
+        config,
+    );
+
+    let mut subscriptions = InMemorySubscriptions::new();
+    subscriptions.register(
+        EVENT_TYPE,
+        Subscription {
+            id: SUBSCRIPTION.to_string(),
+            endpoint: endpoint.clone(),
+            scope: Scope::tenant("acme").unwrap(),
+        },
+    );
+    let subscriber = DeliverySubscriber::new("webhooks", ledger.clone(), subscriptions);
+    let mut registry = SubscriberRegistry::new();
+    registry.register(EVENT_TYPE, Arc::new(subscriber));
+
+    let event = CloudEvent::new(
+        EVENT_ID,
+        "/shop/orders",
+        EVENT_TYPE,
+        serde_json::json!({ "order": 7, "total": "42.00" }),
+    );
+    dispatch(&event, &registry, &InMemoryIdempotencyStore::new())
+        .await
+        .expect("the subscriber enqueues the owed delivery");
+
+    let id = delivery_id(SUBSCRIPTION, EVENT_ID);
+    let claimed = delivery_tick(&engine).await.expect("the tick runs");
+    assert_eq!(claimed, 1, "the tick claimed the one due row");
+
+    let row = ledger.get(&id).await.unwrap().unwrap();
+    assert_eq!(
+        row.status,
+        DeliveryStatus::Failed,
+        "a 302 is the endpoint's own answer and not an acceptance"
+    );
+    assert_eq!(
+        row.last_http_status,
+        Some(302),
+        "and the ledger records what the endpoint actually said"
+    );
+    assert_eq!(row.attempt, 1, "answered once, not retried");
+
+    // The signal fires only on a correctly-signed POST to `/ingest`. If the
+    // client had followed the redirect, it would have fired by now: the first
+    // delivery already completed a TLS handshake and a full request to the same
+    // server, so this is not a race against a slow network.
+    assert!(
+        tokio::time::timeout(Duration::from_millis(500), verified)
+            .await
+            .is_err(),
+        "the signed POST reached the redirect's target, which is the whole of \
+         what the policy exists to prevent"
+    );
 }

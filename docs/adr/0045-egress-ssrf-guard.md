@@ -141,6 +141,30 @@ the egress is.
   registered URL and not wherever a `302` would send the signed POST. The
   `ReqwestSender::new` doc comment (`:66`) tells every implementor to do the same.
 
+- **A redirect is refused, and proved twice (2026-12-19).** The 2026-12-16 entry
+  recorded that `redirect`, `302` and `307` appeared **zero** times in every test
+  suite in the repository — one line of configuration holding up half of an SSRF
+  guard, and deleting it left the whole suite green. Now:
+  `webhook-delivery-service/tests/no_redirects.rs` holds the client alone (and a
+  control test, so the claim is not vacuous: a default client **does** follow the
+  same `302`), and `webhook-delivery-e2e` holds the whole chain — subscriber,
+  ledger, engine, a real TLS handshake — against an endpoint that answers `302`
+  pointing at the one route that fires the "a correctly-signed request arrived"
+  signal. The proof is that the signal never fires, and nothing outside the
+  process is contacted. Deleting the policy from the end-to-end client reddens
+  that test, which is the thing that was not true before.
+- **What the engine does with a `3xx` is pinned (2026-12-19).** It is a permanent
+  failure: `is_success` is `200..300` and `is_retryable_status` is
+  `408 | 425 | 429 | 5xx`, so a redirect — the endpoint's own answer, and not an
+  acceptance — falls through to `Failed` on the first attempt, with the status
+  recorded in the ledger and the endpoint's breaker left closed, for the reason a
+  `4xx` leaves it closed: the endpoint answered. That behaviour was right and
+  unasserted; the one-character version of it, `200..400`, is a common way to
+  write that line and would have recorded a POST the endpoint never accepted as
+  delivered. Four probes against this, and all four bite: `200..400`, a `3xx`
+  added to the retryable set, a `3xx` added to the breaker's failures, and the
+  policy removed from the end-to-end client.
+
 ### Not built
 
 - **The shared `EgressPolicy` this Decision asks for.** What exists is local to
@@ -149,13 +173,6 @@ the egress is.
 - **The other vectors have no surface yet.** Mail/MX is ADR 0041 and OIDC
   discovery/JWKS is ADR 0040 — both still Proposed, with nothing built, so there
   is no unguarded egress there to speak of. Measured, not assumed.
-- **No test proves a redirect is refused.** `redirect`, `302` and `307` appear
-  **zero** times across every test suite in the repo. `Policy::none()` is one
-  line of configuration holding up half of an SSRF guard, and deleting it leaves
-  the whole suite green. `apps/webhook-delivery-e2e/tests/e2e.rs:133` builds its
-  own client **without** that policy, so the end-to-end test does not exercise
-  the production behaviour either. A regression test for this ships alongside
-  this correction.
 
 The status is now **Accepted** (2026-12-16): the design is the agreed direction.
 The Decision is a shared primitive and that is still unbuilt — but one vector is

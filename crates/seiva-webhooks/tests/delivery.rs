@@ -507,6 +507,67 @@ async fn a_non_retryable_client_error_fails_permanently_without_retrying() {
     assert_eq!(sender.call_count(), 1, "a 404 is never retried");
 }
 
+/// A `3xx` is the endpoint's own answer and is not an acceptance.
+///
+/// The egress guard vets the URL a tenant **registered**; it cannot vet where a
+/// redirect points, so the delivery client is built with
+/// `redirect(Policy::none())` and a `3xx` comes back as a status like any other.
+/// What the engine does with it was unpinned until this test: `is_success` is
+/// `200..300` and `is_retryable_status` is `408 | 425 | 429 | 5xx`, so a `3xx`
+/// falls through to a permanent failure — which is right, and which the
+/// one-character version of this (`200..400`, a common way to write it) would
+/// turn into "delivered" for a POST the endpoint never accepted. Nothing in the
+/// suite said so: `302` and `307` appeared nowhere in it.
+#[tokio::test(start_paused = true)]
+async fn a_redirect_is_the_endpoints_own_answer_and_is_not_retried() {
+    for status in [301, 302, 307, 308] {
+        let ledger = InMemoryLedger::new();
+        ledger.enqueue(enqueued("msg_1")).await.unwrap();
+        let sender = ScriptedSender::new([Reply::Respond(
+            status,
+            "https://elsewhere.test/".to_string(),
+        )]);
+        let mut cfg = config(5);
+        cfg.breaker.failure_threshold = 100;
+        let engine = DeliveryEngine::new(ledger.clone(), sender.clone(), secrets(), cfg);
+
+        let report = engine.tick(at(UNIX_EPOCH, 1_000)).await.unwrap();
+        assert_eq!(report.failed, 1, "{status} is a failure");
+        assert_eq!(report.delivered, 0, "{status} is NOT a delivery");
+        let d = row(&ledger, "msg_1").await;
+        assert_eq!(d.status, DeliveryStatus::Failed);
+        assert_eq!(d.last_http_status, Some(status));
+        assert_eq!(
+            sender.call_count(),
+            1,
+            "{status} is answered once and not retried: the endpoint is up and \
+             said no"
+        );
+    }
+}
+
+/// And a redirect leaves the breaker closed, for the reason a `4xx` does: the
+/// endpoint answered, so it is not the endpoint that is unhealthy.
+#[tokio::test(start_paused = true)]
+async fn a_redirect_leaves_the_endpoint_breaker_closed() {
+    let ledger = InMemoryLedger::new();
+    ledger.enqueue(enqueued("msg_1")).await.unwrap();
+    ledger.enqueue(enqueued("msg_2")).await.unwrap();
+    let sender = ScriptedSender::new([
+        Reply::Respond(302, "https://elsewhere.test/".to_string()),
+        Reply::Respond(200, "ok".to_string()),
+    ]);
+    let engine = DeliveryEngine::new(ledger.clone(), sender.clone(), secrets(), config(5));
+
+    let report = engine.tick(at(UNIX_EPOCH, 1_000)).await.unwrap();
+    assert_eq!(
+        (report.failed, report.delivered, report.deferred),
+        (1, 1, 0),
+        "the second row is delivered, so the first did not defer it"
+    );
+    assert_eq!(sender.call_count(), 2);
+}
+
 // ---------- egress validation: a blocked endpoint never leaves the process ----------
 
 #[tokio::test(start_paused = true)]
