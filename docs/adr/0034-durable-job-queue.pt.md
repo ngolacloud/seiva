@@ -127,13 +127,15 @@ features opcionais, pelo que o build default não liga nenhum backend de fila.
   alto throughput: esta é uma fila de tarefas durável para o trabalho assíncrono do próprio
   produto, sobre a base de dados que ele já corre — não um Kafka.
 
-## Estado da implementação (medido a 2026-12-16, a substituir a entrada de 2026-12-15)
+## Estado da implementação (medido a 2026-12-18, a substituir a entrada de 2026-12-16)
 
-**O porto, o lease com o seu token de vedação e a função de uma passagem estão
-construídos; nenhum backend está.** O crate `crates/seiva-jobs` é membro do
+**O porto, o lease com o seu token de vedação, a função de uma passagem e um
+backend de Postgres estão construídos.** O crate `crates/seiva-jobs` é membro do
 workspace a depender do `seiva-ports`, do `async-trait` e do `tracing` e de mais
-nada, com quarenta e cinco testes. A entrada de 2026-12-15 dizia que nada estava
-construído, e estava certa na altura.
+nada, com quarenta e cinco testes; o `crates/seiva-jobs-sqlx` implementa os dois
+portos dele sobre uma tabela de Postgres, com vinte e cinco testes que só correm
+contra um servidor a sério. A entrada de 2026-12-16 dizia que nenhum backend
+estava construído, e estava certa na altura.
 
 Medido outra vez antes de escrever, pelos dois lados: `JobQueue`, `JobStore`,
 `JobHandler`, `JobRecord`, `dequeue` e `visibility_timeout` deram **zero**. As
@@ -147,6 +149,30 @@ inteira e ignorar o `exclude` do workspace.
 
 ### Construído
 
+- **Um backend de Postgres, e por isso «durável» passou a ser verdade**
+  (2026-12-18). O `crates/seiva-jobs-sqlx` implementa o `JobQueue` **e** o
+  `DeadLetterQueue` sobre uma tabela: o `claim` é um único `UPDATE … WHERE id IN
+  (SELECT … FOR UPDATE SKIP LOCKED)` que carimba o lease e gasta a tentativa na
+  mesma instrução; o `ack`, o `retry` e o `fail` levam cada um `AND claim_token =
+  $token` e devolvem a contagem de linhas afectadas, que é a tal «uma instrução
+  condicional» que a documentação do porto exige; o `retry` solta a reclamação
+  para `ClaimToken::UNCLAIMED`, para que o trabalhador que devolveu o trabalho não
+  possa também confirmá-lo; a chave de idempotência é um **índice único parcial**
+  em `(scope, idempotency_key)` resolvido por `INSERT … ON CONFLICT DO NOTHING
+  RETURNING id`, e não um ler-depois-escrever que dois chamadores ganham ambos. O
+  `scope` dos portos está no `WHERE` de toda a leitura da fila de mortos, e não
+  comparado depois de a linha já estar dentro do processo. O teste que mais pesa
+  larga a pool que escreveu um trabalho, liga-se outra vez e reclama-o — a única
+  asserção que o duplo em memória não pode satisfazer.
+- **O desvio em relação à Decisão, dito e não enfiado.** A Decisão acima nomeia
+  **`DormJobQueue`**. Este backend é sqlx, por três razões: a árvore do DORM
+  carrega a dívida de avisos registada no `deny.excluded.toml`; o ADR 0030 tornou
+  a camada de dados substituível precisamente para que um porto da framework não
+  fique preso a um ORM; e o `seiva-rag-pgvector` é o precedente mais recente de
+  adaptador vivo no repositório — sqlx, sem DORM, excluído do workspace, com o seu
+  próprio trabalho de CI. A substância da Decisão mantém-se por inteiro: uma
+  tabela de trabalhos, um claim com `SKIP LOCKED`, indexado em `(status, run_at)`.
+  Um `DormJobQueue` sobre a mesma tabela continua possível e nada aqui o fecha.
 - **`JobQueue`** — `enqueue`, `claim`, `ack`, `retry`, `fail`, com segurança de
   objecto, e os estados `pending` / `in_flight` / `done` / `dead`.
 - **Um lease vedado, e não só temporizado.** Cada `claim` carimba um `ClaimToken`
@@ -213,10 +239,25 @@ inteira e ignorar o `exclude` do workspace.
 
 ### Por construir
 
-- **Nenhum backend.** Não há `DormJobQueue` nem `RedisJobQueue`. A única
-  implementação é o duplo em memória atrás da feature `testing`, desligada por
-  omissão, por isso **nada do que um produto enfileira sobrevive ainda a um
-  reinício**. É a fatia seguinte, e é a que torna verdadeira a palavra «durável».
+- **Nenhum backend de Redis, nem de DORM.** O `RedisJobQueue` não existe: a
+  Decisão oferece-o para «trabalho de menor latência e menor durabilidade», e nada
+  pediu ainda uma fila que possa perder trabalhos. O `DormJobQueue` também não
+  existe — ver o desvio acima. O que um produto tem hoje é Postgres ou o duplo em
+  memória.
+- **Um índice do `seiva-jobs-sqlx` que nenhum teste segura.** O `migrate` cria o
+  `(status, lease_expires_at)` para a varredura que recupera órfãos. Medido:
+  apagar essa instrução deixa os vinte e cinco testes verdes, porque um índice é
+  um plano de consulta e não uma resposta. Fica pela prova que qualquer índice tem
+  — uma tabela que guarda as linhas `done` faz da recuperação de órfãos uma
+  varredura inteira — e fica aqui escrito para que ninguém leia depois a sua
+  presença como coisa que a suite prova.
+- **Sem limpeza do trabalho terminado.** Nada apaga uma linha `done`, logo a
+  tabela cresce sem limite e o operador que acrescentou uma fila de trabalhos
+  ganhou em silêncio uma política de retenção por escrever. O
+  `DeadLetterQueue::purge` leva um trabalho morto de cada vez, por id, e não é
+  isso. A forma da resposta — um `prune(before, status)` no porto, ou um `DELETE`
+  documentado que a instalação agenda — é decisão do dono, e de qualquer modo é
+  fatia por si.
 - **Sem trabalhos recorrentes.** O `schedule(cron, kind, payload)` e a passagem
   do escalonador que dele materializa trabalhos devidos não existem; o `run_at`
   dá um adiamento único e mais nada.
@@ -228,10 +269,13 @@ inteira e ignorar o `exclude` do workspace.
   passos, o que é pelo-menos-uma-vez e só é correcto para um handler idempotente
   — como a documentação do trait diz por palavras. Fechar isto precisa do backend
   e de um `UnitOfWork`, que o ADR 0002 regista como ainda ausente.
-- **O porto da fila de mortos também não tem backend.** O `DeadLetterQueue` só
-  está implementado pelo duplo em memória, portanto lê uma fila de mortos que não
-  sobrevive a um reinício. Aterra com o backend ou não aterra, e os dois
-  pertencem à mesma fatia.
+- **A documentação do `retry` do porto diz coisa que nenhuma implementação faz.**
+  Promete que o trabalho volta «com a tentativa incrementada»; o duplo em memória
+  não toca na tentativa, e o Postgres também não. Os dois estão certos e a frase
+  está errada: a tentativa é gasta no momento do *claim*, que é o que impede um
+  trabalhador que morre a meio de a recuperar. É correcção de documentação, não de
+  comportamento, e é mudança de aspecto quebrador numa frase e não em código, por
+  isso fica aqui nomeada e entregue ao dono.
 - **Nada autoriza a superfície de administração, e este crate não o pode fazer.**
   O `seiva-jobs` não tem noção de utilizador; o `dead_payload` entrega os bytes a
   quem chamar. O scope mantém um inquilino fora da fila do outro, o que é
@@ -248,5 +292,5 @@ inteira e ignorar o `exclude` do workspace.
 - **Sem métricas além do relatório da passagem.** O `PassReport` conta; nada
   exporta.
 
-O estado é **Aceite (2026-12-16; construído em parte — ver «Estado da
+O estado é **Aceite (2026-12-18; construído em parte — ver «Estado da
 implementação»)**.

@@ -126,12 +126,14 @@ are optional features, so the default build links no queue backend.
   this is a durable task queue for a product's own asynchronous work, on the database it
   already runs — not a Kafka.
 
-## Implementation status (measured 2026-12-16, replacing the 2026-12-15 entry)
+## Implementation status (measured 2026-12-18, replacing the 2026-12-16 entry)
 
-**The port, the lease with its fencing token and the one-pass function are built;
-no backend is.** The crate `crates/seiva-jobs` is a workspace member depending on
-`seiva-ports`, `async-trait` and `tracing` and nothing else, with forty-five
-tests. The 2026-12-15 entry said nothing was built, and it was right at the time.
+**The port, the lease with its fencing token, the one-pass function and a
+Postgres backend are built.** The crate `crates/seiva-jobs` is a workspace member
+depending on `seiva-ports`, `async-trait` and `tracing` and nothing else, with
+forty-five tests; `crates/seiva-jobs-sqlx` implements both of its ports over one
+Postgres table, with twenty-five tests that only run against a real server. The
+2026-12-16 entry said no backend was built, and it was right at the time.
 
 Measured again before writing, both ways: `JobQueue`, `JobStore`, `JobHandler`,
 `JobRecord`, `dequeue` and `visibility_timeout` returned **zero**. The hits for
@@ -144,6 +146,29 @@ pull request, since it scans the whole root and ignores the workspace `exclude`.
 
 ### Built
 
+- **A Postgres backend, so "durable" is now true** (2026-12-18).
+  `crates/seiva-jobs-sqlx` implements `JobQueue` **and** `DeadLetterQueue` over
+  one table: `claim` is a single `UPDATE … WHERE id IN (SELECT … FOR UPDATE SKIP
+  LOCKED)` that stamps the lease and spends the attempt in the same statement;
+  `ack`, `retry` and `fail` each carry `AND claim_token = $token` and report the
+  affected-row count, which is the "one conditional statement" the port's own
+  documentation demands; `retry` releases the claim to `ClaimToken::UNCLAIMED`, so
+  the worker that handed the job back cannot also ack it; the idempotency key is a
+  **partial unique index** on `(scope, idempotency_key)` settled by
+  `INSERT … ON CONFLICT DO NOTHING RETURNING id`, not a read-then-write two callers
+  can both win. The ports' tenant `scope` is in the `WHERE` of every dead-letter
+  read, not compared after the row is already in the process. The test that
+  matters most drops the pool that wrote a job, reconnects and claims it back —
+  the one assertion the in-memory double cannot be made to satisfy.
+- **The deviation from the Decision, stated rather than slid in.** The Decision
+  above names **`DormJobQueue`**. This backend is sqlx, for three reasons: DORM's
+  tree carries the advisory debt tracked in `deny.excluded.toml`; ADR 0030 made
+  the data layer pluggable precisely so a framework port is not bound to one ORM;
+  and `seiva-rag-pgvector` is the repo's most recent live-adapter precedent —
+  sqlx, DORM-free, excluded from the workspace, its own CI job. The Decision's
+  substance is kept exactly: a jobs table, a `SKIP LOCKED` claim, indexed on
+  `(status, run_at)`. A `DormJobQueue` over the same table remains possible and
+  nothing here forecloses it.
 - **`JobQueue`** — `enqueue`, `claim`, `ack`, `retry`, `fail`, object-safe, with
   the statuses `pending` / `in_flight` / `done` / `dead`.
 - **A lease that is fenced, not merely timed.** Every `claim` stamps a fresh
@@ -205,10 +230,23 @@ pull request, since it scans the whole root and ignores the workspace `exclude`.
 
 ### Not built
 
-- **No backend.** There is no `DormJobQueue` and no `RedisJobQueue`. The only
-  implementation is the in-memory double behind the `testing` feature, off by
-  default, so **nothing a product enqueues survives a restart yet**. This is the
-  next slice and the one that makes the word "durable" true.
+- **No Redis backend, and no DORM one.** `RedisJobQueue` does not exist: the
+  Decision offers it for "lower-latency, lower-durability work", and nothing has
+  yet asked for a queue that may lose jobs. `DormJobQueue` does not exist either —
+  see the deviation above. What a product gets today is Postgres or the in-memory
+  double.
+- **One index in `seiva-jobs-sqlx` no test can hold.** `migrate` creates
+  `(status, lease_expires_at)` for the orphan-recovery scan. Measured: deleting
+  that statement leaves all twenty-five tests green, because an index is a query
+  plan and not an answer. It stays on the same evidence as any index — a table
+  that keeps its `done` rows makes orphan recovery a full scan — and it is written
+  here so nobody later reads its presence as something the suite proves.
+- **No purge of finished work.** Nothing deletes a `done` row, so the table grows
+  without bound and the operator who added a job queue has silently acquired a
+  retention policy to write. `DeadLetterQueue::purge` takes one dead job at a
+  time, by id, and is not that. The shape of the answer — a `prune(before, status)`
+  on the port, or a documented `DELETE` the deployment schedules — is the owner's
+  call, and either way it is a slice of its own.
 - **No recurring jobs.** `schedule(cron, kind, payload)` and the scheduler pass
   that materialises due jobs from it do not exist; `run_at` gives a one-shot
   delay and nothing more.
@@ -219,10 +257,13 @@ pull request, since it scans the whole root and ignores the workspace `exclude`.
   two steps, which is at-least-once and correct only for an idempotent handler —
   as the trait's documentation says in as many words. Closing it needs the
   backend and a `UnitOfWork`, which ADR 0002 records as still absent.
-- **The dead-letter port has no backend either.** `DeadLetterQueue` is
-  implemented only by the in-memory double, so it reads a dead letter that does
-  not survive a restart. It lands with the backend or not at all, and the two
-  belong in one slice.
+- **The port's `retry` documentation says something no implementation does.** It
+  promises the job comes back "with its attempt incremented"; the in-memory double
+  does not touch the attempt, and neither does Postgres. Both are right and the
+  sentence is wrong: the attempt is spent at *claim* time, which is what keeps a
+  worker that dies mid-handle from getting it back. A documentation fix, not a
+  behaviour one, and it is a breaking-looking change to a sentence rather than to
+  code, so it is named here and left for the owner.
 - **Nothing authorises the admin surface, and this crate must not.** `seiva-jobs`
   has no notion of a user; `dead_payload` hands the bytes to whoever calls it.
   Scope keeps one tenant out of another's queue, which is a different question
@@ -237,5 +278,5 @@ pull request, since it scans the whole root and ignores the workspace `exclude`.
   ship the queue first.
 - **No metrics beyond the pass report.** `PassReport` counts; nothing exports.
 
-The status is **Accepted (2026-12-16; built in part — see "Implementation
+The status is **Accepted (2026-12-18; built in part — see "Implementation
 status")**.
