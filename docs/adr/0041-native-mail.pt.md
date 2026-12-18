@@ -198,9 +198,22 @@ O que está construído:
   a cadeia inteira que uma composição monta — `enqueue_mail`, `job_pass`,
   `SmtpMailer`, o relay — e exigem que três mensagens cheguem, que um `451` volte
   como um job *retried* sem nada entregue, e que um `550` seja um job *dead* à
-  primeira tentativa. Correram quarenta e nove sondas contra o código acabado —
-  cada uma uma avaria deliberada, para ver se algum teste a denuncia — e quarenta e
-  seis mordem. As três que sobrevivem estão nomeadas mais abaixo.
+  primeira tentativa. Correram cinquenta sondas contra o código acabado — cada uma
+  uma avaria deliberada, para ver se algum teste a denuncia — e quarenta e sete
+  mordem. As três que sobrevivem estão nomeadas mais abaixo.
+- **Os dois testes do pool esperam que o pool assente, e isso não é um truque de
+  temporização.** A `PooledConnection` do `lettre` devolve a ligação ao pool a
+  partir de uma tarefa que o `Drop` dela **lança**, pelo que o `send` retorna antes
+  de a ligação lá estar; um `send` que ganhe a corrida a essa tarefa abre uma
+  ligação nova, e com o pool no `max_size` é a nova que fica e a velha que é
+  abortada. Um teste que conte ligações sem esperar está, portanto, a exigir coisas
+  ao escalonador — e safou-se disso até à corrida de CI 50404275052, em que cinco
+  envios sequenciais por um pool de um abriram duas ligações e avermelharam uma
+  alteração que não tocou no pool nem no transporte. Confirmado de propósito a
+  seguir: num runtime de uma só thread, sem a espera, abre duas ligações **todas**
+  as vezes. A afirmação em si não mudou e continua a morder — um pool mandado não
+  guardar nada falha os dois testes, e um pool que ignora o `pool_size` e guarda
+  um falha o segundo.
 - **O remetente de envelope** — o `envelope_sender` define o `MAIL FROM` da
   plataforma, o `envelope_sender_for` dá a um tenant o seu, e a escolha segue a
   mesma regra de três vias da identidade de assinatura: o do tenant desloca o da
