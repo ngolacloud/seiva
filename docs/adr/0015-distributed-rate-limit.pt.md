@@ -41,11 +41,31 @@ em-processo como omissão.**
 ### Prova
 
 Unitário: `rate_limit_with_store` permite até ao limite e depois `429`, e isenta a
-saúde, conduzido pelo store em memória. **Vivo** (`seiva-ratelimit-redis`,
-condicionado a `SEIVA_REDIS_TEST_URL`) contra um Redis real: 50 clientes
-concorrentes partilham um orçamento e exactamente `limit` são permitidos (os
-restantes `Limited` com um retry-after positivo) — a garantia entre réplicas que o
-limiter em-processo não consegue dar. Correu verde contra o Redis 7.
+saúde, conduzido pelo store em memória.
+
+**Vivo** (`seiva-ratelimit-redis`, condicionado a `SEIVA_REDIS_TEST_URL`) contra um
+Redis real, e desde 2026-12-18 num trabalho de CI próprio (`ratelimit-redis`, com
+um serviço `redis:7`). Até esse trabalho existir **a prova viva nunca tinha
+corrido num pull request**: o `seiva-ratelimit-redis` é membro do workspace, por
+isso o `check` formatava-o, analisava-o e auditava-o, mas nenhum trabalho definia a
+variável, logo o teste saltava em todas as passagens e a entrada anterior daqui, que
+dizia ter «corrido verde contra o Redis 7», assentava no portátil de alguém. O
+trabalho agora falha se a mensagem de salto aparecer, para que um verde não possa
+querer dizer «ninguém perguntou nada ao Redis».
+
+Cinco provas vivas: um orçamento partilhado por 50 chamadores concorrentes, com
+exactamente `limit` permitidos; a janela a reabrir depois de passar; o prazo a ser
+posto **uma vez** e a espera relatada a ser o que dele resta; a espera quando a
+chave perdeu o prazo; e dois prefixos a serem dois orçamentos. A primeira era a
+única que existia, e segurava só o tecto: de oito mutações do store, **duas**
+matavam-na. Sete das oito matam-na agora.
+
+O único sobrevivente fica nomeado e não escondido: trocar o único script Lua por
+`INCR`, `PEXPIRE` e `PTTL` em três comandos deixa tudo verde. O `INCR` é atómico
+por si, logo a contagem está certa das duas maneiras; o que o script compra é uma
+ida-e-volta só e uma leitura do TTL que pertence à mesma operação do incremento.
+Nenhum teste determinista daqui os distingue, e um teste à sorte seria pior do que
+esta frase.
 
 ## Consequências
 
