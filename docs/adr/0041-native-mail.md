@@ -121,8 +121,8 @@ library. `lettre` and the DNS checks are optional features.
 per-tenant send budget are in the workspace as `seiva-mail`, and since 2026-12-18
 the SMTP transport is in `crates/seiva-mail-smtp`, outside it, and the template
 registry is in `crates/seiva-mail-templates`, inside it. **A composed deployment
-now renders, signs and sends.** What this Decision still names and nothing
-implements is the envelope sender and the DNS pre-check.
+now renders, signs, sends and says where the bounces go.** What this Decision
+still names and nothing implements is the DNS pre-check.
 
 What is built:
 
@@ -178,7 +178,7 @@ What is built:
   the envelope from it, and nothing here calls `keep_bcc`, so a blind recipient
   is in `RCPT TO` and absent from the message — proved by reading the bytes the
   relay received, not by trusting the library.
-- **31 tests and one doc test over a real SMTP conversation.** The test relay is
+- **38 tests and one doc test over a real SMTP conversation.** The test relay is
   a TLS listener compiled into the test binary, with a CA and a leaf certificate
   minted per run, speaking real SMTP (`EHLO`, `AUTH`, `MAIL FROM`, `RCPT TO`,
   `DATA`, `RSET`, `NOOP`, `QUIT`). It needs no service and no environment
@@ -186,10 +186,44 @@ What is built:
   for a pass. Three of them drive the whole chain a deployment composes —
   `enqueue_mail`, `job_pass`, `SmtpMailer`, the relay — and assert that three
   messages arrive, that a `451` comes back as one *retried* job with nothing
-  delivered, and that a `550` is one *dead* job on the first attempt. Thirty-six
+  delivered, and that a `550` is one *dead* job on the first attempt. Forty-nine
   probes have been run against the finished code — each one a deliberate break, to
-  see whether a test says so — and thirty-three bite. The three that survive are
-  each named below.
+  see whether a test says so — and forty-six bite. The three that survive are each
+  named below.
+- **The envelope sender** — `envelope_sender` sets the platform's `MAIL FROM`,
+  `envelope_sender_for` gives one tenant its own, and the choice is made on the
+  same three-way rule as the signing identity: the tenant's displaces the
+  platform's, a tenant without one keeps the platform's, and `Scope::Global` is
+  the platform's. With neither configured the envelope is derived from the
+  message's own `From`, so every deployment that has not thought about bounces
+  keeps working exactly as it did — which one test asserts, because that is the
+  path almost everybody is on.
+  - **The envelope is not a header, and that is the point.** SPF authenticates
+    the *envelope's* domain, and DMARC passes when either SPF or DKIM aligns with
+    the `From` domain. So the platform's envelope under a tenant's `From` is an
+    ordinary passing configuration, provided the tenant's mail is signed as the
+    tenant — which the slice before this one built. A tenant's own envelope buys
+    them their own bounces and costs them an SPF record authorising the relay;
+    without that record it makes delivery *worse*, so not configuring one is a
+    sensible answer and is written into the documentation as one.
+  - **`MAIL FROM:<>` is available and separate.** `EnvelopeSender::null` is the
+    null reverse path of RFC 5321 §4.5.5 — "this is itself a notification, do not
+    bounce it", which is what stops two mail systems bouncing at each other
+    forever. It is a method of its own rather than an empty string, so it cannot
+    be reached by accident; nothing stops it being used for ordinary mail, and a
+    relay may refuse that.
+  - **Forcing an envelope replaces all of it, the recipients included.** The
+    forward path is rebuilt from `To`, `Cc` and `Bcc` together. Leave `Bcc` out
+    and a blind recipient silently stops receiving the message while every
+    assertion about the *headers* still passes, so one test sends to all three,
+    counts `RCPT TO`, and then checks the `Bcc` header is still gone. Two probes
+    cover exactly that mistake and both bite.
+  - **An address `lettre` would refuse is a start-up failure naming it.**
+    `seiva-mail`'s `Address` demands `local@domain` with no control character, no
+    whitespace and no empty label; `lettre` also refuses a domain starting with a
+    hyphen or carrying a character a domain may not. An envelope sender is not a
+    secret — every relay in the path logs it — so the error names it, which is how
+    a typo gets found.
 - **The signature (DKIM)** — `dkim` gives the platform a signing identity, and
   `dkim_for` gives one tenant its own, which signs that tenant's mail in place of
   the platform's. A tenant without one keeps the platform's identity rather than
@@ -377,12 +411,21 @@ What is **not** built, and what that means for a deployment composed as it stand
   deployment's problem — the transport takes a string from config and never writes
   one anywhere. Signing per tenant means one private key per tenant, which is the
   real cost of the decision above.
-- No envelope-sender config, no DNS/MX pre-check, no egress-guard (ADR 0045) path
-  for those lookups, and no provider fallback — all of which this Decision names,
-  and none of which exists. The envelope sender is the next slice: today the
-  envelope is the message's own `From`, which is right for a platform sending as
-  itself and wrong for one that wants bounces to come back to an address a human
-  reads.
+- **Nothing reads a bounce.** The envelope says where a bounce goes; nothing
+  here receives one, parses one, or suppresses an address that has bounced.
+  Without that, a bounce address is a mailbox somebody checks by hand, and a
+  recipient that no longer exists is retried as if nothing happened — which is
+  what a relay's abuse desk measures.
+- **The envelope is per tenant, never per message.** There is no VERP and no
+  per-recipient reverse path, so a bounce cannot be traced back to the message
+  that caused it without reading its body. That is the thing a bounce *parser*
+  would want, and it is a slice of its own.
+- **Nothing checks or publishes SPF.** The transport takes a domain and sends
+  with it. Whether that domain's SPF record authorises the relay is the
+  deployment's to arrange and nothing here measures it, so a misconfigured
+  envelope is quieter than no envelope at all.
+- No DNS/MX pre-check, no egress-guard (ADR 0045) path for those lookups, and no
+  provider fallback — all of which this Decision names, and none of which exists.
 
 The status is therefore **Accepted, built in part**: the shape an application
 codes against is real and proved, the delivery is not.

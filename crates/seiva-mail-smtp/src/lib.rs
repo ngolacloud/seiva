@@ -58,6 +58,35 @@
 //! is a statement *about* the message, computed over the bytes as they are, and
 //! it is why it is added last.
 //!
+//! # The envelope sender
+//!
+//! [`envelope_sender`](SmtpMailerBuilder::envelope_sender) sets the platform's
+//! `MAIL FROM` — where bounces come back to — and
+//! [`envelope_sender_for`](SmtpMailerBuilder::envelope_sender_for) gives one
+//! tenant its own, chosen by the message's scope on the same three-way rule the
+//! signing identity follows. With neither configured the envelope is derived from
+//! the message's own `From`, which is what this transport did before there was
+//! anything to configure.
+//!
+//! The envelope is **not** a header. A reader never sees it; a receiver
+//! authenticates its domain with SPF, and DMARC passes when *either* SPF or DKIM
+//! aligns with the `From` domain — so the platform's envelope under a tenant's
+//! `From` is an ordinary passing configuration, provided the tenant's mail is
+//! signed as the tenant. What a tenant's own envelope buys is their own bounces,
+//! and it costs them an SPF record authorising the relay. Without that record it
+//! makes delivery *worse*, which is why not calling it is a sensible answer.
+//!
+//! [`EnvelopeSender::null`] is `MAIL FROM:<>`, the null reverse path of RFC 5321
+//! §4.5.5 — "this is itself a notification, do not bounce it", which is how two
+//! mail systems are stopped from bouncing at each other forever. Nothing here
+//! stops it being used for ordinary mail, and a relay may refuse that.
+//!
+//! One thing to know about forcing an envelope: it replaces **all** of it, the
+//! recipients included, so the forward path is rebuilt from `To`, `Cc` and `Bcc`
+//! together. Leave `Bcc` out of that list and a blind recipient silently stops
+//! receiving the message while every assertion about the headers still passes,
+//! which is why a test sends to all three and counts `RCPT TO`.
+//!
 //! # Signing (DKIM)
 //!
 //! [`dkim`](SmtpMailerBuilder::dkim) gives the platform an identity — a selector,
@@ -115,6 +144,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use lettre::address::Envelope;
 use lettre::message::dkim::{DkimConfig, DkimSigningAlgorithm, DkimSigningKey};
 use lettre::message::header::{ContentType, HeaderName, HeaderValue};
 use lettre::message::{Attachment as LettreAttachment, Mailbox, MultiPart, SinglePart};
@@ -122,7 +152,7 @@ use lettre::transport::smtp::authentication::Credentials;
 use lettre::transport::smtp::client::{Certificate, Tls, TlsParameters};
 use lettre::transport::smtp::PoolConfig;
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
-use seiva_mail::{Mail, MailError, MailResult, Mailer};
+use seiva_mail::{Address, Mail, MailError, MailResult, Mailer};
 use seiva_ports::{Scope, TenantId};
 
 /// How many connections a mailer keeps when nothing says otherwise.
@@ -151,6 +181,8 @@ pub struct SmtpMailer {
     /// Shared with every clone, because a `DkimConfig` holds a parsed key and
     /// two clones of a mailer sign as the same platform.
     signing: Arc<Signing>,
+    /// Shared for the same reason: two clones send bounces to the same place.
+    envelopes: Arc<Envelopes>,
 }
 
 impl std::fmt::Debug for SmtpMailer {
@@ -183,6 +215,106 @@ impl Signing {
             }
         }
         self.default.as_ref()
+    }
+}
+
+/// Which reverse path a message leaves with, by scope.
+#[derive(Debug, Default)]
+struct Envelopes {
+    /// The platform's own, or `None` to let the message's `From` be it.
+    default: Option<ReversePath>,
+    /// One per tenant, keyed by tenant id.
+    per_tenant: BTreeMap<String, ReversePath>,
+}
+
+impl Envelopes {
+    /// The reverse path for a message in `scope`, or `None` when nothing is
+    /// configured — in which case the envelope is derived from the message's own
+    /// headers, which is what `lettre` does and what this transport did before
+    /// there was anything to configure.
+    fn for_scope(&self, scope: &Scope) -> Option<&ReversePath> {
+        if let Some(tenant) = scope.tenant_id() {
+            if let Some(path) = self.per_tenant.get(tenant.as_str()) {
+                return Some(path);
+            }
+        }
+        self.default.as_ref()
+    }
+}
+
+/// A reverse path, parsed, as the relay will be told it.
+#[derive(Debug, Clone)]
+enum ReversePath {
+    /// `MAIL FROM:<address>`.
+    Address(lettre::address::Address),
+    /// `MAIL FROM:<>`.
+    Null,
+}
+
+impl ReversePath {
+    /// What `Envelope::new` wants: `None` **is** the null reverse path.
+    fn as_option(&self) -> Option<lettre::address::Address> {
+        match self {
+            Self::Address(address) => Some(address.clone()),
+            Self::Null => None,
+        }
+    }
+}
+
+/// Where a bounce goes back to: the `MAIL FROM` of the SMTP conversation.
+///
+/// This is **not** the `From` header. A receiver's SPF check authenticates the
+/// envelope's domain, and DMARC passes when *either* SPF or DKIM aligns with the
+/// `From` domain — so an envelope at the platform's domain and a `From` at a
+/// tenant's is a perfectly ordinary, passing configuration, as long as the
+/// tenant's mail is DKIM-signed as the tenant. What it buys is bounces that come
+/// back to an address somebody reads, instead of to whatever `no-reply` the
+/// message was composed with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EnvelopeSender(Sender);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Sender {
+    Address(Address),
+    Null,
+}
+
+impl EnvelopeSender {
+    /// An address bounces come back to.
+    ///
+    /// Publish SPF for its domain authorising the relay, or this makes delivery
+    /// *worse* than leaving it alone: an envelope domain with no SPF record is a
+    /// domain the receiver cannot authenticate.
+    #[must_use]
+    pub fn address(address: Address) -> Self {
+        Self(Sender::Address(address))
+    }
+
+    /// The null reverse path, `MAIL FROM:<>` (RFC 5321 §4.5.5).
+    ///
+    /// It says "this message is itself a notification, do not bounce it", and it
+    /// is what stops two mail systems bouncing at each other forever. Use it for
+    /// automated notifications nobody is meant to answer, and for nothing else: a
+    /// relay may refuse ordinary mail sent with an empty reverse path, and
+    /// nothing here stops it being used for ordinary mail.
+    #[must_use]
+    pub fn null() -> Self {
+        Self(Sender::Null)
+    }
+
+    /// Parses the address into what the envelope is built from.
+    fn into_path(self) -> Result<ReversePath, ConfigError> {
+        match self.0 {
+            Sender::Null => Ok(ReversePath::Null),
+            Sender::Address(address) => {
+                address.address().parse().map(ReversePath::Address).map_err(
+                    |error: lettre::address::AddressError| ConfigError::EnvelopeSender {
+                        address: address.address().to_owned(),
+                        reason: error.to_string(),
+                    },
+                )
+            }
+        }
     }
 }
 
@@ -336,6 +468,8 @@ pub struct SmtpMailerBuilder {
     timeout: Duration,
     dkim: Option<SigningIdentity>,
     dkim_per_tenant: BTreeMap<String, SigningIdentity>,
+    envelope: Option<EnvelopeSender>,
+    envelope_per_tenant: BTreeMap<String, EnvelopeSender>,
 }
 
 impl std::fmt::Debug for SmtpMailerBuilder {
@@ -358,6 +492,8 @@ impl std::fmt::Debug for SmtpMailerBuilder {
             .field("timeout", &self.timeout)
             .field("dkim", &self.dkim)
             .field("dkim_per_tenant", &self.dkim_per_tenant)
+            .field("envelope", &self.envelope)
+            .field("envelope_per_tenant", &self.envelope_per_tenant)
             .finish()
     }
 }
@@ -374,6 +510,8 @@ impl SmtpMailerBuilder {
             timeout: DEFAULT_TIMEOUT,
             dkim: None,
             dkim_per_tenant: BTreeMap::new(),
+            envelope: None,
+            envelope_per_tenant: BTreeMap::new(),
         }
     }
 
@@ -450,14 +588,43 @@ impl SmtpMailerBuilder {
         self
     }
 
+    /// Where the platform's bounces come back to, for every message whose tenant
+    /// has none of its own and for every [`Scope::Global`] one.
+    ///
+    /// Without this and without
+    /// [`envelope_sender_for`](SmtpMailerBuilder::envelope_sender_for), the
+    /// envelope is derived from the message's own `From`, which is right for a
+    /// platform sending as itself and wrong for one that wants the bounces
+    /// somewhere a human reads.
+    #[must_use]
+    pub fn envelope_sender(mut self, sender: EnvelopeSender) -> Self {
+        self.envelope = Some(sender);
+        self
+    }
+
+    /// One tenant's own reverse path, used in place of the platform's for every
+    /// message scoped to it.
+    ///
+    /// This is what gives a tenant their own bounces. It needs an SPF record for
+    /// that domain authorising the relay, which is the tenant's to publish; a
+    /// tenant without one is better off on the platform's envelope, which is
+    /// exactly what they get by not calling this.
+    #[must_use]
+    pub fn envelope_sender_for(mut self, tenant: &TenantId, sender: EnvelopeSender) -> Self {
+        self.envelope_per_tenant
+            .insert(tenant.as_str().to_owned(), sender);
+        self
+    }
+
     /// Builds the mailer.
     ///
     /// # Errors
     ///
     /// [`ConfigError::EmptyHost`] when the host is blank,
     /// [`ConfigError::Tls`] when a root certificate cannot be read or the TLS
-    /// parameters cannot be built, and [`ConfigError::Dkim`] when a signing key
-    /// cannot be parsed.
+    /// parameters cannot be built, [`ConfigError::Dkim`] when a signing key
+    /// cannot be parsed, and [`ConfigError::EnvelopeSender`] when a reverse path
+    /// is not an address a relay would accept.
     pub fn build(self) -> Result<SmtpMailer, ConfigError> {
         if self.host.trim().is_empty() {
             return Err(ConfigError::EmptyHost);
@@ -497,10 +664,22 @@ impl SmtpMailerBuilder {
             signing.per_tenant.insert(tenant, identity.into_config()?);
         }
 
+        // Parsed here for the same reason the keys are: `Address` has already
+        // refused a control character, but `lettre` is stricter about a domain
+        // than `seiva-mail` needs to be, and the place to find out is start-up.
+        let mut envelopes = Envelopes {
+            default: self.envelope.map(EnvelopeSender::into_path).transpose()?,
+            per_tenant: BTreeMap::new(),
+        };
+        for (tenant, sender) in self.envelope_per_tenant {
+            envelopes.per_tenant.insert(tenant, sender.into_path()?);
+        }
+
         Ok(SmtpMailer {
             transport: builder.build(),
             relay: format!("{}:{}", self.host, self.port),
             signing: Arc::new(signing),
+            envelopes: Arc::new(envelopes),
         })
     }
 }
@@ -525,6 +704,17 @@ pub enum ConfigError {
         /// Why the parser refused it.
         reason: String,
     },
+    /// A reverse path is not an address a relay would accept. `seiva-mail`'s
+    /// `Address` refuses a control character and demands `local@domain`;
+    /// `lettre` goes further on the domain, and this is where that shows.
+    EnvelopeSender {
+        /// The address that was refused. An envelope sender is not a secret —
+        /// every relay in the path logs it — so naming it is how an operator
+        /// finds the typo.
+        address: String,
+        /// Why it was refused.
+        reason: String,
+    },
 }
 
 impl std::fmt::Display for ConfigError {
@@ -540,6 +730,10 @@ impl std::fmt::Display for ConfigError {
                 f,
                 "the DKIM key for {selector}._domainkey.{domain} could not be read: {reason}"
             ),
+            Self::EnvelopeSender { address, reason } => write!(
+                f,
+                "the envelope sender {address} is not an address a relay accepts: {reason}"
+            ),
         }
     }
 }
@@ -549,7 +743,7 @@ impl std::error::Error for ConfigError {}
 #[async_trait]
 impl Mailer for SmtpMailer {
     async fn send(&self, message: &Mail) -> MailResult<()> {
-        let mut built = render(message)?;
+        let mut built = render(message, self.envelopes.for_scope(message.scope()))?;
         // Signed after the message is built and before it is handed over, because
         // a DKIM signature covers the bytes that cross the wire. The tenant comes
         // off the message, so no argument lets a caller sign as somebody else.
@@ -593,7 +787,7 @@ fn is_transient(error: &lettre::transport::smtp::Error) -> bool {
 
 /// The validated message as a `lettre` one: the same envelope, the same
 /// subject, the same bodies, the same headers, and nothing added.
-fn render(message: &Mail) -> MailResult<Message> {
+fn render(message: &Mail, reverse: Option<&ReversePath>) -> MailResult<Message> {
     let mut builder = Message::builder()
         .from(mailbox(message.from())?)
         .subject(message.subject());
@@ -612,6 +806,22 @@ fn render(message: &Mail) -> MailResult<Message> {
     for (name, value) in message.headers() {
         let name = HeaderName::new_from_ascii(name.clone()).map_err(unsendable)?;
         builder = builder.raw_header(HeaderValue::new(name, value.clone()));
+    }
+
+    // Forcing the envelope replaces the WHOLE of it, the recipients included, so
+    // the forward path is rebuilt here from the same three lists `lettre` would
+    // have read — `Bcc` among them. Leave `Bcc` out and a blind recipient
+    // silently stops receiving the message while every test about the headers
+    // still passes, which is why one test sends to all three and counts
+    // `RCPT TO`. The `Bcc` *header* is still dropped: `lettre` removes it
+    // whether the envelope was derived or given.
+    if let Some(reverse) = reverse {
+        let mut forward = Vec::new();
+        for address in message.to().iter().chain(message.cc()).chain(message.bcc()) {
+            forward.push(mailbox(address)?.email);
+        }
+        let envelope = Envelope::new(reverse.as_option(), forward).map_err(unsendable)?;
+        builder = builder.envelope(envelope);
     }
 
     let body = body(message)?;
