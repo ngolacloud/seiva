@@ -127,22 +127,48 @@ pub async fn check_url_resolved(
     match host {
         url::Host::Ipv4(v4) => Ok(vec![IpAddr::V4(v4)]),
         url::Host::Ipv6(v6) => Ok(vec![IpAddr::V6(v6)]),
-        url::Host::Domain(name) => {
-            let addresses = resolver
-                .resolve(name)
-                .await
-                .map_err(|error| EgressError::Unresolvable(error.to_string()))?;
-            if addresses.is_empty() {
-                return Err(EgressError::NoHost);
-            }
-            // Every one, and not the first that passes: see the module
-            // documentation on why half of a hostile answer is not usable.
-            for address in &addresses {
-                policy.check_ip(*address)?;
-            }
-            Ok(addresses)
-        }
+        url::Host::Domain(name) => check_host_resolved(policy, name, resolver).await,
     }
+}
+
+/// Resolve a bare host and approve every address it answers with.
+///
+/// The address half of [`check_url_resolved`], for a caller that has a host and
+/// no URL — the guarded client's resolver is one, because `reqwest` hands its
+/// resolver a hostname and nothing else. It is the same function the URL check
+/// runs, called from both, for the reason
+/// [`EgressPolicy::check_host`](crate::EgressPolicy::check_host) is the same
+/// function `check_url` runs: a rule with two implementations is a rule with two
+/// behaviours, and the one nobody reads is the one that is wrong.
+///
+/// It does **not** apply the host rules — `check_host` does that, and a caller
+/// that has not run it has checked the name against nothing. The guarded client
+/// runs both.
+///
+/// # Errors
+///
+/// [`EgressError::Unresolvable`] if the lookup did not answer,
+/// [`EgressError::NoHost`] if it answered with no address at all, and whatever
+/// [`EgressPolicy::check_ip`](crate::EgressPolicy::check_ip) returns for the
+/// first address it refuses — `Blocked`, `Denied` or `NotAllowed`.
+pub async fn check_host_resolved(
+    policy: &EgressPolicy,
+    host: &str,
+    resolver: &dyn HostResolver,
+) -> Result<Vec<IpAddr>, EgressError> {
+    let addresses = resolver
+        .resolve(host)
+        .await
+        .map_err(|error| EgressError::Unresolvable(error.to_string()))?;
+    if addresses.is_empty() {
+        return Err(EgressError::NoHost);
+    }
+    // Every one, and not the first that passes: see the module documentation on
+    // why half of a hostile answer is not usable.
+    for address in &addresses {
+        policy.check_ip(*address)?;
+    }
+    Ok(addresses)
 }
 
 /// The system resolver, through `tokio::net::lookup_host`.

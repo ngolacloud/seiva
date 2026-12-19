@@ -121,7 +121,20 @@ pub use cidr::{Cidr, CidrError};
 pub mod resolve;
 
 #[cfg(feature = "resolve")]
-pub use resolve::{check_url_resolved, HostResolver, ResolveError, SystemResolver};
+pub use resolve::{
+    check_host_resolved, check_url_resolved, HostResolver, ResolveError, SystemResolver,
+};
+
+/// The guarded outbound client: a `reqwest` resolver that asks this policy, and
+/// a client built with redirects off and bounded timeouts.
+///
+/// Behind the `client` feature. A crate that only wanted to know whether a URL
+/// is allowed must not link an HTTP stack to find out.
+#[cfg(feature = "client")]
+pub mod client;
+
+#[cfg(feature = "client")]
+pub use client::{ClientError, GuardedClient, GuardedClientBuilder, GuardedResolver};
 
 /// Why a destination was refused.
 ///
