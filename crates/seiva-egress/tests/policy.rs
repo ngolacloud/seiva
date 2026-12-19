@@ -630,3 +630,121 @@ fn the_documentation_ranges_are_blocked_so_a_test_cannot_use_them_as_public() {
         assert_eq!(policy.check_ip(ip(public)), Ok(()), "{public}");
     }
 }
+
+// --- the one supported way to weaken the guard ------------------------------
+
+#[test]
+fn a_permitted_range_reaches_an_address_the_block_would_refuse() {
+    // The reason this exists: a deployment whose endpoints live on its own
+    // private network is not attacking itself.
+    let policy =
+        EgressPolicy::https_only().permit_blocked_cidr("10.0.0.0/8".parse().expect("a range"));
+    assert_eq!(policy.check_url("https://10.0.0.5/ingest"), Ok(()));
+    assert_eq!(
+        policy.check_ip("10.0.0.5".parse().expect("an address")),
+        Ok(())
+    );
+}
+
+#[test]
+fn a_permit_reaches_no_further_than_it_says() {
+    let policy =
+        EgressPolicy::https_only().permit_blocked_cidr("127.0.0.1/32".parse().expect("a range"));
+    assert_eq!(policy.check_url("https://127.0.0.1/"), Ok(()));
+    // One address, not the /8 around it, and nothing in another blocked range.
+    assert_eq!(
+        policy.check_url("https://127.0.0.2/"),
+        Err(EgressError::Blocked)
+    );
+    assert_eq!(
+        policy.check_url("https://169.254.169.254/latest/meta-data/"),
+        Err(EgressError::Blocked)
+    );
+}
+
+#[test]
+fn a_denylist_still_beats_a_permit() {
+    // Permit the network, refuse one host in it. The order is the point: the
+    // denylist is read before the permit is even looked at.
+    let policy = EgressPolicy::https_only()
+        .permit_blocked_cidr("10.0.0.0/8".parse().expect("a range"))
+        .deny_cidr("10.0.0.5/32".parse().expect("a range"));
+    assert_eq!(policy.check_url("https://10.0.0.6/"), Ok(()));
+    assert_eq!(
+        policy.check_url("https://10.0.0.5/"),
+        Err(EgressError::Denied)
+    );
+    assert_eq!(
+        policy.check_ip("10.0.0.5".parse().expect("an address")),
+        Err(EgressError::Denied)
+    );
+}
+
+#[test]
+fn a_permit_does_not_widen_an_allowlist() {
+    // A policy that narrows still narrows. Permitting a range says "this is not
+    // forbidden", never "this is allowed".
+    let policy = EgressPolicy::https_only()
+        .permit_blocked_cidr("10.0.0.0/8".parse().expect("a range"))
+        .allow_cidr("10.1.0.0/16".parse().expect("a range"));
+    assert_eq!(
+        policy.check_ip("10.1.2.3".parse().expect("an address")),
+        Ok(())
+    );
+    assert_eq!(
+        policy.check_ip("10.9.9.9".parse().expect("an address")),
+        Err(EgressError::NotAllowed),
+        "permitted, and still not on the allowlist"
+    );
+}
+
+#[test]
+fn permitting_loopback_does_not_permit_the_name_localhost() {
+    // The name is refused before any address exists, and stays refused however
+    // much of 127.0.0.0/8 is permitted. A caller that means a local service
+    // names it and resolves it.
+    let policy =
+        EgressPolicy::https_only().permit_blocked_cidr("127.0.0.0/8".parse().expect("a range"));
+    assert_eq!(
+        policy.check_url("https://localhost:8443/"),
+        Err(EgressError::Blocked)
+    );
+    assert_eq!(
+        policy.check_url("https://api.localhost/"),
+        Err(EgressError::Blocked)
+    );
+    assert_eq!(policy.check_host("localhost"), Err(EgressError::Blocked));
+    // The address it would have resolved to, however, is now reachable.
+    assert_eq!(policy.check_url("https://127.0.0.1:8443/"), Ok(()));
+}
+
+#[test]
+fn a_policy_that_permits_nothing_is_the_default() {
+    // The whole value of the guard is that you have to ask. Nothing in
+    // `https_only` permits anything.
+    let bare = EgressPolicy::https_only();
+    assert_eq!(
+        bare.check_url("https://10.0.0.5/"),
+        Err(EgressError::Blocked)
+    );
+    assert_eq!(
+        bare.check_url("https://169.254.169.254/"),
+        Err(EgressError::Blocked)
+    );
+
+    // And narrowing it does not permit anything either — it refuses EARLIER,
+    // at the host door, because a literal that is not on the allowlist never
+    // reaches the question of whether its range is blocked. Written out because
+    // the first draft of this test expected `Blocked` and got `NotAllowed`: two
+    // refusals, two different reasons, and only one of them is about ranges.
+    let narrowed = EgressPolicy::https_only().allow_host("internal.example.com");
+    assert_eq!(
+        narrowed.check_url("https://10.0.0.5/"),
+        Err(EgressError::NotAllowed)
+    );
+    assert_eq!(
+        narrowed.check_ip("10.0.0.5".parse().expect("an address")),
+        Err(EgressError::Blocked),
+        "the address door has no host rule to narrow it, so the range decides"
+    );
+}

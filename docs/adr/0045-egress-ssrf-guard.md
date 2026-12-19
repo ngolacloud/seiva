@@ -51,8 +51,9 @@ across the whole request.
 - **`EgressPolicy`** — the rules: the blocked IP ranges (loopback, private,
   link-local, unique-local, the metadata `169.254.169.254`/`fd00:ec2::254`), an
   optional per-product **allowlist** (only these hosts/ranges) and **denylist**,
-  the permitted schemes (`https` by default). Policy is injected; the mechanism is
-  fixed. The redirect cap and the timeouts sit on the **client's** builder and
+  the permitted schemes (`https` by default), and — added 2026-12-19 — an
+  explicit **permit** list of ranges that override the built-in block. Policy is
+  injected; the mechanism is fixed. The redirect cap and the timeouts sit on the **client's** builder and
   not here: the policy says what a destination may *be*, the client says how it
   is dialled. (This bullet listed both on the policy until 2026-12-19. The
   owner's decision moved them, because a policy that no `check_*` reads is not a
@@ -82,6 +83,14 @@ across the whole request.
   2026-12-19: a dead `:8443` must not take a live `:443` with it. The breaker
   counts only a request that produced **no response**; a `5xx` is a host that is
   up. (Owner's decisions, 2026-12-19.)
+- **One supported way to weaken it, named to be noticed.**
+  `permit_blocked_cidr` is the exception to "there is no supported way to turn
+  this guard off", and it exists because the absolute block made the framework
+  **unusable on-premises rather than safe there**: a deployment whose webhook
+  endpoints, mail relay or object store live on its own private network is not
+  attacking itself. It is read last and only against the built-in block, so a
+  denylist still beats it and an allowlist still narrows past it, and it does not
+  permit the *name* `localhost`. (Owner's decision, 2026-12-19.)
 - **The shared client, injected.** `seiva-webhooks` (0033), `seiva-mail` (0041),
   `seiva-notifications` (0042) Web Push, and the OIDC discovery/JWKS fetch (0040)
   all take this client rather than a raw `reqwest::Client`. A product's own
@@ -532,6 +541,33 @@ the egress is.
   building a fresh breaker per call instead of keeping the map kills three;
   counting the guard's refusal as a failure kills one; reporting an open breaker
   as a transport error kills three; ignoring the breakers altogether kills three.
+
+- **`permit_blocked_cidr` (2026-12-19), and what it deliberately cannot do.**
+  The guard was absolute: three tests in `tests/policy.rs` assert that
+  allow-listing a blocked address does not reach it, and **all three still
+  pass** — allow-listing still does not unblock, because narrowing and permitting
+  are different verbs. What changed is that there is now a verb for permitting,
+  spelled so that it cannot be mistaken for narrowing in a code review. It is
+  read **last** and only against the built-in block:
+  - a denylist still wins, so a deployment can permit `10.0.0.0/8` and refuse
+    `10.0.0.5`;
+  - an allowlist still narrows, so a permitted range that is not allowed is
+    `NotAllowed`;
+  - the **name** `localhost` stays refused however much of `127.0.0.0/8` is
+    permitted, because it is refused before an address exists at all.
+
+  Six tests, and five probes, five bite: reading the permit before the denylist
+  kills two, letting it widen an allowlist kills one, ignoring it kills five,
+  treating any permit as permitting everything kills one, and letting it reach
+  the `localhost` name kills one.
+- **Why it had to exist for the callers to happen at all.** The webhook
+  end-to-end tests drive a local HTTPS server by pointing a hostname at
+  `127.0.0.1`, which this guard refuses — correctly. Without an explicit permit
+  the only ways to inject the guarded client into the sender were to leave the
+  end-to-end tests exercising a client production does not use, or to have no
+  end-to-end coverage of the guarded path at all. Both are the failure mode this
+  ADR keeps recording. The permit makes the test say out loud which address it is
+  reaching, in the policy, where a reviewer sees it.
 
 ### Not built
 

@@ -276,6 +276,9 @@ pub struct EgressPolicy {
     schemes: Vec<String>,
     allowed: Vec<Rule>,
     denied: Vec<Rule>,
+    /// Ranges that override the built-in block. Empty in every policy that did
+    /// not ask for one, which is the only safe default.
+    permitted_blocked: Vec<Cidr>,
 }
 
 impl Default for EgressPolicy {
@@ -297,6 +300,7 @@ impl EgressPolicy {
             schemes: vec!["https".to_owned()],
             allowed: Vec::new(),
             denied: Vec::new(),
+            permitted_blocked: Vec::new(),
         }
     }
 
@@ -374,6 +378,43 @@ impl EgressPolicy {
     #[must_use]
     pub fn deny_cidr(mut self, range: Cidr) -> Self {
         self.denied.push(Rule::Cidr(range));
+        self
+    }
+
+    /// Permit a range the built-in block would otherwise refuse.
+    ///
+    /// **This is the only supported way to weaken this guard, and it is named to
+    /// be noticed in a code review.** Everything else on this policy narrows:
+    /// [`allow_host`](EgressPolicy::allow_host) and
+    /// [`allow_cidr`](EgressPolicy::allow_cidr) restrict what is reachable,
+    /// and allow-listing a blocked address does **not** reach it — three tests
+    /// in `tests/policy.rs` say so and still do. This method is the exception,
+    /// and the exception exists for one reason: a deployment whose webhook
+    /// endpoints, mail relay or object store live on its **own** private network
+    /// is not attacking itself, and an absolute block makes the framework
+    /// unusable on-premises rather than safe there. The owner's decision
+    /// (2026-12-19).
+    ///
+    /// What it does **not** do:
+    ///
+    /// - It does not beat a denylist. [`deny_cidr`](EgressPolicy::deny_cidr) and
+    ///   [`deny_host`](EgressPolicy::deny_host) are read first and still win, so
+    ///   a deployment can permit `10.0.0.0/8` and still refuse `10.0.0.5`.
+    /// - It does not widen an allowlist. A policy that narrows still narrows: a
+    ///   permitted range that is not also allowed is refused as
+    ///   [`EgressError::NotAllowed`].
+    /// - It does not permit the **name** `localhost`, or anything under
+    ///   `.localhost`. Those are refused by name, before any address exists, and
+    ///   stay refused however much of `127.0.0.0/8` is permitted. A caller that
+    ///   means a local service names it and resolves it, which is what a test
+    ///   server does.
+    ///
+    /// Write the narrowest range that does the job. `127.0.0.1/32` is a
+    /// decision; `0.0.0.0/0` is turning the guard off, and this method will let
+    /// you, which is why it reads the way it does.
+    #[must_use]
+    pub fn permit_blocked_cidr(mut self, range: Cidr) -> Self {
+        self.permitted_blocked.push(range);
         self
     }
 
@@ -508,7 +549,15 @@ impl EgressPolicy {
         if narrows_addresses(&self.allowed) && !cidr_rules(&self.allowed).any(|r| r.contains(ip)) {
             return Err(EgressError::NotAllowed);
         }
-        if is_blocked_ip(ip) {
+        // The permit is read LAST, and only against the built-in block: the
+        // denylist above has already won and the allowlist has already narrowed,
+        // so permitting a range cannot smuggle an address past either of them.
+        if is_blocked_ip(ip)
+            && !self
+                .permitted_blocked
+                .iter()
+                .any(|range| range.contains(ip))
+        {
             return Err(EgressError::Blocked);
         }
         Ok(())
