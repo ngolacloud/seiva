@@ -1,6 +1,6 @@
 # ADR 0041 — Mail nativo: um port `Mailer` com um adapter SMTP e envio assíncrono
 
-- Estado: Aceite (2026-12-19; construído em parte — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-19; construído em parte — a pré-verificação DNS/MX já tem o resolver dela; ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0002 (core ports e doubles in-memory), ADR 0034 (fila de trabalhos durável + leases)
@@ -78,8 +78,12 @@ envio assíncrono.
 - **Consciência de entregabilidade** — config para a identidade de assinatura
   (selector DKIM), o remetente de envelope, e **pré-verificações DNS/MX opcionais**
   antes do enqueue (um domínio de destinatário mau falha cedo em vez de moer
-  retries). Lookups de MX de saída e qualquer webhook/callback passam pelo egress
-  guard (ADR 0045), nunca um socket cru.
+  retries). Os endereços para que um MX resolve passam pelo egress guard
+  (ADR 0045), e qualquer webhook/callback também, nunca um socket cru. («Lookups
+  de MX de saída passam pelo egress guard» foi como isto se leu até 2026-12-19, e
+  era irrealizável como estava escrito: uma *consulta* de DNS vai a um resolver em
+  `127.0.0.53` ou num `10.x`, e a guarda bloqueia os dois. O que a guarda sabe
+  verificar — e agora verifica — é o endereço com que o lookup voltou.)
 - **Rate limiting** — um orçamento de envio por tenant (reusando
   `seiva-ratelimit`, ADR 0015) tecta um chamador comprometido ou em ciclo antes de
   queimar a reputação do relay.
@@ -123,9 +127,9 @@ para o `lettre`, e o `seiva-mail` fica com o porto e o duplo.
   quando um serviço não envia mail.
 - **Segurança.** O TLS para o relay é obrigatório (sem auth em texto-claro); cada
   campo ligado a cabeçalho rejeita CR/LF, fechando a injecção de cabeçalhos; os
-  corpos são HTML-escaped; um rate limit por tenant tecta o abuso; lookups de MX e
-  callbacks passam pelo egress/SSRF guard (ADR 0045); as credenciais vêm de config
-  e nunca são registadas.
+  corpos são HTML-escaped; um rate limit por tenant tecta o abuso; os endereços
+  para que um MX resolve, e cada callback, passam pelo egress/SSRF guard
+  (ADR 0045); as credenciais vêm de config e nunca são registadas.
 - **Resiliência.** A entrega é um job durável (ADR 0034) com retry de backoff
   limitado e uma dead-letter queue, para que uma indisponibilidade transitória de
   relay seja sobrevivida, não perdida; timeouts de envio tectam um handshake
@@ -141,8 +145,9 @@ de envio por tenant estão no workspace como `seiva-mail`, e desde 2026-12-18 o
 transporte SMTP está em `crates/seiva-mail-smtp`, fora dele, e o registo de
 templates está em `crates/seiva-mail-templates`, dentro dele. **Uma composição já
 renderiza, assina, envia e diz para onde voltam as devoluções.** Desde
-2026-12-19 a pré-verificação DNS/MX tem **o porto e a política** no `seiva-mail`;
-o que esta Decisão ainda nomeia e nada implementa é o resolver por trás dela.
+2026-12-19 a pré-verificação DNS/MX tem **o porto e a política** no `seiva-mail`
+e o **resolver** em `crates/seiva-mail-dns`, fora do workspace, pelo que uma
+pré-verificação configurada hoje resolve mesmo.
 
 O que está construído:
 
@@ -394,6 +399,68 @@ O que está construído:
     contas que o `public_reason` impõe é sobre endereços, e a existência de um
     domínio é DNS público.
 
+
+- **O resolver por trás dela: o `seiva-mail-dns`** (2026-12-19). Um crate
+  adaptador excluído, com lockfile e job de CI próprios — a forma que o dono
+  escolheu, e a que o `seiva-mail-smtp` já tem para o `lettre`. O `DnsPreCheck` lê
+  a configuração do resolver do sistema e implementa o `MxPreCheck` sobre o
+  `hickory-resolver`. Vinte e três testes unitários e quatro contra o resolver
+  real, e quinze sondas — as quinze mordem, cada uma a matar entre um e seis
+  testes.
+  - **O mapeamento dos erros é o adaptador todo**, e a entrada anterior desta
+    secção errou-o: dizia «o `NXDOMAIN` **e um nome sem registos** são
+    `Undeliverable`», o que contradiz a primeira decisão desta própria ADR, dois
+    pontos acima. Um nome sem `MX` é o caso do exchanger implícito do RFC 5321
+    §5.1 e a verificação segue para os registos de endereço. O que está
+    construído, e o que os três testes unitários do `no_answer` exigem: `NXDOMAIN`
+    → `Undeliverable`; `NODATA` → recurso ao `A`/`AAAA`; `SERVFAIL`, `REFUSED`,
+    timeout, sem ligação → `Unknown`. Os dois que importam chegam na **mesma**
+    forma de erro e distinguem-se só pelo response code, por isso ler a forma e
+    não o código é exactamente o erro que a frase velha descrevia.
+  - **Um `MX` nulo é respeitado, e só quando está sozinho.** RFC 7505: um único
+    `MX` na raiz quer dizer «este domínio não aceita correio», e isso é
+    `Undeliverable` ao preço de uma consulta e zero lookups de endereço. Um `MX`
+    nulo *ao lado* de um real é proibido pelo RFC 7505 §3, logo a zona está
+    partida, e uma zona partida não é uma declaração — ganha o exchanger real. Um
+    teste de cada lado.
+  - **Os exchangers são tentados por preferência crescente**, como um relay,
+    porque a ordem aparece no veredicto: um exchanger de reserva que resolve para
+    dentro tem de ser recusado quer tenha sido perguntado primeiro quer último. A
+    ordenação é estável, pelo que preferências iguais mantêm a ordem da própria
+    resposta em vez de ganharem uma ordem alfabética que o DNS nunca deu.
+  - **A guarda de egress faz parte do veredicto** — a decisão do dono. Todos os
+    endereços para que um exchanger resolve passam pelo `EgressPolicy::check_ip`,
+    e um endereço bloqueado torna o domínio `Undeliverable`. Sem isso, um atacante
+    que controle o DNS de um domínio destinatário consegue que a framework abra
+    SMTP para um endereço dentro do deployment. A troca é aceite e está dita: uma
+    composição cujo relay interno responde em `10.x` vai ver recusado o correio
+    para esse domínio, e a alternativa — um interruptor «excepto este» — é como
+    uma guarda se torna uma sugestão. Só é usado o `check_ip`, pelo que isto não
+    depende da fatia de resolver-e-fixar do ADR 0045.
+  - **Os testes vivos não precisam de rede.** O `localhost` vem do `/etc/hosts`, e
+    um nome reservado em `.invalid` é respondido pela tabela do RFC 6761 do
+    `hickory-proto`; ambos são determinísticos com a saída bloqueada. O do
+    `localhost` é a decisão do dono de ponta a ponta e sem nada simulado — um
+    `Mail` real, o porto real, o resolver real, a guarda real, e a fila real a que
+    a mensagem recusada nunca chega — e a sonda que torna toda a falha de lookup
+    `Unknown` mata-o, que é o que prova que o recurso ao `MX` implícito corre
+    mesmo contra um resolver real e não só contra uma tabela.
+  - **Uma dependência está lá por uma feature e não por uma linha de código.** O
+    `hickory-proto` e o `hickory-resolver` pedem ambos o `once_cell` com
+    `default-features = false, features = ["critical-section"]`, e o once_cell
+    passa a precisar de uma implementação de `critical-section` que nada neste
+    grafo pequeno fornece. No workspace raiz algum outro crate liga o `std` do
+    once_cell e a unificação de features esconde-o — que é precisamente a
+    unificação a que um crate excluído com lockfile próprio renuncia. Medido, não
+    adivinhado: os testes da lib ligaram e o primeiro teste que construiu um
+    resolver falhou com `undefined symbol: _critical_section_1_0_acquire`. A
+    correcção é uma linha a pedir o `once_cell/std`, e não acrescenta pacote
+    nenhum.
+  - **O `cargo tree --workspace -e normal | grep -c hickory` continua a dar 0.** O
+    lockfile da raiz leva o `hickory-resolver` transitivamente pelo `async-rs`,
+    fora do grafo normal, e este crate é como ele lá fica. O job de CI dele leva a
+    contagem de checks do pull request de 23 para 24.
+
   Um domínio é um lookup: os destinatários dobram-se em domínios distintos, em
   minúsculas. Medido enquanto o escrevia, e que não vale a pena redescobrir: o
   `Address::new` **recusa** um domínio terminado em ponto de raiz, pelo que o
@@ -506,17 +573,19 @@ como está:
   ele. Se o registo SPF desse domínio autoriza o relay é coisa da composição e
   nada aqui o mede, pelo que um envelope mal configurado é mais silencioso do que
   envelope nenhum.
-- **O resolver por trás da pré-verificação DNS/MX.** O porto, a política e o
-  duplo estão construídos (2026-12-19); nada resolve coisa nenhuma. O
-  `seiva-mail-dns` — crate adaptador excluído, com lockfile e job de CI
-  próprios, a forma que o dono escolheu — ainda não existe, pelo que a
-  pré-verificação de qualquer composição responde `Unknown` a todos os domínios,
-  que é uma pré-verificação desligada. A fatia que o construir deve duas coisas
-  que esta não podia fingir: o mapeamento dos erros de um resolver verdadeiro
-  para o `DomainVerdict` (`NXDOMAIN` e um nome sem registos são `Undeliverable`;
-  um timeout, um `SERVFAIL` e um `REFUSED` são `Unknown`), e o caminho de egress
-  do ADR 0045 para esses lookups, que essa Decisão também nomeia e que o
-  `seiva-egress` não tem — verifica um URL e não disca nada.
+- **Nada liga a pré-verificação por omissão.** O `seiva-mail-dns` existe e uma
+  composição que o construa fica com a verificação; uma que não o construa continua
+  a chamar o `enqueue_mail` e não pergunta nada ao DNS. Isso é o «opcional» da
+  própria Decisão, pelo que só é uma falha no sentido de que nenhuma raiz de
+  composição deste repositório compõe uma — aqui não há serviço de mail para
+  compor.
+- **O host do relay não é verificado no arranque.** O `SmtpMailer` disca um relay
+  configurado, e não o MX do destinatário, pelo que a guarda não tem nada a dizer
+  sobre o lado do destinatário nessa ligação — e também nada diz sobre o host do
+  relay. A decisão do dono (2026-12-19) é verificá-lo no arranque e **só avisar**,
+  nunca recusar: um relay interno num `10.x` é uma composição legítima e recusá-la
+  seria a guarda a partir aquilo que protege. O `seiva-mail-smtp` hoje não tem
+  dependência de `tracing`, por isso a fatia que o fizer acrescenta uma.
 - Não há fallback de provider — que esta Decisão nomeia e não existe.
 
 O estado passa, portanto, a **Aceite, construído em parte**: a forma contra a
