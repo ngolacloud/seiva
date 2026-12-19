@@ -1,6 +1,6 @@
 # ADR 0045 — A guarded outbound HTTP client: egress / SSRF protection for webhooks, mail and OIDC
 
-- Status: Accepted (2026-12-19; the webhook egress vector is guarded, and the shared primitive carries the policy, the checks, the lists — hosts and address ranges alike — and the resolve-and-pin verdict; the guarded client around it is not built, and nothing calls the resolved check yet — see "Implementation status")
+- Status: Accepted (2026-12-19; the webhook egress vector is guarded, and the shared primitive carries the policy, the checks, the lists — hosts and address ranges alike — and the resolve-and-pin verdict; the guarded client now dials through it with the address the guard approved, and the re-validating redirect loop and the per-host breaker are not built — see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0012 (cloud-native health probes and limits), ADR 0026 (per-route load control), ADR 0033 (webhook delivery engine)
@@ -332,18 +332,87 @@ the egress is.
     — and the host-side test had carried exactly that case since it was written.
     Added, and the probe bites.
 
+- **The pinned dial (2026-12-19).** `seiva-egress` now ships the client itself,
+  behind a `client` feature. `GuardedResolver` implements `reqwest::dns::Resolve`,
+  so the resolution the guard approves **is** the resolution the connection uses —
+  the rebinding window the Context describes closes because there is only one
+  lookup. `GuardedClient` hands out a `RequestBuilder` only after `check_url`, and
+  the builder wires the resolver, turns redirects off, and sets a 5 s connect and
+  a 10 s read budget. `check_host_resolved` was extracted out of
+  `check_url_resolved` so one rule has one implementation, and
+  `check_url_resolved`'s domain arm now calls it. The inner `reqwest::Client` is
+  deliberately not handed out: there is no escape hatch to reach for.
+- **Why there are two doors and not one.** A custom `dns_resolver` is never asked
+  about an IP literal. That is measured, not assumed: a raw `reqwest::Client`
+  pointed at `http://127.0.0.1:1/` never consults the resolver, because the
+  connector builds the address directly. A guard living only in the resolver would
+  wave `http://169.254.169.254/` straight through while refusing the name that
+  points at it. So `GuardedClient::request` runs `check_url` first and the
+  resolver runs `check_host` and then `check_host_resolved`: the entry point is
+  what refuses a literal, the resolver is what refuses a name.
+- **Ten tests and no socket.** `tests/client.rs` opens no connection. The double
+  answers with **no addresses**, so the guard refuses with `NoHost` before
+  `reqwest` sends a packet, and the refusal is read back out of the error's
+  `source()` chain rather than its outer message, which only ever says "error
+  sending request". The one test that does dial is the measurement above, against
+  a raw client on loopback port 1 — a refused connection, not a server.
+- **What it costs the tree.** `reqwest` is optional, `default-features = false`,
+  `rustls-tls`, spelled exactly as in the four crates that already carry it. With
+  the feature off, `cargo tree -p seiva-egress -e normal` is still `thiserror` and
+  `url`. All nine lockfiles holding `seiva-egress` still pass
+  `cargo metadata --locked --offline`, and only the root one changed at all: one
+  edge, **zero new packages** — against the prediction, written down before
+  measuring, that `seiva-mail-dns` and `seiva-mail-smtp` would each pull the whole
+  reqwest tree.
+- **No new CI check.** The existing `seiva-egress` step became
+  `--features testing,client` rather than a second job, so the PR check count did
+  not move. It is needed for the same reason the `resolve` feature needed it:
+  `cargo test --workspace` compiles `tests/client.rs` out and reports a green
+  suite that ran **none** of it.
+- **Three lines nothing here can observe — and what was done instead.** Deleting
+  `redirect(Policy::none())`, `connect_timeout` or `read_timeout` from the builder
+  left the entire suite green. That is **this ADR's own recorded defect**, the one
+  the webhook sender had, reproduced inside the crate that exists to prevent it.
+  It cannot be closed the way that one was. That fix was a local `302` server plus
+  a control proving a default client follows it; this guard refuses **every
+  address a local server could listen on**, which is the point of it, so the
+  scenario cannot be built here at all. The behavioural assertion belongs to a
+  consumer that can reach a server, and this client has no consumer yet. So the
+  three lines are asserted by **reading the source** — the repository's existing
+  answer to a line nobody can observe, the way `seiva-cli` asserts the order of
+  its own start-up checks by reading `main.rs`. Be exact about what that buys: it
+  proves the line is written, not that `reqwest` honours it. Strictly more than
+  green-on-deletion, strictly less than a round trip, and the remaining gap is the
+  redirect slice's to close.
+- **Twelve probes, twelve bite.** Removing `.dns_resolver(...)` kills two.
+  Skipping `check_url` in `request` kills two; skipping `check_host` in the
+  resolver kills two; returning the resolver's addresses unchecked kills four;
+  approving an empty answer kills three; checking only the first address, or only
+  the last, kills three each; inventing port 443 instead of leaving it 0 kills
+  one; and each of the three source assertions kills one. Two of the probe runs
+  were wrong before they were right: the first classifier read `cargo test`'s own
+  `error: test failed` as a compile failure, and the first rewriter truncated the
+  file before reading it, so it probed an empty source. Both reported something
+  plausible and neither reported the truth.
+
 ### Not built
 
-- **The guarded client itself.** `seiva-egress` is the policy, the checks and
-  the resolve-and-pin verdict; there is still no `reqwest` wrapper, no manual
-  re-validating redirect loop and no per-host circuit breaker. So the DNS half of
-  the guard is now closed **in the primitive and open in the callers**:
-  `check_url_resolved` exists and **nothing calls it yet**. The one caller with
-  an outbound surface, the webhook sender, dials through `reqwest`, which
-  resolves the name itself; pinning there means handing the client a pre-resolved
-  address instead of a host, and that wiring is the client slice. Until then that
-  caller is as safe as the addresses it dials, and it dials over TLS with
-  redirects off.
+- **The re-validating redirect loop and the per-host breaker.** The client
+  refuses redirects outright instead of re-validating each hop. That is safe, and
+  it is not what the Decision asks for: a legitimate endpoint that answers `301`
+  is now unreachable through this client, where the Decision wants the hop checked
+  and followed under a cap. And there is no breaker in it. The owner's decision
+  (2026-12-19) is a breaker **per host inside the client**, with the webhook
+  engine's per-endpoint breaker staying where it is — two breakers in series, the
+  outer one about a destination the platform chose to call, the inner one about an
+  endpoint a tenant registered. Both are the next slices.
+- **Nothing injects the client.** It exists and no caller takes it. The one
+  caller with an outbound surface, the webhook sender, still builds its own
+  `reqwest::Client` and calls `check_url` before each POST, which pins nothing;
+  replacing that client is its own slice, and until then that caller is as safe as
+  the addresses it dials, over TLS with redirects off. So `check_url_resolved` and
+  `check_host_resolved` are now reachable through a client **and still called by
+  no product code**.
 - **Two of the four vectors inject it; two have no outbound surface to inject
   it into.** `seiva-webhooks` calls `check_url` before every POST.
   `seiva-mail-dns` calls `check_ip` on every address a recipient's exchanger
@@ -367,6 +436,8 @@ the shared primitive the Decision asks for exists as its own crate, both vectors
 with an outbound surface go through it, and the primitive can now answer the
 question a name used to hide, the question a bare host used to need a fake URL
 for, and the question a denylist could only ever ask about a host somebody had
-written down. What is left is the client around it — the dial
-that uses the pinned address, the redirect loop and the breaker — which is where
-the resolved verdict stops being a function nobody calls.
+written down. The client around it now exists and dials through the address the
+guard approved, which is where the resolved verdict stopped being a function
+nobody calls. What is left is the redirect loop, the per-host breaker, and the
+callers: a guarded client that no product code takes is a guard the platform owns
+and does not yet use.

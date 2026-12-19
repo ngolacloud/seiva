@@ -1,6 +1,6 @@
 # ADR 0045 — Um cliente HTTP de saída guardado: protecção de egress / SSRF para webhooks, mail e OIDC
 
-- Estado: Aceite (2026-12-19; o vector de egress dos webhooks está protegido, e a primitiva partilhada já leva a política, as verificações, as listas — hosts e gamas de endereços por igual — e o veredicto de resolver-e-fixar; o cliente protegido à volta dela não, e ainda ninguém chama a verificação resolvida — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-19; o vector de egress dos webhooks está protegido, e a primitiva partilhada já leva a política, as verificações, as listas — hosts e gamas de endereços por igual — e o veredicto de resolver-e-fixar; o cliente protegido já liga pelo endereço que a guarda aprovou, e faltam o ciclo de redireccionamentos que re-valida e o disjuntor por host — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0012 (saúde e limites cloud-native), ADR 0026 (controlo de carga por rota), ADR 0033 (motor de entrega de webhooks)
@@ -348,18 +348,91 @@ vive onde está a saída.
     hosts já carregava esse caso desde que foi escrito. Acrescentado, e a sonda
     morde.
 
+- **A ligação fixada (2026-12-19).** O `seiva-egress` passa a levar o próprio
+  cliente, atrás de uma feature `client`. O `GuardedResolver` implementa o
+  `reqwest::dns::Resolve`, pelo que a resolução que a guarda aprova **é** a
+  resolução que a ligação usa — a janela de rebinding que o Contexto descreve
+  fecha porque passa a haver uma só consulta. O `GuardedClient` só entrega um
+  `RequestBuilder` depois do `check_url`, e o construtor liga o resolvedor,
+  desliga os redireccionamentos e põe 5 s de ligação e 10 s de leitura. O
+  `check_host_resolved` foi extraído do `check_url_resolved` para uma regra ter
+  uma implementação, e o braço de domínio do `check_url_resolved` passa a
+  chamá-lo. O `reqwest::Client` de dentro não é entregue de propósito: não há
+  porta de fuga à mão.
+- **Porque são duas portas e não uma.** A um `dns_resolver` nosso nunca se
+  pergunta por um endereço literal. Isto é medido, não suposto: um
+  `reqwest::Client` cru apontado a `http://127.0.0.1:1/` nunca consulta o
+  resolvedor, porque o conector constrói o endereço directamente. Uma guarda que
+  vivesse só no resolvedor deixava passar `http://169.254.169.254/` enquanto
+  recusava o nome que aponta para lá. Por isso o `GuardedClient::request` corre o
+  `check_url` primeiro e o resolvedor corre o `check_host` e depois o
+  `check_host_resolved`: a porta de entrada é o que recusa um literal, o
+  resolvedor é o que recusa um nome.
+- **Dez testes e nenhum socket.** O `tests/client.rs` não abre ligação nenhuma. O
+  duplo responde **sem endereços**, por isso a guarda recusa com `NoHost` antes de
+  o `reqwest` mandar um pacote, e a recusa lê-se na cadeia de `source()` do erro e
+  não na mensagem de fora, que diz sempre «error sending request». O único teste
+  que liga é a medição acima, contra um cliente cru no porto 1 do loopback — uma
+  ligação recusada, não um servidor.
+- **O que custa à árvore.** O `reqwest` é opcional, `default-features = false`,
+  `rustls-tls`, escrito exactamente como nos quatro crates que já o levam. Com a
+  feature desligada, o `cargo tree -p seiva-egress -e normal` continua a ser
+  `thiserror` e `url`. Os nove lockfiles que levam o `seiva-egress` continuam a
+  passar o `cargo metadata --locked --offline`, e só o da raiz mudou sequer: uma
+  aresta, **zero pacotes novos** — contra a previsão, escrita antes de medir, de
+  que o `seiva-mail-dns` e o `seiva-mail-smtp` puxariam a árvore inteira do
+  reqwest.
+- **Nenhum check de CI novo.** O passo que já existia do `seiva-egress` passou a
+  `--features testing,client` em vez de virar um segundo job, pelo que a contagem
+  de checks do PR não mexeu. É preciso pela mesma razão que a feature `resolve`
+  precisava: o `cargo test --workspace` compila o `tests/client.rs` para fora e
+  dá uma suite verde que não correu **nada** dele.
+- **Três linhas que nada aqui consegue observar — e o que se fez em vez disso.**
+  Apagar o `redirect(Policy::none())`, o `connect_timeout` ou o `read_timeout` do
+  construtor deixava a suite toda verde. É **o defeito que este próprio ADR
+  regista**, o que o remetente de webhooks tinha, reproduzido dentro do crate que
+  existe para o evitar. Não se fecha como aquele se fechou. Aquela correcção foi
+  um servidor `302` local mais um controlo a provar que um cliente por omissão o
+  segue; esta guarda recusa **todos os endereços em que um servidor local podia
+  escutar**, que é precisamente o seu objectivo, por isso o cenário nem se chega a
+  construir aqui. A afirmação de comportamento pertence a um consumidor que
+  alcance um servidor, e este cliente ainda não tem consumidor. Por isso as três
+  linhas ficam afirmadas por **leitura do código** — a resposta que o repositório
+  já dá a uma linha que ninguém observa, como o `seiva-cli` afirma a ordem das
+  suas próprias verificações de arranque lendo o `main.rs`. Ser exacto quanto ao
+  que isso compra: prova que a linha está escrita, não que o `reqwest` a honra.
+  Estritamente mais do que verde-ao-apagar, estritamente menos do que uma ida e
+  volta, e o que falta é da fatia dos redireccionamentos.
+- **Doze sondas, doze mordem.** Tirar o `.dns_resolver(...)` mata duas. Saltar o
+  `check_url` no `request` mata duas; saltar o `check_host` no resolvedor mata
+  duas; devolver os endereços do resolvedor sem verificar mata quatro; aprovar uma
+  resposta vazia mata três; verificar só o primeiro endereço, ou só o último, mata
+  três cada; inventar o porto 443 em vez de deixar 0 mata uma; e cada uma das três
+  afirmações sobre o código mata uma. Duas das corridas de sondas estiveram erradas
+  antes de estarem certas: o primeiro classificador leu o `error: test failed` do
+  próprio `cargo test` como falha de compilação, e o primeiro reescritor truncava o
+  ficheiro antes de o ler, pelo que sondava um código vazio. Ambos deram um
+  resultado plausível e nenhum deu o verdadeiro.
+
 ### Por construir
 
-- **O cliente protegido em si.** O `seiva-egress` é a política, as verificações
-  e o veredicto de resolver-e-fixar; continua a não haver embrulho do `reqwest`,
-  nem ciclo manual de redireccionamentos re-validados, nem disjuntor por host.
-  Logo a metade de DNS da guarda está agora fechada **na primitiva e aberta nos
-  chamadores**: o `check_url_resolved` existe e **ainda ninguém o chama**. O único
-  chamador com superfície de saída, o emissor de webhooks, disca pelo `reqwest`,
-  que resolve o nome por si; fixar ali significa entregar ao cliente um endereço
-  já resolvido em vez de um host, e essa ligação é a fatia do cliente. Até lá esse
-  chamador está tão seguro quanto os endereços que disca, e disca sobre TLS e com
-  os redireccionamentos desligados.
+- **O ciclo de redireccionamentos que re-valida e o disjuntor por host.** O
+  cliente recusa redireccionamentos em bloco em vez de re-validar cada salto. É
+  seguro, e não é o que a Decisão pede: um destino legítimo que responda `301`
+  fica agora inalcançável por este cliente, onde a Decisão quer o salto verificado
+  e seguido sob um tecto. E não leva disjuntor nenhum. A decisão do dono
+  (2026-12-19) é um disjuntor **por host dentro do cliente**, com o disjuntor por
+  destino do motor de webhooks a ficar onde está — dois disjuntores em série, o de
+  fora sobre um destino que a plataforma escolheu chamar, o de dentro sobre um
+  destino que um tenant registou. São as fatias seguintes.
+- **Ninguém injecta o cliente.** Existe e nenhum chamador o recebe. O único
+  chamador com superfície de saída, o emissor de webhooks, continua a construir o
+  seu próprio `reqwest::Client` e a chamar o `check_url` antes de cada POST, o que
+  não fixa nada; substituir esse cliente é uma fatia própria, e até lá esse
+  chamador está tão seguro quanto os endereços que disca, sobre TLS e com os
+  redireccionamentos desligados. Logo o `check_url_resolved` e o
+  `check_host_resolved` passam a ser alcançáveis por um cliente **e continuam sem
+  ser chamados por código de produto nenhum**.
 - **Dois dos quatro vectores injectam-na; dois não têm superfície de saída onde
   a injectar.** O `seiva-webhooks` chama o `check_url` antes de cada POST. O
   `seiva-mail-dns` chama o `check_ip` em todos os endereços para que o exchanger
@@ -383,6 +456,8 @@ primitiva partilhada que a Decisão pede já existe como crate próprio, os dois
 vectores com superfície de saída passam por ela, e a primitiva já sabe responder à
 pergunta que um nome escondia, à pergunta para a qual um host simples precisava
 de um URL inventado, e à pergunta que uma lista de recusa só sabia fazer sobre um
-host que alguém tivesse escrito. O que falta é o cliente à volta dela — a ligação
-que usa o endereço fixado, o ciclo de redireccionamentos e o disjuntor — que é
-onde o veredicto resolvido deixa de ser uma função que ninguém chama.
+host que alguém tivesse escrito. O cliente à volta dela existe agora e liga pelo
+endereço que a guarda aprovou, que é onde o veredicto resolvido deixou de ser uma
+função que ninguém chama. O que falta é o ciclo de redireccionamentos, o disjuntor
+por host e os chamadores: um cliente protegido que código de produto nenhum recebe
+é uma guarda que a plataforma tem e ainda não usa.
