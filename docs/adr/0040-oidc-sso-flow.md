@@ -131,8 +131,8 @@ own names, with no check of what the surrounding code already does.
 
 | the 2026-12-15 entry said | measured |
 | --- | --- |
-| "no `JwkSet`" | `crates/seiva-identity/src/jwt.rs:18,52,63` — held by value, on purpose: the module stays network-free |
-| "does not rotate on `kid`" | `jwt.rs:142-143` reads the header `kid` and selects the key with `jwks.find(&kid)`; an unknown `kid` is `InvalidToken` |
+| "no `JwkSet`" | `crates/seiva-identity/src/jwt.rs:20,65,77` — held by value, on purpose: the module stays network-free. Corrected 2026-12-19 from `:18,52,63`, which **this slice** invalidated: the `jwks: JwkSet` field at `:52` became `keys: Keys`, so the set is now held in the `Keys::Fixed(JwkSet)` arm (`:65`) and still taken by value by `new` (`:77`) |
+| "does not rotate on `kid`" | `jwt.rs:174` reads the header `kid` and `:178-180` selects the key with `jwks.find(&kid)`, on either arm; an unknown `kid` is `InvalidToken`. Corrected 2026-12-19 from `:142-143`, which this slice invalidated too — those lines now hold `with_permission_claim` |
 | "an external IdP cannot be wired without writing that code by hand" | it can, by exporting the IdP's JWKS to a file — see below |
 
 ### Built

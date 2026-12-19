@@ -143,8 +143,8 @@ pesquisa pelos nomes da própria Decisão, sem ir ver o que o código à volta j
 
 | a entrada de 2026-12-15 dizia | medido |
 | --- | --- |
-| «não há `JwkSet`» | `crates/seiva-identity/src/jwt.rs:18,52,63` — guardado por valor, de propósito: o módulo mantém-se sem rede |
-| «não roda por `kid`» | `jwt.rs:142-143` lê o `kid` do cabeçalho e escolhe a chave com `jwks.find(&kid)`; um `kid` desconhecido é `InvalidToken` |
+| «não há `JwkSet`» | `crates/seiva-identity/src/jwt.rs:20,65,77` — guardado por valor, de propósito: o módulo mantém-se sem rede. Corrigido a 2026-12-19 de `:18,52,63`, que **esta fatia** invalidou: o campo `jwks: JwkSet` da linha 52 passou a `keys: Keys`, por isso o conjunto fica agora no braço `Keys::Fixed(JwkSet)` (`:65`) e continua a ser recebido por valor pelo `new` (`:77`) |
+| «não roda por `kid`» | `jwt.rs:174` lê o `kid` do cabeçalho e `:178-180` escolhe a chave com `jwks.find(&kid)`, em qualquer dos braços; um `kid` desconhecido é `InvalidToken`. Corrigido a 2026-12-19 de `:142-143`, que esta fatia também invalidou — essas linhas são agora o `with_permission_claim` |
 | «um IdP externo não pode ser ligado sem escrever esse código à mão» | pode, exportando o JWKS do IdP para um ficheiro — ver abaixo |
 
 ### Construído
