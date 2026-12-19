@@ -1703,6 +1703,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "seiva-egress"
+version = "0.4.0"
+dependencies = [
+ "thiserror",
+ "url",
+]
+
+[[package]]
 name = "seiva-events"
 version = "0.4.0"
 dependencies = [
@@ -1712,29 +1720,6 @@ dependencies = [
  "seiva-observability",
  "seiva-ports",
  "seiva-resilience",
- "serde_json",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "webhook-delivery-service"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "axum",
- "axum-server",
- "dorm-core",
- "rcgen",
- "reqwest",
- "rustls",
- "seiva",
- "seiva-data-dorm",
- "seiva-events",
- "seiva-messaging",
- "seiva-ports",
- "seiva-webhook-delivery",
- "seiva-webhooks",
  "serde_json",
  "tokio",
  "tracing",
@@ -1798,13 +1783,13 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "hmac 0.12.1",
+ "seiva-egress",
  "seiva-ports",
  "seiva-resilience",
  "sha2 0.10.9",
  "thiserror",
  "tokio",
  "tracing",
- "url",
 ]
 
 [[package]]
@@ -2544,6 +2529,29 @@ checksum = "5a6580f308b1fad9207618087a65c04e7a10bc77e02c8e84e9b00dd4b12fa0bb"
 dependencies = [
  "js-sys",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "webhook-delivery-service"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "axum-server",
+ "dorm-core",
+ "rcgen",
+ "reqwest",
+ "rustls",
+ "seiva",
+ "seiva-data-dorm",
+ "seiva-events",
+ "seiva-messaging",
+ "seiva-ports",
+ "seiva-webhook-delivery",
+ "seiva-webhooks",
+ "serde_json",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

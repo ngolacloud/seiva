@@ -31,8 +31,8 @@ builds it.
 
 ## Not on crates.io
 
-Eleven of the 54 crates in the tree are absent (measured 2026-12-18), and the
-reason differs:
+Eleven of the 55 crates in the tree are absent for a reason releasing will not
+change (measured 2026-12-19), and the reason differs:
 
 | Crate | Why |
 | --- | --- |
@@ -41,6 +41,11 @@ reason differs:
 | `seiva-data-seaorm` | `publish = false`, unlike its sqlx sibling. `--data seaorm` records the layer and the project builds, but the reference adapter cannot be installed from the registry |
 | `seiva-controller-test` | `publish = false`: a proof crate for the `#[seiva::controller]` macro, not a product |
 | `seiva-auth-webauthn`, `seiva-llm-reqwest`, `seiva-rag-pgvector`, `seiva-jobs-sqlx`, `seiva-mail-smtp` | Publishable, simply never published. Each sits outside the default workspace — an MPL-2.0 dependency and Rust 1.89 for the first, a heavy HTTP/TLS stack for the second, a Postgres client for the next two, `lettre` with its own TLS stack for the last — and each builds in a CI job of its own |
+
+Two more are absent only because no release has happened since they were added:
+`seiva-mail-templates` (2026-12-18) and `seiva-egress` (2026-12-19). They are
+ordinary publishable members and the next release carries them, which is why they
+are not in the table above — the table is for crates a release does not fix.
 
 ## The order to publish in
 
@@ -57,11 +62,12 @@ dev-dependency on *itself*, and a sort that takes that edge at face value can
 never place it. Seven crates were missing from the order this page gave until
 2026-12-18 for exactly that reason — `seiva-auth-mfa`, `seiva-git`, `seiva-jobs`,
 `seiva-mail`, `seiva-notifications`, `seiva-oauth`, `seiva-scim` — which is what
-a derivation reported as a cycle and a reader took for a complete list. The 42
+a derivation reported as a cycle and a reader took for a complete list. The 43
 publishable members, in an order that holds today:
 
 ```
-seiva-auth → seiva-config → seiva-git → seiva-kms → seiva-macros →
+seiva-auth → seiva-config → seiva-egress → seiva-git → seiva-kms →
+seiva-macros →
 seiva-messaging → seiva-observability → seiva-ports → seiva-resilience →
 seiva-client → seiva-contract → seiva-llm → seiva-ratelimit-redis →
 seiva-sql-ambient-tx → seiva-storage → seiva-webhooks → seiva-worker →

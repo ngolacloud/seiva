@@ -1,0 +1,36 @@
+# seiva-egress — the shared outbound-address guard (ADR 0045).
+#
+# Every outbound call a framework makes on behalf of a tenant is an SSRF vector:
+# a webhook endpoint, a mail relay's MX, a Web Push endpoint, an OIDC discovery
+# document. ADR 0045 asks for ONE guard for all of them, because the alternative
+# is what the repository had — a good check living inside the webhook delivery
+# engine, reachable by nothing else, and three more vectors waiting for their own
+# copy of it.
+#
+# This crate is the policy and the checks, and nothing else: no HTTP client, no
+# DNS, no runtime. That is deliberate. The check a caller needs before it dials
+# is the same check whatever it dials with, and a guard that drags `reqwest` in
+# is a guard a crate like `seiva-mail` cannot use. The client and the
+# resolve-and-pin dial are later slices of the same ADR and will live behind a
+# feature, so a service that makes no outbound call links none of it.
+[package]
+name = "seiva-egress"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+description = "Shared SSRF/egress guard — schemes, blocked address ranges and host allow/deny lists — for the Delonix Seiva framework."
+keywords = ["ssrf", "egress", "security", "framework", "backend"]
+categories = ["web-programming", "network-programming"]
+
+[dependencies]
+# The WHATWG parser, and the same one `reqwest` uses. A guard that reads the
+# host differently from the client IS the bypass: `https://2130706433/`,
+# `https://0x7f.0.0.1/` and `https://127.0.0.1\@example.com/` all reach
+# 127.0.0.1, and only a real parser says so.
+url = "2.5"
+# Display and Error for the refusal, without hand-written impls that drift.
+thiserror = "2"
