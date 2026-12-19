@@ -441,6 +441,44 @@ What is built:
     the normal graph, and this crate is how it stays outside it. Its CI job takes
     the pull-request check count from 23 to 24.
 
+- **The relay host is checked at start-up, and warned about** (2026-12-19).
+  `relay_host_warning` in `crates/seiva-mail-smtp` asks `seiva-egress`
+  `check_host` about the configured relay, and `build` emits one
+  `tracing::warn!` if the shared guard would refuse it. **Never a refusal** —
+  the owner's decision, because an internal relay on `10.0.0.25` or
+  `smtp.internal` is a legitimate deployment and, in fact, the common one; a
+  guard that refused to send through it would be breaking the thing it guards.
+  Eight tests, and eleven probes across the two crates — all eleven bite.
+  - **The decision is not a preference, and there is a number for it.** The probe
+    that turns the warning into a refusal kills **35** of this crate's 47 tests,
+    because its test relay is a TLS listener on `localhost` and `localhost` is
+    the first thing the guard refuses. A guard that stopped the crate's own
+    proofs from running is a fair model of what it would do to a deployment.
+  - **The asymmetry with the recipient's side is the point.** A blocked address
+    behind a *recipient's* exchanger is `Undeliverable`, because there the DNS is
+    the attacker's to write. A blocked *relay* host is a log line, because the
+    relay is the deployment's own choice and no attacker picked it. Writing that
+    down is cheaper than rediscovering why the two paths differ.
+  - **The hard test is the absence**, and an absence passes with the feature
+    deleted — so the warning is read rather than claimed. A `tracing` layer
+    collects the events and the tests assert on them: one warning for a blocked
+    relay, naming the relay and the guard; **none** for a public one, which is
+    the control; two for two mailers, which is what says the check is at start-up
+    and not on the send path.
+  - **A port written into the host field is `Unparseable`, and is warned about
+    too.** `lettre` takes the port separately, so `relay.example.com:587` there
+    is a configuration mistake that fails to connect for a reason no log on this
+    side would otherwise record.
+  - An **empty** host is still a refusal — `ConfigError::EmptyHost`, as before —
+    and gets no warning beside it, because the refusal is already the message.
+  - This is the crate's **first** logging of any kind. It had none until now,
+    which was defensible for a transport that returns its errors; the relay check
+    is deliberately not an error, so a log line is the only place it can go.
+    `tracing-subscriber` is a dev-dependency, with `default-features = false` and
+    two features, because the test collects events into a `Vec` and writes nothing
+    to a terminal: measured, that keeps `nu-ansi-term` and `tracing-log` out of
+    this crate's lockfile.
+
   One domain is one lookup: the recipients fold to distinct domains, lowercased.
   Measured while writing it, and worth not rediscovering: `Address::new`
   **refuses** a domain ending in a root dot, so `normalise_domain`'s dot-trim can
@@ -551,14 +589,6 @@ What is **not** built, and what that means for a deployment composed as it stand
   calls `enqueue_mail` and asks DNS nothing. That is the Decision's own
   "optional", so it is a gap only in the sense that no composition root in this
   repository composes one — there is no mail service here to compose.
-- **The relay host is not checked at start-up.** `SmtpMailer` dials a configured
-  relay, not the recipient's MX, so the guard has nothing to say about the
-  recipient's side of that connection — and nothing says anything about the relay
-  host either. The owner's decision (2026-12-19) is to check it at start-up and
-  **warn only**, never refuse: an internal relay on a `10.x` is a legitimate
-  deployment and refusing it would be a guard breaking the thing it guards.
-  `seiva-mail-smtp` has no `tracing` dependency today, so the slice that does it
-  adds one.
 - No provider fallback — which this Decision names and which does not exist.
 
 The status is therefore **Accepted, built in part**: the shape an application

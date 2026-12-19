@@ -271,7 +271,48 @@ impl EgressPolicy {
             ));
         }
         let host = parsed.host().ok_or(EgressError::NoHost)?;
+        self.check_parsed_host(&host)
+    }
 
+    /// Check a bare host — no scheme, no port — before anything is dialled.
+    ///
+    /// For a destination that is not a URL and never was: an SMTP relay, an LDAP
+    /// server, a cache. `check_url` is the wrong shape for those, and the wrong
+    /// shape is how a caller ends up writing its own host check and getting the
+    /// `0x7f.0.0.1` spellings wrong. This is the same check `check_url` runs
+    /// after the scheme, literally — one function, called from both — so a host
+    /// cannot be refused through one door and allowed through the other.
+    ///
+    /// It parses with the WHATWG host parser, so `localhost`, `127.0.0.1`,
+    /// `2130706433`, `0x7f.0.0.1`, `[::1]` and `[::ffff:127.0.0.1]` are all the
+    /// same answer, and an international name is compared in its ASCII form.
+    ///
+    /// Remember what this cannot see, exactly as `check_url` cannot: the host is
+    /// checked **as written**, so a name that resolves into a blocked range
+    /// passes.
+    ///
+    /// # Errors
+    ///
+    /// [`EgressError::Unparseable`] if `host` is not a host — which includes a
+    /// host with a port stuck to it, because `relay.example.com:587` is two
+    /// things and this function takes one. Otherwise
+    /// [`EgressError::NoHost`], [`EgressError::Denied`],
+    /// [`EgressError::NotAllowed`] or [`EgressError::Blocked`].
+    pub fn check_host(&self, host: &str) -> Result<(), EgressError> {
+        if host.trim().is_empty() {
+            return Err(EgressError::NoHost);
+        }
+        let parsed = Host::parse(host).map_err(|_| EgressError::Unparseable)?;
+        self.check_parsed_host(&parsed)
+    }
+
+    /// The host half of the check, shared by [`check_url`](Self::check_url) and
+    /// [`check_host`](Self::check_host).
+    /// Generic over the host's own string type because `Url::host` hands back a
+    /// `Host<&str>` and `Host::parse` a `Host<String>`. Making the two callers
+    /// convert would mean an allocation on the URL path for nothing, and copying
+    /// the body would mean two implementations of one rule.
+    fn check_parsed_host<S: AsRef<str>>(&self, host: &Host<S>) -> Result<(), EgressError> {
         // The lists are about names and addresses alike, so they are matched on
         // the host as written — an IP literal included, which is how a product
         // denies one address without denying its whole range.
@@ -288,7 +329,7 @@ impl EgressPolicy {
 
         match host {
             Host::Domain(name) => {
-                let name = normalise_host(name);
+                let name = normalise_host(name.as_ref());
                 if name.is_empty() {
                     return Err(EgressError::NoHost);
                 }
@@ -298,8 +339,8 @@ impl EgressPolicy {
                 // Any other name resolves to something this crate cannot see.
                 Ok(())
             }
-            Host::Ipv4(v4) => self.check_ip(IpAddr::V4(v4)),
-            Host::Ipv6(v6) => self.check_ip(IpAddr::V6(v6)),
+            Host::Ipv4(v4) => self.check_ip(IpAddr::V4(*v4)),
+            Host::Ipv6(v6) => self.check_ip(IpAddr::V6(*v6)),
         }
     }
 

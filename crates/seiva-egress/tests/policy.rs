@@ -236,3 +236,127 @@ fn a_name_that_resolves_into_a_blocked_range_passes_the_url_check() {
         "a hostname is checked as written; the resolved address is check_ip's job"
     );
 }
+
+#[test]
+fn a_bare_host_is_checked_without_a_url_around_it() {
+    // For a destination that is not a URL and never was: an SMTP relay, an LDAP
+    // server, a cache.
+    let policy = EgressPolicy::https_only();
+
+    assert_eq!(policy.check_host("smtp.example.com"), Ok(()));
+    assert_eq!(policy.check_host("93.184.216.34"), Ok(()));
+    assert_eq!(policy.check_host("[2606:2800:220:1::1]"), Ok(()));
+
+    for blocked in [
+        "localhost",
+        "anything.localhost",
+        "127.0.0.1",
+        "10.1.2.3",
+        "192.168.1.1",
+        "169.254.169.254",
+        "[::1]",
+        "[::ffff:127.0.0.1]",
+    ] {
+        assert_eq!(
+            policy.check_host(blocked),
+            Err(EgressError::Blocked),
+            "{blocked}"
+        );
+    }
+}
+
+#[test]
+fn every_spelling_of_a_blocked_host_is_blocked_without_a_url_too() {
+    // The point of going through the WHATWG host parser rather than writing a
+    // string check: these all name 127.0.0.1, and a hand-rolled check in a
+    // mailer would miss every one after the first.
+    let policy = EgressPolicy::https_only();
+
+    for spelling in [
+        "127.0.0.1",
+        "127.1",
+        "2130706433",
+        "0x7f.0.0.1",
+        "0177.0.0.1",
+    ] {
+        assert_eq!(
+            policy.check_host(spelling),
+            Err(EgressError::Blocked),
+            "{spelling}"
+        );
+    }
+}
+
+#[test]
+fn the_two_doors_give_the_same_answer() {
+    // `check_url` and `check_host` run the same function after the scheme — this
+    // is what says so. A host refused through one door and allowed through the
+    // other is the bypass that having two entry points invites.
+    let policy = EgressPolicy::https_only()
+        .deny_host("denied.example.com")
+        .allow_host(".example.com");
+
+    for host in [
+        "hooks.example.com",
+        "denied.example.com",
+        "elsewhere.test",
+        "localhost",
+        "127.0.0.1",
+        "93.184.216.34",
+        "2130706433",
+    ] {
+        let through_url = policy.check_url(&format!("https://{host}/path"));
+        let bare = policy.check_host(host);
+        assert_eq!(through_url, bare, "{host}");
+    }
+}
+
+#[test]
+fn the_lists_apply_to_a_bare_host_as_well() {
+    let denied = EgressPolicy::https_only().deny_host("relay.example.com");
+    assert_eq!(
+        denied.check_host("relay.example.com"),
+        Err(EgressError::Denied)
+    );
+    assert_eq!(denied.check_host("other.example.com"), Ok(()));
+
+    let narrow = EgressPolicy::https_only().allow_host(".example.com");
+    assert_eq!(narrow.check_host("relay.example.com"), Ok(()));
+    assert_eq!(
+        narrow.check_host("relay.elsewhere.test"),
+        Err(EgressError::NotAllowed)
+    );
+}
+
+#[test]
+fn an_allowlisted_bare_host_in_a_blocked_range_is_still_refused() {
+    // The crate's own rule, through the new door: there is no supported way to
+    // turn the guard off, and an SMTP relay is exactly where somebody would try.
+    let policy = EgressPolicy::https_only().allow_host("10.1.2.3");
+    assert_eq!(policy.check_host("10.1.2.3"), Err(EgressError::Blocked));
+}
+
+#[test]
+fn a_host_with_a_port_stuck_to_it_is_not_a_host() {
+    // `check_host` takes one thing and `relay.example.com:587` is two. Refused
+    // rather than read as a domain called `relay.example.com:587`, which would
+    // match no rule and pass.
+    let policy = EgressPolicy::https_only();
+    assert_eq!(
+        policy.check_host("relay.example.com:587"),
+        Err(EgressError::Unparseable)
+    );
+    assert_eq!(
+        policy.check_host("127.0.0.1:25"),
+        Err(EgressError::Unparseable),
+        "and a blocked address with a port must not slip through as unparseable-but-fine"
+    );
+}
+
+#[test]
+fn an_empty_bare_host_is_no_host() {
+    let policy = EgressPolicy::https_only();
+    assert_eq!(policy.check_host(""), Err(EgressError::NoHost));
+    assert_eq!(policy.check_host("   "), Err(EgressError::NoHost));
+    assert_eq!(policy.check_host("."), Err(EgressError::NoHost));
+}

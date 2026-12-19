@@ -244,6 +244,23 @@ the egress is.
     every adopter rewrites. A name it was never given answers `NotFound`, not
     success: a double that silently approves the unexpected hides the test you
     forgot to write. That default is itself a test.
+- **`check_host`, for a destination that is not a URL** (2026-12-19). An SMTP
+  relay, an LDAP server, a cache: none of them is a URL and none ever was, and
+  `check_url` being the only door is how a caller ends up writing its own host
+  check and getting `0x7f.0.0.1` wrong. It is **literally** the check `check_url`
+  runs after the scheme — one private function, called from both — and a test
+  walks seven hosts through both doors and asserts the answers are equal, because
+  a host refused through one and allowed through the other is the bypass that
+  having two entry points invites. Seven tests.
+  - The host is parsed with the WHATWG host parser, so `localhost`, `127.0.0.1`,
+    `127.1`, `2130706433`, `0x7f.0.0.1`, `0177.0.0.1`, `[::1]` and
+    `[::ffff:127.0.0.1]` are one answer.
+  - A host with a port stuck to it — `relay.example.com:587` — is
+    `Unparseable`, not a domain by that name. Read as a domain it would match no
+    rule and pass, which is the quiet version of this function being wrong.
+  - An allowlisted bare host in a blocked range is **still refused**, like
+    everywhere else in this crate. A relay host is exactly where somebody would
+    reach for an exception.
 
 ### Not built
 
@@ -262,16 +279,28 @@ the egress is.
   cannot express `10.0.0.0/8` as an entry. Nothing needs it yet — the fixed
   blocked ranges already cover private space — and a CIDR parser with no test
   behind it is how a guard gets a hole.
-- **Nothing injects it yet.** `seiva-webhooks` calls it; `seiva-mail` (0041),
-  `seiva-notifications` (0042) Web Push and the OIDC fetch (0040) do not, because
-  the first has no MX lookup and the others have no outbound surface. The
-  Decision's "there is no supported path to an unguarded outbound client" is a
-  property of a framework where every path goes through the client, and the
-  client is the slice above.
+- **Two of the four vectors inject it; two have no outbound surface to inject
+  it into.** `seiva-webhooks` calls `check_url` before every POST.
+  `seiva-mail-dns` calls `check_ip` on every address a recipient's exchanger
+  resolves to, and there a blocked address is a **refusal**, because there the
+  DNS is the attacker's to write (ADR 0041). `seiva-mail-smtp` calls `check_host`
+  on the configured relay at start-up and **warns only**, because a relay the
+  deployment itself chose is not an attacker-chosen destination — the owner's
+  decision, and the asymmetry between those two is the point rather than an
+  inconsistency. `seiva-notifications` (0042) Web Push and the OIDC fetch (0040)
+  do not, because neither has an outbound surface yet. The Decision's "there is
+  no supported path to an unguarded outbound client" is a property of a framework
+  where every path goes through the client, and the client is the slice above.
+
+  (This bullet said "nothing injects it yet" until 2026-12-19, and was already
+  false when it was written: `seiva-mail-dns` merged with `check_ip` in it. The
+  sentence that made it wrong — "the first has no MX lookup" — had been true two
+  slices earlier and was not re-read.)
 
 The status stays **Accepted** (2026-12-19): the design is the agreed direction,
-the shared primitive the Decision asks for exists as its own crate, the one
-vector with an outbound surface goes through it, and the primitive can now answer
-the question a name used to hide. What is left is the client around it — the dial
+the shared primitive the Decision asks for exists as its own crate, both vectors
+with an outbound surface go through it, and the primitive can now answer the
+question a name used to hide and the question a bare host used to need a fake URL
+for. What is left is the client around it — the dial
 that uses the pinned address, the redirect loop and the breaker — which is where
 the resolved verdict stops being a function nobody calls.
