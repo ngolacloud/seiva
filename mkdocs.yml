@@ -375,6 +375,7 @@ nav:
           - 0050 · Webhook ledger claim fencing: adr/0050-webhook-ledger-claim-fencing.md
           - 0055 · The project schema, independent of the ORM: adr/0055-project-schema-independent-of-the-orm.md
           - 0056 · Cloud-native platform framework: adr/0056-cloud-native-platform-framework.md
+          - 0057 · Native DuckDB: adr/0057-native-duckdb.md
   - API reference: https://ngolacloud.github.io/seiva/api/
 
 # Raise anchor resolution from a note to a warning, so `mkdocs build --strict`
