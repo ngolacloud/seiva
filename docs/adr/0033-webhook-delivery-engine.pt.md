@@ -123,7 +123,8 @@ primitivas existentes; o `seiva-webhooks` fica a biblioteca de assinatura, intoc
 
 ## Estado da implementação (medido a 2026-12-15)
 
-O `seiva-webhooks` (28 testes) e o `seiva-webhook-delivery` estão publicados na
+O `seiva-webhooks` (57 testes — corrigido a 2026-12-19 a partir de 28, que já
+estava velho muito antes desta fatia) e o `seiva-webhook-delivery` estão publicados na
 0.4.0, e o `apps/webhook-delivery-e2e` prova o caminho ponta-a-ponta na CI.
 
 **Construído.** O `DeliveryEngine::tick` e o `DeliveryLedger` durável com os

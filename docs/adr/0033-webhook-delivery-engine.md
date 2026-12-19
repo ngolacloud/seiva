@@ -122,7 +122,8 @@ existing primitives; `seiva-webhooks` stays the signing library, untouched.
 
 ## Implementation status (measured 2026-12-15)
 
-`seiva-webhooks` (28 tests) and `seiva-webhook-delivery` are published at 0.4.0,
+`seiva-webhooks` (57 tests — corrected 2026-12-19 from 28, which had been stale
+since long before this slice) and `seiva-webhook-delivery` are published at 0.4.0,
 and `apps/webhook-delivery-e2e` proves the path end to end in CI.
 
 **Built.** `DeliveryEngine::tick` and the durable `DeliveryLedger` with the
