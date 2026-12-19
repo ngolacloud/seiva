@@ -1,6 +1,6 @@
 # ADR 0041 — Mail nativo: um port `Mailer` com um adapter SMTP e envio assíncrono
 
-- Estado: Aceite (2026-12-18; construído em parte — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-19; construído em parte — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0002 (core ports e doubles in-memory), ADR 0034 (fila de trabalhos durável + leases)
@@ -85,7 +85,18 @@ envio assíncrono.
   queimar a reputação do relay.
 
 O `tokio` entra com `default-features = false`; nenhum runtime é ligado à
-biblioteca. O `lettre` e as verificações DNS são features opcionais.
+biblioteca. O `lettre` vive num crate adaptador próprio, e o resolver de DNS
+também.
+
+**Corrigido a 2026-12-19.** Este parágrafo acabava em «o `lettre` e as
+verificações DNS são features opcionais», o que contradizia a sua própria
+primeira frase: um resolver verdadeiro (o `hickory-resolver` arrasta o `tokio`
+com features vivas, o `moka`, o `parking_lot` e um crate de plataforma por
+sistema operativo) ligado atrás de uma feature do `seiva-mail` **é** um runtime
+na biblioteca, e entrava nos seis lockfiles separados que têm este crate no
+grafo. O dono escolheu antes a forma da casa (2026-12-19): o resolver é um crate
+adaptador excluído, com lockfile e job de CI próprios, como o `seiva-mail-smtp` é
+para o `lettre`, e o `seiva-mail` fica com o porto e o duplo.
 
 ## Alternativas consideradas
 
@@ -123,14 +134,15 @@ biblioteca. O `lettre` e as verificações DNS são features opcionais.
   mantendo só o seu texto de email e identidades de remetente como política; toda a
   plataforma futura ganha mail transaccional ao depender de um crate.
 
-## Estado da implementação (medido a 2026-12-18)
+## Estado da implementação (medido a 2026-12-19)
 
 **Construído em parte.** A mensagem, o porto, o envio assíncrono e o orçamento
 de envio por tenant estão no workspace como `seiva-mail`, e desde 2026-12-18 o
 transporte SMTP está em `crates/seiva-mail-smtp`, fora dele, e o registo de
 templates está em `crates/seiva-mail-templates`, dentro dele. **Uma composição já
-renderiza, assina, envia e diz para onde voltam as devoluções.** O que esta
-Decisão ainda nomeia e nada implementa é a pré-verificação DNS.
+renderiza, assina, envia e diz para onde voltam as devoluções.** Desde
+2026-12-19 a pré-verificação DNS/MX tem **o porto e a política** no `seiva-mail`;
+o que esta Decisão ainda nomeia e nada implementa é o resolver por trás dela.
 
 O que está construído:
 
@@ -356,8 +368,44 @@ O que está construído:
   instalação que prefira segurar o correio põe `BudgetOnError::Refuse`; um
   limitador que *responde* «fora do orçamento» está alcançável e é acreditado
   sob qualquer das políticas.
-- 47 testes e dois doc tests, incluindo o `seiva_worker::run_worker` verdadeiro
-  a drenar cinco jobs de correio pelo `job_pass`.
+- **O porto e a política da pré-verificação DNS/MX** (2026-12-19), em
+  `crates/seiva-mail/src/precheck.rs`: o `MxPreCheck` — object-safe, para uma
+  composição trocar o resolver por um duplo sem recompilar —, o
+  `DomainVerdict`, o `check_recipients` e o `enqueue_mail_checked`, que corre a
+  verificação e só enfileira se nada foi recusado. O `enqueue_mail` fica
+  intacto, pelo que a verificação continua opcional, como a própria Decisão diz.
+  Três formas carregam-na, e o dono decidiu cada uma a 2026-12-19:
+
+  - **Um domínio sem `MX` continua a aceitar correio.** O RFC 5321 §5.1 faz do
+    registo `A`/`AAAA` o exchanger implícito, por isso o `DomainVerdict` não tem
+    estado «sem MX». Uma pré-verificação que exigisse `MX` recusava em silêncio
+    todo o domínio que só publica registo de endereço, e a recusa parecia uma
+    gralha.
+  - **Um lookup que não respondeu não é um «não»** — é `DomainVerdict::Unknown`,
+    e a mensagem passa. A fila durável do ADR 0034 é a coisa construída para
+    sobreviver a uma falha transitória, por isso um `SERVFAIL` pertence lá e não
+    ao pedido de quem chamou. O custo fica escrito em vez de escondido: a
+    pré-verificação é **fail-open**, logo um resolver morto responde `Unknown` a
+    tudo e é uma pré-verificação desligada.
+  - **Um domínio mau recusa a mensagem inteira**, nomeando-o. Não «deixar cair
+    os destinatários maus e enviar aos outros»: quem fosse informado de que nada
+    correu mal acreditava que todos tinham sido avisados. Nomear o *domínio* é
+    seguro onde nomear uma caixa de correio não seria — a regra de enumeração de
+    contas que o `public_reason` impõe é sobre endereços, e a existência de um
+    domínio é DNS público.
+
+  Um domínio é um lookup: os destinatários dobram-se em domínios distintos, em
+  minúsculas. Medido enquanto o escrevia, e que não vale a pena redescobrir: o
+  `Address::new` **recusa** um domínio terminado em ponto de raiz, pelo que o
+  corte do ponto do `normalise_domain` nunca dispara num domínio vindo de um
+  `Address` — um teste fixa essa recusa, para que relaxar o `check_address` mais
+  tarde apareça aqui.
+- 62 testes e dois doc tests (corrigido a 2026-12-19 de 47, que os 15 desta fatia
+  tornaram obsoleto), incluindo o `seiva_worker::run_worker` verdadeiro a drenar
+  cinco jobs de correio pelo `job_pass`. Onze sondas contra a pré-verificação,
+  todas as onze a morder entre um e quatro testes; cinco delas matam exactamente
+  um teste cada — o que foi escrito para elas, pelo que mais nada segurava essas
+  propriedades.
 
 O que **não** está construído, e o que isso significa para uma composição tal
 como está:
@@ -458,9 +506,18 @@ como está:
   ele. Se o registo SPF desse domínio autoriza o relay é coisa da composição e
   nada aqui o mede, pelo que um envelope mal configurado é mais silencioso do que
   envelope nenhum.
-- Não há pré-verificação DNS/MX, nem passagem desses lookups pelo egress guard
-  (ADR 0045), nem fallback de provider — tudo coisas que esta Decisão nomeia e
-  nenhuma delas existe.
+- **O resolver por trás da pré-verificação DNS/MX.** O porto, a política e o
+  duplo estão construídos (2026-12-19); nada resolve coisa nenhuma. O
+  `seiva-mail-dns` — crate adaptador excluído, com lockfile e job de CI
+  próprios, a forma que o dono escolheu — ainda não existe, pelo que a
+  pré-verificação de qualquer composição responde `Unknown` a todos os domínios,
+  que é uma pré-verificação desligada. A fatia que o construir deve duas coisas
+  que esta não podia fingir: o mapeamento dos erros de um resolver verdadeiro
+  para o `DomainVerdict` (`NXDOMAIN` e um nome sem registos são `Undeliverable`;
+  um timeout, um `SERVFAIL` e um `REFUSED` são `Unknown`), e o caminho de egress
+  do ADR 0045 para esses lookups, que essa Decisão também nomeia e que o
+  `seiva-egress` não tem — verifica um URL e não disca nada.
+- Não há fallback de provider — que esta Decisão nomeia e não existe.
 
 O estado passa, portanto, a **Aceite, construído em parte**: a forma contra a
 qual uma aplicação programa é real e está provada, a entrega não.

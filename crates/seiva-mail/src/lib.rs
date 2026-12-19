@@ -69,6 +69,7 @@ mod address;
 pub mod budget;
 mod job;
 mod message;
+pub mod precheck;
 
 #[cfg(feature = "testing")]
 pub mod testing;
@@ -76,7 +77,9 @@ pub mod testing;
 pub use address::Address;
 pub use budget::{budget_key, BudgetOnError, Outbox, SendBudget, SendCap, SendError};
 pub use job::{enqueue_mail, MailJobHandler, MailWire, MAIL_JOB_KIND};
+pub use job::{enqueue_mail_checked, EnqueueError};
 pub use message::{Attachment, Mail, MailBuilder, MAX_RECIPIENTS};
+pub use precheck::{check_recipients, DomainVerdict, MxPreCheck};
 
 /// What a mail operation returns.
 pub type MailResult<T> = Result<T, MailError>;
@@ -134,6 +137,19 @@ pub enum MailError {
     /// reachable from a payload: [`Mail::builder`] takes a `Scope` that was
     /// already validated when it was built.
     InvalidScope,
+    /// A recipient's domain cannot accept mail: the DNS/MX pre-check of
+    /// ADR 0041 resolved it and the answer was `NXDOMAIN`, or a name with
+    /// neither an `MX` nor an address record.
+    ///
+    /// Permanent, and the domain is named. Naming it is safe where naming a
+    /// *mailbox* would not be: the rule [`MailError::public_reason`] enforces
+    /// guards against an account-enumeration oracle, and an account is an
+    /// address. A domain's existence is public DNS, so withholding it would
+    /// hide the one actionable thing — which domain to go and fix.
+    UndeliverableDomain {
+        /// The domain, lowercased and without a root dot.
+        domain: String,
+    },
     /// The message could not be turned into, or recovered from, a job payload.
     Payload(BoxError),
     /// The transport failed. Whether it is worth retrying is
@@ -182,6 +198,7 @@ impl MailError {
             | MailError::InvalidHeaderValue { .. } => "invalid_header",
             MailError::InvalidAttachment => "invalid_attachment",
             MailError::InvalidScope => "invalid_scope",
+            MailError::UndeliverableDomain { .. } => "undeliverable_domain",
             MailError::Payload(_) | MailError::Transport { .. } => "temporarily_unavailable",
         }
     }
@@ -209,6 +226,10 @@ impl fmt::Display for MailError {
             MailError::InvalidHeaderName { header } => {
                 write!(f, "not an RFC 5322 field-name: {header}")
             }
+            MailError::UndeliverableDomain { domain } => write!(
+                f,
+                "no mail exchanger and no address record for the recipient domain `{domain}`"
+            ),
             MailError::InvalidHeaderValue { header } => write!(
                 f,
                 "the value of `{header}` carries a control character, which would open another header"

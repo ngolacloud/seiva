@@ -1,6 +1,6 @@
 # ADR 0041 — Native mail: a `Mailer` port with an SMTP adapter and asynchronous send
 
-- Status: Accepted (2026-12-18; built in part — see "Implementation status")
+- Status: Accepted (2026-12-19; built in part — see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0002 (core ports and in-memory doubles), ADR 0034 (durable job queue + leases)
@@ -77,7 +77,18 @@ depending on the `Mailer` port and on `seiva-jobs` (ADR 0034) for async send.
   reputation.
 
 `tokio` enters with `default-features = false`; no runtime is linked into the
-library. `lettre` and the DNS checks are optional features.
+library. `lettre` lives in an adapter crate of its own, and so does the DNS
+resolver.
+
+**Corrected 2026-12-19.** This paragraph used to end "`lettre` and the DNS checks
+are optional features", which contradicted its own first sentence: a real
+resolver (`hickory-resolver` pulls `tokio` with live features, `moka`,
+`parking_lot` and a platform crate per operating system) linked behind a feature
+on `seiva-mail` *is* a runtime in the library, and it would land in the six
+separate lockfiles that hold this crate in their graph. The owner chose the
+house shape instead (2026-12-19): the resolver is an excluded adapter crate with
+its own lockfile and CI job, as `seiva-mail-smtp` is for `lettre`, and
+`seiva-mail` carries the port and the double.
 
 ## Alternatives considered
 
@@ -115,14 +126,15 @@ library. `lettre` and the DNS checks are optional features.
   only its email copy and sender identities as policy; every future platform gets
   transactional mail by depending on one crate.
 
-## Implementation status (measured 2026-12-18)
+## Implementation status (measured 2026-12-19)
 
 **Built in part.** The message, the port, the asynchronous send and the
 per-tenant send budget are in the workspace as `seiva-mail`, and since 2026-12-18
 the SMTP transport is in `crates/seiva-mail-smtp`, outside it, and the template
 registry is in `crates/seiva-mail-templates`, inside it. **A composed deployment
-now renders, signs, sends and says where the bounces go.** What this Decision
-still names and nothing implements is the DNS pre-check.
+now renders, signs, sends and says where the bounces go.** Since 2026-12-19 the
+DNS/MX pre-check has its **port and its policy** in `seiva-mail`; what this
+Decision still names and nothing implements is the resolver behind it.
 
 What is built:
 
@@ -340,8 +352,40 @@ What is built:
   code makes it brute-forceable. A deployment that would rather hold mail sets
   `BudgetOnError::Refuse`; a limiter that *answers* "over budget" is reachable
   and is believed under either policy.
-- 47 tests and two doc tests, including the real `seiva_worker::run_worker`
-  draining five mail jobs through `job_pass`.
+- **The DNS/MX pre-check's port and policy** (2026-12-19), in
+  `crates/seiva-mail/src/precheck.rs`: `MxPreCheck` — object-safe, so a
+  composition root swaps the resolver for a double without a rebuild —
+  `DomainVerdict`, `check_recipients`, and `enqueue_mail_checked`, which runs the
+  check and enqueues only if nothing was refused. `enqueue_mail` is unchanged, so
+  the check stays optional in the Decision's own words. Three shapes carry it,
+  and the owner decided each on 2026-12-19:
+
+  - **A domain with no `MX` still accepts mail.** RFC 5321 §5.1 makes the
+    `A`/`AAAA` record the implicit exchanger, so `DomainVerdict` has no "no MX"
+    state. A pre-check that demanded an `MX` would silently refuse every domain
+    publishing only an address record, and the refusal would look like a typo.
+  - **A lookup that did not answer is not a "no"** — `DomainVerdict::Unknown`,
+    and the message goes through. The durable queue of ADR 0034 is the thing
+    built to survive a transient failure, so a `SERVFAIL` belongs there and not
+    in the caller's request. The cost is stated rather than hidden: the
+    pre-check is **fail-open**, so a dead resolver answers `Unknown` for
+    everything and is a pre-check that is off.
+  - **One bad domain refuses the whole message**, naming it. Not "drop the bad
+    recipients and send to the rest": a caller told nothing went wrong would
+    believe all of them were told. Naming the *domain* is safe where naming a
+    mailbox would not be — the account-enumeration rule `public_reason` enforces
+    is about addresses, and a domain's existence is public DNS.
+
+  One domain is one lookup: the recipients fold to distinct domains, lowercased.
+  Measured while writing it, and worth not rediscovering: `Address::new`
+  **refuses** a domain ending in a root dot, so `normalise_domain`'s dot-trim can
+  never fire on a domain that came from an `Address` — a test pins that refusal,
+  so relaxing `check_address` later surfaces here.
+- 62 tests and two doc tests (corrected 2026-12-19 from 47, which this slice's
+  15 made stale), including the real `seiva_worker::run_worker` draining five
+  mail jobs through `job_pass`. Eleven probes against the pre-check, all eleven
+  biting between one and four tests; five of them kill exactly one test each —
+  the one written for them, so nothing else held those properties.
 
 What is **not** built, and what that means for a deployment composed as it stands:
 
@@ -437,8 +481,17 @@ What is **not** built, and what that means for a deployment composed as it stand
   with it. Whether that domain's SPF record authorises the relay is the
   deployment's to arrange and nothing here measures it, so a misconfigured
   envelope is quieter than no envelope at all.
-- No DNS/MX pre-check, no egress-guard (ADR 0045) path for those lookups, and no
-  provider fallback — all of which this Decision names, and none of which exists.
+- **The resolver behind the DNS/MX pre-check.** The port, the policy and the
+  double are built (2026-12-19); nothing resolves anything. `seiva-mail-dns` —
+  an excluded adapter crate with its own lockfile and CI job, the shape the
+  owner chose — does not exist yet, so every deployment's pre-check answers
+  `Unknown` for every domain, which is a pre-check that is off. The slice that
+  builds it owes two things this one could not fake: the mapping from a real
+  resolver's errors onto `DomainVerdict` (`NXDOMAIN` and a name with no records
+  are `Undeliverable`; a timeout, `SERVFAIL` and `REFUSED` are `Unknown`), and
+  the ADR 0045 egress path for the lookups, which that Decision also names and
+  which `seiva-egress` does not have — it checks a URL and dials nothing.
+- No provider fallback — which this Decision names and which does not exist.
 
 The status is therefore **Accepted, built in part**: the shape an application
 codes against is real and proved, the delivery is not.
