@@ -1,6 +1,6 @@
 # ADR 0045 — Um cliente HTTP de saída guardado: protecção de egress / SSRF para webhooks, mail e OIDC
 
-- Estado: Aceite (2026-12-19; o vector de egress dos webhooks está protegido, e a primitiva partilhada já leva a política, as verificações, as listas — hosts e gamas de endereços por igual — e o veredicto de resolver-e-fixar; o cliente protegido já liga pelo endereço que a guarda aprovou, e faltam o ciclo de redireccionamentos que re-valida e o disjuntor por host — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-19; o vector de egress dos webhooks está protegido, e a primitiva partilhada já leva a política, as verificações, as listas — hosts e gamas de endereços por igual — e o veredicto de resolver-e-fixar; o cliente protegido liga pelo endereço que a guarda aprovou e re-valida cada salto de redireccionamento; falta o disjuntor por host, e nenhum código de produto recebe ainda o cliente — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0012 (saúde e limites cloud-native), ADR 0026 (controlo de carga por rota), ADR 0033 (motor de entrega de webhooks)
@@ -55,8 +55,11 @@ valida endereços antes e ao longo do request inteiro.
 - **`EgressPolicy`** — as regras: os ranges de IP bloqueados (loopback, privado,
   link-local, unique-local, o metadados `169.254.169.254`/`fd00:ec2::254`), uma
   **allowlist** por-produto opcional (só estes hosts/ranges) e **denylist**, os
-  esquemas permitidos (`https` por omissão), o máximo de redirects, e os timeouts. A
-  política é injectada; o mecanismo é fixo.
+  esquemas permitidos (`https` por omissão). A política é injectada; o mecanismo é
+  fixo. O tecto de redirects e os timeouts ficam no construtor do **cliente** e não
+  aqui: a política diz o que um destino pode *ser*, o cliente diz *como* se liga.
+  (Esta alínea punha os dois na política até 2026-12-19. A decisão do dono mudou-os,
+  porque uma política que nenhum `check_*` lê não é uma política.)
 - **Marcação resolve-and-pin.** Para cada conexão o guard resolve o host, rejeita o
   request se **algum** IP resolvido estiver num range bloqueado, depois **fixa** o IP
   validado escolhido e liga-se a ele directamente — o IP que foi verificado é o IP
@@ -67,7 +70,12 @@ valida endereços antes e ao longo do request inteiro.
   substituído por um ciclo manual que corre a **mesma** validação resolve-and-pin em
   **cada** salto e impõe o tecto de redirects; um salto para um range bloqueado
   aborta o request inteiro. Os cabeçalhos de credenciais/authorization **não** são
-  encaminhados por um redirect cross-origin.
+  encaminhados por um redirect cross-origin, onde origem é esquema, host e porto. Um
+  `301`, `302` ou `303` em resposta a um pedido que leva corpo é **recusado** em vez
+  de reescrito num `GET` sem corpo: um destino que queira o corpo movido responde
+  `307` ou `308`. (A recusa é decisão do dono, 2026-12-19; os navegadores e o
+  `reqwest` reescrevem, e para um emissor de webhooks reescrever significa entregar
+  um `GET` vazio onde ia uma carga assinada.)
 - **Timeouts e circuit breaking.** Timeouts de connect e read limitam cada chamada
   (ADR 0012/0026 aplicado à direcção de saída); um **circuit breaker por host**
   (reusando `seiva-resilience`, ADR 0033) dispara um destino repetidamente falhado
@@ -414,17 +422,89 @@ vive onde está a saída.
   ficheiro antes de o ler, pelo que sondava um código vazio. Ambos deram um
   resultado plausível e nenhum deu o verdadeiro.
 
+- **O ciclo de redireccionamentos (2026-12-19).** O `reqwest` não segue
+  redireccionamento nenhum; o cliente conduz a cadeia no `src/redirect.rs` e corre
+  o `check_url` sobre cada salto antes de o discar, pelo que o host do salto *n*
+  passa pela mesma porta por onde o primeiro URL passou e a discagem fixada por
+  baixo re-resolve-o. Um salto que a política recuse é `SendError::Hop` e **leva o
+  destino**, porque uma cadeia a esticar-se para o `169.254.169.254` é a única
+  coisa daquele enum que um operador tem mesmo de conseguir ver. O tecto é três
+  por omissão — um `http` para `https`, um host para o seu nome canónico, um
+  caminho para a forma com barra final — e um tecto de zero recusa todos.
+- **O ciclo é testável porque a troca é um parâmetro.** É a lição da fatia
+  anterior aplicada em vez de repetida. Um ciclo escrito directamente sobre o
+  `reqwest::Client::execute` seria inafirmável aqui pela mesma razão que a linha
+  do `redirect` foi: a guarda recusa todos os endereços em que um servidor local
+  de teste podia escutar. Por isso o `follow` recebe a troca como argumento. No
+  cliente é o `Client::execute`; nos testes é um closure que responde a partir de
+  um guião de `302` fabricados e nunca abre um socket. Vinte e um testes
+  unitários, zero rede, e o tecto, a re-validação, a retirada de credenciais e a
+  regra do método ficam provados por **comportamento** e não por leitura do
+  código. O `reqwest::Response` é `From` de um `http::Response`, que é o que o
+  torna possível; o `http` é dependência de desenvolvimento e não acrescenta
+  pacote nenhum, porque o `reqwest` já o leva.
+- **Um `302` a um `POST` é recusado.** O `next_method` segue o `307` e o `308`
+  como estão e recusa o `301`, o `302` e o `303` para qualquer método que não seja
+  `GET` ou `HEAD`. A alternativa — a do RFC e a do `reqwest` — transforma o `POST`
+  num `GET` e deita o corpo fora, o que, para o único chamador para quem este
+  cliente existe, significa entregar um pedido vazio onde ia uma carga assinada, e
+  reportar sucesso. É o comportamento automático que este ciclo veio substituir,
+  por isso reimplementá-lo à mão seria a fatia toda para nada.
+- **As credenciais param na origem.** O `Authorization`, o `Cookie` e o
+  `Proxy-Authorization` caem em qualquer salto que mude de esquema, host ou porto;
+  um cabeçalho que não seja credencial sobrevive. O `https://example.com` e o
+  `https://example.com:443` são uma origem, e um `http` para `https` no mesmo host
+  **não** é — a leitura mais apertada, e a decisão do dono. O esquema, o host e o
+  porto têm cada um o seu teste, que falha quando só essa comparação é apagada; os
+  dois primeiros desses testes existem porque as sondas descobriram que a
+  comparação do porto estava calada a carregar o peso do esquema.
+- **O `Url::join` não recusa quase nada, e isso fica escrito.** Um `Location` de
+  `ht!tp://[not a url` não tem esquema válido, por isso é lido como **referência
+  relativa** e percent-encoded sobre a origem actual — não é erro, é um pedido a um
+  caminho estranho num host que a política já permitia, e passa pelo `check_url`
+  como qualquer outro salto. Medido enquanto um teste que supunha o contrário
+  falhava. O `SendError::BadLocation` cobre os dois casos que são mesmo erros: um
+  `Location` que não é texto, e um que é absoluto e não se consegue ler.
+- **Um `300` e um `304` não são saltos.** O `is_redirect` admite exactamente o
+  `301`, o `302`, o `303`, o `307` e o `308`. O `300 Multiple Choices` não nomeia
+  destino único e o `304 Not Modified` é uma resposta sobre uma cópia em cache;
+  seguir qualquer um deles seria inventar um salto. Um `3xx` sem `Location` é
+  igualmente a resposta do servidor e é devolvido como está.
+- **A saída não protegida desapareceu.** O `request` devolvia o `RequestBuilder`
+  do próprio `reqwest`, e o `.send()` nesse era uma troca única por validar — o
+  caminho que este ADR diz que a framework não tem. Passa a devolver um
+  `GuardedRequest`, que não tem terminal do `reqwest` nenhum, pelo que a única
+  forma de mandar o que ele leva é pelo ciclo. Decisão do dono, e uma mudança de
+  API que nada em produção paga porque nada recebe ainda este cliente.
+- **Dezasseis sondas, dezasseis mordem** — quinze por comportamento. Não
+  re-validar um salto mata duas; um tecto que nunca é atingido mata duas e um
+  tecto errado por um mata duas; não avançar a contagem de saltos mata uma;
+  encaminhar as credenciais mata quatro; tirar o esquema, o host ou o porto da
+  comparação de origem mata uma cada; reescrever um `303` em `GET` mata uma e
+  reescrever um `307` mata uma; admitir todos os `3xx` mata uma; aceitar só
+  `Location` absolutos mata duas; transformar um `3xx` sem `Location` em erro mata
+  uma; retirar só o `Authorization` mata uma e retirar todos os cabeçalhos mata
+  uma; ler um `Location` não-texto à força mata uma.
+- **O único ramo que nenhum teste aqui prova, e a troca por detrás.** Um salto que
+  chegue para um corpo que não se consegue repetir é
+  `SendError::BodyNotReplayable`. Fazer o `Request::try_clone` responder `None`
+  exige um corpo em stream, que exige a feature `stream` do `reqwest` — e essa
+  feature, medida, acrescenta o `wasm-streams` aos nove lockfiles que levam este
+  crate: um pacote que nunca é compilado em nenhum alvo que esta framework
+  entregue, puxado para provar um `ok_or`. A troca foi recusada e a linha fica
+  afirmada por leitura do código, com a mesma ressalva das três linhas de
+  configuração abaixo. A experiência e o seu custo ficam registados para o leitor
+  seguinte não a repetir às cegas.
+
 ### Por construir
 
-- **O ciclo de redireccionamentos que re-valida e o disjuntor por host.** O
-  cliente recusa redireccionamentos em bloco em vez de re-validar cada salto. É
-  seguro, e não é o que a Decisão pede: um destino legítimo que responda `301`
-  fica agora inalcançável por este cliente, onde a Decisão quer o salto verificado
-  e seguido sob um tecto. E não leva disjuntor nenhum. A decisão do dono
+- **O disjuntor por host.** Não há nenhum no cliente. A decisão do dono
   (2026-12-19) é um disjuntor **por host dentro do cliente**, com o disjuntor por
   destino do motor de webhooks a ficar onde está — dois disjuntores em série, o de
   fora sobre um destino que a plataforma escolheu chamar, o de dentro sobre um
-  destino que um tenant registou. São as fatias seguintes.
+  destino que um tenant registou. O `seiva-resilience` já tem o mecanismo (ADR
+  0033); o que falta é a ligação e o argumento para dois em série. É a fatia
+  seguinte.
 - **Ninguém injecta o cliente.** Existe e nenhum chamador o recebe. O único
   chamador com superfície de saída, o emissor de webhooks, continua a construir o
   seu próprio `reqwest::Client` e a chamar o `check_url` antes de cada POST, o que
@@ -458,6 +538,8 @@ pergunta que um nome escondia, à pergunta para a qual um host simples precisava
 de um URL inventado, e à pergunta que uma lista de recusa só sabia fazer sobre um
 host que alguém tivesse escrito. O cliente à volta dela existe agora e liga pelo
 endereço que a guarda aprovou, que é onde o veredicto resolvido deixou de ser uma
-função que ninguém chama. O que falta é o ciclo de redireccionamentos, o disjuntor
-por host e os chamadores: um cliente protegido que código de produto nenhum recebe
-é uma guarda que a plataforma tem e ainda não usa.
+função que ninguém chama, e leva agora a cadeia pela mesma porta salto a salto, que
+é a metade deste ADR a que um atacante chega com um cabeçalho `Location` e truque
+de DNS nenhum. O que falta é o disjuntor por host e os chamadores: um cliente
+protegido que código de produto nenhum recebe é uma guarda que a plataforma tem e
+ainda não usa, e é agora a única coisa entre este ADR e a sua própria Decisão.

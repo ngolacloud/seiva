@@ -125,16 +125,28 @@ pub use resolve::{
     check_host_resolved, check_url_resolved, HostResolver, ResolveError, SystemResolver,
 };
 
-/// The guarded outbound client: a `reqwest` resolver that asks this policy, and
-/// a client built with redirects off and bounded timeouts.
+/// The guarded outbound client: a `reqwest` resolver that asks this policy, a
+/// client built with bounded timeouts, and a redirect loop that re-validates
+/// every hop instead of letting `reqwest` follow one unchecked.
 ///
 /// Behind the `client` feature. A crate that only wanted to know whether a URL
 /// is allowed must not link an HTTP stack to find out.
 #[cfg(feature = "client")]
 pub mod client;
+// The redirect loop. Private: its rules are the client's behaviour, not a
+// surface, and they are proved by that module's own unit tests. A plain comment
+// and not a doc comment: a `///` here and the `//!` inside the file merge, and
+// rustdoc then resolves the file's intra-doc links in the CRATE root instead of
+// the module, so every link to one of the module's own items dangles. Measured
+// under `--all-features --document-private-items`, which the `docs` CI job does
+// not run, so it would never have reddened a check.
+#[cfg(feature = "client")]
+mod redirect;
 
 #[cfg(feature = "client")]
-pub use client::{ClientError, GuardedClient, GuardedClientBuilder, GuardedResolver};
+pub use client::{
+    ClientError, GuardedClient, GuardedClientBuilder, GuardedRequest, GuardedResolver, SendError,
+};
 
 /// Why a destination was refused.
 ///

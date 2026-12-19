@@ -49,7 +49,9 @@ jobs:
       # Resolve-and-pin (ADR 0045) sits behind seiva-egress's `resolve`, its
       # double behind `testing`, and the guarded client behind `client`. Without
       # this step `cargo test --workspace` compiles tests/resolve.rs and
-      # tests/client.rs out and reports a green suite that ran none of them.
+      # tests/client.rs out and reports a green suite that ran none of them —
+      # and, since the redirect loop landed, it also skips the 21 UNIT tests in
+      # src/redirect.rs, which are where that loop's rules are actually proved.
       # Both features in ONE step, so the PR check count does not move.
       - name: Test (seiva-egress features testing + client)
         run: cargo test -p seiva-egress --features testing,client

@@ -53,7 +53,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
-use reqwest::{Method, RequestBuilder};
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
+use reqwest::{Method, RequestBuilder, Response};
 
 use crate::resolve::{check_host_resolved, HostResolver};
 use crate::{EgressError, EgressPolicy};
@@ -71,6 +72,19 @@ pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// disagreed with the one engine using it would be two policies.
 pub const DEFAULT_READ_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// How many redirect hops a client this module builds will follow.
+///
+/// Three covers what a legitimate destination actually needs — an `http` to
+/// `https` upgrade, a host to its canonical name, a path to its trailing-slash
+/// form — and stops well short of a loop.
+///
+/// The cap lives here and not on [`EgressPolicy`], although ADR 0045's own text
+/// put it on the policy: the policy says what a destination may **be** and the
+/// client says **how** it is dialled, which is where the timeouts above already
+/// are. The owner's decision (2026-12-19), and the ADR's text was corrected to
+/// match rather than the other way round.
+pub const DEFAULT_MAX_REDIRECTS: u32 = 3;
+
 /// Why a guarded client could not be built.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -79,6 +93,69 @@ pub enum ClientError {
     /// initialise, most often.
     #[error("the outbound client could not be built: {0}")]
     Build(#[source] reqwest::Error),
+}
+
+/// Why a request did not come back with an answer.
+///
+/// Apart from [`ClientError`] because these are per-request and that one is
+/// per-client: a client that built is a client that built.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum SendError {
+    /// The request could not be built from what the caller assembled.
+    #[error("the request could not be built: {0}")]
+    Build(#[source] reqwest::Error),
+    /// `reqwest` could not complete the exchange. A refusal by the guard
+    /// arrives this way too, wrapped by `reqwest`'s connector — read the
+    /// error's `source()` chain, not its message, which only ever says "error
+    /// sending request".
+    #[error("the request failed: {0}")]
+    Send(#[source] reqwest::Error),
+    /// A redirect hop was refused by the policy. Carries the destination,
+    /// because a chain reaching for a blocked address is the one thing in this
+    /// enum an operator must be able to see without a debugger.
+    #[error("a redirect to {target} was refused: {source}")]
+    Hop {
+        /// Where the hop was going.
+        target: String,
+        /// Why the policy refused it.
+        #[source]
+        source: EgressError,
+    },
+    /// The chain was longer than the cap.
+    #[error("the destination redirected more than {cap} times; it was still going to {target}")]
+    TooManyRedirects {
+        /// The cap that was reached.
+        cap: u32,
+        /// The hop that was not taken.
+        target: String,
+    },
+    /// A `Location` that could not be read as a URL, relative or absolute.
+    #[error("the redirect's Location ({location}) is not a URL: {reason}")]
+    BadLocation {
+        /// What the header said.
+        location: String,
+        /// Why it could not be read.
+        reason: String,
+    },
+    /// A `301`, `302` or `303` arrived in answer to a request that carries a
+    /// body. Following it would deliver the next destination a method and a
+    /// body that are not the ones the caller wrote. A destination that wants
+    /// the body moved can answer `307` or `308`, which preserve both.
+    #[error(
+        "the destination answered {status} to a {method}, which would silently \
+         drop the body; a destination that wants it moved must answer 307 or 308"
+    )]
+    MethodWouldChange {
+        /// The status that arrived.
+        status: u16,
+        /// The method that was sent.
+        method: String,
+    },
+    /// A hop arrived for a request whose body is a stream, which cannot be
+    /// sent twice.
+    #[error("the destination redirected a request whose body cannot be replayed")]
+    BodyNotReplayable,
 }
 
 /// The resolver `reqwest` asks, which asks the policy.
@@ -168,6 +245,7 @@ impl Resolve for GuardedResolver {
 pub struct GuardedClient {
     client: reqwest::Client,
     policy: EgressPolicy,
+    max_redirects: u32,
 }
 
 impl GuardedClient {
@@ -178,6 +256,7 @@ impl GuardedClient {
             resolver: GuardedResolver::new(policy, resolver),
             connect_timeout: DEFAULT_CONNECT_TIMEOUT,
             read_timeout: DEFAULT_READ_TIMEOUT,
+            max_redirects: DEFAULT_MAX_REDIRECTS,
         }
     }
 
@@ -192,9 +271,14 @@ impl GuardedClient {
     ///
     /// Whatever [`EgressPolicy::check_url`] returns. Nothing is sent when it
     /// returns an error — the `RequestBuilder` is not even constructed.
-    pub fn request(&self, method: Method, url: &str) -> Result<RequestBuilder, EgressError> {
+    pub fn request(&self, method: Method, url: &str) -> Result<GuardedRequest, EgressError> {
         self.policy.check_url(url)?;
-        Ok(self.client.request(method, url))
+        Ok(GuardedRequest {
+            client: self.client.clone(),
+            policy: self.policy.clone(),
+            max_redirects: self.max_redirects,
+            inner: self.client.request(method, url),
+        })
     }
 
     /// [`GuardedClient::request`] with `GET`.
@@ -202,7 +286,7 @@ impl GuardedClient {
     /// # Errors
     ///
     /// As [`GuardedClient::request`].
-    pub fn get(&self, url: &str) -> Result<RequestBuilder, EgressError> {
+    pub fn get(&self, url: &str) -> Result<GuardedRequest, EgressError> {
         self.request(Method::GET, url)
     }
 
@@ -211,7 +295,7 @@ impl GuardedClient {
     /// # Errors
     ///
     /// As [`GuardedClient::request`].
-    pub fn post(&self, url: &str) -> Result<RequestBuilder, EgressError> {
+    pub fn post(&self, url: &str) -> Result<GuardedRequest, EgressError> {
         self.request(Method::POST, url)
     }
 
@@ -224,14 +308,16 @@ impl GuardedClient {
 
 /// Builder for [`GuardedClient`].
 ///
-/// The three things a caller may change are the two timeouts. The resolver, the
-/// redirect policy and the fact that the policy is consulted are **not**
-/// configurable: they are the guard.
+/// The three things a caller may change are the two timeouts and the redirect
+/// cap. That `reqwest` follows no redirect by itself, that the hops are
+/// validated here instead, that the resolver is this crate's and that the policy
+/// is consulted are **not** configurable: they are the guard.
 #[derive(Clone, Debug)]
 pub struct GuardedClientBuilder {
     resolver: GuardedResolver,
     connect_timeout: Duration,
     read_timeout: Duration,
+    max_redirects: u32,
 }
 
 impl GuardedClientBuilder {
@@ -246,6 +332,15 @@ impl GuardedClientBuilder {
     #[must_use]
     pub fn read_timeout(mut self, timeout: Duration) -> Self {
         self.read_timeout = timeout;
+        self
+    }
+
+    /// How many hops a chain may take. `0` refuses every redirect.
+    ///
+    /// The default is [`DEFAULT_MAX_REDIRECTS`].
+    #[must_use]
+    pub fn max_redirects(mut self, hops: u32) -> Self {
+        self.max_redirects = hops;
         self
     }
 
@@ -267,6 +362,89 @@ impl GuardedClientBuilder {
             .read_timeout(self.read_timeout)
             .build()
             .map_err(ClientError::Build)?;
-        Ok(GuardedClient { client, policy })
+        Ok(GuardedClient {
+            client,
+            policy,
+            max_redirects: self.max_redirects,
+        })
+    }
+}
+
+/// A request the policy has approved, which can only be sent through the loop.
+///
+/// [`GuardedClient::request`] used to hand out `reqwest`'s own `RequestBuilder`,
+/// and whoever called `.send()` on that got `reqwest`'s single, unvalidated
+/// exchange — the unguarded path ADR 0045 says the framework does not have.
+/// This type has no `reqwest` terminal on it: the only way to send what it holds
+/// is [`GuardedRequest::send`], which runs the chain through the policy. The
+/// owner's decision (2026-12-19).
+///
+/// The builder surface is deliberately small — headers, a body, a per-request
+/// timeout. Anything else is added when a caller needs it, rather than
+/// re-exporting a surface whose terminal operations would have to be audited one
+/// by one. `header` takes a [`HeaderName`] and a [`HeaderValue`] rather than
+/// `reqwest`'s generic `TryFrom` pair, so that this crate does not take a direct
+/// dependency on `http` to spell the bounds.
+#[must_use = "a request does nothing until it is sent"]
+pub struct GuardedRequest {
+    client: reqwest::Client,
+    policy: EgressPolicy,
+    max_redirects: u32,
+    inner: RequestBuilder,
+}
+
+impl std::fmt::Debug for GuardedRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GuardedRequest")
+            .field("policy", &self.policy)
+            .field("max_redirects", &self.max_redirects)
+            .finish_non_exhaustive()
+    }
+}
+
+impl GuardedRequest {
+    /// Add one header.
+    pub fn header(mut self, name: HeaderName, value: HeaderValue) -> Self {
+        self.inner = self.inner.header(name, value);
+        self
+    }
+
+    /// Add a whole map of headers.
+    pub fn headers(mut self, headers: HeaderMap) -> Self {
+        self.inner = self.inner.headers(headers);
+        self
+    }
+
+    /// Set the body.
+    ///
+    /// A body that is a stream cannot be replayed, so a redirect arriving for
+    /// one is [`SendError::BodyNotReplayable`] rather than a silently truncated
+    /// second request.
+    pub fn body<B: Into<reqwest::Body>>(mut self, body: B) -> Self {
+        self.inner = self.inner.body(body);
+        self
+    }
+
+    /// Bound this one request, over and above the client's read timeout.
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.inner = self.inner.timeout(timeout);
+        self
+    }
+
+    /// Send it, following and validating every hop.
+    ///
+    /// # Errors
+    ///
+    /// Any [`SendError`]. A hop the policy refuses is
+    /// [`SendError::Hop`] and carries the destination; a chain longer than the
+    /// cap is [`SendError::TooManyRedirects`].
+    pub async fn send(self) -> Result<Response, SendError> {
+        let request = self.inner.build().map_err(SendError::Build)?;
+        let client = self.client;
+        crate::redirect::follow(&self.policy, self.max_redirects, request, move |request| {
+            let client = client.clone();
+            async move { client.execute(request).await }
+        })
+        .await
     }
 }

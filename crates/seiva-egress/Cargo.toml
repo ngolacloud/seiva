@@ -57,6 +57,13 @@ reqwest = { version = "0.12", default-features = false, features = [
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt"] }
+# Building an answer without a socket. `reqwest::Response` is `From` an
+# `http::Response`, and that `From` is the only reason the redirect loop's rules
+# can be proved in a crate whose whole purpose is to refuse every address a test
+# server could listen on. Already in the tree under `reqwest`, so this costs a
+# dev-dependency edge and no package; it must stay on reqwest's own major (1.x)
+# or the `From` does not apply.
+http = "1"
 # The client tests build a RAW `reqwest::Client` on purpose, to measure what
 # reqwest does with a custom resolver before asserting what this crate does
 # about it. See `tests/client.rs`.
