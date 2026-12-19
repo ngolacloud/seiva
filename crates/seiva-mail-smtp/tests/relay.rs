@@ -357,6 +357,28 @@ fn mail() -> Mail {
     .expect("a valid message")
 }
 
+/// Waits for `lettre` to put a connection back into its pool.
+///
+/// `PooledConnection`'s `Drop` **spawns** the recycle (lettre 0.11.26,
+/// `transport/smtp/pool/async_impl.rs:320`), so `send` returns before the
+/// connection is back in the pool. A `send` that beats that task finds
+/// `connections.pop()` empty and opens a new connection — and when the pool is
+/// already at `max_size`, the newcomer wins and the older connection is aborted.
+///
+/// That is not a defect in the pool: it is how a pool whose return is
+/// asynchronous behaves. It IS a defect in a test that counts connections
+/// without waiting for the return, because such a test asserts the scheduler.
+/// Measured on CI run 50404275052, where five sequential sends through a pool of
+/// one opened two connections and this suite went red on a change that touched
+/// neither the pool nor the transport; the same run passed when re-run, which is
+/// the signature worth recognising.
+///
+/// A quarter of a second, against a task that locks an uncontended mutex and
+/// pushes one value, on a runner this suite finishes in three seconds.
+async fn the_pool_settles() {
+    tokio::time::sleep(Duration::from_millis(250)).await;
+}
+
 /// The headers of a captured message, lowercased names to first values.
 fn headers_of(message: &str) -> BTreeMap<String, String> {
     let head = message.split("\r\n\r\n").next().unwrap_or_default();
@@ -867,8 +889,10 @@ async fn the_pool_keeps_as_many_connections_as_it_was_told_to() {
     };
 
     burst(&mailer).await;
+    the_pool_settles().await;
     let after_the_first = relay.heard().connections;
     burst(&mailer).await;
+    the_pool_settles().await;
     let after_the_second = relay.heard().connections;
 
     let heard = relay.heard();
@@ -894,6 +918,9 @@ async fn the_pool_amortises_the_handshake_across_sends() {
 
     for _ in 0..5 {
         mailer.send(&mail()).await.expect("accepted");
+        // Between sends, not only at the end: the race is per send, and five
+        // chances at it are what made this red once.
+        the_pool_settles().await;
     }
 
     let heard = relay.heard();

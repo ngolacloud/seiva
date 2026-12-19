@@ -123,7 +123,8 @@ primitivas existentes; o `seiva-webhooks` fica a biblioteca de assinatura, intoc
 
 ## Estado da implementação (medido a 2026-12-15)
 
-O `seiva-webhooks` (28 testes) e o `seiva-webhook-delivery` estão publicados na
+O `seiva-webhooks` (57 testes — corrigido a 2026-12-19 a partir de 28, que já
+estava velho muito antes desta fatia) e o `seiva-webhook-delivery` estão publicados na
 0.4.0, e o `apps/webhook-delivery-e2e` prova o caminho ponta-a-ponta na CI.
 
 **Construído.** O `DeliveryEngine::tick` e o `DeliveryLedger` durável com os
@@ -135,11 +136,26 @@ tabela em segurança (`crates/seiva-webhooks/src/delivery/`); o recuo do
 `ReqwestSender` e `StaticSecrets` (`apps/webhook-delivery-service`).
 
 **A substituição.** A Decisão diz «Delivery is a job on `seiva-jobs` (ADR 0034)».
-A fila de trabalhos do ADR 0034 **não existe** — não há traço `JobQueue`, nem
-`DormJobQueue`, nem `RedisJobQueue`, nem coluna `lease_expires_at`. A entrega
-corre sobre o ciclo partilhado do `seiva::worker` (ADR 0028), e a durabilidade e
-a garantia de uma só reclamação vêm do lease `claim_due` do próprio livro de
-entregas, não de uma fila genérica. As garantias do desenho mantêm-se; o que foi
-substituído, e não implementado, é a dependência nomeada na Decisão. Vários
-comentários no código chamam-lhe «the ADR 0034 job», o que se lê como se a fila
-existisse — querem dizer o *conceito* de trabalho, a correr no `seiva-worker`.
+A entrega corre sobre o ciclo partilhado do `seiva::worker` (ADR 0028), e a
+durabilidade e a garantia de uma só reclamação vêm do lease `claim_due` do próprio
+livro de entregas, não de uma fila genérica. As garantias do desenho mantêm-se; o
+que foi substituído, e não implementado, é a dependência nomeada na Decisão.
+Vários comentários no código chamam-lhe «the ADR 0034 job», o que se lê como se
+fosse a fila a corrê-lo — querem dizer o *conceito* de trabalho, a correr no
+`seiva-worker`.
+
+**Corrigido a 2026-12-19: a fila já existe, e este parágrafo dizia que não.**
+Medido a 2026-12-15, dizia «a fila de trabalhos do ADR 0034 **não existe** — não
+há traço `JobQueue`, nem `DormJobQueue`, nem `RedisJobQueue`, nem coluna
+`lease_expires_at`». Três dias depois entrou o backend de Postgres do ADR 0034, e
+hoje: o `JobQueue` é um traço em `crates/seiva-jobs/src/lib.rs:465`, e o
+`lease_expires_at` é coluna da migração do `seiva-jobs-sqlx`
+(`crates/seiva-jobs-sqlx/src/lib.rs:186`). Só o `DormJobQueue` e o
+`RedisJobQueue` continuam a não existir, o que o estado do próprio ADR 0034
+também diz.
+
+Logo a substituição mantém-se como *descrição deste motor* e já não como
+afirmação sobre a fila: **ninguém mudou a entrega para o `seiva-jobs`**, e se o
+deve fazer — o lease do livro deste motor e o claim da fila resolvem agora o
+mesmo problema duas vezes — é **decisão do dono**, não uma lacuna que esta
+entrada feche sozinha.

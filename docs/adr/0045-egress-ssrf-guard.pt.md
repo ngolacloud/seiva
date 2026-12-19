@@ -171,10 +171,35 @@ vive onde está a saída.
 - **Chamada antes de cada POST** — `crates/seiva-webhooks/src/delivery/engine.rs:616`;
   um destino bloqueado é um `Failed` permanente, não uma repetição.
 - **Redireccionamentos recusados no caminho de produção** —
-  `apps/webhook-delivery-service/src/lib.rs:325-326` constrói o cliente do emissor com
+  `apps/webhook-delivery-service/src/lib.rs:314` constrói o cliente do emissor com
   `redirect(reqwest::redirect::Policy::none())`, porque a guarda verificou o URL
   registado e não para onde um `302` enviaria o POST assinado. O comentário de
   `ReqwestSender::new` (`:66`) manda cada implementador fazer o mesmo.
+
+- **Um redireccionamento é recusado, e provado em dois sítios (2026-12-19).** A
+  entrada de 2026-12-16 registava que `redirect`, `302` e `307` apareciam **zero**
+  vezes em todas as suites de teste do repositório — uma linha de configuração a
+  segurar metade de uma guarda de SSRF, e apagá-la deixava a suite inteira verde.
+  Agora: o `webhook-delivery-service/tests/no_redirects.rs` segura o cliente
+  sozinho (com um teste de controlo, para a afirmação não ser vazia: um cliente
+  por omissão **segue** o mesmo `302`), e o `webhook-delivery-e2e` segura a cadeia
+  inteira — subscritor, livro-razão, motor, aperto de mão TLS a sério — contra um
+  endpoint que responde `302` a apontar para a única rota que dispara o sinal de
+  «chegou um pedido correctamente assinado». A prova é o sinal nunca disparar, e
+  nada fora do processo é contactado. Apagar a política do cliente do teste
+  ponta-a-ponta avermelha esse teste, que é precisamente o que antes não
+  acontecia.
+- **O que o motor faz com um `3xx` está preso (2026-12-19).** É uma falha
+  permanente: o `is_success` é `200..300` e o `is_retryable_status` é
+  `408 | 425 | 429 | 5xx`, pelo que um redireccionamento — a resposta do próprio
+  endpoint, e não uma aceitação — cai em `Failed` à primeira tentativa, com o
+  estado registado no livro-razão e o disjuntor do endpoint fechado, pelo mesmo
+  motivo que um `4xx` o deixa fechado: o endpoint respondeu. Esse comportamento
+  estava certo e por exigir; a versão dele com um carácter trocado, `200..400`, é
+  uma forma vulgar de escrever aquela linha e teria registado como entregue um
+  POST que o endpoint nunca aceitou. Quatro sondas contra isto, e as quatro
+  mordem: o `200..400`, um `3xx` metido no conjunto dos retentáveis, um `3xx`
+  metido nas falhas do disjuntor, e a política apagada do cliente ponta-a-ponta.
 
 ### Por construir
 
@@ -198,15 +223,6 @@ vive onde está a saída.
   há caminho suportado para um cliente de saída desprotegido» da Decisão é uma
   propriedade de uma framework em que todos os caminhos passam pelo cliente, e o
   cliente é a fatia acima.
-- **Nenhum teste prova que um redireccionamento é recusado.** `redirect`, `302`
-  e `307` aparecem **zero** vezes em todas as suites de teste do repositório. O
-  `Policy::none()` é uma linha de configuração a segurar metade de uma guarda de
-  SSRF, e apagá-la deixa a suite inteira verde. O
-  `apps/webhook-delivery-e2e/tests/e2e.rs:133` constrói o seu próprio cliente
-  **sem** essa política, pelo que o teste ponta-a-ponta também não exerce o
-  comportamento de produção. Um teste de regressão para isto segue com esta
-  correcção.
-
 O estado mantém-se **Aceite** (2026-12-19): o desenho é a direcção acordada, a
 primitiva partilhada que a Decisão pede já existe como crate próprio, e o único
 vector com superfície de saída passa por ela. O que falta é o cliente à volta

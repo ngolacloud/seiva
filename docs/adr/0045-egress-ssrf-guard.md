@@ -161,10 +161,34 @@ the egress is.
 - **Called before every POST** — `crates/seiva-webhooks/src/delivery/engine.rs:616`;
   a blocked destination is a permanent `Failed`, not a retry.
 - **Redirects refused on the production path** —
-  `apps/webhook-delivery-service/src/lib.rs:325-326` builds the sender's client with
+  `apps/webhook-delivery-service/src/lib.rs:314` builds the sender's client with
   `redirect(reqwest::redirect::Policy::none())`, because the guard checked the
   registered URL and not wherever a `302` would send the signed POST. The
   `ReqwestSender::new` doc comment (`:66`) tells every implementor to do the same.
+
+- **A redirect is refused, and proved twice (2026-12-19).** The 2026-12-16 entry
+  recorded that `redirect`, `302` and `307` appeared **zero** times in every test
+  suite in the repository — one line of configuration holding up half of an SSRF
+  guard, and deleting it left the whole suite green. Now:
+  `webhook-delivery-service/tests/no_redirects.rs` holds the client alone (and a
+  control test, so the claim is not vacuous: a default client **does** follow the
+  same `302`), and `webhook-delivery-e2e` holds the whole chain — subscriber,
+  ledger, engine, a real TLS handshake — against an endpoint that answers `302`
+  pointing at the one route that fires the "a correctly-signed request arrived"
+  signal. The proof is that the signal never fires, and nothing outside the
+  process is contacted. Deleting the policy from the end-to-end client reddens
+  that test, which is the thing that was not true before.
+- **What the engine does with a `3xx` is pinned (2026-12-19).** It is a permanent
+  failure: `is_success` is `200..300` and `is_retryable_status` is
+  `408 | 425 | 429 | 5xx`, so a redirect — the endpoint's own answer, and not an
+  acceptance — falls through to `Failed` on the first attempt, with the status
+  recorded in the ledger and the endpoint's breaker left closed, for the reason a
+  `4xx` leaves it closed: the endpoint answered. That behaviour was right and
+  unasserted; the one-character version of it, `200..400`, is a common way to
+  write that line and would have recorded a POST the endpoint never accepted as
+  delivered. Four probes against this, and all four bite: `200..400`, a `3xx`
+  added to the retryable set, a `3xx` added to the breaker's failures, and the
+  policy removed from the end-to-end client.
 
 ### Not built
 
@@ -187,14 +211,6 @@ the egress is.
   Decision's "there is no supported path to an unguarded outbound client" is a
   property of a framework where every path goes through the client, and the
   client is the slice above.
-- **No test proves a redirect is refused.** `redirect`, `302` and `307` appear
-  **zero** times across every test suite in the repo. `Policy::none()` is one
-  line of configuration holding up half of an SSRF guard, and deleting it leaves
-  the whole suite green. `apps/webhook-delivery-e2e/tests/e2e.rs:133` builds its
-  own client **without** that policy, so the end-to-end test does not exercise
-  the production behaviour either. A regression test for this ships alongside
-  this correction.
-
 The status stays **Accepted** (2026-12-19): the design is the agreed direction,
 the shared primitive the Decision asks for now exists as its own crate, and the
 one vector with an outbound surface goes through it. What is left is the client
