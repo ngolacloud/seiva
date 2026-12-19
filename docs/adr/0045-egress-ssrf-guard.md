@@ -1,6 +1,6 @@
 # ADR 0045 — A guarded outbound HTTP client: egress / SSRF protection for webhooks, mail and OIDC
 
-- Status: Accepted (2026-12-19; the webhook egress vector is guarded, and the shared primitive carries the policy, the checks and the resolve-and-pin verdict; the guarded client around it is not built, and nothing calls the resolved check yet — see "Implementation status")
+- Status: Accepted (2026-12-19; the webhook egress vector is guarded, and the shared primitive carries the policy, the checks, the lists — hosts and address ranges alike — and the resolve-and-pin verdict; the guarded client around it is not built, and nothing calls the resolved check yet — see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0012 (cloud-native health probes and limits), ADR 0026 (per-route load control), ADR 0033 (webhook delivery engine)
@@ -261,6 +261,76 @@ the egress is.
   - An allowlisted bare host in a blocked range is **still refused**, like
     everywhere else in this crate. A relay host is exactly where somebody would
     reach for an exception.
+- **Address ranges on the lists** (2026-12-19). `Cidr` — a network and a prefix
+  — goes on the allowlist and the denylist beside the host rules, which is the
+  entry the Decision names when it says "hosts/**ranges**". Sixteen tests on the
+  type alone, nine on the policy, five on the resolved path, and fifteen probes
+  against them; all fifteen bite.
+  - **A rule judges the identity it is about.** A host rule judges the host as
+    written; a range judges an address. So a range reaches `check_ip` where a
+    host rule cannot, and a host rule reaches `check_url` where a range only
+    does when the host *is* an address literal.
+  - **`check_ip` now reads the lists, and before this it read none of them.**
+    That was a hole with a crate's name on it: `seiva-mail-dns` calls nothing
+    but `check_ip`, so a deployment's denylist reached the mail path not at all.
+    It is asserted rather than described — one test denies `93.184.216.34` by
+    host and by range, and shows the host rule answering `Ok` to that address
+    once it is *resolved* while the range answers `Denied`. A host rule matches
+    the host as written, and a resolved address was never written anywhere; that
+    asymmetry is the whole reason this slice exists.
+  - **The allowlist is satisfied once, at whichever door can judge the
+    destination.** Asking it twice is the regression this slice could have
+    caused and did not: a policy narrowed to `.example.com` would refuse every
+    address behind `hooks.example.com`, because an address is not a hostname. So
+    an allowlist of host rules is silent at the address door, and an allowlist
+    of ranges is silent about a name. Where a policy carries **both** kinds both
+    are asked — the owner's decision was "satisfied once, by the host or the
+    address, so that the name-shaped lists do not break", and requiring both is
+    the conservative reading of it, because an allowlist of ranges that any
+    allowlisted name could walk around is a guard with a hole. Two probes for
+    the two directions, killing four tests and three.
+  - **A malformed range cannot enter a policy.** `deny_cidr` takes a `Cidr` and
+    not a string, so the builder stays infallible and chainable and there is one
+    parser, tested on its own. It refuses rather than normalises: **host bits
+    set** (`203.0.113.5/24`), because masking is the safe direction on a
+    denylist and widens the entry on an **allowlist**, and a typo that widens an
+    allowlist is the hole this crate exists to not have; an **IPv4-mapped
+    network** (`::ffff:10.0.0.0/104`), which would match nothing at all, and a
+    rule that can never match is a hole that reads like a guard; and a prefix
+    that is not plain decimal, because `u8::from_str` accepts `+8` and a guard
+    should not. Whitespace is not trimmed, because trimming turns a typo into a
+    rule nobody meant to write. A bare address is a host route, so
+    `203.0.113.5` denies exactly one address.
+  - **The mapped spelling is one answer, both ways round.** `::ffff:10.0.0.5` is
+    inside `10.0.0.0/8` — the same unwrapping the fixed ranges already do, and
+    without it one spelling walks around every IPv4 entry. An IPv6 range does
+    **not** contain the IPv4 address its last four bytes look like, because a
+    comparison across families has no meaning; the tempting implementation,
+    comparing the sixteen bytes, says yes there. The probe that drops the
+    unwrapping kills two tests and the probe that compares across families kills
+    one.
+  - **It cost no dependency, no lockfile line and no CI step.** The arithmetic
+    is `std::net` and a string split — the owner's call against `ipnet`, taken
+    to keep the default build `url` plus `thiserror`, which this crate's
+    manifest claims and `cargo tree` proves. The new test file is not
+    feature-gated, so `cargo test --workspace` runs it: measured, 1396 tests
+    became 1423.
+  - **The documentation ranges are blocked, which makes them unusable as "a
+    public address" in a test.** RFC 5737's `192.0.2.0/24`, `198.51.100.0/24`
+    and `203.0.113.0/24` are the addresses documentation is supposed to use, and
+    `Ipv4Addr::is_documentation` covers all three, so this guard refuses them.
+    The first draft of these tests reached for `203.0.113.0/24` as "a public
+    range" and five of them failed with `Blocked` before any list was consulted.
+    It is now a test of its own, because the other direction of the same mistake
+    is silent: a test written to assert a *refusal* against `203.0.113.5` passes
+    for the wrong reason forever.
+  - **One of the fifteen probes did not bite at first, and the test was the
+    thing that was wrong.** The test for the order of the two lists denied an
+    address *inside* the allowed range, so swapping them still answered
+    `Denied` and the test could not see the order at all. The order is
+    observable only where both lists refuse — denied, and outside the allowlist
+    — and the host-side test had carried exactly that case since it was written.
+    Added, and the probe bites.
 
 ### Not built
 
@@ -274,11 +344,6 @@ the egress is.
   address instead of a host, and that wiring is the client slice. Until then that
   caller is as safe as the addresses it dials, and it dials over TLS with
   redirects off.
-- **Address ranges on the lists.** The Decision says "hosts/ranges"; the lists
-  match a host as written, which denies one address without denying its range but
-  cannot express `10.0.0.0/8` as an entry. Nothing needs it yet — the fixed
-  blocked ranges already cover private space — and a CIDR parser with no test
-  behind it is how a guard gets a hole.
 - **Two of the four vectors inject it; two have no outbound surface to inject
   it into.** `seiva-webhooks` calls `check_url` before every POST.
   `seiva-mail-dns` calls `check_ip` on every address a recipient's exchanger
@@ -300,7 +365,8 @@ the egress is.
 The status stays **Accepted** (2026-12-19): the design is the agreed direction,
 the shared primitive the Decision asks for exists as its own crate, both vectors
 with an outbound surface go through it, and the primitive can now answer the
-question a name used to hide and the question a bare host used to need a fake URL
-for. What is left is the client around it — the dial
+question a name used to hide, the question a bare host used to need a fake URL
+for, and the question a denylist could only ever ask about a host somebody had
+written down. What is left is the client around it — the dial
 that uses the pinned address, the redirect loop and the breaker — which is where
 the resolved verdict stops being a function nobody calls.

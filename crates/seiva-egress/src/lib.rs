@@ -17,7 +17,36 @@
 //!   `169.254.169.254` lives), RFC 1918 private space, carrier-grade NAT,
 //!   unique-local IPv6, the unspecified and broadcast addresses, and the
 //!   `localhost` name. These are **fixed**: see below.
-//! - **A denylist**, and an **allowlist** that narrows what is left.
+//! - **A denylist**, and an **allowlist** that narrows what is left. An entry is
+//!   a host (`example.com`, `.example.com`) or an address range
+//!   (`203.0.113.0/24`, and `203.0.113.5` for one address).
+//!
+//! # Which entry speaks at which door
+//!
+//! A rule judges the identity it is about. A **host** rule judges the host as
+//! written; a **range** judges an address. So:
+//!
+//! - [`EgressPolicy::check_url`] and [`EgressPolicy::check_host`] see a host.
+//!   Host rules apply. A range applies only when the host *is* an address
+//!   literal, because only then is there an address to judge.
+//! - [`EgressPolicy::check_ip`] sees an address and no host. Ranges apply; host
+//!   rules cannot, and do not refuse it for failing to match a rule that was
+//!   never about addresses.
+//!
+//! That per-kind reading is what makes the allowlist satisfied **once**. A
+//! policy narrowed to `.example.com` keeps working through the resolved check:
+//! the name satisfies the allowlist at the host, and the addresses behind it
+//! pass an address door that an all-host allowlist has nothing to say at. Where
+//! a policy carries **both** kinds, both are asked — `.example.com` and
+//! `203.0.113.0/24` together mean a host under `example.com` *and* an address in
+//! that range — because an allowlist of ranges that any allowlisted name could
+//! walk around is a guard with a hole, and this crate has no escape hatches.
+//!
+//! A range on the **denylist** is the entry a host rule cannot write:
+//! `deny_host("10.0.0.5")` refuses `https://10.0.0.5/` and says nothing about a
+//! name that resolves to `10.0.0.5`, because a resolved address was never
+//! written anywhere. `deny_cidr` is matched against the address, so it is
+//! refused wherever the address turns up.
 //!
 //! # What it does not do, and what that means for a caller
 //!
@@ -73,6 +102,16 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use url::{Host, Url};
 
+/// Address ranges for the allowlist and the denylist: the `Cidr` type and its
+/// parser.
+///
+/// Not behind a feature: a range is `std::net` arithmetic and a string split,
+/// and the whole point of the lists carrying ranges is that every caller of
+/// this crate can write one.
+pub mod cidr;
+
+pub use cidr::{Cidr, CidrError};
+
 /// Resolve-and-pin: the host-resolution port, the check that reads a name's
 /// addresses, and the `tokio` resolver behind it.
 ///
@@ -87,7 +126,7 @@ pub use resolve::{check_url_resolved, HostResolver, ResolveError, SystemResolver
 /// Why a destination was refused.
 ///
 /// `#[non_exhaustive]`: ADR 0045 names rules this crate does not enforce yet (a
-/// redirect cap, address *ranges* on the lists), and each will want to say so.
+/// redirect cap, a per-host breaker), and each will want to say so.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum EgressError {
@@ -169,6 +208,24 @@ impl HostRule {
     }
 }
 
+/// One entry of a list: a host rule, or an address range.
+///
+/// Two kinds in one list rather than two lists, because a denylist is "any of
+/// these refuses" whatever shape the entries are, and splitting it would make
+/// `deny_host` and `deny_cidr` look like different mechanisms instead of two
+/// spellings of one entry.
+///
+/// Which kind applies where is the part worth reading: **a rule judges the
+/// identity it is about.** A host rule judges the host as written; a range
+/// judges an address. A bare [`EgressPolicy::check_ip`] has no host, so only
+/// ranges speak there; a name that was never resolved has no address, so only
+/// host rules speak at [`EgressPolicy::check_url`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Rule {
+    Host(HostRule),
+    Cidr(Cidr),
+}
+
 /// A hostname as a resolver would compare it: lower-case, no trailing dot.
 ///
 /// `LOCALHOST.` and `localhost` are the same name, and a guard that treats them
@@ -185,8 +242,8 @@ fn normalise_host(host: &str) -> String {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EgressPolicy {
     schemes: Vec<String>,
-    allowed: Vec<HostRule>,
-    denied: Vec<HostRule>,
+    allowed: Vec<Rule>,
+    denied: Vec<Rule>,
 }
 
 impl Default for EgressPolicy {
@@ -234,7 +291,29 @@ impl EgressPolicy {
     /// documentation for why there is no escape hatch here.
     #[must_use]
     pub fn allow_host(mut self, rule: &str) -> Self {
-        self.allowed.push(HostRule::new(rule));
+        self.allowed.push(Rule::Host(HostRule::new(rule)));
+        self
+    }
+
+    /// Narrow this policy to the address ranges on its allowlist.
+    ///
+    /// A range judges an **address**, so this narrows the door a resolved
+    /// address comes through — [`check_ip`](Self::check_ip), and so every
+    /// address `resolve::check_url_resolved` got back — and the host door only
+    /// when the host *is* an address literal.
+    ///
+    /// It does not narrow a **name**: an allowlist of ranges and nothing else
+    /// lets `https://example.com/` past [`check_url`](Self::check_url), which
+    /// resolves nothing and so has no address to judge. That is the same limit
+    /// `check_url` already documents, and the resolved check is where a range
+    /// allowlist bites.
+    ///
+    /// An allowlisted range does **not** unblock a blocked one: an address in
+    /// `10.0.0.0/8` is refused whether or not `10.0.0.0/8` is on this list, for
+    /// the reason in the crate documentation.
+    #[must_use]
+    pub fn allow_cidr(mut self, range: Cidr) -> Self {
+        self.allowed.push(Rule::Cidr(range));
         self
     }
 
@@ -245,7 +324,24 @@ impl EgressPolicy {
     /// it means.
     #[must_use]
     pub fn deny_host(mut self, rule: &str) -> Self {
-        self.denied.push(HostRule::new(rule));
+        self.denied.push(Rule::Host(HostRule::new(rule)));
+        self
+    }
+
+    /// Refuse an address range, whatever else this policy says.
+    ///
+    /// This is the entry [`deny_host`](Self::deny_host) cannot write. A host
+    /// rule matches the host **as written**, so `deny_host("10.0.0.5")` refuses
+    /// `https://10.0.0.5/` and says nothing at all about a *name* that resolves
+    /// to `10.0.0.5` — because a resolved address was never written anywhere. A
+    /// range is matched against the address, so it is refused wherever the
+    /// address turns up: the host door, [`check_ip`](Self::check_ip), and every
+    /// address behind a name.
+    ///
+    /// `10.0.0.5` parses as `10.0.0.5/32`, so one address is a range too.
+    #[must_use]
+    pub fn deny_cidr(mut self, range: Cidr) -> Self {
+        self.denied.push(Rule::Cidr(range));
         self
     }
 
@@ -313,17 +409,20 @@ impl EgressPolicy {
     /// convert would mean an allocation on the URL path for nothing, and copying
     /// the body would mean two implementations of one rule.
     fn check_parsed_host<S: AsRef<str>>(&self, host: &Host<S>) -> Result<(), EgressError> {
-        // The lists are about names and addresses alike, so they are matched on
-        // the host as written — an IP literal included, which is how a product
-        // denies one address without denying its whole range.
+        // The host rules are matched on the host as written — an IP literal
+        // included, which is how a product denies one spelling of an address
+        // without denying its whole range. The ranges on the lists are not
+        // matched here: they judge an address, and the two IP arms below reach
+        // `check_ip`, which is where they are applied. A name has no address to
+        // judge at all, which is the limit this function already documents.
         let written = normalise_host(&host.to_string());
         if written.is_empty() {
             return Err(EgressError::NoHost);
         }
-        if self.denied.iter().any(|rule| rule.matches(&written)) {
+        if host_rules(&self.denied).any(|rule| rule.matches(&written)) {
             return Err(EgressError::Denied);
         }
-        if !self.allowed.is_empty() && !self.allowed.iter().any(|rule| rule.matches(&written)) {
+        if narrows_hosts(&self.allowed) && !host_rules(&self.allowed).any(|r| r.matches(&written)) {
             return Err(EgressError::NotAllowed);
         }
 
@@ -351,16 +450,70 @@ impl EgressPolicy {
     /// transport pinning an address before it connects — asks this, rather than
     /// writing the range list a second time and getting one of them wrong.
     ///
+    /// It applies the **ranges on this policy's lists** as well as the fixed
+    /// blocked ones. Before ADR 0045's F1b it applied only the fixed ones, which
+    /// meant a denied destination was bypassed by any name that resolved to it:
+    /// `seiva-mail-dns` calls nothing but this function, so a deployment's
+    /// denylist reached the mail path not at all.
+    ///
+    /// The **host** rules are not applied here, and cannot be: there is no host.
+    /// So an allowlist of host rules does not refuse every address — it narrows
+    /// the door it can speak about and stays quiet at this one. That is what
+    /// keeps a name-shaped allowlist working through
+    /// `resolve::check_url_resolved`, which satisfies the allowlist once, at the
+    /// host, and then brings each address through here.
+    ///
     /// # Errors
     ///
-    /// [`EgressError::Blocked`] if the address is in a range this guard refuses.
-    #[allow(clippy::unused_self)] // The ranges are fixed; the receiver is the API.
+    /// [`EgressError::Denied`] if a range on the denylist contains it,
+    /// [`EgressError::NotAllowed`] if this policy's allowlist carries ranges and
+    /// none contains it, or [`EgressError::Blocked`] if it is in a range this
+    /// guard refuses outright — which an allowlisted range does not undo.
     pub fn check_ip(&self, ip: IpAddr) -> Result<(), EgressError> {
+        if cidr_rules(&self.denied).any(|range| range.contains(ip)) {
+            return Err(EgressError::Denied);
+        }
+        if narrows_addresses(&self.allowed) && !cidr_rules(&self.allowed).any(|r| r.contains(ip)) {
+            return Err(EgressError::NotAllowed);
+        }
         if is_blocked_ip(ip) {
             return Err(EgressError::Blocked);
         }
         Ok(())
     }
+}
+
+/// The host rules of a list, in order.
+fn host_rules(list: &[Rule]) -> impl Iterator<Item = &HostRule> {
+    list.iter().filter_map(|rule| match rule {
+        Rule::Host(host) => Some(host),
+        Rule::Cidr(_) => None,
+    })
+}
+
+/// The address ranges of a list, in order.
+fn cidr_rules(list: &[Rule]) -> impl Iterator<Item = &Cidr> {
+    list.iter().filter_map(|rule| match rule {
+        Rule::Cidr(range) => Some(range),
+        Rule::Host(_) => None,
+    })
+}
+
+/// Whether an allowlist has anything to say about a host as written.
+///
+/// Per kind, and not `!list.is_empty()`, because an allowlist that carries only
+/// ranges has no opinion about a name and must not refuse one for failing to
+/// match a rule that was never about names. The same question for addresses is
+/// [`narrows_addresses`], and together they are how the allowlist is satisfied
+/// **once** — at whichever door can judge the destination — instead of twice.
+fn narrows_hosts(allowed: &[Rule]) -> bool {
+    allowed.iter().any(|rule| matches!(rule, Rule::Host(_)))
+}
+
+/// Whether an allowlist has anything to say about an address. See
+/// [`narrows_hosts`].
+fn narrows_addresses(allowed: &[Rule]) -> bool {
+    allowed.iter().any(|rule| matches!(rule, Rule::Cidr(_)))
 }
 
 /// Whether an address is a non-routable or SSRF-sensitive target.
