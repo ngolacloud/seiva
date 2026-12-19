@@ -152,6 +152,7 @@ use lettre::transport::smtp::authentication::Credentials;
 use lettre::transport::smtp::client::{Certificate, Tls, TlsParameters};
 use lettre::transport::smtp::PoolConfig;
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
+use seiva_egress::{EgressError, EgressPolicy};
 use seiva_mail::{Address, Mail, MailError, MailResult, Mailer};
 use seiva_ports::{Scope, TenantId};
 
@@ -434,6 +435,36 @@ impl std::fmt::Debug for SigningIdentity {
     }
 }
 
+/// Why the shared egress guard would refuse this relay host, or `None`.
+///
+/// **This is a warning and never a refusal**, and that is the owner's decision
+/// (2026-12-19), not an oversight. An internal relay answering on `10.0.0.25` or
+/// `smtp.internal` is a legitimate deployment — it is, in fact, the common one
+/// — and a guard that refused to send through it would be breaking the thing it
+/// guards. The guard's job on this path is to say what it sees.
+///
+/// Which is also why the relay is the **one** outbound host in this crate the
+/// guard has an opinion about and the recipient's side is not: `SmtpMailer`
+/// dials a *configured* relay, never a recipient's MX, so there is no
+/// attacker-chosen address anywhere in this transport. The recipient's side is
+/// `seiva-mail-dns`'s to check, and there a blocked address **is** a refusal,
+/// because there the DNS is the attacker's to write.
+///
+/// The policy is the shared one with no lists on it, so only two answers are
+/// reachable: [`EgressError::Blocked`] for a host in a refused range, and
+/// [`EgressError::Unparseable`] for something that is not a host at all — a
+/// `host:port` written into the host field, most likely, which `lettre` would
+/// then fail to connect to for a reason no log on this side would record. The
+/// permitted scheme list plays no part: `check_host` takes a bare host.
+///
+/// Public so a composition root can ask the same question without building a
+/// mailer, and get the same answer — it is one call into `seiva-egress`, not a
+/// second copy of the range list.
+#[must_use]
+pub fn relay_host_warning(host: &str) -> Option<EgressError> {
+    EgressPolicy::https_only().check_host(host).err()
+}
+
 impl SmtpMailer {
     /// A relay reached over TLS from the first byte (usually port 465).
     #[must_use]
@@ -629,6 +660,20 @@ impl SmtpMailerBuilder {
         if self.host.trim().is_empty() {
             return Err(ConfigError::EmptyHost);
         }
+        // A warning and not an error: see `relay_host_warning`. It belongs here
+        // for the reason the DKIM key and the envelope sender are parsed here —
+        // start-up is where a configuration problem is cheap to notice, and the
+        // alternative is finding out per attempt, per message, forever.
+        if let Some(reason) = relay_host_warning(&self.host) {
+            tracing::warn!(
+                relay = %self.host,
+                reason = %reason,
+                "the configured SMTP relay host is one the shared egress guard would refuse; \
+                 sending through it anyway, because a relay this deployment chose is not an \
+                 attacker-chosen destination (ADR 0041, ADR 0045)"
+            );
+        }
+
         let mut tls = TlsParameters::builder(self.host.clone());
         for pem in &self.roots {
             tls = tls.add_root_certificate(

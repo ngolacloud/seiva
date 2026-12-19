@@ -257,6 +257,23 @@ vive onde está a saída.
     `NotFound`, e não sucesso: um duplo que aprova o inesperado em silêncio é um
     duplo que esconde o teste que faltou escrever. Essa omissão é ela própria um
     teste.
+- **O `check_host`, para um destino que não é um URL** (2026-12-19). Um relay
+  SMTP, um servidor LDAP, uma cache: nenhum é um URL nem nunca foi, e ter o
+  `check_url` como única porta é como um chamador acaba a escrever a verificação
+  de host dele e a errar o `0x7f.0.0.1`. É **literalmente** a verificação que o
+  `check_url` corre depois do esquema — uma função privada, chamada das duas — e
+  um teste passa sete hosts pelas duas portas e exige que as respostas sejam
+  iguais, porque um host recusado por uma e aceite pela outra é o bypass que ter
+  duas entradas convida. Sete testes.
+  - O host é lido pelo parser de hosts do WHATWG, pelo que `localhost`,
+    `127.0.0.1`, `127.1`, `2130706433`, `0x7f.0.0.1`, `0177.0.0.1`, `[::1]` e
+    `[::ffff:127.0.0.1]` são uma resposta só.
+  - Um host com uma porta colada — `relay.example.com:587` — é `Unparseable`, e
+    não um domínio com esse nome. Lido como domínio não casaria com regra nenhuma
+    e passava, que é a versão silenciosa desta função estar errada.
+  - Um host simples na allowlist mas numa gama bloqueada **continua recusado**,
+    como em todo o resto do crate. O host de um relay é precisamente onde alguém
+    iria buscar uma excepção.
 
 ### Por construir
 
@@ -275,16 +292,28 @@ vive onde está a saída.
   não sabe escrever `10.0.0.0/8` como entrada. Ainda ninguém precisa — as gamas
   bloqueadas fixas já cobrem o espaço privado — e um parser de CIDR sem teste por
   trás é como uma guarda ganha um buraco.
-- **Ainda ninguém a injecta.** O `seiva-webhooks` chama-a; o `seiva-mail` (0041),
-  o Web Push do `seiva-notifications` (0042) e o fetch do OIDC (0040) não, porque
-  o primeiro não faz lookup de MX e os outros não têm superfície de saída. O «não
-  há caminho suportado para um cliente de saída desprotegido» da Decisão é uma
-  propriedade de uma framework em que todos os caminhos passam pelo cliente, e o
-  cliente é a fatia acima.
+- **Dois dos quatro vectores injectam-na; dois não têm superfície de saída onde
+  a injectar.** O `seiva-webhooks` chama o `check_url` antes de cada POST. O
+  `seiva-mail-dns` chama o `check_ip` em todos os endereços para que o exchanger
+  de um destinatário resolve, e ali um endereço bloqueado é uma **recusa**,
+  porque ali o DNS é do atacante (ADR 0041). O `seiva-mail-smtp` chama o
+  `check_host` no relay configurado, no arranque, e **só avisa**, porque um relay
+  que o próprio deployment escolheu não é um destino escolhido por um atacante —
+  decisão do dono, e a assimetria entre os dois é o ponto e não uma incoerência. O
+  Web Push do `seiva-notifications` (0042) e o fetch do OIDC (0040) não, porque
+  nenhum tem ainda superfície de saída. O «não há caminho suportado para um
+  cliente de saída desprotegido» da Decisão é uma propriedade de uma framework em
+  que todos os caminhos passam pelo cliente, e o cliente é a fatia acima.
+
+  (Este ponto dizia «ainda ninguém a injecta» até 2026-12-19, e já era falso
+  quando foi escrito: o `seiva-mail-dns` foi fundido com o `check_ip` lá dentro. A
+  frase que o tornou errado — «o primeiro não faz lookup de MX» — tinha sido
+  verdade duas fatias antes e não foi relida.)
 
 O estado mantém-se **Aceite** (2026-12-19): o desenho é a direcção acordada, a
-primitiva partilhada que a Decisão pede já existe como crate próprio, o único
-vector com superfície de saída passa por ela, e a primitiva já sabe responder à
-pergunta que um nome escondia. O que falta é o cliente à volta dela — a ligação
+primitiva partilhada que a Decisão pede já existe como crate próprio, os dois
+vectores com superfície de saída passam por ela, e a primitiva já sabe responder à
+pergunta que um nome escondia e à pergunta para a qual um host simples precisava
+de um URL inventado. O que falta é o cliente à volta dela — a ligação
 que usa o endereço fixado, o ciclo de redireccionamentos e o disjuntor — que é
 onde o veredicto resolvido deixa de ser uma função que ninguém chama.

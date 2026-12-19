@@ -461,6 +461,44 @@ O que está construído:
     fora do grafo normal, e este crate é como ele lá fica. O job de CI dele leva a
     contagem de checks do pull request de 23 para 24.
 
+- **O host do relay é verificado no arranque, e avisado** (2026-12-19). O
+  `relay_host_warning` do `crates/seiva-mail-smtp` pergunta o `check_host` do
+  `seiva-egress` sobre o relay configurado, e o `build` emite **um**
+  `tracing::warn!` se a guarda partilhada o recusasse. **Nunca uma recusa** —
+  decisão do dono, porque um relay interno num `10.0.0.25` ou em `smtp.internal`
+  é uma composição legítima e, na verdade, a comum; uma guarda que se recusasse a
+  enviar por ele estaria a partir aquilo que protege. Oito testes, e onze sondas
+  entre os dois crates — as onze mordem.
+  - **A decisão não é uma preferência, e há um número para ela.** A sonda que
+    transforma o aviso numa recusa mata **35** dos 47 testes deste crate, porque o
+    relay de teste dele é um listener TLS em `localhost` e o `localhost` é a
+    primeira coisa que a guarda recusa. Uma guarda que travasse as provas do
+    próprio crate é um bom modelo do que faria a uma composição.
+  - **A assimetria com o lado do destinatário é o ponto.** Um endereço bloqueado
+    atrás do exchanger de um *destinatário* é `Undeliverable`, porque ali o DNS é
+    do atacante. Um host de *relay* bloqueado é uma linha de log, porque o relay é
+    escolha da própria composição e nenhum atacante o escolheu. Escrever isto fica
+    mais barato do que redescobrir porque é que os dois caminhos diferem.
+  - **O teste difícil é a ausência**, e uma ausência passa com a funcionalidade
+    apagada — por isso o aviso é lido e não alegado. Uma layer do `tracing`
+    recolhe os eventos e os testes exigem-nos: um aviso para um relay bloqueado, a
+    nomear o relay e a guarda; **nenhum** para um público, que é o controlo; dois
+    para dois mailers, que é o que diz que a verificação é no arranque e não no
+    caminho de envio.
+  - **Uma porta escrita no campo do host é `Unparseable`, e também é avisada.** O
+    `lettre` recebe a porta à parte, logo `relay.example.com:587` ali é um erro de
+    configuração que falha a ligar por um motivo que nenhum log deste lado
+    registaria de outra forma.
+  - Um host **vazio** continua a ser uma recusa — `ConfigError::EmptyHost`, como
+    antes — e não leva aviso nenhum ao lado, porque a recusa já é a mensagem.
+  - Este é o **primeiro** log de qualquer espécie deste crate. Não tinha nenhum
+    até agora, o que era defensável para um transporte que devolve os erros dele;
+    a verificação do relay é de propósito um não-erro, por isso uma linha de log é
+    o único sítio onde pode ir. O `tracing-subscriber` é dev-dependency, com
+    `default-features = false` e duas features, porque o teste recolhe eventos
+    para um `Vec` e não escreve nada num terminal: medido, isso mantém o
+    `nu-ansi-term` e o `tracing-log` fora do lockfile deste crate.
+
   Um domínio é um lookup: os destinatários dobram-se em domínios distintos, em
   minúsculas. Medido enquanto o escrevia, e que não vale a pena redescobrir: o
   `Address::new` **recusa** um domínio terminado em ponto de raiz, pelo que o
@@ -579,13 +617,6 @@ como está:
   própria Decisão, pelo que só é uma falha no sentido de que nenhuma raiz de
   composição deste repositório compõe uma — aqui não há serviço de mail para
   compor.
-- **O host do relay não é verificado no arranque.** O `SmtpMailer` disca um relay
-  configurado, e não o MX do destinatário, pelo que a guarda não tem nada a dizer
-  sobre o lado do destinatário nessa ligação — e também nada diz sobre o host do
-  relay. A decisão do dono (2026-12-19) é verificá-lo no arranque e **só avisar**,
-  nunca recusar: um relay interno num `10.x` é uma composição legítima e recusá-la
-  seria a guarda a partir aquilo que protege. O `seiva-mail-smtp` hoje não tem
-  dependência de `tracing`, por isso a fatia que o fizer acrescenta uma.
 - Não há fallback de provider — que esta Decisão nomeia e não existe.
 
 O estado passa, portanto, a **Aceite, construído em parte**: a forma contra a

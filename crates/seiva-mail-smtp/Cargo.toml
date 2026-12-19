@@ -42,7 +42,17 @@ categories = ["email", "network-programming"]
 # only thing in this transport that reads the message's scope.
 seiva-mail = { version = "0.4.0", path = "../seiva-mail" }
 seiva-ports = { version = "0.4.0", path = "../seiva-ports" }
+# The shared egress guard (ADR 0045), for the relay host check at start-up. Only
+# `check_host` is used, which is in its default build: no HTTP client, no DNS, no
+# runtime comes in with it — `cargo tree` proves that, and it is why a guard crate
+# with no dependencies of its own was worth having.
+seiva-egress = { version = "0.4.0", path = "../seiva-egress" }
 async-trait = "0.1"
+# One `warn!` at start-up, and nothing else. The crate had no logging at all
+# until 2026-12-19, which was defensible for a transport that returns its errors
+# — but the relay host check is deliberately NOT an error, so a log line is the
+# only place it can go.
+tracing = "0.1"
 # The SMTP client. `default-features = false` keeps native-tls/OpenSSL out;
 # `tokio1-rustls-tls` + `ring` is the same TLS stack `seiva-llm-reqwest` already
 # resolves, so a deployment that links both runs one.
@@ -101,3 +111,15 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 seiva-jobs = { version = "0.4.0", path = "../seiva-jobs", features = ["testing"] }
 seiva-worker = { version = "0.4.0", path = "../seiva-worker" }
 seiva-testing = { version = "0.4.0", path = "../seiva-testing" }
+# So the start-up warning is proved by reading it, not by claiming it. A test
+# that asserted only "the mailer still builds" would pass just as well with the
+# `warn!` deleted, which is the whole point of the slice gone.
+# `default-features = false` plus the two it needs: a dev-dependency should be
+# as small as its job. The defaults bring the `fmt` layer, ANSI colours and the
+# `log` bridge, and this test writes nothing to a terminal — it collects event
+# messages into a `Vec`. Measured: that drops `nu-ansi-term` and `tracing-log`
+# from this crate's lockfile.
+tracing-subscriber = { version = "0.3", default-features = false, features = [
+    "registry",
+    "std",
+] }
