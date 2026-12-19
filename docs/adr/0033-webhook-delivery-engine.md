@@ -135,11 +135,25 @@ safely (`crates/seiva-webhooks/src/delivery/`); `RetryPolicy` backoff and the
 (`apps/webhook-delivery-service`).
 
 **The substitution.** The Decision says "Delivery is a job on `seiva-jobs`
-(ADR 0034)". ADR 0034's job queue **does not exist** — no `JobQueue` trait, no
-`DormJobQueue`, no `RedisJobQueue`, no `lease_expires_at` column. Delivery runs
-instead on the shared `seiva::worker` loop (ADR 0028), with durability and
-at-most-one-claim coming from the delivery ledger's own `claim_due` lease rather
-than from a generic queue. The design's guarantees hold; the dependency named in
-the Decision was substituted, not implemented. Several comments in the code call
-this "the ADR 0034 job", which reads as though the queue existed — they mean the
-job *concept*, running on `seiva-worker`.
+(ADR 0034)". Delivery runs instead on the shared `seiva::worker` loop (ADR 0028),
+with durability and at-most-one-claim coming from the delivery ledger's own
+`claim_due` lease rather than from a generic queue. The design's guarantees hold;
+the dependency named in the Decision was substituted, not implemented. Several
+comments in the code call this "the ADR 0034 job", which reads as though the
+queue were what runs it — they mean the job *concept*, running on
+`seiva-worker`.
+
+**Corrected 2026-12-19: the queue exists now, and this paragraph said it did
+not.** Measured on 2026-12-15, this read "ADR 0034's job queue **does not
+exist** — no `JobQueue` trait, no `DormJobQueue`, no `RedisJobQueue`, no
+`lease_expires_at` column". Three days later ADR 0034's Postgres backend landed,
+and today: `JobQueue` is a trait at `crates/seiva-jobs/src/lib.rs:465`, and
+`lease_expires_at` is a column of the `seiva-jobs-sqlx` migration
+(`crates/seiva-jobs-sqlx/src/lib.rs:186`). Only `DormJobQueue` and
+`RedisJobQueue` are still absent, which ADR 0034's own status says too.
+
+So the substitution stands as a *description of this engine* and no longer as a
+statement about the queue: **nothing has moved delivery onto `seiva-jobs`**, and
+whether it should — the engine's ledger lease and the queue's claim now solve the
+same problem twice — is **the owner's call**, not a gap this entry can close by
+itself.
