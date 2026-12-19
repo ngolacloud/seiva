@@ -208,7 +208,26 @@ Construído:
   registado leve versão, e que o registo aponte ao tipo que é publicado. O tópico
   sob o qual publicava, a cadeia livre `"orders.placed"`, não levava versão
   nenhuma — que é precisamente aquilo para que serve o
-  `unversioned_event_topics`, e uma sonda que o repõe faz falhar cinco testes.
+  `unversioned_event_topics`, e uma sonda que o repõe faz falhar **quatro**
+  testes — corrigido a 2026-12-19 de «cinco», que nenhuma medição sustenta.
+  Medido outra vez a pôr o `TOPIC` de volta em `"orders.placed"` e a correr
+  `cargo test --workspace --locked --no-fail-fast`: 1336 passam e falham
+  exactamente quatro, todos na suite de composição do módulo —
+  `the_modules_events_are_registered_and_the_registry_is_not_empty`,
+  `every_registered_topic_carries_a_version`,
+  `placing_an_order_publishes_under_the_declared_topic` e
+  `the_bus_path_publishes_under_the_declared_topic_too`. Os outros três testes
+  dessa suite sobrevivem-lhe, e todos os restantes crates também: o tópico tem
+  uma só fonte, o `OrderPlaced::TOPIC`, por isso nenhuma suite fora do módulo vê
+  a mudança. O `--no-fail-fast` faz parte do método e não é um pormenor — sem
+  ele o cargo pára no primeiro alvo que falha, e a contagem que imprime é um
+  mínimo, não a resposta. Uma coisa que esta medição diz e a contagem original
+  não dizia: as quatro provas de ponta a ponta do `apps/shop-api` **correram**
+  com a sonda posta e passaram as quatro. Uma aplicação inteira coloca uma
+  encomenda pelos dois caminhos, o directo e o do barramento, sem dar pelo facto
+  de o tópico ter perdido a versão — o que é argumento a favor do portão de
+  composição e não contra ele: a prova e2e prova a encomenda, o portão prova o
+  contrato, e só o portão alguma vez ia apanhar isto.
 
 Por construir — a parte que a secção «Enforcement» da Decisão nomeia:
 

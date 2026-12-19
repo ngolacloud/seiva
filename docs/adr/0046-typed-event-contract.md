@@ -201,8 +201,26 @@ Built:
   carries a version, and that the registration points at the type being
   published. The topic it used to publish under, the free string
   `"orders.placed"`, carried no version at all — which is what
-  `unversioned_event_topics` is the lint for, and a probe restoring it fails five
-  tests.
+  `unversioned_event_topics` is the lint for, and a probe restoring it fails
+  **four** tests — corrected 2026-12-19 from "five", which no measurement
+  supports. Re-measured by setting `TOPIC` back to `"orders.placed"` and running
+  `cargo test --workspace --locked --no-fail-fast`: 1336 pass and exactly four
+  fail, all of them in the module's composition suite —
+  `the_modules_events_are_registered_and_the_registry_is_not_empty`,
+  `every_registered_topic_carries_a_version`,
+  `placing_an_order_publishes_under_the_declared_topic` and
+  `the_bus_path_publishes_under_the_declared_topic_too`. The other three tests in
+  that suite survive it, and so does every other crate: the topic is
+  single-sourced on `OrderPlaced::TOPIC`, so no suite outside the module can see
+  the change. `--no-fail-fast` is part of the method and not a detail — without
+  it cargo stops at the first failing target, and the count it prints is a lower
+  bound rather than the answer. One thing the re-measurement says that the
+  original count did not: `apps/shop-api`'s four end-to-end tests **ran** under
+  the probe and all four passed. A whole application places an order over both
+  the direct and the bus path without noticing that the topic lost its version,
+  which is the case for the composition gate rather than against it — the e2e
+  proves the order, the gate proves the contract, and only the gate was ever
+  going to catch this.
 
 Not built — the part the Decision's "Enforcement" section names:
 
