@@ -190,6 +190,10 @@ members = [
     "crates/seiva-notifications",
     # Typed 12-factor configuration + an AppEnv production-safety guard.
     "crates/seiva-config",
+    # ADR 0045: the shared egress guard. A workspace MEMBER and not an excluded
+    # crate, because it carries no HTTP client, no DNS and no runtime — the
+    # heavy half of that ADR arrives later behind a feature.
+    "crates/seiva-egress",
     # Standard Webhooks signing/verification (HMAC-SHA256, replay window).
     "crates/seiva-webhooks",
     # Wiring of the ADR 0033 delivery engine into the runtime: a seiva-events

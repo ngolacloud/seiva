@@ -3910,6 +3910,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "seiva-egress"
+version = "0.4.0"
+dependencies = [
+ "thiserror 2.0.21",
+ "url",
+]
+
+[[package]]
 name = "seiva-events"
 version = "0.4.0"
 dependencies = [
@@ -4337,13 +4345,13 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "hmac 0.12.1",
+ "seiva-egress",
  "seiva-ports",
  "seiva-resilience",
  "sha2 0.10.9",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
- "url",
 ]
 
 [[package]]

@@ -1,26 +1,28 @@
-//! A conservative, dependency-free egress guard for a tenant-supplied URL.
+//! The delivery engine's egress guard — now a thin call into `seiva-egress`.
 //!
 //! A webhook endpoint is attacker-influenced data: left unchecked it is a
 //! Server-Side Request Forgery (SSRF) vector — a tenant pointing it at
 //! `http://169.254.169.254/…` to read cloud-metadata credentials, or at an
-//! internal `10.x` service. [`validate_egress`] is the in-engine check run before
-//! every POST until ADR 0045 lands a shared primitive: require TLS, and reject a
-//! destination whose host is loopback, link-local (incl. the metadata address),
-//! RFC 1918 / unique-local private space, or otherwise non-routable.
+//! internal `10.x` service.
 //!
-//! It is deliberately conservative and **does not resolve DNS** — a hostname that
-//! resolves to a private address slips past the literal-IP check here; the DNS-time
-//! guard is ADR 0045's job. What it does catch is every spelling of an IP literal
-//! and the obvious names. The URL is parsed with the WHATWG parser (`url`, the one
-//! reqwest uses), never by hand: a guard that reads the host differently from the
-//! client is itself the bypass (`https://2130706433/`, `https://0x7f.0.0.1/`,
-//! `https://127.1/` and `https://127.0.0.1\@example.com/` all reach 127.0.0.1).
-//! The sender must also not follow redirects, or a public URL answering
-//! `302 http://169.254.169.254/` walks around this check.
+//! The rules used to live here, and that was the problem ADR 0045 names: one
+//! good check inside one engine, reachable by nothing else, with three more
+//! outbound vectors (a mail relay's MX, Web Push, OIDC discovery) waiting for
+//! their own copy of it. The rules now live in `seiva-egress`, which has no HTTP
+//! client and no DNS so that every one of those callers can use it. What remains
+//! here is [`validate_egress`] and this engine's own error type, so a caller that
+//! matches on [`EgressError`] keeps matching on it.
+//!
+//! The two limitations that were documented here are the shared crate's now, and
+//! both still hold: it **does not resolve DNS**, so a hostname that resolves to a
+//! private address passes (`EgressPolicy::check_ip` is what a resolver-side check
+//! calls, and ADR 0045's resolve-and-pin dial is a later slice); and the sender
+//! must not follow redirects, or a public URL answering
+//! `302 http://169.254.169.254/` walks around the check without it ever being
+//! wrong. The delivery client is built with `redirect(Policy::none())` and two
+//! tests prove it.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
-
-use url::{Host, Url};
+use seiva_egress::{EgressError as SharedError, EgressPolicy};
 
 /// Why a destination URL was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -37,84 +39,36 @@ pub enum EgressError {
     Blocked,
 }
 
+/// The policy a webhook destination is checked against: TLS, the blocked ranges,
+/// and nothing narrower.
+///
+/// A per-tenant allowlist is a product decision this engine does not make — a
+/// deployment that wants one builds the policy itself and checks before it
+/// enqueues.
+fn policy() -> EgressPolicy {
+    EgressPolicy::https_only()
+}
+
 /// Validate a destination URL before an outbound POST.
 ///
 /// # Errors
 ///
 /// - [`EgressError::NotHttps`] if the scheme is not `https`.
-/// - [`EgressError::NoHost`] if there is no host component.
+/// - [`EgressError::NoHost`] if there is no host component, or nothing that
+///   parses as a URL at all — nothing can be checked, so nothing is sent.
 /// - [`EgressError::Blocked`] if the host is `localhost`/`*.localhost`, or an IP
 ///   literal in a loopback, link-local (incl. `169.254.169.254`), private
-///   (RFC 1918 / unique-local), unspecified or otherwise non-global range.
+///   (RFC 1918 / unique-local), carrier-grade-NAT, unspecified or broadcast
+///   range.
 pub fn validate_egress(url: &str) -> Result<(), EgressError> {
-    // Unparseable is refused as "no host": nothing can be checked, so nothing is sent.
-    let parsed = Url::parse(url).map_err(|_| EgressError::NoHost)?;
-    // TLS only (the parser lower-cases the scheme).
-    if parsed.scheme() != "https" {
-        return Err(EgressError::NotHttps);
-    }
-    match parsed.host().ok_or(EgressError::NoHost)? {
-        Host::Domain(name) => {
-            // `localhost.` (trailing dot) is the same name to a resolver.
-            let name = name.trim_end_matches('.').to_ascii_lowercase();
-            if name.is_empty() {
-                return Err(EgressError::NoHost);
-            }
-            if name == "localhost" || name.ends_with(".localhost") {
-                return Err(EgressError::Blocked);
-            }
-            // Any other name is left to ADR 0045's DNS-time guard (documented
-            // limitation).
-            Ok(())
-        }
-        Host::Ipv4(v4) if is_blocked_ip(IpAddr::V4(v4)) => Err(EgressError::Blocked),
-        Host::Ipv6(v6) if is_blocked_ip(IpAddr::V6(v6)) => Err(EgressError::Blocked),
-        Host::Ipv4(_) | Host::Ipv6(_) => Ok(()),
-    }
-}
-
-/// Whether an IP literal is a non-routable / SSRF-sensitive target.
-fn is_blocked_ip(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => is_blocked_v4(v4),
-        IpAddr::V6(v6) => {
-            // An IPv4-mapped v6 address (`::ffff:a.b.c.d`) is really a v4 target;
-            // range-check the embedded v4 so it cannot bypass the v4 rules.
-            if let Some(mapped) = v6.to_ipv4_mapped() {
-                return is_blocked_v4(mapped);
-            }
-            is_blocked_v6(v6)
-        }
-    }
-}
-
-fn is_blocked_v4(v4: Ipv4Addr) -> bool {
-    v4.is_loopback()            // 127.0.0.0/8
-        || v4.is_private()      // 10/8, 172.16/12, 192.168/16
-        || v4.is_link_local()   // 169.254.0.0/16 — includes the metadata 169.254.169.254
-        || v4.is_unspecified()  // 0.0.0.0
-        || v4.is_broadcast()    // 255.255.255.255
-        || v4.is_documentation()
-        || is_shared_v4(v4) // 100.64.0.0/10 CGNAT — not a legitimate webhook target
-}
-
-/// 100.64.0.0/10, the RFC 6598 carrier-grade-NAT shared range (`is_shared` is
-/// still unstable in std, so it is spelled out here).
-fn is_shared_v4(v4: Ipv4Addr) -> bool {
-    let o = v4.octets();
-    o[0] == 100 && (o[1] & 0xc0) == 0x40
-}
-
-fn is_blocked_v6(v6: Ipv6Addr) -> bool {
-    if v6.is_loopback() || v6.is_unspecified() {
-        return true;
-    }
-    let seg0 = v6.segments()[0];
-    // fe80::/10 unicast link-local (std's `is_unicast_link_local` is unstable).
-    let link_local = (seg0 & 0xffc0) == 0xfe80;
-    // fc00::/7 unique-local (std's `is_unique_local` is unstable).
-    let unique_local = (seg0 & 0xfe00) == 0xfc00;
-    link_local || unique_local
+    policy().check_url(url).map_err(|error| match error {
+        SharedError::Scheme(..) => EgressError::NotHttps,
+        SharedError::Unparseable | SharedError::NoHost => EgressError::NoHost,
+        // Everything else this engine reports as "blocked": its policy carries no
+        // lists, so `Denied` and `NotAllowed` cannot occur, and a future variant
+        // of the shared error is a refusal either way.
+        _ => EgressError::Blocked,
+    })
 }
 
 #[cfg(test)]

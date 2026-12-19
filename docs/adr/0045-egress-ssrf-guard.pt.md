@@ -1,6 +1,6 @@
 # ADR 0045 — Um cliente HTTP de saída guardado: protecção de egress / SSRF para webhooks, mail e OIDC
 
-- Estado: Aceite (2026-12-16; o vector de egress dos webhooks está protegido, a primitiva partilhada não — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-19; o vector de egress dos webhooks está protegido e a primitiva partilhada já leva a política e as verificações; o cliente protegido não — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0012 (saúde e limites cloud-native), ADR 0026 (controlo de carga por rota), ADR 0033 (motor de entrega de webhooks)
@@ -133,12 +133,40 @@ vive onde está a saída.
 
 ### Construído
 
-- **`validate_egress`** — `crates/seiva-webhooks/src/delivery/egress.rs`, uma
-  verificação sem dependências sobre um URL fornecido pelo tenant. Exige `https`
-  e recusa um host que seja `localhost` (incluindo o ponto final e
-  `*.localhost`), ou um literal de IP numa gama de loopback, link-local (logo
-  `169.254.169.254`), RFC 1918, não especificada ou unique-local de IPv6. Sete
-  testes unitários, entre eles grafias alternativas de um IP bloqueado e um URL
+- **`seiva-egress`, o crate partilhado (2026-12-19).** A `EgressPolicy` leva os
+  esquemas permitidos e, opcionalmente, uma lista de hosts permitidos e outra de
+  hosts recusados; o `check_url` recusa um destino que não se lê, um esquema que a
+  política não permite, um host recusado ou fora da lista de permitidos, e todas
+  as grafias de um endereço bloqueado; o `check_ip` aplica as mesmas gamas a **um
+  endereço já resolvido**, e é público porque é essa a metade que uma verificação
+  de URL não consegue fazer. Treze testes e um doc test. Não tem cliente HTTP, nem
+  DNS, nem runtime — de propósito, porque uma guarda que arrasta o `reqwest` atrás
+  é uma guarda que o `seiva-mail` não pode usar, e o ponto da Decisão é uma guarda
+  para todos os vectores em vez de quatro cópias dela.
+  - **Um host na lista de permitidos mas numa gama bloqueada continua recusado.**
+    O valor inteiro de uma guarda é não haver forma suportada de a desligar, e
+    «permite lá este endereço interno» é como uma guarda passa a sugestão. Uma
+    composição que tenha mesmo de chegar a um serviço interno fá-lo fora do
+    caminho de saída da framework e assume essa decisão onde um leitor a vê.
+    Preso por um teste.
+  - **Uma regra de sufixo não é um sufixo de string.** O `.example.com` casa
+    abaixo do nome e não com o nome em si, e **não** casa com `notexample.com` —
+    que é o buraco que um `ends_with` pelado abre. Dois testes, um para cada
+    metade.
+  - **A lista de recusados é lida antes da de permitidos**, pelo que «tudo abaixo
+    de `.example.com` excepto `internal.example.com`» são duas chamadas que dizem
+    o que querem dizer.
+- **`validate_egress`** — `crates/seiva-webhooks/src/delivery/egress.rs`, agora
+  uma chamada fina ao `seiva-egress` que mapeia a recusa partilhada no erro deste
+  motor, para que quem faz match no `EgressError` continue a fazê-lo. Os sete
+  testes unitários dele não foram reescritos, que é o que faz deles a prova de que
+  a mudança não alterou comportamento. A lista de gamas duplicada desapareceu, e o
+  `url` deixou de ser dependência do `seiva-webhooks`: a guarda é dona do parsing,
+  que é o ponto de haver uma guarda só. O comportamento é o mesmo de antes: só
+  `https`, e nenhum host que seja `localhost` (incluindo o ponto final e
+  `*.localhost`), nem um literal de IP numa gama de loopback, link-local (logo
+  `169.254.169.254`), RFC 1918, não especificada ou unique-local de IPv6. Esses
+  sete testes unitários incluem grafias alternativas de um IP bloqueado e um URL
   que esconde o host atrás de userinfo ou de uma porta.
 - **Chamada antes de cada POST** — `crates/seiva-webhooks/src/delivery/engine.rs:616`;
   um destino bloqueado é um `Failed` permanente, não uma repetição.
@@ -150,13 +178,26 @@ vive onde está a saída.
 
 ### Por construir
 
-- **A `EgressPolicy` partilhada que esta Decisão pede.** O que existe é local ao
-  motor de entrega de webhooks. O Contexto nomeia mais três vectores; nenhum a
-  pode reutilizar hoje.
-- **Os outros vectores ainda não têm superfície.** O correio/MX é o ADR 0041 e o
-  discovery/JWKS do OIDC é o ADR 0040 — ambos ainda Propostos, sem nada
-  construído, pelo que não há ali saída desprotegida de que falar. Medido, não
-  suposto.
+- **O cliente protegido em si.** O `seiva-egress` é a política e as
+  verificações; não há embrulho do `reqwest`, nem **resolver-e-fixar** na ligação,
+  nem ciclo manual de redireccionamentos re-validados, nem disjuntor por host.
+  Logo a metade de DNS da guarda continua aberta: o `check_url` vê o nome como
+  está escrito, e um nome que resolva para uma gama bloqueada passa — e há um
+  teste que o exige, para que a limitação seja facto medido e a fatia que a fecha
+  tenha o que mudar. Até lá um chamador está tão seguro quanto os endereços que
+  disca, e o único chamador que há disca sobre TLS e com os redireccionamentos
+  desligados.
+- **Gamas de endereços nas listas.** A Decisão diz «hosts/gamas»; as listas casam
+  o host como está escrito, o que recusa um endereço sem recusar a gama dele mas
+  não sabe escrever `10.0.0.0/8` como entrada. Ainda ninguém precisa — as gamas
+  bloqueadas fixas já cobrem o espaço privado — e um parser de CIDR sem teste por
+  trás é como uma guarda ganha um buraco.
+- **Ainda ninguém a injecta.** O `seiva-webhooks` chama-a; o `seiva-mail` (0041),
+  o Web Push do `seiva-notifications` (0042) e o fetch do OIDC (0040) não, porque
+  o primeiro não faz lookup de MX e os outros não têm superfície de saída. O «não
+  há caminho suportado para um cliente de saída desprotegido» da Decisão é uma
+  propriedade de uma framework em que todos os caminhos passam pelo cliente, e o
+  cliente é a fatia acima.
 - **Nenhum teste prova que um redireccionamento é recusado.** `redirect`, `302`
   e `307` aparecem **zero** vezes em todas as suites de teste do repositório. O
   `Policy::none()` é uma linha de configuração a segurar metade de uma guarda de
@@ -166,6 +207,8 @@ vive onde está a saída.
   comportamento de produção. Um teste de regressão para isto segue com esta
   correcção.
 
-O estado passa a **Aceite** (2026-12-16): o desenho é a direcção acordada. A
-Decisão é uma primitiva partilhada e essa continua por construir — mas um vector
-já está protegido no sítio certo, e não é um desenho aceite com nada feito.
+O estado mantém-se **Aceite** (2026-12-19): o desenho é a direcção acordada, a
+primitiva partilhada que a Decisão pede já existe como crate próprio, e o único
+vector com superfície de saída passa por ela. O que falta é o cliente à volta
+dela — a ligação, o ciclo de redireccionamentos e o disjuntor — que é onde a
+metade de DNS da guarda se fecha.

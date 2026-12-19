@@ -1,6 +1,6 @@
 # ADR 0045 — A guarded outbound HTTP client: egress / SSRF protection for webhooks, mail and OIDC
 
-- Status: Accepted (2026-12-16; the webhook egress vector is guarded, the shared primitive is not — see "Implementation status")
+- Status: Accepted (2026-12-19; the webhook egress vector is guarded and the shared primitive now carries the policy and the checks; the guarded client is not built — see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0012 (cloud-native health probes and limits), ADR 0026 (per-route load control), ADR 0033 (webhook delivery engine)
@@ -126,12 +126,37 @@ the egress is.
 
 ### Built
 
-- **`validate_egress`** — `crates/seiva-webhooks/src/delivery/egress.rs`, a
-  dependency-free check over a tenant-supplied URL. It requires `https`, and
-  refuses a host that is `localhost` (including the trailing dot and
-  `*.localhost`), or an IP literal in a loopback, link-local (so
-  `169.254.169.254`), RFC 1918, unspecified or IPv6 unique-local range. Seven
-  unit tests, including alternative spellings of a blocked IP and a URL that
+- **`seiva-egress`, the shared crate (2026-12-19).** `EgressPolicy` carries the
+  permitted schemes and an optional host allowlist and denylist;
+  `check_url` refuses an unparseable destination, a scheme the policy does not
+  permit, a denied or un-allowlisted host, and every spelling of a blocked
+  address; `check_ip` applies the same ranges to **one resolved address**, and is
+  public because that is the half a URL check cannot do. Thirteen tests and a doc
+  test. It has no HTTP client, no DNS and no runtime — deliberately, because a
+  guard that drags `reqwest` in is a guard `seiva-mail` cannot use, and the
+  Decision's point is one guard for every vector rather than four copies.
+  - **An allowlisted host in a blocked range is still refused.** The whole value
+    of a guard is that there is no supported way to turn it off, and "allow this
+    one internal address" is how a guard becomes a suggestion. A deployment that
+    must reach an internal service does it outside the framework's outbound path
+    and owns that decision where a reader can see it. Pinned by a test.
+  - **A suffix rule is not a string suffix.** `.example.com` matches below the
+    name and not the name itself, and does **not** match `notexample.com` — which
+    is the bypass a bare `ends_with` opens. Two tests, one for each half.
+  - **The denylist is read before the allowlist**, so "everything under
+    `.example.com` except `internal.example.com`" is two calls that say what they
+    mean.
+- **`validate_egress`** — `crates/seiva-webhooks/src/delivery/egress.rs`, now a
+  thin call into `seiva-egress` that maps the shared refusal onto this engine's
+  own error, so a caller matching on `EgressError` keeps matching on it. Its
+  seven unit tests were not rewritten, which is what makes them the proof the
+  move changed no behaviour. The duplicated range list is gone, and `url` is no
+  longer a dependency of `seiva-webhooks`: the guard owns the parsing, which is
+  the point of having one guard. The behaviour is the same as before: `https`
+  only, and no host that is `localhost` (including the trailing dot and
+  `*.localhost`), nor an IP literal in a loopback, link-local (so
+  `169.254.169.254`), RFC 1918, unspecified or IPv6 unique-local range. Those
+  seven unit tests include alternative spellings of a blocked IP and a URL that
   hides the host behind userinfo or a port.
 - **Called before every POST** — `crates/seiva-webhooks/src/delivery/engine.rs:616`;
   a blocked destination is a permanent `Failed`, not a retry.
@@ -143,12 +168,25 @@ the egress is.
 
 ### Not built
 
-- **The shared `EgressPolicy` this Decision asks for.** What exists is local to
-  the webhook delivery engine. The Context names three more vectors; none can
-  reuse it today.
-- **The other vectors have no surface yet.** Mail/MX is ADR 0041 and OIDC
-  discovery/JWKS is ADR 0040 — both still Proposed, with nothing built, so there
-  is no unguarded egress there to speak of. Measured, not assumed.
+- **The guarded client itself.** `seiva-egress` is the policy and the checks;
+  there is no `reqwest` wrapper, no **resolve-and-pin dial**, no manual
+  re-validating redirect loop, and no per-host circuit breaker. So the DNS half
+  of the guard is still open: `check_url` sees a hostname as written, and a name
+  that resolves into a blocked range passes it — which a test asserts, so the
+  limitation is a measured fact and the slice that closes it has something to
+  change. Until then a caller is as safe as the addresses it dials, and the one
+  caller there is dials over TLS with redirects off.
+- **Address ranges on the lists.** The Decision says "hosts/ranges"; the lists
+  match a host as written, which denies one address without denying its range but
+  cannot express `10.0.0.0/8` as an entry. Nothing needs it yet — the fixed
+  blocked ranges already cover private space — and a CIDR parser with no test
+  behind it is how a guard gets a hole.
+- **Nothing injects it yet.** `seiva-webhooks` calls it; `seiva-mail` (0041),
+  `seiva-notifications` (0042) Web Push and the OIDC fetch (0040) do not, because
+  the first has no MX lookup and the others have no outbound surface. The
+  Decision's "there is no supported path to an unguarded outbound client" is a
+  property of a framework where every path goes through the client, and the
+  client is the slice above.
 - **No test proves a redirect is refused.** `redirect`, `302` and `307` appear
   **zero** times across every test suite in the repo. `Policy::none()` is one
   line of configuration holding up half of an SSRF guard, and deleting it leaves
@@ -157,6 +195,8 @@ the egress is.
   the production behaviour either. A regression test for this ships alongside
   this correction.
 
-The status is now **Accepted** (2026-12-16): the design is the agreed direction.
-The Decision is a shared primitive and that is still unbuilt — but one vector is
-already guarded in place, so this is not an accepted design with nothing done.
+The status stays **Accepted** (2026-12-19): the design is the agreed direction,
+the shared primitive the Decision asks for now exists as its own crate, and the
+one vector with an outbound surface goes through it. What is left is the client
+around it — the dial, the redirect loop and the breaker — which is where the DNS
+half of the guard gets closed.
