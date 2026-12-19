@@ -3916,6 +3916,7 @@ dependencies = [
  "async-trait",
  "http",
  "reqwest",
+ "seiva-resilience",
  "thiserror 2.0.21",
  "tokio",
  "url",

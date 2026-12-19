@@ -17,9 +17,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use seiva_resilience::BreakerConfig;
+
 use seiva_egress::client::{GuardedClient, GuardedResolver};
 use seiva_egress::resolve::StaticResolver;
-use seiva_egress::{EgressError, EgressPolicy};
+use seiva_egress::{EgressError, EgressPolicy, SendError};
 
 fn policy() -> EgressPolicy {
     EgressPolicy::https_only()
@@ -391,4 +393,92 @@ fn there_is_no_unguarded_way_out_of_this_client() {
             "`{leak}` would hand the unguarded client back out"
         );
     }
+}
+
+#[tokio::test]
+async fn a_policy_refusal_is_distinguishable_from_a_broken_host() {
+    // MEASUREMENT, and the design of the breaker rests on the answer. The
+    // resolver's refusal travels out through `reqwest`'s connector as a
+    // `reqwest::Error`, and a breaker wrapping the exchange counts every `Err`
+    // as the destination failing. If a refusal cannot be told apart from a
+    // refused connection, a host the policy forbids opens its own breaker and
+    // the precise reason is replaced by "the circuit breaker is open".
+    let (client, _resolver) = client_with(
+        StaticResolver::new().with("blocked.example.com", &["127.0.0.1"]),
+        EgressPolicy::https_only(),
+    );
+
+    let error = client
+        .get("https://blocked.example.com/")
+        .expect("the URL itself is allowed; the ADDRESS is not")
+        .send()
+        .await
+        .expect_err("a name resolving into loopback must be refused");
+
+    let SendError::Send(error) = error else {
+        panic!("the refusal arrives as a transport error, got {error:?}");
+    };
+
+    let mut source: Option<&(dyn std::error::Error + 'static)> = Some(&error);
+    let mut downcast = None;
+    let mut depth = 0;
+    while let Some(current) = source {
+        if let Some(egress) = current.downcast_ref::<EgressError>() {
+            downcast = Some(format!("{egress}"));
+            break;
+        }
+        depth += 1;
+        source = current.source();
+    }
+
+    assert!(
+        downcast.is_some(),
+        "no EgressError in the source chain after {depth} links; \
+         the breaker cannot tell a forbidden host from a broken one"
+    );
+}
+
+#[tokio::test]
+async fn a_forbidden_destination_never_opens_its_breaker() {
+    // The consequence of the measurement above, asserted as behaviour. A
+    // breaker that tripped on the guard's own refusal would, after one attempt
+    // at this threshold, answer `BreakerOpen` instead of `Blocked` — and the
+    // operator reading the log would be told the host is down when the truth is
+    // that the platform will not dial it.
+    let resolver = Arc::new(StaticResolver::new().with("blocked.example.com", &["127.0.0.1"]));
+    let client = GuardedClient::builder(EgressPolicy::https_only(), resolver.clone())
+        .connect_timeout(Duration::from_millis(50))
+        .with_breaker(BreakerConfig {
+            failure_threshold: 1,
+            ..BreakerConfig::default()
+        })
+        .build()
+        .expect("a client builds");
+
+    for attempt in 1..=5 {
+        let error = client
+            .get("https://blocked.example.com/")
+            .expect("the URL is allowed; the address is not")
+            .send()
+            .await
+            .expect_err("a name resolving into loopback must be refused");
+
+        match error {
+            SendError::Send(error) => assert!(
+                chain_says(&error, "blocked (private, loopback or metadata)"),
+                "attempt {attempt} must still carry the real reason"
+            ),
+            SendError::BreakerOpen { origin } => panic!(
+                "attempt {attempt}: a forbidden host opened a breaker for {origin}; \
+                 the reason an operator needs was replaced by the breaker's"
+            ),
+            other => panic!("attempt {attempt}: unexpected {other:?}"),
+        }
+    }
+
+    assert_eq!(
+        resolver.asked().len(),
+        5,
+        "every attempt must reach the resolver, which is where the refusal is"
+    );
 }

@@ -133,6 +133,13 @@ pub use resolve::{
 /// is allowed must not link an HTTP stack to find out.
 #[cfg(feature = "client")]
 pub mod client;
+// The per-destination circuit breaker and the one notion of a destination they
+// and the redirect loop share. Private, and plain comments for the reason the
+// next block gives.
+#[cfg(feature = "client")]
+mod breaker;
+#[cfg(feature = "client")]
+mod origin;
 // The redirect loop. Private: its rules are the client's behaviour, not a
 // surface, and they are proved by that module's own unit tests. A plain comment
 // and not a doc comment: a `///` here and the `//!` inside the file merge, and

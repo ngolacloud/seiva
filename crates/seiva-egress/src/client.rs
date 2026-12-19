@@ -56,6 +56,9 @@ use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::{Method, RequestBuilder, Response};
 
+use seiva_resilience::BreakerConfig;
+
+use crate::breaker::Breakers;
 use crate::resolve::{check_host_resolved, HostResolver};
 use crate::{EgressError, EgressPolicy};
 
@@ -156,6 +159,17 @@ pub enum SendError {
     /// sent twice.
     #[error("the destination redirected a request whose body cannot be replayed")]
     BodyNotReplayable,
+    /// This destination's circuit breaker is open: nothing was dialled.
+    ///
+    /// Apart from [`SendError::Send`] on purpose. A caller deciding whether to
+    /// retry needs "we did not try" to read differently from "we tried and the
+    /// connection failed", and a retry into an open breaker is the thing the
+    /// breaker exists to prevent.
+    #[error("the circuit breaker for {origin} is open; nothing was dialled")]
+    BreakerOpen {
+        /// The origin whose breaker is open — scheme, host and port.
+        origin: String,
+    },
 }
 
 /// The resolver `reqwest` asks, which asks the policy.
@@ -246,6 +260,10 @@ pub struct GuardedClient {
     client: reqwest::Client,
     policy: EgressPolicy,
     max_redirects: u32,
+    /// Shared by every clone, so one dead destination trips its circuit for all
+    /// of them — the same property the webhook engine's map has, and the reason
+    /// a breaker per client clone would be no breaker at all.
+    breakers: Option<Arc<Breakers>>,
 }
 
 impl GuardedClient {
@@ -257,6 +275,7 @@ impl GuardedClient {
             connect_timeout: DEFAULT_CONNECT_TIMEOUT,
             read_timeout: DEFAULT_READ_TIMEOUT,
             max_redirects: DEFAULT_MAX_REDIRECTS,
+            breaker: None,
         }
     }
 
@@ -277,6 +296,7 @@ impl GuardedClient {
             client: self.client.clone(),
             policy: self.policy.clone(),
             max_redirects: self.max_redirects,
+            breakers: self.breakers.clone(),
             inner: self.client.request(method, url),
         })
     }
@@ -308,8 +328,8 @@ impl GuardedClient {
 
 /// Builder for [`GuardedClient`].
 ///
-/// The three things a caller may change are the two timeouts and the redirect
-/// cap. That `reqwest` follows no redirect by itself, that the hops are
+/// The four things a caller may change are the two timeouts, the redirect cap
+/// and whether there is a breaker at all. That `reqwest` follows no redirect by itself, that the hops are
 /// validated here instead, that the resolver is this crate's and that the policy
 /// is consulted are **not** configurable: they are the guard.
 #[derive(Clone, Debug)]
@@ -318,6 +338,7 @@ pub struct GuardedClientBuilder {
     connect_timeout: Duration,
     read_timeout: Duration,
     max_redirects: u32,
+    breaker: Option<BreakerConfig>,
 }
 
 impl GuardedClientBuilder {
@@ -344,6 +365,25 @@ impl GuardedClientBuilder {
         self
     }
 
+    /// Give every destination its own circuit breaker.
+    ///
+    /// Off unless called: a client built without this holds no breaker, no map
+    /// and no lock. One breaker per **origin** — scheme, host and port — so a
+    /// dead `:8443` does not take a live `:443` with it, and every hop of a
+    /// redirect chain asks the breaker of its own destination.
+    ///
+    /// Only a request that produced **no response** counts as a failure: a
+    /// connection that will not open, a handshake that fails, a lookup that does
+    /// not answer, a timeout. A `500` is a host that is up, and so a success
+    /// here — the webhook engine's own per-endpoint breaker is the one that
+    /// judges a `5xx`, and it stays where it is. The owner's decision
+    /// (2026-12-19); the whole argument is in this crate's `breaker` module.
+    #[must_use]
+    pub fn with_breaker(mut self, config: BreakerConfig) -> Self {
+        self.breaker = Some(config);
+        self
+    }
+
     /// Build it.
     ///
     /// # Errors
@@ -366,6 +406,7 @@ impl GuardedClientBuilder {
             client,
             policy,
             max_redirects: self.max_redirects,
+            breakers: self.breaker.map(|config| Arc::new(Breakers::new(config))),
         })
     }
 }
@@ -390,6 +431,7 @@ pub struct GuardedRequest {
     client: reqwest::Client,
     policy: EgressPolicy,
     max_redirects: u32,
+    breakers: Option<Arc<Breakers>>,
     inner: RequestBuilder,
 }
 
@@ -441,10 +483,16 @@ impl GuardedRequest {
     pub async fn send(self) -> Result<Response, SendError> {
         let request = self.inner.build().map_err(SendError::Build)?;
         let client = self.client;
-        crate::redirect::follow(&self.policy, self.max_redirects, request, move |request| {
-            let client = client.clone();
-            async move { client.execute(request).await }
-        })
+        crate::redirect::follow(
+            &self.policy,
+            self.max_redirects,
+            self.breakers.as_deref(),
+            request,
+            move |request| {
+                let client = client.clone();
+                async move { client.execute(request).await }
+            },
+        )
         .await
     }
 }

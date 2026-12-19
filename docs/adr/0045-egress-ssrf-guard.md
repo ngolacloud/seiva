@@ -1,6 +1,6 @@
 # ADR 0045 — A guarded outbound HTTP client: egress / SSRF protection for webhooks, mail and OIDC
 
-- Status: Accepted (2026-12-19; the webhook egress vector is guarded, and the shared primitive carries the policy, the checks, the lists — hosts and address ranges alike — and the resolve-and-pin verdict; the guarded client dials through it with the address the guard approved and re-validates every redirect hop; the per-host breaker is not built, and no product code takes the client yet — see "Implementation status")
+- Status: Accepted (2026-12-19; the webhook egress vector is guarded, and the shared primitive carries the policy, the checks, the lists — hosts and address ranges alike — and the resolve-and-pin verdict; the guarded client dials through it with the address the guard approved, re-validates every redirect hop and carries a breaker per destination; no product code takes the client yet — see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0012 (cloud-native health probes and limits), ADR 0026 (per-route load control), ADR 0033 (webhook delivery engine)
@@ -74,9 +74,14 @@ across the whole request.
   `reqwest` rewrite, and for a webhook sender rewriting means delivering an
   empty `GET` where a signed payload was going.)
 - **Timeouts and circuit breaking.** Connect and read timeouts bound every call
-  (ADR 0012/0026 applied to the outbound direction); a **per-host circuit breaker**
-  (reusing `seiva-resilience`, ADR 0033) trips a repeatedly-failing destination so
-  it stops consuming workers, and recovers on a half-open probe.
+  (ADR 0012/0026 applied to the outbound direction); a **circuit breaker per
+  destination** (reusing `seiva-resilience`, ADR 0033) trips a repeatedly-failing
+  destination so it stops consuming workers, and recovers on a half-open probe.
+  "Destination" is the **origin** — scheme, host and port — the same notion the
+  credential boundary above uses, and not the bare host this bullet said until
+  2026-12-19: a dead `:8443` must not take a live `:443` with it. The breaker
+  counts only a request that produced **no response**; a `5xx` is a host that is
+  up. (Owner's decisions, 2026-12-19.)
 - **The shared client, injected.** `seiva-webhooks` (0033), `seiva-mail` (0041),
   `seiva-notifications` (0042) Web Push, and the OIDC discovery/JWKS fetch (0040)
   all take this client rather than a raw `reqwest::Client`. A product's own
@@ -477,15 +482,64 @@ the egress is.
   the three configuration lines below. The experiment and its cost are recorded
   so the next reader does not re-run it blind.
 
+- **The breaker per destination (2026-12-19).** `with_breaker(BreakerConfig)` on
+  the client's builder gives every origin its own `CircuitBreaker` from
+  `seiva-resilience` (ADR 0033), shared by every clone of the client, created on
+  first sight of the origin. Off unless asked for: a guard crate every other
+  crate depends on does not put a `Mutex` on the hot path of a caller that did
+  not want one. **Each hop asks the breaker of its own destination** — a chain
+  must not reach a broken host by the back door, nor charge its failures to the
+  first host in it.
+- **The two breakers in series are not one counting twice.** The webhook
+  engine's per-endpoint breaker stays exactly where it is (the owner's decision),
+  and the two measure different things. The engine's asks "is this subscriber
+  healthy", and counts a `429` and a `5xx` as unhealth. This one asks "does this
+  destination answer at all", and counts only a request that produced **no
+  response**: a connection that will not open, a handshake that fails, a lookup
+  that does not answer, a timeout. A `500` is a **success** here.
+  That split is a property of the **wiring** rather than a rule someone has to
+  remember: the breaker wraps the exchange, and `reqwest` returns `Ok(Response)`
+  for every status it managed to read, so a `5xx` cannot reach the breaker as a
+  failure without code going looking for it. Ten `500`s in a row leave the
+  breaker `Closed`, and there is a test that says so.
+- **One notion of a destination, in one function.** `src/origin.rs` holds
+  `origin` and `same_origin`, and both the credential boundary and the breaker's
+  key call it. The decision said "per host"; keying on the host alone would have
+  given the crate two definitions of a destination, so the owner moved it to the
+  origin. A URL with no host is not the same origin as anything, **including
+  another hostless URL** — stricter than comparing two `None`s and finding them
+  equal, and the safe direction for a question only ever asked about whether a
+  credential may travel.
+- **A forbidden host does not open a breaker, and that it can be told apart was
+  measured.** `GuardedResolver`'s refusal leaves through `reqwest`'s connector as
+  a `reqwest::Error`, which a breaker wrapping the exchange would count as the
+  destination failing. It is not: a host whose name resolves into a blocked range
+  is **forbidden, not broken**, and letting it trip its own breaker would replace
+  `Blocked` — the reason an operator needs — with "the circuit breaker is open"
+  after a few attempts, and would make the breaker's state a mix of two different
+  facts. The typed `EgressError` survives in the error's `source()` chain, so
+  `is_policy_refusal` finds it by **downcast** and the loop reports the refusal
+  as a breaker success. Both halves have a test: one that fails if the typed
+  error ever stops surviving the chain, and one that drives five attempts at a
+  threshold of one and asserts every one of them still carries `Blocked`.
+- **`SendError::BreakerOpen` is apart from `SendError::Send`.** "We did not try"
+  must read differently from "we tried and the connection failed", because a
+  retry into an open breaker is the thing the breaker exists to prevent. It
+  carries the origin.
+- **Seven tests for the breaker, and eight probes, eight bite.** Dropping the
+  port from the origin kills six and dropping the scheme kills five; not filling
+  in the default port kills three; making two hostless URLs one origin kills one;
+  building a fresh breaker per call instead of keeping the map kills three;
+  counting the guard's refusal as a failure kills one; reporting an open breaker
+  as a transport error kills three; ignoring the breakers altogether kills three.
+
 ### Not built
 
-- **The per-host circuit breaker.** There is none in the client. The owner's
-  decision (2026-12-19) is a breaker **per host inside the client**, with the
-  webhook engine's per-endpoint breaker staying where it is — two breakers in
-  series, the outer one about a destination the platform chose to call, the inner
-  one about an endpoint a tenant registered. `seiva-resilience` already has the
-  mechanism (ADR 0033); what is missing is the wiring and the argument for two in
-  series. The next slice.
+- **The DNS-resolution cache.** The Decision asks for "a short DNS-resolution
+  cache [that] avoids re-resolving on the hot path without widening the rebinding
+  window beyond its TTL". There is none: every dial resolves. That is correct and
+  slower than the Decision allows for, and it is the one performance claim in this
+  ADR that the code does not make good on.
 - **Nothing injects the client.** It exists and no caller takes it. The one
   caller with an outbound surface, the webhook sender, still builds its own
   `reqwest::Client` and calls `check_url` before each POST, which pins nothing;
@@ -519,6 +573,8 @@ for, and the question a denylist could only ever ask about a host somebody had
 written down. The client around it dials through the address the guard approved
 and now carries the chain through the same door hop by hop, which is the half of
 this ADR that an attacker reaches with one `Location` header and no DNS tricks at
-all. What is left is the per-host breaker and the callers: a guarded client that
-no product code takes is a guard the platform owns and does not yet use, and that
-is now the only thing standing between this ADR and its own Decision.
+all. What is left is the callers. Every mechanism the Decision names now exists bar
+the resolution cache, and not one line of product code takes any of it: the
+webhook sender still builds its own `reqwest::Client`. A guarded client nobody
+injects is a guard the platform owns and does not use, and it is now the only
+thing standing between this ADR and its own Decision.
