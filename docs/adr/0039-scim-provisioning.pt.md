@@ -368,11 +368,18 @@ um grupo meio-sincronizado não é alcançável.
   continua a recusar. Os dois caminhos discordam de propósito, e a decisão em
   aberto abaixo é o que os reconciliaria.
 
-Trinta e três testes de transporte, e vinte e quatro sondas, cada uma a matar
-entre um e dezasseis deles. Uma das doze achou um buraco num teste e não no código: a recusa
+Trinta e seis testes de transporte (corrigido a 2026-12-19: o número dizia trinta
+e três, que estava certo até esta fatia acrescentar três — `groups_transport` 16 +
+`users_transport` 20, medidos com `cargo test -p seiva-scim --all-features
+--locked --no-fail-fast`), e vinte e quatro sondas, cada uma a matar
+entre um e dezasseis deles. Uma das **primeiras doze** — a volta do `/Users`, antes
+de o `/Groups` duplicar a conta — achou um buraco num teste e não no código: a recusa
 das maiúsculas estava a ser provada contra um directório vazio, onde o `404` vinha
 de «não há tal linha» e não da grafia, por isso o teste passa a empurrar o recurso
-primeiro.
+primeiro. (Corrigido a 2026-12-19: esta frase dizia «uma das doze» enquanto a
+frase acima já dizia vinte e quatro. A fatia do `/Groups` subiu a primeira metade
+e deixou a segunda para trás; o `git log -L` sobre o parágrafo data o resto à
+fatia do `/Users`, onde doze eram o conjunto todo.)
 
 ### Por construir
 

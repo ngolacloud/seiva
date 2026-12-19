@@ -350,11 +350,18 @@ is not reachable.
   cannot and still refuses. The two paths disagree on purpose, and the open
   decision below is what would settle it.
 
-Thirty-three transport tests, and twenty-four probes each killing between one and
-sixteen of them. One of the twelve found a hole in a test rather than in the code: the
+Thirty-six transport tests (corrected 2026-12-19: the figure read thirty-three,
+which was right until this slice added three — `groups_transport` 16 +
+`users_transport` 20, measured with `cargo test -p seiva-scim --all-features
+--locked --no-fail-fast`), and twenty-four probes each killing between one and
+sixteen of them. One of the **first twelve** — the `/Users` round, before
+`/Groups` doubled the count — found a hole in a test rather than in the code: the
 upper-case refusal was being proved against an empty directory, where the `404`
 came from "no such row" and not from the spelling, so the test now pushes the
-resource first.
+resource first. (Corrected 2026-12-19: this sentence read "one of the twelve"
+while the sentence above it already said twenty-four. The `/Groups` slice raised
+the first half and left the second behind; `git log -L` on the paragraph dates
+the leftover to the `/Users` slice, where twelve was the whole set.)
 
 ### Not built
 
