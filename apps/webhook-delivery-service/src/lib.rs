@@ -31,8 +31,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use reqwest::header::{HeaderName, HeaderValue};
 use seiva::worker::{WorkerConfig, WorkerReport};
 use seiva_data_dorm::{connect, delivery_migrations, DormConfig, DormDeliveryLedger};
+use seiva_egress::client::{ClientError, GuardedClient, GuardedClientBuilder};
+use seiva_egress::resolve::{HostResolver, SystemResolver};
+use seiva_egress::EgressPolicy;
 use seiva_webhook_delivery::run_delivery_worker;
 use seiva_webhooks::delivery::{
     DeliveryConfig, DeliveryEngine, HttpRequest, HttpResponse, HttpSender, SendError,
@@ -44,33 +48,63 @@ use seiva_webhooks::{Webhook, ID_HEADER, SIGNATURE_HEADER, TIMESTAMP_HEADER};
 // 1. The production HttpSender adapter (the one seam the engine leaves a port).
 // ---------------------------------------------------------------------------
 
-/// A [`HttpSender`] backed by a [`reqwest::Client`].
+/// A [`HttpSender`] backed by the egress-guarded client of ADR 0045.
 ///
 /// The engine hands the adapter an [`HttpRequest`] with the destination URL and
 /// the three Standard Webhooks headers already computed (`webhook-id`,
 /// `webhook-timestamp`, `webhook-signature`); the adapter only puts them on the
 /// wire. A transport failure (no response at all — connection refused, TLS error,
-/// DNS failure) becomes a [`SendError`] the engine treats as transient; any HTTP
-/// status that *did* come back is returned as an [`HttpResponse`] for the engine
-/// to classify. The client is **injected**, so a deployment owns the TLS roots,
-/// pool, proxy and timeouts (and a test can resolve a hostname at its local
-/// server). Cheap to clone (an `Arc` inside reqwest).
+/// DNS failure, an address the guard will not dial) becomes a [`SendError`] the
+/// engine treats as transient; any HTTP status that *did* come back is returned
+/// as an [`HttpResponse`] for the engine to classify. Cheap to clone (an `Arc`
+/// inside reqwest).
+///
+/// # Why a [`GuardedClient`] and not a `reqwest::Client`
+///
+/// This type used to take a bare `reqwest::Client` and its documentation asked
+/// every caller to build that client with `redirect(Policy::none())` — ADR 0045
+/// records the request, and a doc comment is not an enforcement mechanism. Two
+/// things were wrong with it even when honoured:
+///
+/// * the registered URL was checked (by
+///   [`validate_egress`](seiva_webhooks::delivery::validate_egress)) and then
+///   resolved again by the connector, so a name that answered a public address
+///   to the check and `169.254.169.254` to the dial reached the metadata
+///   service — the DNS-rebinding hole the check cannot close from where it sits;
+/// * a caller who forgot the one line got a client that followed ten redirects,
+///   and nothing in the repository failed.
+///
+/// Taking the guarded client closes both: the dial goes to the address this
+/// framework approved, and there is no way to hand this adapter an unguarded
+/// client, because the type does not accept one.
 #[derive(Clone)]
 pub struct ReqwestSender {
-    client: reqwest::Client,
+    client: GuardedClient,
 }
 
 impl ReqwestSender {
-    /// Build an adapter over a configured [`reqwest::Client`].
+    /// Build an adapter over a configured [`GuardedClient`].
     ///
-    /// Build the client with `redirect(reqwest::redirect::Policy::none())`: the
-    /// engine's egress guard only vets the registered URL, so a client that
-    /// follows a `302` lets a tenant's endpoint bounce the POST to an internal or
-    /// metadata address (and the reply lands in the delivery ledger).
+    /// Build the client with [`delivery_http_client`], or with
+    /// [`delivery_http_client_with`] when the deployment needs its own policy or
+    /// its own lookup. The redirect behaviour is not this adapter's to choose:
+    /// the delivery ledger records what the endpoint answered, so the client is
+    /// built with [`never_follow`](seiva_egress::client::GuardedClientBuilder::never_follow)
+    /// and a `302` arrives here as a `302`.
     #[must_use]
-    pub fn new(client: reqwest::Client) -> Self {
+    pub fn new(client: GuardedClient) -> Self {
         Self { client }
     }
+}
+
+/// A header value the engine computed, as a wire value.
+///
+/// Fallible rather than a panic: `webhook-signature` and `webhook-id` come from
+/// the signer and the ledger, and `content-type` from the deployment's config.
+/// A value that cannot go on the wire is a failure of this delivery, not of the
+/// process.
+fn value(name: &str, raw: &str) -> Result<HeaderValue, SendError> {
+    HeaderValue::from_str(raw).map_err(|_| SendError::new(format!("{name} is not a header value")))
 }
 
 #[async_trait]
@@ -79,16 +113,35 @@ impl HttpSender for ReqwestSender {
         let response = self
             .client
             .post(request.url)
-            .header(ID_HEADER, request.id)
-            .header(TIMESTAMP_HEADER, request.timestamp.to_string())
-            .header(SIGNATURE_HEADER, request.signature)
-            .header(reqwest::header::CONTENT_TYPE, request.content_type)
+            // The guard refused the URL the tenant registered. The engine's own
+            // `validate_egress` runs the same check before this adapter is
+            // reached, so this arm is defence in depth rather than the ordinary
+            // path — and it stays, because "unreachable" is what the last SSRF
+            // hole looked like too.
+            .map_err(|refusal| SendError::new(refusal.to_string()))?
+            .header(
+                HeaderName::from_static(ID_HEADER),
+                value(ID_HEADER, request.id)?,
+            )
+            .header(
+                HeaderName::from_static(TIMESTAMP_HEADER),
+                value(TIMESTAMP_HEADER, &request.timestamp.to_string())?,
+            )
+            .header(
+                HeaderName::from_static(SIGNATURE_HEADER),
+                value(SIGNATURE_HEADER, request.signature)?,
+            )
+            .header(
+                reqwest::header::CONTENT_TYPE,
+                value("content-type", request.content_type)?,
+            )
             .body(request.body.to_vec())
             .send()
             .await
-            // No HTTP response at all: a transport-level failure the engine retries
-            // and counts against the endpoint's breaker. The message carries no
-            // payload or secret.
+            // No HTTP response at all: a transport-level failure the engine
+            // retries and counts against the endpoint's breaker. An address the
+            // guard refused at dial time arrives here too, which is the point —
+            // the POST was not sent. The message carries no payload or secret.
             .map_err(|error| SendError::new(error.to_string()))?;
 
         let status = response.status().as_u16();
@@ -242,8 +295,8 @@ pub enum RunError {
     Connect(Box<dorm_core::Error>),
     /// Applying the idempotent delivery-table DDL failed.
     Migrate(Box<dorm_core::Error>),
-    /// Building the reqwest client failed.
-    Http(Box<reqwest::Error>),
+    /// Building the outbound client failed.
+    Http(Box<ClientError>),
     /// A required environment variable was missing or unparseable.
     Env(EnvError),
 }
@@ -293,15 +346,26 @@ pub async fn ensure_schema(db: Arc<dorm_core::db::Database>) -> Result<(), RunEr
     .map_err(|e| RunError::Migrate(Box::new(e)))
 }
 
-/// The HTTP client the delivery worker sends with.
+/// The HTTP client the delivery worker sends with: the ADR 0045 guarded client
+/// over the default policy (`https` only, the built-in blocked ranges) and the
+/// system resolver.
 ///
-/// **This is the second half of an SSRF guard, and it is one line.**
-/// [`validate_egress`](seiva_webhooks::delivery::validate_egress) checks the URL
-/// the tenant REGISTERED; without `Policy::none()` a public endpoint answering
-/// `302 Location: http://169.254.169.254/` would still get the signed POST
-/// delivered to the cloud metadata service, because reqwest follows up to ten
-/// redirects by default. With the policy, a 3xx is recorded as the endpoint's
-/// own answer and nothing is followed.
+/// **This is the second half of an SSRF guard.** The first half,
+/// [`validate_egress`](seiva_webhooks::delivery::validate_egress), checks the URL
+/// the tenant REGISTERED. It cannot check the address, because the address is
+/// not known until the connector resolves the name — so a name that answers a
+/// public address to the check and `169.254.169.254` to the dial used to reach
+/// the metadata service with a signed POST. The guarded client resolves ONCE,
+/// runs the policy over every address it got, and dials the one it approved.
+///
+/// It is built with
+/// [`never_follow`](seiva_egress::client::GuardedClientBuilder::never_follow): a
+/// `3xx` is recorded as the endpoint's own answer and nothing is followed, which
+/// is what `redirect(Policy::none())` gave this sender before the guarded client
+/// existed. The engine reads a `302` as a permanent rejection and writes it to
+/// the ledger, where a tenant can see that their endpoint redirects and go and
+/// fix it; turning that into a transport error would hide the finding and make
+/// the engine retry a misconfiguration.
 ///
 /// Pulled out of [`run_service`] so a test can hold it: the policy used to live
 /// inline, where deleting it left every test in the repository green.
@@ -309,11 +373,53 @@ pub async fn ensure_schema(db: Arc<dorm_core::db::Database>) -> Result<(), RunEr
 /// # Errors
 ///
 /// [`RunError::Http`] if the client cannot be built.
-pub fn delivery_http_client() -> Result<reqwest::Client, RunError> {
-    reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
+pub fn delivery_http_client() -> Result<GuardedClient, RunError> {
+    delivery_http_client_with(EgressPolicy::https_only(), Arc::new(SystemResolver))
+}
+
+/// [`delivery_http_client`] over a chosen policy and lookup.
+///
+/// Two deployments need this seam, for opposite reasons. One runs its receivers
+/// on a private network and must widen the policy with
+/// [`permit_blocked_cidr`](seiva_egress::EgressPolicy::permit_blocked_cidr) —
+/// deliberately, by range, in its own composition root. The other is a test: the
+/// end-to-end suite serves its receiver on `127.0.0.1` under a name, so it binds
+/// a static lookup and permits exactly `127.0.0.1/32`, which is the whole of the
+/// guard it is allowed to relax.
+///
+/// What is NOT configurable here is the guard itself: the resolver is wrapped,
+/// the policy is consulted at both doors, and redirects are not followed.
+///
+/// # Errors
+///
+/// [`RunError::Http`] if the client cannot be built.
+pub fn delivery_http_client_with(
+    policy: EgressPolicy,
+    resolver: Arc<dyn HostResolver>,
+) -> Result<GuardedClient, RunError> {
+    delivery_client_builder(policy, resolver)
         .build()
         .map_err(|e| RunError::Http(Box::new(e)))
+}
+
+/// The half-built delivery client, for a caller that has one more thing to say.
+///
+/// The one thing, so far, is a certificate: a receiver behind a private PKI, and
+/// the end-to-end suites, which serve their receiver under a self-signed
+/// certificate and pass it in with
+/// [`add_root_certificate`](seiva_egress::client::GuardedClientBuilder::add_root_certificate)
+/// rather than turning verification off.
+///
+/// This exists so that `never_follow` is decided in ONE place. A test that built
+/// its own [`GuardedClient::builder`] would be a second opinion about the
+/// delivery client's redirect behaviour, and the first thing such a test stops
+/// being able to prove is the behaviour it was written for.
+#[must_use]
+pub fn delivery_client_builder(
+    policy: EgressPolicy,
+    resolver: Arc<dyn HostResolver>,
+) -> GuardedClientBuilder {
+    GuardedClient::builder(policy, resolver).never_follow()
 }
 
 /// The runnable service: read the DORM handle from `dorm`, ensure the delivery
@@ -577,7 +683,7 @@ mod tests {
         // parseable DSN without connecting (deadpool is lazy).
         let db = connect(&lazy_dorm_config()).expect("the handle builds without connecting");
         let ledger = DormDeliveryLedger::from_shared(Arc::new(db));
-        let client = reqwest::Client::builder().build().expect("client builds");
+        let client = delivery_http_client().expect("the delivery client builds");
         let secrets = StaticSecrets::new().with_secret("sub_1", "whsec_abc");
         let _engine = DeliveryEngine::new(
             ledger,
@@ -585,6 +691,25 @@ mod tests {
             secrets,
             DeliveryConfig::default(),
         );
+    }
+
+    #[test]
+    fn the_three_webhook_header_names_are_valid_wire_names() {
+        // `HeaderName::from_static` PANICS on a name with an uppercase letter or
+        // an illegal character, and the adapter calls it on these three
+        // constants once per delivery. They come from `seiva-webhooks`, so the
+        // day one of them is respelled the panic would land in a worker loop
+        // rather than here. The call is the assertion.
+        for name in [ID_HEADER, TIMESTAMP_HEADER, SIGNATURE_HEADER] {
+            let parsed = HeaderName::from_static(name);
+            assert_eq!(parsed.as_str(), name);
+        }
+
+        // And the companion half: a value that cannot go on the wire is an
+        // error, not a panic. A raw newline is the classic one — it would be
+        // header injection if it went through.
+        assert!(value("webhook-id", "msg_01\r\nX-Injected: yes").is_err());
+        assert!(value("webhook-id", "msg_01HV9").is_ok());
     }
 
     #[test]

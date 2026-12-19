@@ -351,18 +351,44 @@ fn the_builder_still_configures_what_no_behaviour_here_can_observe() {
 #[test]
 fn the_cap_reaches_the_client_from_the_builder() {
     // The loop's own tests pass a cap explicitly, which is how its rules are
-    // proved; that the DEFAULT travels builder → client → request is a wiring
-    // fact no behaviour here can see, so it is read out of the source for the
-    // same reason, and with the same caveat, as the three lines below.
-    let source = include_str!("../src/client.rs");
-
+    // proved; that the builder's choice travels builder → client → request used
+    // to be read out of the source, because nothing observable carried it.
+    // `Redirects` is `Debug`, and both types print it, so the wiring is now an
+    // ordinary assertion on a value rather than on a line of text.
+    let (client, _) = client_with(StaticResolver::new(), EgressPolicy::https_only());
     assert!(
-        source.contains("max_redirects: DEFAULT_MAX_REDIRECTS"),
-        "a client built without an opinion must start at the documented cap"
+        format!("{client:?}").contains("redirects: UpTo(3)"),
+        "a client built without an opinion must start at the documented cap, \
+         and DEFAULT_MAX_REDIRECTS is that number: {client:?}"
     );
+    assert_eq!(seiva_egress::client::DEFAULT_MAX_REDIRECTS, 3);
+
+    let five = GuardedClient::builder(EgressPolicy::https_only(), Arc::new(StaticResolver::new()))
+        .max_redirects(5)
+        .build()
+        .expect("a client builds");
     assert!(
-        source.contains("max_redirects: self.max_redirects"),
-        "the cap the builder was given must reach the client and the request"
+        format!("{five:?}").contains("redirects: UpTo(5)"),
+        "the cap the builder was given must reach the client: {five:?}"
+    );
+
+    let never = GuardedClient::builder(EgressPolicy::https_only(), Arc::new(StaticResolver::new()))
+        .never_follow()
+        .build()
+        .expect("a client builds");
+    assert!(
+        format!("{never:?}").contains("redirects: Never"),
+        "never_follow must reach the client: {never:?}"
+    );
+
+    // And on to the request, which is the value the loop is actually driven
+    // from: `GuardedRequest`'s hand-written Debug prints the same field.
+    let request = never
+        .post("https://example.com/")
+        .expect("the policy allows it");
+    assert!(
+        format!("{request:?}").contains("redirects: Never"),
+        "the request carries the client's choice: {request:?}"
     );
 }
 

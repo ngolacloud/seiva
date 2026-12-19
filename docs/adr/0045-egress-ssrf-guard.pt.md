@@ -1,6 +1,6 @@
 # ADR 0045 — Um cliente HTTP de saída guardado: protecção de egress / SSRF para webhooks, mail e OIDC
 
-- Estado: Aceite (2026-12-19; o vector de egress dos webhooks está protegido, e a primitiva partilhada já leva a política, as verificações, as listas — hosts e gamas de endereços por igual — e o veredicto de resolver-e-fixar; o cliente protegido liga pelo endereço que a guarda aprovou, re-valida cada salto de redireccionamento e leva um disjuntor por destino; nenhum código de produto recebe ainda o cliente — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-19; o vector de egress dos webhooks está protegido, e a primitiva partilhada já leva a política, as verificações, as listas — hosts e gamas de endereços por igual — e o veredicto de resolver-e-fixar; o cliente protegido liga pelo endereço que a guarda aprovou, re-valida cada salto de redireccionamento e leva um disjuntor por destino; o emissor de entrega de webhooks envia por ele — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0012 (saúde e limites cloud-native), ADR 0026 (controlo de carga por rota), ADR 0033 (motor de entrega de webhooks)
@@ -193,15 +193,18 @@ vive onde está a saída.
 - **Chamada antes de cada POST** — `crates/seiva-webhooks/src/delivery/engine.rs:616`;
   um destino bloqueado é um `Failed` permanente, não uma repetição.
 - **Redireccionamentos recusados no caminho de produção** —
-  `apps/webhook-delivery-service/src/lib.rs:314` constrói o cliente do emissor com
-  `redirect(reqwest::redirect::Policy::none())`, porque a guarda verificou o URL
-  registado e não para onde um `302` enviaria o POST assinado. O comentário de
-  `ReqwestSender::new` (`:66`) manda cada implementador fazer o mesmo.
+  `apps/webhook-delivery-service/src/lib.rs`: o `delivery_client_builder` constrói
+  o cliente do emissor com `never_follow()`, porque a guarda verificou o URL
+  registado e não para onde um `302` enviaria o POST assinado. Era
+  `redirect(reqwest::redirect::Policy::none())` sobre um `reqwest::Client` simples
+  até 2026-12-19, e o comentário do `ReqwestSender::new` mandava cada chamador
+  escrever essa linha — ver a entrada dos chamadores, abaixo, para porque é que
+  mandar não chegou.
 - **Um redireccionamento é recusado, e provado em dois sítios (2026-12-19).** A
   entrada de 2026-12-16 registava que `redirect`, `302` e `307` apareciam **zero**
   vezes em todas as suites de teste do repositório — uma linha de configuração a
   segurar metade de uma guarda de SSRF, e apagá-la deixava a suite inteira verde.
-  Agora: o `webhook-delivery-service/tests/no_redirects.rs` segura o cliente
+  Agora: o `webhook-delivery-service/tests/guarded_sender.rs` segura o cliente
   sozinho (com um teste de controlo, para a afirmação não ser vazia: um cliente
   por omissão **segue** o mesmo `302`), e o `webhook-delivery-e2e` segura a cadeia
   inteira — subscritor, livro-razão, motor, aperto de mão TLS a sério — contra um
@@ -587,6 +590,94 @@ vive onde está a saída.
   falha que este ADR não se cansa de registar. A permissão obriga o teste a dizer
   em voz alta que endereço está a alcançar, na política, onde um revisor o vê.
 
+- **Os chamadores: o emissor de webhooks envia pelo cliente protegido
+  (2026-12-19).** O `ReqwestSender::new` passa a receber um `GuardedClient` e
+  deixa de aceitar um `reqwest::Client`, nos dois adaptadores que implementam o
+  `HttpSender` contra rede a sério — o `apps/webhook-delivery-service/src/lib.rs`
+  (a raiz de composição de produção) e o `apps/webhook-delivery-e2e/src/lib.rs`
+  (a cópia do ponta-a-ponta, que existe para essa suite não arrastar o DORM e um
+  cliente de Postgres). O `delivery_http_client` devolve o cliente protegido sobre
+  o `EgressPolicy::https_only()` e o `SystemResolver`; o
+  `delivery_http_client_with(policy, resolver)` é a costura que um deployment em
+  rede privada e as duas suites de teste usam; o `delivery_client_builder` é o
+  mesmo a meio de construir, para o `never_follow()` ser decidido num sítio só.
+  É esta a entrada que o ponto «ninguém injecta o cliente», mais abaixo,
+  contradizia.
+
+  O que mudou na guarda para isto ser possível, e porque é que cada mudança não é
+  a óbvia:
+  - **`Redirects::Never`, e não `max_redirects(0)`.** O livro-razão da entrega
+    regista o que o endpoint respondeu, e um `302` ali é um achado sobre o qual um
+    inquilino pode agir: o motor lê um `3xx` como `Failed` permanente e escreve o
+    estado. O ciclo de redireccionamentos fundido uma fatia antes transforma um
+    `302` sobre um POST em `SendError::MethodWouldChange`, que o contrato do
+    `HttpSender` faz uma avaria de **transporte** — pôr o emissor no ciclo como
+    ele estava teria transformado «o teu endpoint redirecciona, registado, falhou»
+    em «repetido cinco vezes, disjuntor aberto, estado nenhum no livro-razão». Um
+    tecto de zero não resolvia: responde `TooManyRedirects` e deita o estado fora
+    na mesma. Dois trabalhos diferentes, logo duas grafias — o `max_redirects(n)`
+    segue e limita, o `never_follow()` devolve o `3xx`. Nada do que estava fundido
+    mudou de comportamento; o `UpTo(0)` continua a recusar, e o teste que os
+    distingue é o `never_follow_does_not_vet_a_location_it_will_not_dial`.
+  - **`add_root_certificate`, e nenhum `danger_accept_invalid_certs`.** As duas
+    suites serviam o seu receptor sob um certificado auto-assinado e agarravam o
+    interruptor do reqwest; o certificado estava-lhes na mão desde sempre. O
+    construtor passa a receber uma raiz, a verificação fica **ligada**, e o
+    interruptor não é oferecido nem vai ser: uma guarda cuja verificação de TLS um
+    chamador consegue desligar é uma guarda por onde um atacante no caminho passa.
+    Apagar o ciclo que instala as raízes avermelha a suite ponta-a-ponta.
+  - **O `.resolve()` do `reqwest` teria contornado a guarda.** As duas suites
+    usavam-no para mandar `webhook.test` ao seu loopback. Uma sobreposição é
+    consultada **à frente** do resolvedor configurado, por isso um cliente
+    construído com uma nunca chega a perguntar ao `GuardedResolver` — a discagem
+    fixada seria decoração e as duas suites ficariam verdes com a fatia inteira
+    removida. Passam a ligar um `StaticResolver` pela guarda, e o construtor
+    protegido não expõe `.resolve()`.
+  - **O loopback exige uma permissão explícita, que é para isso que o
+    `permit_blocked_cidr` serve.** As duas suites permitem exactamente
+    `127.0.0.1/32`. É a válvula de escape fundida mais cedo neste ADR a ganhar o
+    seu lugar precisamente onde foi defendida.
+
+  A prova, no `apps/webhook-delivery-service/tests/guarded_sender.rs` (cinco
+  testes) e nos dois testes ponta-a-ponta:
+  - um `302` não é seguido e volta como a resposta, com o controlo de que um
+    `reqwest::Client` por omissão **segue** o mesmo;
+  - a política por omissão recusa `127.0.0.1`, `[::1]`, `10.0.0.5` e
+    `169.254.169.254` nos dois esquemas antes de se enviar fosse o que fosse, com
+    o controlo de que um destino `https` público continua permitido — logo a
+    permissão de que o primeiro teste precisa está a fazer trabalho a sério;
+  - **o buraco que esta fatia fecha**: um nome cujo lookup responde
+    `169.254.169.254` é recusado na **discagem**, enquanto o `check_url` sobre
+    esse mesmo nome — a verificação que o `validate_egress` corre, e a única que
+    sabe correr — diz que sim. A recusa é identificada por **tipo** (o
+    `EgressError` a sobreviver à cadeia de erros), não por mensagem, com o
+    controlo de que um endereço que a política **permite** falha no socket. A
+    primeira tentativa desse controlo usou `203.0.113.7` e a guarda recusou-o: o
+    `is_blocked_v4` bloqueia as gamas de documentação, por isso a TEST-NET-1, 2 e
+    3 estão todas indisponíveis para um controlo, e também está qualquer outro
+    endereço a que um teste pudesse apontar sem sair da máquina.
+
+  Mais uma afirmação, nos testes unitários do crate do serviço: os três nomes de
+  cabeçalho do Standard Webhooks são nomes válidos para a rede, porque o adaptador
+  escreve-os com `HeaderName::from_static`, que **entra em pânico** num nome com
+  uma maiúscula — um pânico que aterraria num ciclo de worker e não num teste no
+  dia em que uma dessas constantes for reescrita no `seiva-webhooks`. A metade
+  companheira é que um *valor* de cabeçalho é falível e não um pânico, afirmado
+  com um `\r\n` cru num `webhook-id`: injecção de cabeçalho, se alguma vez
+  passasse.
+
+  Seis sondas, seis mordem: o atalho `Never` no ciclo, o `never_follow()` no
+  `delivery_client_builder`, o `never_follow()` no cliente do ponta-a-ponta, o
+  ciclo das raízes no `build`, o `check_ip` dentro do `check_host_resolved` (esse
+  avermelha só o teste do rebinding, que é o que é suposto ser sobre isso), e a
+  falibilidade do `value`.
+
+  Não convertido: o `ReqwestSender` embutido no
+  `crates/seiva-data-dorm/tests/webhook_delivery_dorm.rs`. É um acessório dentro
+  de um teste, não um caminho por onde passa tráfego de um inquilino, e convertê-lo
+  acrescentaria o `seiva-egress/client` às dev-dependencies desse crate e ao seu
+  lockfile sem ganhar propriedade nenhuma.
+
 ### Por construir
 
 - **A cache de resolução de DNS.** A Decisão pede «uma cache curta de resolução
@@ -594,16 +685,16 @@ vive onde está a saída.
   rebinding para além do seu TTL». Não há nenhuma: cada discagem resolve. É
   correcto e mais lento do que a Decisão admite, e é a única promessa de
   desempenho deste ADR que o código não cumpre.
-- **Ninguém injecta o cliente.** Existe e nenhum chamador o recebe. O único
-  chamador com superfície de saída, o emissor de webhooks, continua a construir o
-  seu próprio `reqwest::Client` e a chamar o `check_url` antes de cada POST, o que
-  não fixa nada; substituir esse cliente é uma fatia própria, e até lá esse
-  chamador está tão seguro quanto os endereços que disca, sobre TLS e com os
-  redireccionamentos desligados. Logo o `check_url_resolved` e o
-  `check_host_resolved` passam a ser alcançáveis por um cliente **e continuam sem
-  ser chamados por código de produto nenhum**.
-- **Dois dos quatro vectores injectam-na; dois não têm superfície de saída onde
-  a injectar.** O `seiva-webhooks` chama o `check_url` antes de cada POST. O
+- **Três dos quatro vectores continuam a construir a sua própria chamada de
+  saída.** O emissor de webhooks é o que já não o faz, desde 2026-12-19. O
+  `seiva-mail-smtp` abre a sua própria ligação ao relay e verifica o host só no
+  arranque; o Web Push do `seiva-notifications` (0042) e o fetch do OIDC (0040)
+  ainda não têm superfície de saída nenhuma, por isso ali não há onde injectar. O
+  «não há caminho suportado para um cliente de saída desprotegido» da Decisão é
+  verdade no caminho dos webhooks e é um objectivo, não um facto, para o resto.
+- **O que cada vector consulta, e em que porta.** O `seiva-webhooks` chama o
+  `check_url` antes de cada POST **e** envia pelo cliente protegido, por isso o
+  endereço também é verificado. O
   `seiva-mail-dns` chama o `check_ip` em todos os endereços para que o exchanger
   de um destinatário resolve, e ali um endereço bloqueado é uma **recusa**,
   porque ali o DNS é do atacante (ADR 0041). O `seiva-mail-smtp` chama o
@@ -618,7 +709,9 @@ vive onde está a saída.
   (Este ponto dizia «ainda ninguém a injecta» até 2026-12-19, e já era falso
   quando foi escrito: o `seiva-mail-dns` foi fundido com o `check_ip` lá dentro. A
   frase que o tornou errado — «o primeiro não faz lookup de MX» — tinha sido
-  verdade duas fatias antes e não foi relida.)
+  verdade duas fatias antes e não foi relida. O ponto irmão, acima, dizia «ninguém
+  injecta o cliente» até a fatia dos chamadores aterrar no mesmo dia, e esse era
+  verdade quando foi escrito.)
 
 O estado mantém-se **Aceite** (2026-12-19): o desenho é a direcção acordada, a
 primitiva partilhada que a Decisão pede já existe como crate próprio, os dois
@@ -629,9 +722,10 @@ host que alguém tivesse escrito. O cliente à volta dela existe agora e liga pe
 endereço que a guarda aprovou, que é onde o veredicto resolvido deixou de ser uma
 função que ninguém chama, e leva agora a cadeia pela mesma porta salto a salto, que
 é a metade deste ADR a que um atacante chega com um cabeçalho `Location` e truque
-de DNS nenhum. O que falta são os chamadores. Todo o mecanismo que a Decisão
-nomeia existe agora, tirando a cache de resolução, e nem uma linha de código de
-produto recebe nada disso: o emissor de webhooks continua a construir o seu
-próprio `reqwest::Client`. Um cliente protegido que ninguém injecta é uma guarda
-que a plataforma tem e não usa, e é agora a única coisa entre este ADR e a sua
-própria Decisão.
+de DNS nenhum. Os chamadores começaram: o emissor de entrega de webhooks recebe o
+cliente protegido, por isso o único vector desta framework que faz POST para URLs
+controlados por inquilinos passa a ligar pelo endereço que a guarda aprovou, e não
+há forma de entregar a esse adaptador um cliente desprotegido porque o construtor
+não o aceita. Todo o mecanismo que a Decisão nomeia existe agora, tirando a cache
+de resolução, e o primeiro chamador recebe-o. O que falta é a cache, e os três
+vectores que ainda não têm chamada de saída própria para proteger.

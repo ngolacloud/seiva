@@ -88,6 +88,32 @@ pub const DEFAULT_READ_TIMEOUT: Duration = Duration::from_secs(10);
 /// match rather than the other way round.
 pub const DEFAULT_MAX_REDIRECTS: u32 = 3;
 
+/// What the client does with a `3xx` that carries a `Location`.
+///
+/// Two different jobs, not two values of one number. A client that *consumes*
+/// an API wants to arrive, so it follows a bounded chain and treats an
+/// unbounded one as an error. A client that *reports on* a destination — the
+/// webhook delivery sender, whose answer goes into a ledger a tenant reads —
+/// wants the `3xx` itself, because "your endpoint answered 302" is the finding.
+/// Spelling the second as a cap of zero would be a pun: it would throw away the
+/// status and say "too many redirects" about a chain the caller never wanted
+/// to walk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Redirects {
+    /// Do not follow. A `3xx` comes back as the destination's answer, exactly
+    /// as `reqwest::redirect::Policy::none()` would give it, with the pinned
+    /// dial and the policy check still in front of it.
+    ///
+    /// Nothing is dialled for the hop, so there is nothing here for the policy
+    /// to vet: the `Location` is data the caller may read and ignore.
+    Never,
+    /// Follow up to this many hops, running the policy over every one of them.
+    /// One hop past the cap is [`SendError::TooManyRedirects`]. `UpTo(0)` means
+    /// a redirect is itself a failure — the strict reading a caller takes when
+    /// it expects its destination to answer directly.
+    UpTo(u32),
+}
+
 /// Why a guarded client could not be built.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -259,7 +285,7 @@ impl Resolve for GuardedResolver {
 pub struct GuardedClient {
     client: reqwest::Client,
     policy: EgressPolicy,
-    max_redirects: u32,
+    redirects: Redirects,
     /// Shared by every clone, so one dead destination trips its circuit for all
     /// of them — the same property the webhook engine's map has, and the reason
     /// a breaker per client clone would be no breaker at all.
@@ -274,8 +300,9 @@ impl GuardedClient {
             resolver: GuardedResolver::new(policy, resolver),
             connect_timeout: DEFAULT_CONNECT_TIMEOUT,
             read_timeout: DEFAULT_READ_TIMEOUT,
-            max_redirects: DEFAULT_MAX_REDIRECTS,
+            redirects: Redirects::UpTo(DEFAULT_MAX_REDIRECTS),
             breaker: None,
+            roots: Vec::new(),
         }
     }
 
@@ -295,7 +322,7 @@ impl GuardedClient {
         Ok(GuardedRequest {
             client: self.client.clone(),
             policy: self.policy.clone(),
-            max_redirects: self.max_redirects,
+            redirects: self.redirects,
             breakers: self.breakers.clone(),
             inner: self.client.request(method, url),
         })
@@ -337,8 +364,9 @@ pub struct GuardedClientBuilder {
     resolver: GuardedResolver,
     connect_timeout: Duration,
     read_timeout: Duration,
-    max_redirects: u32,
+    redirects: Redirects,
     breaker: Option<BreakerConfig>,
+    roots: Vec<reqwest::Certificate>,
 }
 
 impl GuardedClientBuilder {
@@ -356,12 +384,45 @@ impl GuardedClientBuilder {
         self
     }
 
-    /// How many hops a chain may take. `0` refuses every redirect.
+    /// How many hops a chain may take, each one validated. `0` makes a redirect
+    /// itself a failure.
     ///
-    /// The default is [`DEFAULT_MAX_REDIRECTS`].
+    /// The default is [`DEFAULT_MAX_REDIRECTS`]. To get the `3xx` back as the
+    /// destination's answer instead of an error, call [`Self::never_follow`].
     #[must_use]
     pub fn max_redirects(mut self, hops: u32) -> Self {
-        self.max_redirects = hops;
+        self.redirects = Redirects::UpTo(hops);
+        self
+    }
+
+    /// Follow nothing: a `3xx` is returned as the destination's answer.
+    ///
+    /// This is what a caller wants when the destination's status is the point —
+    /// the webhook delivery sender records it in a ledger a tenant reads, and
+    /// "302" there is a misconfigured endpoint the tenant can go and fix. It is
+    /// the behaviour `reqwest::redirect::Policy::none()` gave that sender before
+    /// this client existed, kept intact, with the pinned dial added under it.
+    ///
+    /// See [`Redirects`] for why this is not spelled `max_redirects(0)`.
+    #[must_use]
+    pub fn never_follow(mut self) -> Self {
+        self.redirects = Redirects::Never;
+        self
+    }
+
+    /// Trust one more certificate authority, on top of the platform roots.
+    ///
+    /// For a deployment whose receivers sit behind a private PKI, and for a test
+    /// that serves its receiver under a self-signed certificate: handing the
+    /// certificate in keeps verification ON, which is the difference between
+    /// this and `reqwest`'s `danger_accept_invalid_certs`. That switch is not
+    /// offered here and will not be: a guard whose TLS verification a caller can
+    /// turn off is a guard an attacker on the path walks through, and every test
+    /// in this repository that reached for it had a certificate in hand it could
+    /// have passed instead.
+    #[must_use]
+    pub fn add_root_certificate(mut self, certificate: reqwest::Certificate) -> Self {
+        self.roots.push(certificate);
         self
     }
 
@@ -391,7 +452,11 @@ impl GuardedClientBuilder {
     /// [`ClientError::Build`] if `reqwest` refuses the configuration.
     pub fn build(self) -> Result<GuardedClient, ClientError> {
         let policy = self.resolver.policy().clone();
-        let client = reqwest::Client::builder()
+        let mut builder = reqwest::Client::builder();
+        for root in self.roots {
+            builder = builder.add_root_certificate(root);
+        }
+        let client = builder
             // THE line. Without it every other line here is decoration: the
             // connector would resolve the name itself, and the address this
             // crate approved would not be the address dialled.
@@ -405,7 +470,7 @@ impl GuardedClientBuilder {
         Ok(GuardedClient {
             client,
             policy,
-            max_redirects: self.max_redirects,
+            redirects: self.redirects,
             breakers: self.breaker.map(|config| Arc::new(Breakers::new(config))),
         })
     }
@@ -430,7 +495,7 @@ impl GuardedClientBuilder {
 pub struct GuardedRequest {
     client: reqwest::Client,
     policy: EgressPolicy,
-    max_redirects: u32,
+    redirects: Redirects,
     breakers: Option<Arc<Breakers>>,
     inner: RequestBuilder,
 }
@@ -439,7 +504,7 @@ impl std::fmt::Debug for GuardedRequest {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("GuardedRequest")
             .field("policy", &self.policy)
-            .field("max_redirects", &self.max_redirects)
+            .field("redirects", &self.redirects)
             .finish_non_exhaustive()
     }
 }
@@ -485,7 +550,7 @@ impl GuardedRequest {
         let client = self.client;
         crate::redirect::follow(
             &self.policy,
-            self.max_redirects,
+            self.redirects,
             self.breakers.as_deref(),
             request,
             move |request| {
