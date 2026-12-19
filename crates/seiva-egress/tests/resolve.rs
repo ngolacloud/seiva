@@ -309,3 +309,132 @@ async fn the_system_resolver_answers_for_a_name_every_machine_has() {
         "every address localhost resolves to is one the guard refuses: {addresses:?}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// The lists reach a resolved address (ADR 0045, F1b).
+//
+// `check_url` reads the host as written, and a *resolved* address was never
+// written anywhere — so until ranges went on the lists, a deployment's denylist
+// stopped at the host door and said nothing about where a name actually points.
+// These are that door opening, and the regression guard that the old, name-
+// shaped lists still work on their way through it.
+// ---------------------------------------------------------------------------
+
+fn cidr(text: &str) -> seiva_egress::Cidr {
+    text.parse().expect("a range a test wrote")
+}
+
+#[tokio::test]
+async fn a_name_that_resolves_into_a_denied_range_is_refused() {
+    // Neither `localhost` nor a blocked range: a perfectly routable address
+    // that this deployment has decided it will not talk to. The name passes the
+    // host door — there is nothing there to catch it — and the range catches the
+    // address behind it.
+    let resolver = StaticResolver::new().with("partner.example.com", &["93.184.216.34"]);
+    let url = "https://partner.example.com/hook";
+    let denied = policy().deny_cidr(cidr("93.184.216.0/24"));
+
+    denied
+        .check_url(url)
+        .expect("the written host alone says nothing about where it points");
+
+    let error = check_url_resolved(&denied, url, &resolver)
+        .await
+        .expect_err("the resolved address is in a denied range");
+    assert!(matches!(error, EgressError::Denied), "got {error:?}");
+
+    // The control, so the refusal above is not "it refuses everything": the
+    // same policy and the same resolver, one range over.
+    let elsewhere = StaticResolver::new().with("partner.example.com", &["93.184.217.34"]);
+    let pinned = check_url_resolved(&denied, url, &elsewhere)
+        .await
+        .expect("an address outside the denied range is allowed");
+    assert_eq!(pinned, vec![address("93.184.217.34")]);
+}
+
+#[tokio::test]
+async fn a_host_shaped_allowlist_still_works_through_the_resolved_check() {
+    // The regression this slice could have caused and did not. `check_ip` now
+    // reads the lists; if it read the *host* rules too, a policy narrowed to
+    // `.example.com` would refuse every address behind `hooks.example.com`,
+    // because an address is not a hostname. The allowlist is satisfied once, at
+    // the door that can judge the destination.
+    let resolver = StaticResolver::new().with("hooks.example.com", &["93.184.216.34"]);
+    let narrow = policy().allow_host(".example.com");
+
+    let pinned = check_url_resolved(&narrow, "https://hooks.example.com/x", &resolver)
+        .await
+        .expect("the name is on the allowlist and the address is public");
+    assert_eq!(pinned, vec![address("93.184.216.34")]);
+}
+
+#[tokio::test]
+async fn a_range_allowlist_narrows_where_a_name_may_point() {
+    // The other half: a policy that says "only these addresses" and a name that
+    // points outside them. `check_url` lets the name through — it resolves
+    // nothing, so it has no address to hold against a range — and the resolved
+    // check is where the narrowing happens.
+    let inside = StaticResolver::new().with("partner.example.com", &["93.184.216.34"]);
+    let outside = StaticResolver::new().with("partner.example.com", &["151.101.1.1"]);
+    let narrow = policy().allow_cidr(cidr("93.184.216.0/24"));
+    let url = "https://partner.example.com/hook";
+
+    narrow
+        .check_url(url)
+        .expect("a name is not refused by a list that is only about addresses");
+
+    let pinned = check_url_resolved(&narrow, url, &inside)
+        .await
+        .expect("it points inside the allowed range");
+    assert_eq!(pinned, vec![address("93.184.216.34")]);
+
+    let error = check_url_resolved(&narrow, url, &outside)
+        .await
+        .expect_err("it points outside the allowed range");
+    assert!(matches!(error, EgressError::NotAllowed), "got {error:?}");
+}
+
+#[tokio::test]
+async fn one_denied_address_among_good_ones_refuses_the_whole_name() {
+    // The same rule as a blocked range, for a denied one, and in both orders —
+    // because a loop that stopped at the first address that passed would
+    // approve one ordering and refuse the other, and one test would never say
+    // which. The pair is the assertion.
+    let denied = policy().deny_cidr(cidr("93.184.216.34"));
+    let url = "https://partner.example.com/hook";
+
+    for addresses in [
+        ["93.184.216.34", "93.184.217.1"],
+        ["93.184.217.1", "93.184.216.34"],
+    ] {
+        let resolver = StaticResolver::new().with("partner.example.com", &addresses);
+        let error = check_url_resolved(&denied, url, &resolver)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(error, EgressError::Denied),
+            "{addresses:?}: got {error:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_ip_literal_in_a_denied_range_is_refused_without_a_resolver() {
+    // `check_url_resolved` hands a literal straight back without asking the
+    // resolver, so the range has to have caught it at the host door. If
+    // `check_url` did not apply ranges to a literal, this would return the
+    // address it was told not to dial — and nothing else in this file would
+    // notice, because the literal path never reaches `check_ip`.
+    let resolver = StaticResolver::new();
+    let denied = policy().deny_cidr(cidr("93.184.216.0/24"));
+
+    let error = check_url_resolved(&denied, "https://93.184.216.5/x", &resolver)
+        .await
+        .expect_err("a literal in a denied range");
+    assert!(matches!(error, EgressError::Denied), "got {error:?}");
+    assert!(
+        resolver.asked().is_empty(),
+        "a literal is resolved by nobody: {:?}",
+        resolver.asked()
+    );
+}

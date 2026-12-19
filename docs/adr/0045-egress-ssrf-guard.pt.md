@@ -1,6 +1,6 @@
 # ADR 0045 — Um cliente HTTP de saída guardado: protecção de egress / SSRF para webhooks, mail e OIDC
 
-- Estado: Aceite (2026-12-19; o vector de egress dos webhooks está protegido, e a primitiva partilhada já leva a política, as verificações e o veredicto de resolver-e-fixar; o cliente protegido à volta dela não, e ainda ninguém chama a verificação resolvida — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-19; o vector de egress dos webhooks está protegido, e a primitiva partilhada já leva a política, as verificações, as listas — hosts e gamas de endereços por igual — e o veredicto de resolver-e-fixar; o cliente protegido à volta dela não, e ainda ninguém chama a verificação resolvida — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0012 (saúde e limites cloud-native), ADR 0026 (controlo de carga por rota), ADR 0033 (motor de entrega de webhooks)
@@ -274,6 +274,79 @@ vive onde está a saída.
   - Um host simples na allowlist mas numa gama bloqueada **continua recusado**,
     como em todo o resto do crate. O host de um relay é precisamente onde alguém
     iria buscar uma excepção.
+- **Gamas de endereços nas listas** (2026-12-19). O `Cidr` — uma rede e um
+  prefixo — entra na lista de permissão e na de recusa ao lado das regras de
+  host, que é a entrada que a Decisão nomeia quando diz «hosts/**gamas**».
+  Dezasseis testes só ao tipo, nove à política, cinco ao caminho resolvido, e
+  quinze sondas contra eles; as quinze mordem.
+  - **Uma regra julga a identidade de que trata.** Uma regra de host julga o
+    host como está escrito; uma gama julga um endereço. Logo uma gama chega ao
+    `check_ip` onde uma regra de host não chega, e uma regra de host chega ao
+    `check_url` onde uma gama só chega quando o host *é* um literal de endereço.
+  - **O `check_ip` passa a ler as listas, e até aqui não lia nenhuma.** Era um
+    buraco com o nome de um crate em cima: o `seiva-mail-dns` não chama mais
+    nada senão o `check_ip`, por isso a lista de recusa de uma implantação não
+    chegava ao caminho do correio de todo. Está afirmado e não descrito — um
+    teste recusa o `93.184.216.34` por host e por gama, e mostra a regra de host
+    a responder `Ok` a esse endereço já *resolvido* enquanto a gama responde
+    `Denied`. Uma regra de host casa o host como está escrito, e um endereço
+    resolvido nunca foi escrito em lado nenhum; essa assimetria é a razão inteira
+    desta fatia.
+  - **A lista de permissão satisfaz-se uma vez, na porta que consegue julgar o
+    destino.** Perguntá-la duas vezes era a regressão que esta fatia podia ter
+    causado e não causou: uma política estreitada a `.example.com` passaria a
+    recusar todos os endereços atrás de `hooks.example.com`, porque um endereço
+    não é um nome de host. Logo uma lista de permissão feita de regras de host
+    cala-se na porta dos endereços, e uma feita de gamas cala-se sobre um nome.
+    Onde uma política leva as **duas** espécies, as duas são perguntadas — a
+    decisão do dono foi «satisfaz-se uma vez, pelo host OU pelo endereço, para
+    não partir as listas por nome que já existem», e exigir ambas é a leitura
+    conservadora dela, porque uma lista de gamas que qualquer nome permitido
+    contorna é uma guarda com um buraco. Duas sondas para os dois sentidos, a
+    matar quatro testes e três.
+  - **Uma gama malformada não consegue entrar numa política.** O `deny_cidr`
+    recebe um `Cidr` e não uma string, por isso o construtor continua infalível
+    e encadeável e há um só parser, testado à parte. Ele recusa em vez de
+    normalizar: **bits de host postos** (`203.0.113.5/24`), porque mascarar é a
+    direcção segura numa lista de recusa e alarga a entrada numa de
+    **permissão**, e um erro de escrita que alarga uma lista de permissão é o
+    buraco que este crate existe para não ter; uma **rede IPv4-mapeada**
+    (`::ffff:10.0.0.0/104`), que não casaria com nada, e uma regra que nunca
+    pode casar é um buraco com cara de guarda; e um prefixo que não seja decimal
+    simples, porque o `u8::from_str` aceita `+8` e uma guarda não deve. Os
+    espaços não são aparados, porque aparar transforma um erro de escrita numa
+    regra que ninguém quis escrever. Um endereço sozinho é uma rota de máquina,
+    por isso `203.0.113.5` recusa exactamente um endereço.
+  - **A grafia mapeada é uma só resposta, nos dois sentidos.** `::ffff:10.0.0.5`
+    está dentro de `10.0.0.0/8` — o mesmo desembrulhar que as gamas fixas já
+    fazem, e sem ele uma grafia contorna todas as entradas IPv4. Uma gama IPv6
+    **não** contém o endereço IPv4 com que os seus últimos quatro bytes se
+    parecem, porque uma comparação entre famílias não quer dizer nada; a
+    implementação tentadora, comparar os dezasseis bytes, diz que sim ali. A
+    sonda que tira o desembrulhar mata dois testes e a que compara entre famílias
+    mata um.
+  - **Não custou dependência, linha de lockfile nem passo de CI.** A aritmética
+    é `std::net` e uma partição de string — a escolha do dono contra o `ipnet`,
+    tomada para manter a construção por omissão em `url` mais `thiserror`, que é
+    o que o manifesto deste crate afirma e o `cargo tree` prova. O ficheiro de
+    testes novo não está atrás de feature, por isso o `cargo test --workspace`
+    corre-o: medido, 1396 testes passaram a 1423.
+  - **As gamas de documentação estão bloqueadas, o que as torna inúteis como «um
+    endereço público» num teste.** Os `192.0.2.0/24`, `198.51.100.0/24` e
+    `203.0.113.0/24` do RFC 5737 são os endereços que a documentação deve usar,
+    e o `Ipv4Addr::is_documentation` cobre os três, por isso esta guarda
+    recusa-os. O primeiro rascunho destes testes foi buscar o `203.0.113.0/24`
+    como «uma gama pública» e cinco deles falharam com `Blocked` antes de
+    consultarem lista nenhuma. É agora um teste próprio, porque o outro sentido
+    do mesmo erro é silencioso: um teste escrito para afirmar uma *recusa*
+    contra `203.0.113.5` passa pela razão errada para sempre.
+  - **Uma das quinze sondas não mordeu à primeira, e o errado era o teste.** O
+    teste da ordem das duas listas recusava um endereço *dentro* da gama
+    permitida, por isso trocá-las continuava a responder `Denied` e o teste não
+    conseguia ver a ordem de todo. A ordem só é observável onde as duas listas
+    recusam — recusado, e fora da lista de permissão — e o teste do lado dos
+    hosts já carregava esse caso desde que foi escrito. Acrescentado, e a sonda
+    morde.
 
 ### Por construir
 
@@ -287,11 +360,6 @@ vive onde está a saída.
   já resolvido em vez de um host, e essa ligação é a fatia do cliente. Até lá esse
   chamador está tão seguro quanto os endereços que disca, e disca sobre TLS e com
   os redireccionamentos desligados.
-- **Gamas de endereços nas listas.** A Decisão diz «hosts/gamas»; as listas casam
-  o host como está escrito, o que recusa um endereço sem recusar a gama dele mas
-  não sabe escrever `10.0.0.0/8` como entrada. Ainda ninguém precisa — as gamas
-  bloqueadas fixas já cobrem o espaço privado — e um parser de CIDR sem teste por
-  trás é como uma guarda ganha um buraco.
 - **Dois dos quatro vectores injectam-na; dois não têm superfície de saída onde
   a injectar.** O `seiva-webhooks` chama o `check_url` antes de cada POST. O
   `seiva-mail-dns` chama o `check_ip` em todos os endereços para que o exchanger
@@ -313,7 +381,8 @@ vive onde está a saída.
 O estado mantém-se **Aceite** (2026-12-19): o desenho é a direcção acordada, a
 primitiva partilhada que a Decisão pede já existe como crate próprio, os dois
 vectores com superfície de saída passam por ela, e a primitiva já sabe responder à
-pergunta que um nome escondia e à pergunta para a qual um host simples precisava
-de um URL inventado. O que falta é o cliente à volta dela — a ligação
+pergunta que um nome escondia, à pergunta para a qual um host simples precisava
+de um URL inventado, e à pergunta que uma lista de recusa só sabia fazer sobre um
+host que alguém tivesse escrito. O que falta é o cliente à volta dela — a ligação
 que usa o endereço fixado, o ciclo de redireccionamentos e o disjuntor — que é
 onde o veredicto resolvido deixa de ser uma função que ninguém chama.

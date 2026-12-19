@@ -360,3 +360,273 @@ fn an_empty_bare_host_is_no_host() {
     assert_eq!(policy.check_host("   "), Err(EgressError::NoHost));
     assert_eq!(policy.check_host("."), Err(EgressError::NoHost));
 }
+
+// ---------------------------------------------------------------------------
+// Address ranges on the lists (ADR 0045, F1b).
+//
+// A rule judges the identity it is about: a host rule the host as written, a
+// range an address. Most of what follows is about where each one is **silent**,
+// because that is the half a reader gets wrong and the half an implementation
+// gets wrong in the unsafe direction.
+//
+// Every "public" address below is in 93.184.216.0/24 or is 151.101.1.1, and
+// that is not decoration: see `the_documentation_ranges_are_blocked_so_a_test`
+// `_cannot_use_them_as_public` at the end. The first draft of these tests used
+// 203.0.113.0/24 and five of them failed with `Blocked` before they could test
+// anything.
+// ---------------------------------------------------------------------------
+
+fn cidr(text: &str) -> seiva_egress::Cidr {
+    text.parse().expect("a range a test wrote")
+}
+
+fn ip(text: &str) -> IpAddr {
+    text.parse().expect("an address a test wrote")
+}
+
+#[test]
+fn a_denied_range_refuses_every_address_in_it() {
+    // The entry `deny_host` could not write. One call, and a whole range.
+    let policy = EgressPolicy::https_only().deny_cidr(cidr("93.184.216.0/24"));
+    assert_eq!(
+        policy.check_url("https://93.184.216.5/x"),
+        Err(EgressError::Denied),
+        "a literal inside the range"
+    );
+    assert_eq!(
+        policy.check_host("93.184.216.200"),
+        Err(EgressError::Denied),
+        "and through the bare-host door"
+    );
+    assert_eq!(
+        policy.check_ip(ip("93.184.216.1")),
+        Err(EgressError::Denied),
+        "and against a resolved address"
+    );
+    assert_eq!(
+        policy.check_url("https://93.184.217.5/x"),
+        Ok(()),
+        "one range over is untouched"
+    );
+}
+
+#[test]
+fn a_host_rule_says_nothing_about_a_resolved_address_and_a_range_does() {
+    // This asymmetry is the whole reason F1b exists, so it is asserted rather
+    // than described. `deny_host` matches the host **as written**; a resolved
+    // address was never written anywhere, so the host rule cannot see it. Before
+    // ranges were on the lists there was no entry that could, and
+    // `seiva-mail-dns` — which calls nothing but `check_ip` — therefore received
+    // nothing at all from a deployment's denylist.
+    let by_name = EgressPolicy::https_only().deny_host("93.184.216.34");
+    assert_eq!(
+        by_name.check_url("https://93.184.216.34/x"),
+        Err(EgressError::Denied),
+        "the host as written is refused"
+    );
+    assert_eq!(
+        by_name.check_ip(ip("93.184.216.34")),
+        Ok(()),
+        "and the same address, resolved, is not — a host rule has no address to judge"
+    );
+
+    let by_range = EgressPolicy::https_only().deny_cidr(cidr("93.184.216.34"));
+    assert_eq!(
+        by_range.check_url("https://93.184.216.34/x"),
+        Err(EgressError::Denied),
+        "a one-address range covers the written host too"
+    );
+    assert_eq!(
+        by_range.check_ip(ip("93.184.216.34")),
+        Err(EgressError::Denied),
+        "and the resolved address, which is the point"
+    );
+    assert_eq!(
+        by_range.check_ip(ip("93.184.216.35")),
+        Ok(()),
+        "/32 is one address and not its neighbours"
+    );
+}
+
+#[test]
+fn an_allowlisted_range_does_not_unblock_a_blocked_one() {
+    // The same invariant as `an_allowlisted_host_in_a_blocked_range_is_still_refused`,
+    // and asserted separately because a range is where somebody would reach for
+    // the exception: "allow our 10.0.0.0/8" is exactly how a guard becomes a
+    // suggestion.
+    let policy = EgressPolicy::https_only()
+        .allow_cidr(cidr("10.0.0.0/8"))
+        .allow_cidr(cidr("169.254.0.0/16"));
+    assert_eq!(
+        policy.check_url("https://10.0.0.5/x"),
+        Err(EgressError::Blocked)
+    );
+    assert_eq!(
+        policy.check_ip(ip("169.254.169.254")),
+        Err(EgressError::Blocked),
+        "the metadata address, allowlisted, is still refused"
+    );
+}
+
+#[test]
+fn an_allowlist_of_hosts_alone_says_nothing_at_the_address_door() {
+    // The test that keeps every name-shaped allowlist working once `check_ip`
+    // started reading the lists. `resolve::check_url_resolved` satisfies the
+    // allowlist at the host and then brings each resolved address through
+    // `check_ip`; if a host allowlist refused there, a policy narrowed to
+    // `.example.com` would refuse every address behind `hooks.example.com` —
+    // which is the allowlist being satisfied twice instead of once.
+    let policy = EgressPolicy::https_only().allow_host(".example.com");
+    assert_eq!(
+        policy.check_url("https://hooks.example.com/x"),
+        Ok(()),
+        "the host satisfies it"
+    );
+    assert_eq!(
+        policy.check_ip(ip("93.184.216.34")),
+        Ok(()),
+        "and a public address is not refused for failing to be a hostname"
+    );
+    assert_eq!(
+        policy.check_ip(ip("10.0.0.5")),
+        Err(EgressError::Blocked),
+        "the fixed ranges still apply at that door"
+    );
+}
+
+#[test]
+fn an_allowlist_of_ranges_alone_says_nothing_about_a_name() {
+    // The mirror of the test above, and the limit `check_url` already
+    // documents: it resolves nothing, so it has no address to hold against a
+    // range. The range allowlist bites where an address exists.
+    let policy = EgressPolicy::https_only().allow_cidr(cidr("93.184.216.0/24"));
+    assert_eq!(
+        policy.check_url("https://example.com/x"),
+        Ok(()),
+        "a name is not refused by a list that is only about addresses"
+    );
+    assert_eq!(
+        policy.check_ip(ip("93.184.216.34")),
+        Ok(()),
+        "an address inside is allowed"
+    );
+    assert_eq!(
+        policy.check_ip(ip("151.101.1.1")),
+        Err(EgressError::NotAllowed),
+        "and one outside is not"
+    );
+    assert_eq!(
+        policy.check_url("https://151.101.1.1/x"),
+        Err(EgressError::NotAllowed),
+        "including when it is written as the host"
+    );
+}
+
+#[test]
+fn where_an_allowlist_carries_both_kinds_both_are_asked() {
+    // The reading of "satisfied once" that this crate takes: once per door that
+    // can judge the destination. An operator who named a host set *and* an
+    // address set named both, and an allowlist of ranges that any allowlisted
+    // name could walk around is a guard with a hole.
+    let policy = EgressPolicy::https_only()
+        .allow_host(".example.com")
+        .allow_cidr(cidr("93.184.216.0/24"));
+    assert_eq!(
+        policy.check_url("https://hooks.example.com/x"),
+        Ok(()),
+        "the name alone passes the host door, which resolves nothing"
+    );
+    assert_eq!(
+        policy.check_ip(ip("93.184.216.34")),
+        Ok(()),
+        "an address inside the range passes the address door"
+    );
+    assert_eq!(
+        policy.check_ip(ip("151.101.1.1")),
+        Err(EgressError::NotAllowed),
+        "an address outside it does not, allowlisted name or no allowlisted name"
+    );
+    assert_eq!(
+        policy.check_url("https://93.184.216.34/x"),
+        Err(EgressError::NotAllowed),
+        "and a literal in the range is still not a host under .example.com"
+    );
+}
+
+#[test]
+fn the_denylist_is_read_before_the_allowlist_for_ranges_too() {
+    // "Everything in 93.184.216.0/24 except 93.184.216.34" is two calls that say
+    // what they mean, exactly as it is for hosts.
+    let policy = EgressPolicy::https_only()
+        .deny_cidr(cidr("93.184.216.34"))
+        .deny_cidr(cidr("151.101.0.0/16"))
+        .allow_cidr(cidr("93.184.216.0/24"));
+    assert_eq!(
+        policy.check_ip(ip("93.184.216.34")),
+        Err(EgressError::Denied),
+        "the denied one address wins over the allowed range around it"
+    );
+    assert_eq!(policy.check_ip(ip("93.184.216.35")), Ok(()));
+
+    // The assertion above does NOT prove the order, and the probe that swapped
+    // the two lists killed nothing until this one was here: 93.184.216.34 is
+    // *inside* the allowed range, so allowlist-first also reaches the denylist
+    // and also answers `Denied`. The order is observable only where both lists
+    // refuse — denied, and outside the allowlist — and then it decides which
+    // refusal the operator reads. "You denied this" points at the line they
+    // wrote; "it is not on the list" sends them hunting for an entry that is
+    // not the reason. Same shape as `an_allowlist_narrows_and_a_denylist_wins`,
+    // which has carried the equivalent case for hosts all along.
+    assert_eq!(
+        policy.check_ip(ip("151.101.1.1")),
+        Err(EgressError::Denied),
+        "denied beats un-allowlisted: the refusal names the rule that fired"
+    );
+}
+
+#[test]
+fn a_range_reaches_every_spelling_of_an_address() {
+    // The same parser argument as the rest of this file: a range that only
+    // matched the dotted-quad spelling would be walked around by
+    // `https://1572395013/`, which is 93.184.216.5 written as an integer. The
+    // guard reads the host with the WHATWG parser and then holds the *address*
+    // against the range, so every spelling is one answer.
+    let policy = EgressPolicy::https_only().deny_cidr(cidr("93.184.216.0/24"));
+    for spelling in [
+        "https://93.184.216.5/x",
+        "https://1572395013/x",
+        "https://0135.184.216.5/x",
+        "https://0x5d.184.216.5/x",
+        "https://[::ffff:93.184.216.5]/x",
+    ] {
+        assert_eq!(
+            policy.check_url(spelling),
+            Err(EgressError::Denied),
+            "{spelling}"
+        );
+    }
+}
+
+#[test]
+fn the_documentation_ranges_are_blocked_so_a_test_cannot_use_them_as_public() {
+    // Written because it caught the first draft of the tests above: RFC 5737's
+    // 192.0.2.0/24, 198.51.100.0/24 and 203.0.113.0/24 are the addresses
+    // documentation is supposed to use, `Ipv4Addr::is_documentation` covers all
+    // three, and this guard refuses them. So a test that reaches for
+    // `203.0.113.5` as "a public address" is not testing what it says: it gets
+    // `Blocked` before any list is consulted, and a test written the other way
+    // round — asserting a refusal — would pass for the wrong reason forever.
+    let policy = EgressPolicy::https_only();
+    for documentation in ["192.0.2.1", "198.51.100.1", "203.0.113.5"] {
+        assert_eq!(
+            policy.check_ip(ip(documentation)),
+            Err(EgressError::Blocked),
+            "{documentation}"
+        );
+    }
+    // And the addresses these tests do use are genuinely not refused, which is
+    // the half that makes the assertions above mean something.
+    for public in ["93.184.216.34", "151.101.1.1"] {
+        assert_eq!(policy.check_ip(ip(public)), Ok(()), "{public}");
+    }
+}
