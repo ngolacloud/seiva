@@ -136,7 +136,9 @@ codificado contra uma fronteira que não oscila.
 
 Três afirmações desta Decisão sobre a fronteira de transacção já não descrevem o
 que foi entregue. O desvio é deliberado e está documentado **no código**
-(`crates/seiva-ports/src/lib.rs:186-198`); nunca foi trazido de volta para aqui,
+(`crates/seiva-ports/src/lib.rs:211-225`, o comentário de doc do `UnitOfWork` —
+corrigido a 2026-12-19 a partir de `:186-198`, que é o par `Clock` e
+`IdGenerator`); nunca foi trazido de volta para aqui,
 pelo que quem lesse o ADR era mandado procurar nomes que não existem.
 
 | o que este ADR diz | o que foi entregue |
@@ -147,7 +149,8 @@ pelo que quem lesse o ADR era mandado procurar nomes que não existem.
 | o dobrador fundador é o `InMemoryUnitOfWorkFactory` | o dobrador é o `InMemoryUnitOfWork` (`crates/seiva-testing/src/lib.rs:154`) |
 
 **Porque é que o baseado em handle deu lugar ao baseado em âmbito.** A razão está
-registada em `crates/seiva-ports/src/lib.rs:195-198`: o executor do DORM é de
+registada em `crates/seiva-ports/src/lib.rs:222-225` (corrigido a 2026-12-19 a
+partir de `:195-198`, que é o `IdGenerator`): o executor do DORM é de
 âmbito por closure (`db::atomic`), pelo que um `commit()` chamado mais tarde não
 conseguiria accionar uma closure que já tinha regressado. Uma fronteira baseada em
 handle não era, portanto, implementável sobre a gateway que esta framework tem

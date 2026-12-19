@@ -126,7 +126,9 @@ against a boundary that does not churn.
 
 Three of this Decision's claims about the transaction boundary no longer describe
 what shipped. The departure is deliberate and is documented **in the code**
-(`crates/seiva-ports/src/lib.rs:186-198`); it was never carried back here, so an
+(`crates/seiva-ports/src/lib.rs:211-225`, the `UnitOfWork` doc comment —
+corrected 2026-12-19 from `:186-198`, which is the `Clock` and `IdGenerator`
+pair); it was never carried back here, so an
 ADR reader was sent looking for names that do not exist.
 
 | this ADR says | what shipped |
@@ -137,7 +139,8 @@ ADR reader was sent looking for names that do not exist.
 | the founding double is `InMemoryUnitOfWorkFactory` | the double is `InMemoryUnitOfWork` (`crates/seiva-testing/src/lib.rs:154`) |
 
 **Why handle-based gave way to scope-based.** The reason is recorded at
-`crates/seiva-ports/src/lib.rs:195-198`: the DORM executor is closure-scoped
+`crates/seiva-ports/src/lib.rs:222-225` (corrected 2026-12-19 from `:195-198`,
+which is `IdGenerator`): the DORM executor is closure-scoped
 (`db::atomic`), so a `commit()` called later could not drive a closure that had
 already returned. A handle-based boundary was therefore not implementable over
 the gateway this framework actually has.
