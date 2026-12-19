@@ -292,6 +292,52 @@ async fn a_job_scheduled_for_later_is_pending_but_not_due() {
 // --- attempts and dead-lettering --------------------------------------------
 
 #[tokio::test]
+async fn a_retry_reschedules_and_does_not_spend_a_second_attempt() {
+    // `JobQueue::retry` used to be documented as returning the job "with its
+    // attempt incremented". No implementation does that, and none should: the
+    // attempt is spent at claim time (see the test below), so incrementing again
+    // on the way back would charge a failure twice and dead-letter a job at half
+    // the budget its caller asked for. The sentence was corrected on 2026-12-19;
+    // this test is what keeps the code and the sentence from drifting apart
+    // again, because the test below holds only the claim half.
+    let clock = FixedClock::at_unix_secs(1_000);
+    let q = queue(clock.clone());
+    let enqueued = q
+        .enqueue(NewJob::new("flaky", b"p".to_vec(), tenant()).max_attempts(4))
+        .await
+        .expect("enqueue");
+
+    let leased = q
+        .claim(&["flaky"], 10, Duration::from_secs(30))
+        .await
+        .expect("claim");
+    assert_eq!(leased[0].attempt(), 1, "the claim spent the first attempt");
+
+    assert!(
+        q.retry(&leased[0], Duration::from_secs(5))
+            .await
+            .expect("retry"),
+        "the claim is still this worker's"
+    );
+    assert_eq!(
+        q.attempt(enqueued.id()),
+        Some(1),
+        "and the handback charged nothing on top of it"
+    );
+
+    clock.advance(Duration::from_secs(6));
+    let again = q
+        .claim(&["flaky"], 10, Duration::from_secs(30))
+        .await
+        .expect("claim");
+    assert_eq!(
+        again[0].attempt(),
+        2,
+        "so the second try is the second attempt, not the third"
+    );
+}
+
+#[tokio::test]
 async fn the_attempt_is_spent_at_claim_time_so_a_crash_loop_ends() {
     let clock = FixedClock::at_unix_secs(1_000);
     let q = queue(clock.clone());

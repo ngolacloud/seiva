@@ -491,8 +491,20 @@ pub trait JobQueue: Send + Sync {
     /// work as recorded.
     async fn ack(&self, job: &LeasedJob) -> JobResult<bool>;
 
-    /// Returns `job` to [`Pending`](JobStatus::Pending), due `delay` from now,
-    /// with its attempt incremented. Returns `false` on a stale claim.
+    /// Returns `job` to [`Pending`](JobStatus::Pending), due `delay` from now.
+    /// Returns `false` on a stale claim.
+    ///
+    /// **The attempt is not incremented here**: [`claim`](JobQueue::claim) already
+    /// spent it when it handed the job out. Corrected 2026-12-19 — this sentence
+    /// used to promise an increment that no implementation performs, neither the
+    /// in-memory double nor Postgres, and a product writing its own backend to the
+    /// letter of it would have double-counted every retry and dead-lettered a job
+    /// at half its budget.
+    ///
+    /// Spending at claim time is the deliberate choice, and it is what makes the
+    /// budget mean anything: a worker that dies mid-handle never calls `retry` at
+    /// all, so a job that reliably kills its worker would otherwise come back for
+    /// ever and never reach [`Dead`](JobStatus::Dead).
     async fn retry(&self, job: &LeasedJob, delay: Duration) -> JobResult<bool>;
 
     /// Moves `job` to [`Dead`](JobStatus::Dead), keeping `error` for inspection.
