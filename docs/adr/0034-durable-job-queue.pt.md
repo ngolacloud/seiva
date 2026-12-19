@@ -132,7 +132,7 @@ features opcionais, pelo que o build default não liga nenhum backend de fila.
 **O porto, o lease com o seu token de vedação, a função de uma passagem e um
 backend de Postgres estão construídos.** O crate `crates/seiva-jobs` é membro do
 workspace a depender do `seiva-ports`, do `async-trait` e do `tracing` e de mais
-nada, com quarenta e cinco testes; o `crates/seiva-jobs-sqlx` implementa os dois
+nada, com quarenta e seis testes; o `crates/seiva-jobs-sqlx` implementa os dois
 portos dele sobre uma tabela de Postgres, com vinte e cinco testes que só correm
 contra um servidor a sério. A entrada de 2026-12-16 dizia que nenhum backend
 estava construído, e estava certa na altura.

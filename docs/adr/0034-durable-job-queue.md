@@ -131,7 +131,7 @@ are optional features, so the default build links no queue backend.
 **The port, the lease with its fencing token, the one-pass function and a
 Postgres backend are built.** The crate `crates/seiva-jobs` is a workspace member
 depending on `seiva-ports`, `async-trait` and `tracing` and nothing else, with
-forty-five tests; `crates/seiva-jobs-sqlx` implements both of its ports over one
+forty-six tests; `crates/seiva-jobs-sqlx` implements both of its ports over one
 Postgres table, with twenty-five tests that only run against a real server. The
 2026-12-16 entry said no backend was built, and it was right at the time.
 
