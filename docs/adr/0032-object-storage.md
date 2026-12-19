@@ -120,7 +120,8 @@ its runtime are pulled only by the `s3` feature, so the default build stays ligh
 
 ## Implementation status (measured 2026-12-15)
 
-`seiva-storage` is published at 0.4.0 and carries 24 tests.
+`seiva-storage` is published at 0.4.0 and carries 25 tests (corrected
+2026-12-19: the figure read 24).
 
 **Built.** The `ObjectStore` port with streaming `put`/`get`, `head`, `delete`,
 `list` and the multipart lifecycle (`store.rs`); `ObjectMeta` with validated

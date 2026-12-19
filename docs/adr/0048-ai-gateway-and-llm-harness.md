@@ -371,7 +371,8 @@ the companion list for agents that plan and use tools.
 
 ## Implementation status (measured 2026-12-15)
 
-Spread across `seiva-ai-gateway` (79 tests), `seiva-llm` (55), `seiva-agent`,
+Spread across `seiva-ai-gateway` (79 tests), `seiva-llm` (56, corrected
+2026-12-19 from 55), `seiva-agent`,
 `seiva-mcp-server` and `seiva-rag`, all published at 0.4.0.
 
 **Built.** The `ChatModel` and `Embedder` ports with the Anthropic and Gemini

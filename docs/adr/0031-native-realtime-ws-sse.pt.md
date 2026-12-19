@@ -131,7 +131,8 @@ runtime é ligado à biblioteca. As pontes Redis/NATS são features opcionais.
 ## Estado da implementação (medido a 2026-12-18, a substituir a entrada de 2026-12-17)
 
 O `seiva-realtime` está publicado na 0.4.0 e tem 42 testes com a funcionalidade
-`redis-bridge` ligada, 34 sem ela.
+`redis-bridge` ligada, 33 sem ela (corrigido a 2026-12-19: o segundo número dizia
+34, e as suites atrás da funcionalidade são 9 testes, não 8).
 
 **Construído.** O `Hub` com difusão por `Topic` e limite `max_connections`
 (`hub.rs`); o upgrade para WebSocket e o fluxo SSE sobre

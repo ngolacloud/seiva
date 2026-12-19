@@ -122,7 +122,8 @@ runtime is linked into the library. The Redis/NATS bridges are optional features
 ## Implementation status (measured 2026-12-18, replacing the 2026-12-17 entry)
 
 `seiva-realtime` is published at 0.4.0 and carries 42 tests with the
-`redis-bridge` feature on, 34 without it.
+`redis-bridge` feature on, 33 without it (corrected 2026-12-19: the second figure
+read 34, and the feature-gated suites are 9 tests, not 8).
 
 **Built.** `Hub` with `Topic` fan-out and a `max_connections` bound (`hub.rs`);
 the WebSocket upgrade and the SSE stream over `axum::response::sse` with
