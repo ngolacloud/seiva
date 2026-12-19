@@ -1,6 +1,6 @@
 # ADR 0039 — `seiva-scim`: SCIM 2.0 user and group provisioning
 
-- Status: Accepted (2026-12-16; built in part — see "Implementation status")
+- Status: Accepted (2026-12-19; built in part — see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0006 (identity and authentication), ADR 0009 (per-module admin registration)
@@ -136,6 +136,38 @@ the slice below.
 
 ### Built
 
+- **Corrected 2026-12-19: extensions now really are carried through.** This
+  section claimed "`extensions` is carried through on a whole-resource push" and
+  it was **not**. `ScimUser::extensions` was an ordinary field, so an extension —
+  which SCIM puts at the *top level* keyed on its schema URN (RFC 7643 §3), the
+  way every Entra ID tenant sends
+  `urn:ietf:params:scim:schemas:extension:enterprise:2.0:User` — matched no field
+  and serde discarded it **without a word**. `department` and `employeeNumber`
+  arrived and vanished, and the `DirectorySink` this ADR describes as deciding
+  what the product does with them never saw them. Measured, not inferred: a
+  parse of Entra's own body returned `extensions = {}`.
+  - The field is now `#[serde(flatten)]`, with **only URN-keyed members
+    collected**. Flattening alone would take every unrecognised top-level member,
+    and `tenant` is what makes that a security property rather than tidiness:
+    `ScimUser::tenant` is `#[serde(skip)]` precisely so a body cannot name its
+    own tenant (ADR 0019), and a bare flatten would put the body's
+    `"tenant": "other"` back into the resource under a key an adapter may well map
+    onto a column — echoed to the caller, stored in the directory. A member keyed
+    on a URN cannot collide with a core attribute, which is why RFC 7643 keys
+    extensions that way.
+  - A non-URN member is **dropped, not refused**, exactly as an unrecognised
+    member was dropped before. ADR 0019's property is that a body naming its
+    tenant is *structurally ignored* — nothing to compare, nothing to get wrong —
+    and a `400` would trade that for a rule somebody has to keep. A misspelled
+    core attribute is therefore still ignored rather than reported; making it a
+    `400` that names the attribute is a tightening **the owner can ask for**.
+  - Three tests over the real router: the extension reaches the sink whole and
+    goes back out at the top level under its URN (and never under a key called
+    `extensions`, which SCIM does not define); `tenant`, a misspelling and a
+    `returnUrl` (which *contains* `urn` and is not one) are not collected while a
+    URN member beside them is; and a `PUT` **replaces** the
+    extensions rather than merging, so a department a new body leaves out is
+    actually gone.
 - **`ScimUser` / `ScimGroup` / `ScimMember`** — the resource model with the
   `schemas` and `meta` envelope. The internal id is **derived** from the
   provider's `externalId` and is not a field: there is no `id` on the wire for a
@@ -318,11 +350,18 @@ is not reachable.
   cannot and still refuses. The two paths disagree on purpose, and the open
   decision below is what would settle it.
 
-Thirty-three transport tests, and twenty-four probes each killing between one and
-sixteen of them. One of the twelve found a hole in a test rather than in the code: the
+Thirty-six transport tests (corrected 2026-12-19: the figure read thirty-three,
+which was right until this slice added three — `groups_transport` 16 +
+`users_transport` 20, measured with `cargo test -p seiva-scim --all-features
+--locked --no-fail-fast`), and twenty-four probes each killing between one and
+sixteen of them. One of the **first twelve** — the `/Users` round, before
+`/Groups` doubled the count — found a hole in a test rather than in the code: the
 upper-case refusal was being proved against an empty directory, where the `404`
 came from "no such row" and not from the spelling, so the test now pushes the
-resource first.
+resource first. (Corrected 2026-12-19: this sentence read "one of the twelve"
+while the sentence above it already said twenty-four. The `/Groups` slice raised
+the first half and left the second behind; `git log -L` on the paragraph dates
+the leftover to the `/Users` slice, where twelve was the whole set.)
 
 ### Not built
 
@@ -372,10 +411,12 @@ resource first.
 - **No `If-Match`.** `patch_user` reads, applies and writes with nothing holding
   the row in between, so two patches racing on one resource can lose an update.
   RFC 7644 §3.14's ETag precondition closes it and needs the transport first.
-- **No enterprise-extension paths.** A path like
+- **No enterprise-extension `PATCH` paths.** A path like
   `urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department` is
-  refused as unparseable rather than half-handled. `extensions` is carried
-  through on a whole-resource push; patching into it is a later slice.
+  refused as unparseable rather than half-handled; patching *into* an extension
+  is a later slice. A whole-resource `POST` or `PUT` does carry extensions —
+  which this entry asserted before it was true; see "Corrected 2026-12-19" in
+  "Built".
 - **Only `eq`, and no sorting.** `and`, `or`, `not`, `pr`, `co`, `sw`, `ew` and
   the comparison operators are refused rather than half-implemented, for the same
   reason the `PATCH` path parser refuses them: a filter matched loosely returns

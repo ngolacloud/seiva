@@ -1,6 +1,6 @@
 # ADR 0039 — `seiva-scim`: provisioning de utilizadores e grupos SCIM 2.0
 
-- Estado: Aceite (2026-12-16; construído em parte — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-19; construído em parte — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0006 (identidade e autenticação), ADR 0009 (registo de admin por módulo)
@@ -144,6 +144,39 @@ certa até à fatia abaixo.
 
 ### Construído
 
+- **Corrigido a 2026-12-19: as extensões passam mesmo a viajar.** Esta secção
+  afirmava que «o `extensions` viaja num empurrão de recurso inteiro» e **não
+  viajava**. O `ScimUser::extensions` era um campo vulgar, pelo que uma extensão
+  — que o SCIM põe ao *nível de topo*, indexada pelo URN do esquema dela (RFC
+  7643 §3), tal como todos os tenants do Entra ID enviam o
+  `urn:ietf:params:scim:schemas:extension:enterprise:2.0:User` — não casava com
+  campo nenhum e o serde deitava-a fora **sem dizer nada**. O `department` e o
+  `employeeNumber` chegavam e desapareciam, e o `DirectorySink` que este ADR
+  descreve como quem decide o que o produto faz com eles nunca os via. Medido,
+  não inferido: analisar o corpo do próprio Entra devolvia `extensions = {}`.
+  - O campo passa a `#[serde(flatten)]`, com **só os membros indexados por URN a
+    serem recolhidos**. Achatar e mais nada levaria todos os membros de topo não
+    reconhecidos, e o `tenant` é o que faz disso propriedade de segurança e não
+    arrumação: o `ScimUser::tenant` é `#[serde(skip)]` precisamente para um corpo
+    não poder nomear o tenant dele (ADR 0019), e um achatamento pelado punha o
+    `"tenant": "other"` do corpo de volta no recurso sob uma chave que um
+    adaptador bem pode mapear para uma coluna — ecoada a quem chamou, guardada no
+    directório. Um membro indexado por URN não pode colidir com um atributo do
+    núcleo, que é precisamente por isso que o RFC 7643 indexa as extensões assim.
+  - Um membro sem URN é **deitado fora, não recusado**, tal como um membro não
+    reconhecido já era deitado fora. A propriedade do ADR 0019 é que um corpo que
+    nomeia o tenant dele é *estruturalmente ignorado* — nada para comparar, nada
+    para errar — e um `400` trocava isso por uma regra que alguém tem de
+    lembrar-se de manter. Um atributo do núcleo mal escrito continua, portanto,
+    ignorado em vez de reportado; torná-lo um `400` que o nomeia é um aperto que
+    **o dono pode pedir**.
+  - Três testes sobre o router verdadeiro: a extensão chega inteira ao sink e sai
+    ao nível de topo sob o URN dela (e nunca sob uma chave chamada `extensions`,
+    que o SCIM não define); o `tenant`, uma gralha e um `returnUrl` (que
+    *contém* `urn` e não é um) não são recolhidos enquanto um membro com URN ao
+    lado deles é; e um `PUT` **substitui** as extensões em vez de
+    as fundir, pelo que um department que o corpo novo deixa de fora desaparece
+    mesmo.
 - **`ScimUser` / `ScimGroup` / `ScimMember`** — o modelo de recursos com o
   invólucro `schemas` e `meta`. O id interno é **derivado** do `externalId` do
   fornecedor e não é campo: não há `id` no fio para um fornecedor forjar, e um
@@ -335,11 +368,18 @@ um grupo meio-sincronizado não é alcançável.
   continua a recusar. Os dois caminhos discordam de propósito, e a decisão em
   aberto abaixo é o que os reconciliaria.
 
-Trinta e três testes de transporte, e vinte e quatro sondas, cada uma a matar
-entre um e dezasseis deles. Uma das doze achou um buraco num teste e não no código: a recusa
+Trinta e seis testes de transporte (corrigido a 2026-12-19: o número dizia trinta
+e três, que estava certo até esta fatia acrescentar três — `groups_transport` 16 +
+`users_transport` 20, medidos com `cargo test -p seiva-scim --all-features
+--locked --no-fail-fast`), e vinte e quatro sondas, cada uma a matar
+entre um e dezasseis deles. Uma das **primeiras doze** — a volta do `/Users`, antes
+de o `/Groups` duplicar a conta — achou um buraco num teste e não no código: a recusa
 das maiúsculas estava a ser provada contra um directório vazio, onde o `404` vinha
 de «não há tal linha» e não da grafia, por isso o teste passa a empurrar o recurso
-primeiro.
+primeiro. (Corrigido a 2026-12-19: esta frase dizia «uma das doze» enquanto a
+frase acima já dizia vinte e quatro. A fatia do `/Groups` subiu a primeira metade
+e deixou a segunda para trás; o `git log -L` sobre o parágrafo data o resto à
+fatia do `/Users`, onde doze eram o conjunto todo.)
 
 ### Por construir
 
@@ -393,10 +433,12 @@ primeiro.
   linha pelo meio, por isso dois patches em corrida sobre um recurso podem perder
   uma actualização. A pré-condição de ETag do RFC 7644 §3.14 fecha-a e precisa
   primeiro do transporte.
-- **Sem caminhos de extensão enterprise.** Um caminho como
+- **Sem caminhos de extensão enterprise no `PATCH`.** Um caminho como
   `urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department` é
-  recusado como inanalisável em vez de meio-tratado. O `extensions` viaja num
-  empurrão de recurso inteiro; aplicar-lhe patch é fatia posterior.
+  recusado como inanalisável em vez de meio-tratado; aplicar patch *dentro* de
+  uma extensão é fatia posterior. Um `POST` ou `PUT` de recurso inteiro já leva
+  as extensões — o que esta entrada afirmava antes de ser verdade; ver «Corrigido
+  a 2026-12-19» em «Construído».
 - **Só `eq`, e sem ordenação.** O `and`, o `or`, o `not`, o `pr`, o `co`, o
   `sw`, o `ew` e os operadores de comparação são recusados em vez de
   meio-implementados, pela mesma razão por que o analisador de caminhos do
