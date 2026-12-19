@@ -156,7 +156,10 @@ pesquisa pelos nomes da própria Decisão, sem ir ver o que o código à volta j
   das três estar definida para o serviço se recusar a arrancar, pelo que uma gralha
   não o pode deixar sem autenticação em silêncio. É a propriedade que mais importa
   a este ADR.
-- **Ligado no `serve`** — `:465-472` lê o ficheiro JWKS, constrói
+- **Ligado no arranque** — o `build_authenticator` (`:462-479`), que o `serve`
+  chama em `:540` (corrigido a 2026-12-19: dizia «ligado no `serve` —
+  `:465-472`», e o próprio `serve` começa em `:528`, pelo que as linhas nomeadas
+  eram de outra função). Lê o ficheiro JWKS, constrói
   `JwtAuthenticator::from_jwks_json(&jwks, issuer, audience)` e aplica os nomes
   das claims.
 - **Escolha de chave por `kid`, validação de `iss`/`aud`/`exp`** — `seiva-identity`.

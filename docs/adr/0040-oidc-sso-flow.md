@@ -143,7 +143,10 @@ own names, with no check of what the surrounding code already does.
 - **A partial trio fails the boot** (`resolve_oidc`, `:247`): set one of the
   three and the service refuses to start, so a typo cannot silently leave it
   unauthenticated. That is the property this ADR cares most about.
-- **Wired at `serve`** — `:465-472` reads the JWKS file, builds
+- **Wired at boot** — `build_authenticator` (`:462-479`), which `serve` calls at
+  `:540` (corrected 2026-12-19: this read "wired at `serve` — `:465-472`", and
+  `serve` itself starts at `:528`, so the lines named belonged to another
+  function). It reads the JWKS file, builds
   `JwtAuthenticator::from_jwks_json(&jwks, issuer, audience)` and applies the
   claim names.
 - **Per-`kid` key selection, `iss`/`aud`/`exp` validation** — `seiva-identity`.
