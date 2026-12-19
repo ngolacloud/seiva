@@ -1,6 +1,6 @@
 # ADR 0045 — Um cliente HTTP de saída guardado: protecção de egress / SSRF para webhooks, mail e OIDC
 
-- Estado: Aceite (2026-12-19; o vector de egress dos webhooks está protegido e a primitiva partilhada já leva a política e as verificações; o cliente protegido não — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-19; o vector de egress dos webhooks está protegido, e a primitiva partilhada já leva a política, as verificações e o veredicto de resolver-e-fixar; o cliente protegido à volta dela não, e ainda ninguém chama a verificação resolvida — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0012 (saúde e limites cloud-native), ADR 0026 (controlo de carga por rota), ADR 0033 (motor de entrega de webhooks)
@@ -121,7 +121,7 @@ saída não liga nada disto.
   injectado, e o delonix-meet reforma as suas verificações ad-hoc por um único guard
   revisto.
 
-## Estado da implementação (medido a 2026-12-16, a corrigir a entrada de 2026-12-15)
+## Estado da implementação (medido a 2026-12-16, a corrigir a entrada de 2026-12-15; remedido a 2026-12-19)
 
 **O primeiro vector que este ADR nomeia está protegido; a primitiva partilhada
 que ele pede não está.** A entrada de 2026-12-15 dizia «nada desta Decisão está
@@ -175,7 +175,6 @@ vive onde está a saída.
   `redirect(reqwest::redirect::Policy::none())`, porque a guarda verificou o URL
   registado e não para onde um `302` enviaria o POST assinado. O comentário de
   `ReqwestSender::new` (`:66`) manda cada implementador fazer o mesmo.
-
 - **Um redireccionamento é recusado, e provado em dois sítios (2026-12-19).** A
   entrada de 2026-12-16 registava que `redirect`, `302` e `307` apareciam **zero**
   vezes em todas as suites de teste do repositório — uma linha de configuração a
@@ -200,18 +199,77 @@ vive onde está a saída.
   POST que o endpoint nunca aceitou. Quatro sondas contra isto, e as quatro
   mordem: o `200..400`, um `3xx` metido no conjunto dos retentáveis, um `3xx`
   metido nas falhas do disjuntor, e a política apagada do cliente ponta-a-ponta.
+- **Resolver-e-fixar (2026-12-19).** `crates/seiva-egress/src/resolve.rs`, atrás
+  da feature `resolve`: o `HostResolver`, o porto que transforma um nome em
+  endereços; o `check_url_resolved`, que corre o `check_url`, resolve o host
+  **uma vez**, verifica **todos** os endereços que vieram e **devolve-os**; e o
+  `SystemResolver`, um adaptador ao `tokio::net::lookup_host`. Dezoito testes, e
+  onze sondas contra eles — as onze mordem, cada uma a matar entre um e três
+  testes.
+  - **Devolve os endereços porque a alternativa é uma janela.** Verificar a
+    resposta e depois discar o nome outra vez pergunta ao DNS duas vezes, e entre
+    as duas um TTL de um segundo servido por um nameserver do atacante responde
+    `1.2.3.4` à verificação e `127.0.0.1` à ligação. O ataque tem nome — DNS
+    rebinding — e a única correcção é deixar de perguntar duas vezes. O crate
+    continua a não abrir socket nenhum: devolve `Vec<IpAddr>` e quem disca é o
+    transporte dono da ligação.
+  - **Um endereço mau recusa o nome inteiro.** Um nome que responde
+    `93.184.216.34` e `127.0.0.1` é recusado por completo, **em qualquer das
+    ordens** — dois testes, porque um ciclo que parasse no primeiro endereço
+    aprovado aprovaria uma ordem e recusaria a outra, e um teste só nunca diria
+    qual. Medido, não suposto: a sonda que verifica só o **primeiro** endereço
+    mata o primeiro teste e deixa o segundo verde, e a sonda que verifica só o
+    **último** mata o segundo e deixa o primeiro verde — cada metade do par apanha
+    exactamente o que a outra deixa passar. Discar a metade alcançável diria ao
+    atacante que a resposta foi filtrada, e daria ao chamador uma ligação a um
+    host cujo operador está a dizer, em DNS, que ele está parcialmente dentro.
+  - **Um lookup que não respondeu é `Unresolvable`, não `Blocked`.** Nada foi
+    recusado e nada foi aprovado, e um chamador que decide se repete precisa
+    disso em separado. Um nome que resolve para *nada* é `NoHost` — também não
+    `Blocked`, pelo mesmo motivo. Nenhum dos dois falha em aberto: ambos recusam
+    o envio.
+  - **Um literal de IP não pergunta nada ao resolver**, e a política corre antes
+    do resolver, pelo que um esquema recusado, um host na denylist e um host fora
+    da allowlist custam zero lookups cada um — que é também a metade que não
+    revela o destino a um resolver. Provado pelo `asked()` do duplo, que regista
+    os nomes em vez de só os contar: o resolver é perguntado por `example.com`
+    quando o chamador escreveu `EXAMPLE.COM`, porque o cliente vai discar o que o
+    parser leu, não o que foi escrito.
+  - **O build por omissão continua a ligar `url` e `thiserror`, e mais nada.**
+    Medido: o `cargo tree -p seiva-egress -e normal` não mostra runtime nenhum. A
+    `resolve` acrescenta o `async-trait` e o `tokio` com `net` e `rt`; a `testing`
+    acrescenta o duplo `StaticResolver` por cima. Ambas desligadas por omissão,
+    por isso todo o crate que hoje depende deste não liga nem uma nem outra.
+    `async-trait` e não um `async fn` nativo porque o porto tem de continuar
+    object-safe — uma raiz de composição liga `Arc<dyn HostResolver>` — e o MSRV
+    medido deste workspace, 1.88, não tem `async fn` compatível com `dyn` em
+    traits.
+  - **A feature tem passo próprio no CI.** O `cargo test --workspace` compila o
+    `tests/resolve.rs` e não corre **nada** dele: medido, 0 testes. O passo `Test
+    (seiva-egress feature testing)` é o que faz os dezoito correrem, e fica no
+    mesmo job das outras features opcionais, pelo que a contagem de checks do PR
+    não muda.
+  - **O `StaticResolver` vai no crate, atrás da `testing`.** Um produto que prova
+    as decisões de egress dele — um nome que resolve para dentro, um nome que
+    resolve para nada, um lookup que não respondeu — está a provar o
+    comportamento *deste* crate, logo o duplo é deste crate e não vinte linhas que
+    cada adoptante reescreve. Um nome que a tabela nunca recebeu responde
+    `NotFound`, e não sucesso: um duplo que aprova o inesperado em silêncio é um
+    duplo que esconde o teste que faltou escrever. Essa omissão é ela própria um
+    teste.
 
 ### Por construir
 
-- **O cliente protegido em si.** O `seiva-egress` é a política e as
-  verificações; não há embrulho do `reqwest`, nem **resolver-e-fixar** na ligação,
+- **O cliente protegido em si.** O `seiva-egress` é a política, as verificações
+  e o veredicto de resolver-e-fixar; continua a não haver embrulho do `reqwest`,
   nem ciclo manual de redireccionamentos re-validados, nem disjuntor por host.
-  Logo a metade de DNS da guarda continua aberta: o `check_url` vê o nome como
-  está escrito, e um nome que resolva para uma gama bloqueada passa — e há um
-  teste que o exige, para que a limitação seja facto medido e a fatia que a fecha
-  tenha o que mudar. Até lá um chamador está tão seguro quanto os endereços que
-  disca, e o único chamador que há disca sobre TLS e com os redireccionamentos
-  desligados.
+  Logo a metade de DNS da guarda está agora fechada **na primitiva e aberta nos
+  chamadores**: o `check_url_resolved` existe e **ainda ninguém o chama**. O único
+  chamador com superfície de saída, o emissor de webhooks, disca pelo `reqwest`,
+  que resolve o nome por si; fixar ali significa entregar ao cliente um endereço
+  já resolvido em vez de um host, e essa ligação é a fatia do cliente. Até lá esse
+  chamador está tão seguro quanto os endereços que disca, e disca sobre TLS e com
+  os redireccionamentos desligados.
 - **Gamas de endereços nas listas.** A Decisão diz «hosts/gamas»; as listas casam
   o host como está escrito, o que recusa um endereço sem recusar a gama dele mas
   não sabe escrever `10.0.0.0/8` como entrada. Ainda ninguém precisa — as gamas
@@ -223,8 +281,10 @@ vive onde está a saída.
   há caminho suportado para um cliente de saída desprotegido» da Decisão é uma
   propriedade de uma framework em que todos os caminhos passam pelo cliente, e o
   cliente é a fatia acima.
+
 O estado mantém-se **Aceite** (2026-12-19): o desenho é a direcção acordada, a
-primitiva partilhada que a Decisão pede já existe como crate próprio, e o único
-vector com superfície de saída passa por ela. O que falta é o cliente à volta
-dela — a ligação, o ciclo de redireccionamentos e o disjuntor — que é onde a
-metade de DNS da guarda se fecha.
+primitiva partilhada que a Decisão pede já existe como crate próprio, o único
+vector com superfície de saída passa por ela, e a primitiva já sabe responder à
+pergunta que um nome escondia. O que falta é o cliente à volta dela — a ligação
+que usa o endereço fixado, o ciclo de redireccionamentos e o disjuntor — que é
+onde o veredicto resolvido deixa de ser uma função que ninguém chama.

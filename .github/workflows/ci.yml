@@ -46,6 +46,12 @@ jobs:
       # The gateway's server shape (ADR 0048 G3) sits behind its `server` feature.
       - name: Test (seiva-ai-gateway feature server)
         run: cargo test -p seiva-ai-gateway --features server
+      # Resolve-and-pin (ADR 0045) sits behind seiva-egress's `resolve`, and its
+      # double behind `testing`. Without this step `cargo test --workspace`
+      # compiles tests/resolve.rs out and reports a green suite that ran none of
+      # it.
+      - name: Test (seiva-egress feature testing)
+        run: cargo test -p seiva-egress --features testing
       - name: Smoke-test the CLI
         run: cargo run -q -p seiva-cli --bin seiva -- doctor
 

@@ -1,6 +1,6 @@
 # ADR 0045 — A guarded outbound HTTP client: egress / SSRF protection for webhooks, mail and OIDC
 
-- Status: Accepted (2026-12-19; the webhook egress vector is guarded and the shared primitive now carries the policy and the checks; the guarded client is not built — see "Implementation status")
+- Status: Accepted (2026-12-19; the webhook egress vector is guarded, and the shared primitive carries the policy, the checks and the resolve-and-pin verdict; the guarded client around it is not built, and nothing calls the resolved check yet — see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0012 (cloud-native health probes and limits), ADR 0026 (per-route load control), ADR 0033 (webhook delivery engine)
@@ -114,7 +114,7 @@ calls links none of it.
   — becomes SSRF-safe by construction through one injected client, and delonix-meet
   retires its ad-hoc checks for a single reviewed guard.
 
-## Implementation status (measured 2026-12-16, correcting the 2026-12-15 entry)
+## Implementation status (measured 2026-12-16, correcting the 2026-12-15 entry; re-measured 2026-12-19)
 
 **The first vector this ADR names is guarded; the shared primitive it asks for
 is not.** The 2026-12-15 entry said "nothing in this Decision is built". That was
@@ -165,7 +165,6 @@ the egress is.
   `redirect(reqwest::redirect::Policy::none())`, because the guard checked the
   registered URL and not wherever a `302` would send the signed POST. The
   `ReqwestSender::new` doc comment (`:66`) tells every implementor to do the same.
-
 - **A redirect is refused, and proved twice (2026-12-19).** The 2026-12-16 entry
   recorded that `redirect`, `302` and `307` appeared **zero** times in every test
   suite in the repository — one line of configuration holding up half of an SSRF
@@ -189,17 +188,75 @@ the egress is.
   delivered. Four probes against this, and all four bite: `200..400`, a `3xx`
   added to the retryable set, a `3xx` added to the breaker's failures, and the
   policy removed from the end-to-end client.
+- **Resolve-and-pin (2026-12-19).** `crates/seiva-egress/src/resolve.rs`, behind
+  the `resolve` feature: `HostResolver`, the port that turns a name into
+  addresses; `check_url_resolved`, which runs `check_url`, resolves the host
+  **once**, checks **every** address it got back and **returns them**; and
+  `SystemResolver`, a `tokio::net::lookup_host` adapter. Eighteen tests, and
+  eleven probes against them — all eleven bite, each killing between one and
+  three tests.
+  - **It returns the addresses because the alternative is a window.** Checking
+    the answer and then dialling the name again asks DNS twice, and between the
+    two a one-second TTL served by a nameserver the attacker controls answers
+    `1.2.3.4` to the check and `127.0.0.1` to the connect. That attack has a name
+    — DNS rebinding — and the only fix is to stop asking twice. The crate still
+    opens no socket: it hands back `Vec<IpAddr>` and the transport that owns the
+    connection does the dialling.
+  - **One bad address refuses the whole name.** A name answering
+    `93.184.216.34` and `127.0.0.1` is refused entirely, in **either order** —
+    two tests, because a loop that stopped at the first address that passed
+    would approve one ordering and refuse the other, and one test would never
+    say which. Measured, not asserted: the probe that checks only the **first**
+    address kills the first test and leaves the second green, and the probe that
+    checks only the **last** kills the second and leaves the first green — so
+    each half of the pair catches exactly what the other misses. Dialling the
+    reachable half would tell an attacker the answer was filtered, and hand the
+    caller a connection to a host whose operator is saying, in DNS, that it is
+    partly inside.
+  - **A lookup that did not answer is `Unresolvable`, not `Blocked`.** Nothing
+    was refused and nothing approved, and a caller deciding whether to retry
+    needs those apart. A name that resolves to *nothing* is `NoHost` — also not
+    `Blocked`, for the same reason. Neither fails open: both refuse the send.
+  - **An IP literal asks the resolver nothing**, and the policy runs before the
+    resolver, so a refused scheme, a denied host and a host outside an allowlist
+    each cost zero lookups — which is also the half that does not leak the
+    destination to a resolver. Proved through the double's `asked()`, which
+    records the names rather than only counting them: the resolver is asked for
+    `example.com` when the caller wrote `EXAMPLE.COM`, because the client will
+    dial what the parser read, not what was typed.
+  - **The default build still links `url` and `thiserror`, and nothing else.**
+    Measured: `cargo tree -p seiva-egress -e normal` shows no runtime. `resolve`
+    adds `async-trait` and `tokio` with `net` and `rt`; `testing` adds the
+    `StaticResolver` double on top. Both are off by default, so every crate that
+    depends on this one today links neither. `async-trait` and not a native
+    `async fn` because the port must stay object-safe — a composition root binds
+    `Arc<dyn HostResolver>` — and the workspace's measured MSRV, 1.88, has no
+    dyn-compatible `async fn` in traits.
+  - **The feature has its own CI step.** `cargo test --workspace` compiles
+    `tests/resolve.rs` and runs **none** of it: measured, 0 tests. `Test
+    (seiva-egress feature testing)` is what makes the eighteen run, and it sits
+    in the same job as the other opt-in features, so the PR check count is
+    unchanged.
+  - **`StaticResolver` ships in the crate, behind `testing`.** A product proving
+    its own egress decisions — a name that resolves inside, a name that resolves
+    to nothing, a lookup that did not answer — is proving *this* crate's
+    behaviour, so the double is this crate's to supply rather than twenty lines
+    every adopter rewrites. A name it was never given answers `NotFound`, not
+    success: a double that silently approves the unexpected hides the test you
+    forgot to write. That default is itself a test.
 
 ### Not built
 
-- **The guarded client itself.** `seiva-egress` is the policy and the checks;
-  there is no `reqwest` wrapper, no **resolve-and-pin dial**, no manual
-  re-validating redirect loop, and no per-host circuit breaker. So the DNS half
-  of the guard is still open: `check_url` sees a hostname as written, and a name
-  that resolves into a blocked range passes it — which a test asserts, so the
-  limitation is a measured fact and the slice that closes it has something to
-  change. Until then a caller is as safe as the addresses it dials, and the one
-  caller there is dials over TLS with redirects off.
+- **The guarded client itself.** `seiva-egress` is the policy, the checks and
+  the resolve-and-pin verdict; there is still no `reqwest` wrapper, no manual
+  re-validating redirect loop and no per-host circuit breaker. So the DNS half of
+  the guard is now closed **in the primitive and open in the callers**:
+  `check_url_resolved` exists and **nothing calls it yet**. The one caller with
+  an outbound surface, the webhook sender, dials through `reqwest`, which
+  resolves the name itself; pinning there means handing the client a pre-resolved
+  address instead of a host, and that wiring is the client slice. Until then that
+  caller is as safe as the addresses it dials, and it dials over TLS with
+  redirects off.
 - **Address ranges on the lists.** The Decision says "hosts/ranges"; the lists
   match a host as written, which denies one address without denying its range but
   cannot express `10.0.0.0/8` as an entry. Nothing needs it yet — the fixed
@@ -211,8 +268,10 @@ the egress is.
   Decision's "there is no supported path to an unguarded outbound client" is a
   property of a framework where every path goes through the client, and the
   client is the slice above.
+
 The status stays **Accepted** (2026-12-19): the design is the agreed direction,
-the shared primitive the Decision asks for now exists as its own crate, and the
-one vector with an outbound surface goes through it. What is left is the client
-around it — the dial, the redirect loop and the breaker — which is where the DNS
-half of the guard gets closed.
+the shared primitive the Decision asks for exists as its own crate, the one
+vector with an outbound surface goes through it, and the primitive can now answer
+the question a name used to hide. What is left is the client around it — the dial
+that uses the pinned address, the redirect loop and the breaker — which is where
+the resolved verdict stops being a function nobody calls.
