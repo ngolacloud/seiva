@@ -20,11 +20,14 @@
 use std::future::Future;
 
 use reqwest::header::{HeaderMap, AUTHORIZATION, COOKIE, LOCATION, PROXY_AUTHORIZATION};
-use reqwest::{Method, Request, Response, StatusCode, Url};
+use reqwest::{Method, Request, Response, StatusCode};
 
-use crate::EgressPolicy;
+use seiva_resilience::BreakerError;
 
+use crate::breaker::Breakers;
 use crate::client::SendError;
+use crate::origin::{origin, same_origin};
+use crate::EgressPolicy;
 
 /// Whether this answer is a hop rather than the reply.
 ///
@@ -33,19 +36,6 @@ use crate::client::SendError;
 /// A `3xx` that is not in this set is returned to the caller as it stands.
 pub(crate) fn is_redirect(status: StatusCode) -> bool {
     matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308)
-}
-
-/// Two URLs share an origin when their scheme, host and port all match.
-///
-/// Port is compared after the scheme's default is filled in, so
-/// `https://example.com` and `https://example.com:443` are one origin. An
-/// `http` to `https` upgrade on the same host is **not** one origin, and so it
-/// loses the credentials — the stricter reading, and the owner's decision
-/// (2026-12-19).
-pub(crate) fn same_origin(from: &Url, to: &Url) -> bool {
-    from.scheme() == to.scheme()
-        && from.host_str() == to.host_str()
-        && from.port_or_known_default() == to.port_or_known_default()
 }
 
 /// Drop everything that authenticates the caller to the previous origin.
@@ -86,6 +76,25 @@ pub(crate) fn next_method(status: StatusCode, method: &Method) -> Result<Method,
     }
 }
 
+/// Whether this transport failure is really this crate's guard refusing.
+///
+/// `GuardedResolver` returns an [`EgressError`](crate::EgressError) and
+/// `reqwest` wraps it in a connect error, so the typed error is still reachable
+/// through `source()`. Walking for the **type** and not for words in the message
+/// is deliberate: the outer message is always "error sending request", and a
+/// substring check would either match everything or break the first time a
+/// wording changed.
+pub(crate) fn is_policy_refusal(error: &reqwest::Error) -> bool {
+    let mut source: Option<&(dyn std::error::Error + 'static)> = Some(error);
+    while let Some(current) = source {
+        if current.downcast_ref::<crate::EgressError>().is_some() {
+            return true;
+        }
+        source = current.source();
+    }
+    false
+}
+
 /// Send a request and follow its chain, validating every hop.
 ///
 /// `exchange` is how a request becomes an answer. In the client it is
@@ -100,6 +109,7 @@ pub(crate) fn next_method(status: StatusCode, method: &Method) -> Result<Method,
 pub(crate) async fn follow<F, Fut>(
     policy: &EgressPolicy,
     max_redirects: u32,
+    breakers: Option<&Breakers>,
     mut request: Request,
     exchange: F,
 ) -> Result<Response, SendError>
@@ -117,7 +127,54 @@ where
         let from = request.url().clone();
         let method = request.method().clone();
 
-        let response = exchange(request).await.map_err(SendError::Send)?;
+        // Each hop asks the breaker of ITS OWN destination — the owner's
+        // decision (2026-12-19), and the only reading that holds: a destination
+        // that redirects to a host whose breaker is open must not reach it by
+        // the back door, and a chain must not charge its failures to the first
+        // host in it.
+        //
+        // The breaker wraps the exchange and nothing else, which is what makes
+        // "only transport and timeouts count" a property of the wiring rather
+        // than a rule somebody has to remember: `reqwest` returns
+        // `Ok(Response)` for every status it managed to read, so a `500` never
+        // reaches the breaker as a failure.
+        let response = match breakers.and_then(|breakers| breakers.for_url(&from)) {
+            Some(breaker) => {
+                // The guard's own refusal must not count against the
+                // destination: a host whose name resolves into a blocked range
+                // is forbidden, not broken. Letting it trip its own breaker
+                // would replace `Blocked` — the precise reason — with "the
+                // circuit breaker is open" after a few attempts, and would make
+                // the breaker's state a mix of two different facts.
+                //
+                // The refusal travels out through `reqwest`'s connector as a
+                // `reqwest::Error`, so it is wrapped as a SUCCESS for the
+                // breaker and unwrapped on the way out. That it can be told
+                // apart at all is measured, not assumed — see
+                // `a_policy_refusal_is_distinguishable_from_a_broken_host` in
+                // `tests/client.rs`, which fails if the typed error ever stops
+                // surviving the chain.
+                let outcome = breaker
+                    .call(async {
+                        match exchange(request).await {
+                            Err(error) if is_policy_refusal(&error) => Ok(Err(error)),
+                            other => other.map(Ok),
+                        }
+                    })
+                    .await;
+                match outcome {
+                    Ok(Ok(response)) => response,
+                    Ok(Err(refusal)) => return Err(SendError::Send(refusal)),
+                    Err(BreakerError::Open) => {
+                        return Err(SendError::BreakerOpen {
+                            origin: origin(&from).unwrap_or_else(|| from.to_string()),
+                        })
+                    }
+                    Err(BreakerError::Inner(error)) => return Err(SendError::Send(error)),
+                }
+            }
+            None => exchange(request).await.map_err(SendError::Send)?,
+        };
         let status = response.status();
 
         if !is_redirect(status) {
@@ -182,8 +239,13 @@ where
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
+    use std::sync::Arc;
 
     use reqwest::header::{HeaderName, HeaderValue, AUTHORIZATION, COOKIE, PROXY_AUTHORIZATION};
+    use reqwest::Url;
+
+    use seiva_resilience::time::{ManualTimeSource, TimeSource};
+    use seiva_resilience::{BreakerConfig, BreakerState};
 
     use super::*;
     use crate::{Cidr, EgressPolicy};
@@ -207,21 +269,50 @@ mod tests {
         Response::from(builder.body("").expect("a test response builds"))
     }
 
+    /// A `reqwest::Error` a test can hold.
+    ///
+    /// There is no public constructor for one, so the only way to get a transport
+    /// failure to hand to the breaker is to cause a real one. A refused
+    /// connection on loopback port 1 is immediate, opens nothing, and is the
+    /// same trick `tests/client.rs` uses to measure what `reqwest` does with an
+    /// IP literal. Each call yields one error, because the type is not `Clone`.
+    async fn transport_error() -> reqwest::Error {
+        reqwest::Client::builder()
+            .build()
+            .expect("a raw client builds")
+            .get("http://127.0.0.1:1/")
+            .send()
+            .await
+            .expect_err("port 1 on loopback refuses")
+    }
+
+    async fn transport_errors(count: usize) -> Vec<reqwest::Error> {
+        let mut errors = Vec::with_capacity(count);
+        for _ in 0..count {
+            errors.push(transport_error().await);
+        }
+        errors
+    }
+
     /// Records what the loop asked for, in order, and answers from a script.
     struct Exchange {
-        script: RefCell<Vec<Response>>,
+        script: RefCell<Vec<Result<Response, reqwest::Error>>>,
         seen: RefCell<Vec<Request>>,
     }
 
     impl Exchange {
         fn new(script: Vec<Response>) -> Self {
+            Self::of(script.into_iter().map(Ok).collect())
+        }
+
+        fn of(script: Vec<Result<Response, reqwest::Error>>) -> Self {
             Self {
                 script: RefCell::new(script.into_iter().rev().collect()),
                 seen: RefCell::new(Vec::new()),
             }
         }
 
-        fn run(&self, request: Request) -> Response {
+        fn run(&self, request: Request) -> Result<Response, reqwest::Error> {
             self.seen.borrow_mut().push(
                 request
                     .try_clone()
@@ -250,9 +341,13 @@ mod tests {
         let exchange = Exchange::new(script);
         let outcome = {
             let exchange = &exchange;
-            follow(&policy(), max_redirects, request, |request| async move {
-                Ok(exchange.run(request))
-            })
+            follow(
+                &policy(),
+                max_redirects,
+                None,
+                request,
+                |request| async move { exchange.run(request) },
+            )
             .await
         };
         (outcome, exchange)
@@ -702,6 +797,240 @@ mod tests {
                 .is_none(),
             "a different port is a different origin, whatever is listening there"
         );
+    }
+
+    // --- the per-destination breaker -------------------------------------
+
+    fn breakers(failure_threshold: u32) -> (Breakers, Arc<ManualTimeSource>) {
+        let clock = Arc::new(ManualTimeSource::new());
+        let config = BreakerConfig {
+            failure_threshold,
+            ..BreakerConfig::default()
+        };
+        (
+            Breakers::with_clock(config, Arc::clone(&clock) as Arc<dyn TimeSource>),
+            clock,
+        )
+    }
+
+    async fn drive_with(
+        breakers: &Breakers,
+        request: Request,
+        script: Vec<Result<Response, reqwest::Error>>,
+    ) -> (Result<Response, SendError>, Exchange) {
+        let exchange = Exchange::of(script);
+        let outcome = {
+            let exchange = &exchange;
+            follow(
+                &policy(),
+                3,
+                Some(breakers),
+                request,
+                |request| async move { exchange.run(request) },
+            )
+            .await
+        };
+        (outcome, exchange)
+    }
+
+    #[tokio::test]
+    async fn a_destination_that_keeps_failing_opens_its_own_breaker() {
+        let (breakers, _clock) = breakers(2);
+        let mut errors = transport_errors(2).await;
+
+        for _ in 0..2 {
+            let (outcome, exchange) = drive_with(
+                &breakers,
+                request(Method::GET, "https://example.com/"),
+                vec![Err(errors.pop().expect("two errors"))],
+            )
+            .await;
+            assert!(matches!(outcome, Err(SendError::Send(_))));
+            assert_eq!(exchange.urls().len(), 1, "the dial was attempted");
+        }
+
+        // The third call must not reach the exchange at all. An empty script
+        // would panic if it did, which is the assertion underneath the match.
+        let (outcome, exchange) = drive_with(
+            &breakers,
+            request(Method::GET, "https://example.com/"),
+            vec![],
+        )
+        .await;
+        match outcome {
+            Err(SendError::BreakerOpen { origin }) => {
+                assert_eq!(origin, "https://example.com:443");
+            }
+            other => panic!("two failures at a threshold of two must open it, got {other:?}"),
+        }
+        assert!(
+            exchange.urls().is_empty(),
+            "an open breaker must not dial at all"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_open_breaker_leaves_every_other_destination_alone() {
+        let (breakers, _clock) = breakers(1);
+        let (outcome, _) = drive_with(
+            &breakers,
+            request(Method::GET, "https://broken.example.com/"),
+            vec![Err(transport_error().await)],
+        )
+        .await;
+        assert!(matches!(outcome, Err(SendError::Send(_))));
+
+        // Same scheme, same port, different host: untouched.
+        let (outcome, exchange) = drive_with(
+            &breakers,
+            request(Method::GET, "https://fine.example.com/"),
+            vec![Ok(answer(200, None))],
+        )
+        .await;
+        assert_eq!(outcome.expect("the other host answers").status(), 200);
+        assert_eq!(exchange.urls().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_port_is_a_destination_of_its_own() {
+        // The decision said "per host"; the crate keys on origin, so a dead
+        // :8443 must not take the live :443 with it.
+        let (breakers, _clock) = breakers(1);
+        let (outcome, _) = drive_with(
+            &breakers,
+            request(Method::GET, "https://example.com:8443/"),
+            vec![Err(transport_error().await)],
+        )
+        .await;
+        assert!(matches!(outcome, Err(SendError::Send(_))));
+
+        let (outcome, exchange) = drive_with(
+            &breakers,
+            request(Method::GET, "https://example.com/"),
+            vec![Ok(answer(200, None))],
+        )
+        .await;
+        assert_eq!(
+            outcome.expect(":443 is a different destination").status(),
+            200
+        );
+        assert_eq!(exchange.urls().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_500_is_a_success_for_this_breaker() {
+        // The engine's per-endpoint breaker is the one that judges a `5xx`. This
+        // one asks only whether the destination answered at all, and ten `500`s
+        // are ten answers.
+        let (breakers, _clock) = breakers(1);
+        for _ in 0..10 {
+            let (outcome, exchange) = drive_with(
+                &breakers,
+                request(Method::GET, "https://example.com/"),
+                vec![Ok(answer(500, None))],
+            )
+            .await;
+            assert_eq!(outcome.expect("a 500 is an answer").status(), 500);
+            assert_eq!(exchange.urls().len(), 1, "it was dialled every time");
+        }
+        assert_eq!(
+            breakers
+                .for_url(&Url::parse("https://example.com/").expect("a URL"))
+                .expect("a host")
+                .state(),
+            BreakerState::Closed
+        );
+    }
+
+    #[tokio::test]
+    async fn the_cooldown_admits_a_probe_and_a_success_closes_it() {
+        let (breakers, clock) = breakers(1);
+        let (outcome, _) = drive_with(
+            &breakers,
+            request(Method::GET, "https://example.com/"),
+            vec![Err(transport_error().await)],
+        )
+        .await;
+        assert!(matches!(outcome, Err(SendError::Send(_))));
+
+        // Still open before the cooldown is out.
+        let (outcome, exchange) = drive_with(
+            &breakers,
+            request(Method::GET, "https://example.com/"),
+            vec![],
+        )
+        .await;
+        assert!(matches!(outcome, Err(SendError::BreakerOpen { .. })));
+        assert!(exchange.urls().is_empty());
+
+        // The default cooldown is thirty seconds.
+        clock.advance_millis(30_001);
+        let (outcome, exchange) = drive_with(
+            &breakers,
+            request(Method::GET, "https://example.com/"),
+            vec![Ok(answer(200, None))],
+        )
+        .await;
+        assert_eq!(outcome.expect("the probe is admitted").status(), 200);
+        assert_eq!(exchange.urls().len(), 1, "the probe really dialled");
+        assert_eq!(
+            breakers
+                .for_url(&Url::parse("https://example.com/").expect("a URL"))
+                .expect("a host")
+                .state(),
+            BreakerState::Closed,
+            "one successful probe closes it at the default success_threshold"
+        );
+    }
+
+    #[tokio::test]
+    async fn each_hop_asks_the_breaker_of_its_own_destination() {
+        let (breakers, _clock) = breakers(1);
+        // Break the SECOND host first.
+        let (outcome, _) = drive_with(
+            &breakers,
+            request(Method::GET, "https://second.example.com/"),
+            vec![Err(transport_error().await)],
+        )
+        .await;
+        assert!(matches!(outcome, Err(SendError::Send(_))));
+
+        // Now reach it through a redirect from a host whose breaker is closed.
+        // If only the first destination were consulted, this would dial the
+        // broken host by the back door.
+        let (outcome, exchange) = drive_with(
+            &breakers,
+            request(Method::GET, "https://first.example.com/"),
+            vec![Ok(answer(302, Some("https://second.example.com/")))],
+        )
+        .await;
+        match outcome {
+            Err(SendError::BreakerOpen { origin }) => {
+                assert_eq!(origin, "https://second.example.com:443");
+            }
+            other => panic!("the hop's own breaker must refuse it, got {other:?}"),
+        }
+        assert_eq!(
+            exchange.urls(),
+            vec!["https://first.example.com/"],
+            "the first host was dialled, the broken one was not"
+        );
+    }
+
+    #[tokio::test]
+    async fn without_a_breaker_nothing_is_ever_refused_for_being_broken() {
+        // The `None` path: a client built without `with_breaker` holds no map
+        // and no lock, and a destination may fail for ever.
+        for _ in 0..10 {
+            let (outcome, exchange) = drive(
+                3,
+                request(Method::GET, "https://example.com/"),
+                vec![answer(500, None)],
+            )
+            .await;
+            assert_eq!(outcome.expect("no breaker to refuse it").status(), 500);
+            assert_eq!(exchange.urls().len(), 1);
+        }
     }
 
     #[test]

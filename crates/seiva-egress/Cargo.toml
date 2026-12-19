@@ -54,6 +54,11 @@ tokio = { workspace = true, features = ["net", "rt"], optional = true }
 reqwest = { version = "0.12", default-features = false, features = [
     "rustls-tls",
 ], optional = true }
+# The per-host breaker (ADR 0045, F3). ADR 0033's mechanism, not a second one:
+# `thiserror` + `tokio/time` + the `tracing` facade, so it brings no runtime of
+# its own and nothing this crate did not already link under `resolve`. Only the
+# `client` feature pulls it, and a client without `with_breaker` builds none.
+seiva-resilience = { version = "0.4.0", path = "../seiva-resilience", optional = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt"] }
@@ -83,4 +88,4 @@ testing = ["resolve"]
 # client built with redirects off and bounded timeouts. Off by default, because a
 # crate that only wanted to know whether a URL is allowed must not link an HTTP
 # stack to find out.
-client = ["resolve", "dep:reqwest"]
+client = ["resolve", "dep:reqwest", "dep:seiva-resilience"]

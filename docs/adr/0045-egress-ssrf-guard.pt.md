@@ -1,6 +1,6 @@
 # ADR 0045 — Um cliente HTTP de saída guardado: protecção de egress / SSRF para webhooks, mail e OIDC
 
-- Estado: Aceite (2026-12-19; o vector de egress dos webhooks está protegido, e a primitiva partilhada já leva a política, as verificações, as listas — hosts e gamas de endereços por igual — e o veredicto de resolver-e-fixar; o cliente protegido liga pelo endereço que a guarda aprovou e re-valida cada salto de redireccionamento; falta o disjuntor por host, e nenhum código de produto recebe ainda o cliente — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-19; o vector de egress dos webhooks está protegido, e a primitiva partilhada já leva a política, as verificações, as listas — hosts e gamas de endereços por igual — e o veredicto de resolver-e-fixar; o cliente protegido liga pelo endereço que a guarda aprovou, re-valida cada salto de redireccionamento e leva um disjuntor por destino; nenhum código de produto recebe ainda o cliente — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0012 (saúde e limites cloud-native), ADR 0026 (controlo de carga por rota), ADR 0033 (motor de entrega de webhooks)
@@ -77,9 +77,14 @@ valida endereços antes e ao longo do request inteiro.
   `reqwest` reescrevem, e para um emissor de webhooks reescrever significa entregar
   um `GET` vazio onde ia uma carga assinada.)
 - **Timeouts e circuit breaking.** Timeouts de connect e read limitam cada chamada
-  (ADR 0012/0026 aplicado à direcção de saída); um **circuit breaker por host**
+  (ADR 0012/0026 aplicado à direcção de saída); um **circuit breaker por destino**
   (reusando `seiva-resilience`, ADR 0033) dispara um destino repetidamente falhado
-  para que deixe de consumir workers, e recupera numa sonda half-open.
+  para que deixe de consumir workers, e recupera numa sonda half-open. «Destino» é
+  a **origem** — esquema, host e porto — a mesma noção que a fronteira das
+  credenciais acima usa, e não o host simples que esta alínea dizia até 2026-12-19:
+  um `:8443` morto não pode levar um `:443` vivo atrás. O disjuntor só conta um
+  pedido que **não produziu resposta**; um `5xx` é um host de pé. (Decisões do
+  dono, 2026-12-19.)
 - **O cliente partilhado, injectado.** O `seiva-webhooks` (0033), o `seiva-mail`
   (0041), o Web Push do `seiva-notifications` (0042), e o fetch de discovery/JWKS
   OIDC (0040) recebem todos este cliente em vez de um `reqwest::Client` cru. Uma
@@ -496,15 +501,63 @@ vive onde está a saída.
   configuração abaixo. A experiência e o seu custo ficam registados para o leitor
   seguinte não a repetir às cegas.
 
+- **O disjuntor por destino (2026-12-19).** O `with_breaker(BreakerConfig)` no
+  construtor do cliente dá a cada origem o seu `CircuitBreaker` do
+  `seiva-resilience` (ADR 0033), partilhado por todos os clones do cliente e
+  criado à primeira vez que a origem aparece. Desligado se não for pedido: um
+  crate de guarda de que todos os outros dependem não põe um `Mutex` no caminho
+  quente de quem não o quis. **Cada salto pergunta ao disjuntor do seu próprio
+  destino** — uma cadeia não pode chegar a um host avariado pela porta das
+  traseiras, nem debitar as falhas ao primeiro host dela.
+- **Os dois disjuntores em série não são um a contar duas vezes.** O disjuntor
+  por destino do motor de webhooks fica exactamente onde está (decisão do dono), e
+  os dois medem coisas diferentes. O do motor pergunta «este subscritor está
+  saudável», e conta um `429` e um `5xx` como doença. Este pergunta «este destino
+  chega sequer a responder», e conta só um pedido que **não produziu resposta**:
+  uma ligação que não abre, um handshake que falha, uma consulta que não responde,
+  uma temporização. Um `500` é **sucesso** aqui.
+  Esta separação é propriedade da **ligação** e não uma regra que alguém tem de
+  decorar: o disjuntor embrulha a troca, e o `reqwest` devolve `Ok(Response)` para
+  todo o estado que conseguiu ler, pelo que um `5xx` não chega ao disjuntor como
+  falha sem código a ir procurá-lo. Dez `500` seguidos deixam o disjuntor
+  `Closed`, e há um teste que o diz.
+- **Uma noção de destino, numa função só.** O `src/origin.rs` leva o `origin` e o
+  `same_origin`, e tanto a fronteira das credenciais como a chave do disjuntor o
+  chamam. A decisão dizia «por host»; indexar pelo host sozinho dava ao crate duas
+  definições de destino, por isso o dono mudou-a para a origem. Um URL sem host
+  não é a mesma origem que nada, **nem sequer que outro URL sem host** — mais
+  apertado do que comparar dois `None` e achá-los iguais, e é o lado seguro para
+  uma pergunta que só se faz para decidir se uma credencial pode viajar.
+- **Um host proibido não abre disjuntor, e que isso se distingue foi medido.** A
+  recusa do `GuardedResolver` sai pelo conector do `reqwest` como um
+  `reqwest::Error`, que um disjuntor a embrulhar a troca contaria como o destino a
+  falhar. Não é: um host cujo nome resolve para uma gama bloqueada está
+  **proibido, não avariado**, e deixá-lo disparar o próprio disjuntor trocaria o
+  `Blocked` — a razão de que um operador precisa — por «o disjuntor está aberto»
+  ao fim de algumas tentativas, e faria do estado do disjuntor uma mistura de dois
+  factos diferentes. O `EgressError` tipado sobrevive na cadeia de `source()` do
+  erro, por isso o `is_policy_refusal` encontra-o por **downcast** e o ciclo
+  reporta a recusa como sucesso do disjuntor. As duas metades têm teste: um que
+  falha se o erro tipado deixar de sobreviver à cadeia, e outro que corre cinco
+  tentativas com um tecto de uma e afirma que todas continuam a levar o `Blocked`.
+- **O `SendError::BreakerOpen` está à parte do `SendError::Send`.** «Não tentámos»
+  tem de se ler diferente de «tentámos e a ligação falhou», porque voltar a tentar
+  contra um disjuntor aberto é precisamente o que o disjuntor existe para evitar.
+  Leva a origem.
+- **Sete testes para o disjuntor, e oito sondas, oito mordem.** Tirar o porto da
+  origem mata seis e tirar o esquema mata cinco; não preencher o porto por omissão
+  mata três; fazer de dois URL sem host uma origem mata uma; construir um
+  disjuntor novo a cada chamada em vez de guardar o mapa mata três; contar a
+  recusa da guarda como falha mata uma; reportar um disjuntor aberto como erro de
+  transporte mata três; ignorar os disjuntores de todo mata três.
+
 ### Por construir
 
-- **O disjuntor por host.** Não há nenhum no cliente. A decisão do dono
-  (2026-12-19) é um disjuntor **por host dentro do cliente**, com o disjuntor por
-  destino do motor de webhooks a ficar onde está — dois disjuntores em série, o de
-  fora sobre um destino que a plataforma escolheu chamar, o de dentro sobre um
-  destino que um tenant registou. O `seiva-resilience` já tem o mecanismo (ADR
-  0033); o que falta é a ligação e o argumento para dois em série. É a fatia
-  seguinte.
+- **A cache de resolução de DNS.** A Decisão pede «uma cache curta de resolução
+  de DNS [que] evita re-resolver no caminho quente sem alargar a janela de
+  rebinding para além do seu TTL». Não há nenhuma: cada discagem resolve. É
+  correcto e mais lento do que a Decisão admite, e é a única promessa de
+  desempenho deste ADR que o código não cumpre.
 - **Ninguém injecta o cliente.** Existe e nenhum chamador o recebe. O único
   chamador com superfície de saída, o emissor de webhooks, continua a construir o
   seu próprio `reqwest::Client` e a chamar o `check_url` antes de cada POST, o que
@@ -540,6 +593,9 @@ host que alguém tivesse escrito. O cliente à volta dela existe agora e liga pe
 endereço que a guarda aprovou, que é onde o veredicto resolvido deixou de ser uma
 função que ninguém chama, e leva agora a cadeia pela mesma porta salto a salto, que
 é a metade deste ADR a que um atacante chega com um cabeçalho `Location` e truque
-de DNS nenhum. O que falta é o disjuntor por host e os chamadores: um cliente
-protegido que código de produto nenhum recebe é uma guarda que a plataforma tem e
-ainda não usa, e é agora a única coisa entre este ADR e a sua própria Decisão.
+de DNS nenhum. O que falta são os chamadores. Todo o mecanismo que a Decisão
+nomeia existe agora, tirando a cache de resolução, e nem uma linha de código de
+produto recebe nada disso: o emissor de webhooks continua a construir o seu
+próprio `reqwest::Client`. Um cliente protegido que ninguém injecta é uma guarda
+que a plataforma tem e não usa, e é agora a única coisa entre este ADR e a sua
+própria Decisão.
