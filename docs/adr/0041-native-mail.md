@@ -186,10 +186,23 @@ What is built:
   for a pass. Three of them drive the whole chain a deployment composes —
   `enqueue_mail`, `job_pass`, `SmtpMailer`, the relay — and assert that three
   messages arrive, that a `451` comes back as one *retried* job with nothing
-  delivered, and that a `550` is one *dead* job on the first attempt. Forty-nine
-  probes have been run against the finished code — each one a deliberate break, to
-  see whether a test says so — and forty-six bite. The three that survive are each
+  delivered, and that a `550` is one *dead* job on the first attempt. Fifty probes
+  have been run against the finished code — each one a deliberate break, to see
+  whether a test says so — and forty-seven bite. The three that survive are each
   named below.
+- **The two pool tests wait for the pool to settle, and that is not a timing
+  hack.** `lettre`'s `PooledConnection` returns its connection to the pool from a
+  task its `Drop` **spawns**, so `send` returns before the connection is back; a
+  `send` that beats that task opens a new connection, and when the pool is at
+  `max_size` the newcomer wins and the older connection is aborted. A test that
+  counts connections without waiting is therefore asserting the scheduler — which
+  it got away with until CI run 50404275052, where five sequential sends through a
+  pool of one opened two connections and reddened a change that touched neither
+  the pool nor the transport. Confirmed deliberately afterwards: on a
+  single-threaded runtime, without the wait, it opens two connections **every**
+  time. The claim itself is unchanged and still bites — a pool told to keep
+  nothing fails both tests, and a pool that ignores `pool_size` and keeps one
+  fails the second.
 - **The envelope sender** — `envelope_sender` sets the platform's `MAIL FROM`,
   `envelope_sender_for` gives one tenant its own, and the choice is made on the
   same three-way rule as the signing identity: the tenant's displaces the
