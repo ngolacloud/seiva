@@ -121,8 +121,16 @@ pub enum EgressError {
     /// Apart from [`EgressError::Blocked`] on purpose: nothing was refused
     /// here, nothing was approved either, and a caller deciding whether to
     /// retry needs those to be different answers. Only
-    /// [`resolve::check_url_resolved`] returns it; `check_url` resolves nothing
+    /// `resolve::check_url_resolved` returns it; `check_url` resolves nothing
     /// and never can.
+    ///
+    /// Plain text and not an intra-doc link on purpose: the `resolve` module is
+    /// behind a feature, and the `docs` CI job runs
+    /// `cargo doc --no-deps --workspace --document-private-items` with no
+    /// `--all-features`, so the link dangles and `-D warnings` fails the job.
+    /// Measured, not assumed — it failed exactly that way on this slice's first
+    /// pull request, and `cargo doc --all-features` locally does not reproduce
+    /// it. `seiva-mail` has the same note for the same reason.
     #[error("the destination's host could not be resolved: {0}")]
     Unresolvable(String),
 }
