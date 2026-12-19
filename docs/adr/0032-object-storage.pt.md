@@ -124,7 +124,8 @@ runtime são puxados só pela feature `s3`, pelo que o build default fica leve.
 
 ## Estado da implementação (medido a 2026-12-15)
 
-O `seiva-storage` está publicado na 0.4.0 e tem 24 testes.
+O `seiva-storage` está publicado na 0.4.0 e tem 25 testes (corrigido a
+2026-12-19: o número dizia 24).
 
 **Construído.** A porta `ObjectStore` com `put`/`get` em fluxo, `head`, `delete`,
 `list` e o ciclo multipart (`store.rs`); o `ObjectMeta` com content-type e

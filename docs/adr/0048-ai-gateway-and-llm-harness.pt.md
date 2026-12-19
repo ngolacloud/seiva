@@ -389,7 +389,8 @@ companheira para agentes que planeiam e usam ferramentas.
 
 ## Estado da implementação (medido a 2026-12-15)
 
-Repartido pelo `seiva-ai-gateway` (79 testes), `seiva-llm` (55), `seiva-agent`,
+Repartido pelo `seiva-ai-gateway` (79 testes), `seiva-llm` (56, corrigido a
+2026-12-19 a partir de 55), `seiva-agent`,
 `seiva-mcp-server` e `seiva-rag`, todos publicados na 0.4.0.
 
 **Construído.** As portas `ChatModel` e `Embedder` com as famílias de modelos
