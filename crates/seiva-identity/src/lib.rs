@@ -20,6 +20,13 @@
 //! - [`JwtAuthenticator`] — verifies an OIDC/JWT against an injected JWKS
 //!   (RS256 / ES256, `iss`/`aud`/`exp`/`nbf`), mapping its claims to a principal.
 //!
+//! # Key rotation
+//!
+//! A fixed JWKS trusts the keys it booted with, so an identity provider rotating
+//! its signing keys breaks every login until an operator copies the set again.
+//! [`JwksCache`] holds the set behind a lock a refresh can replace, and
+//! [`JwksSource`] is where a fetch plugs in (ADR 0040).
+//!
 //! # Sessions
 //!
 //! [`RefreshTokens`] issues and rotates refresh tokens with one-time use and
@@ -31,9 +38,11 @@
 
 use std::collections::BTreeSet;
 
+pub mod jwks;
 pub mod jwt;
 pub mod refresh;
 
+pub use jwks::{JwksCache, JwksError, JwksPolicy, JwksSource};
 pub use jwt::JwtAuthenticator;
 pub use refresh::{IssuedPair, RefreshError, RefreshPolicy, RefreshTokens};
 

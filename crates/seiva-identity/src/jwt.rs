@@ -15,9 +15,13 @@
 //! `jwks_uri` (and the issuer allowlist that guards against SSRF) belongs to the
 //! wiring layer, not here.
 
+use std::sync::Arc;
+
 use jsonwebtoken::jwk::JwkSet;
 use jsonwebtoken::{decode, decode_header, Algorithm, DecodingKey, Validation};
 use serde_json::Value;
+
+use crate::jwks::JwksCache;
 
 use crate::{AuthError, Authenticator, Principal};
 
@@ -49,10 +53,20 @@ const ALLOWED_ALGORITHMS: [Algorithm; 2] = [Algorithm::RS256, Algorithm::ES256];
 /// # }
 /// ```
 pub struct JwtAuthenticator {
-    jwks: JwkSet,
+    keys: Keys,
     validation: Validation,
     tenant_claim: String,
     permission_claim: String,
+}
+
+/// Where this verifier reads its signing keys.
+enum Keys {
+    /// The set handed to [`JwtAuthenticator::new`]: exactly these keys, forever.
+    Fixed(JwkSet),
+    /// A set that a refresh can replace while requests are in flight
+    /// (ADR 0040), so a key rollover at the identity provider is picked up
+    /// without a restart.
+    Cached(Arc<JwksCache>),
 }
 
 impl JwtAuthenticator {
@@ -74,7 +88,7 @@ impl JwtAuthenticator {
         validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
         validation.validate_nbf = true;
         Self {
-            jwks,
+            keys: Keys::Fixed(jwks),
             validation,
             tenant_claim: DEFAULT_TENANT_CLAIM.to_string(),
             permission_claim: DEFAULT_PERMISSION_CLAIM.to_string(),
@@ -95,6 +109,24 @@ impl JwtAuthenticator {
     ) -> Result<Self, serde_json::Error> {
         let jwks: JwkSet = serde_json::from_str(jwks_json)?;
         Ok(Self::new(jwks, issuer, audience))
+    }
+
+    /// Read the signing keys from a [`JwksCache`] instead of the fixed set this
+    /// verifier was built with, so a refresh replaces them under a running
+    /// service (ADR 0040).
+    ///
+    /// The set passed to [`new`](Self::new) is dropped: the cache is now the only
+    /// answer to "which keys does this service trust". Seed the cache with that
+    /// same set if the boot keys are meant to stay valid until the first refresh.
+    ///
+    /// A token naming a `kid` the cache does not hold is still **refused** — the
+    /// cache is nudged ([`JwksCache::note_unknown_kid`]) and the next refresh
+    /// picks the key up, so the client's retry succeeds. Verification never waits
+    /// on a fetch; see that module's documentation for why.
+    #[must_use]
+    pub fn with_jwks_cache(mut self, cache: Arc<JwksCache>) -> Self {
+        self.keys = Keys::Cached(cache);
+        self
     }
 
     /// Read the tenant from a different claim (default [`DEFAULT_TENANT_CLAIM`]).
@@ -140,8 +172,24 @@ impl Authenticator for JwtAuthenticator {
             return Err(AuthError::InvalidToken);
         }
         let kid = header.kid.ok_or(AuthError::InvalidToken)?;
-        let jwk = self.jwks.find(&kid).ok_or(AuthError::InvalidToken)?;
-        let key = DecodingKey::from_jwk(jwk).map_err(|_| AuthError::InvalidToken)?;
+        // The key is built inside the lookup, so neither path clones a `Jwk` on
+        // the request path to read one entry out of it.
+        let key = match &self.keys {
+            Keys::Fixed(jwks) => jwks.find(&kid).map(DecodingKey::from_jwk),
+            Keys::Cached(cache) => {
+                cache.with_keys(|jwks| jwks.find(&kid).map(DecodingKey::from_jwk))
+            }
+        };
+        let Some(key) = key else {
+            // Fail closed, then recover: refusing is the answer to this request,
+            // and the nudge is what makes the *next* one work if the provider has
+            // rotated its keys.
+            if let Keys::Cached(cache) = &self.keys {
+                cache.note_unknown_kid();
+            }
+            return Err(AuthError::InvalidToken);
+        };
+        let key = key.map_err(|_| AuthError::InvalidToken)?;
 
         // Pin verification to the single (allowlisted) algorithm the header names.
         // A mismatch between it and the JWK's key family (RS/ES confusion) makes
@@ -208,6 +256,56 @@ mod tests {
             "tenant": "acme",
             "permissions": ["notes.read", "notes.create"],
         })
+    }
+
+    fn empty_jwks() -> JwkSet {
+        serde_json::from_str(r#"{"keys":[]}"#).expect("an empty JWKS parses")
+    }
+
+    #[test]
+    fn a_cached_set_replaces_the_keys_the_verifier_was_built_with() {
+        // The deployment booted with a set that does not hold the signing key —
+        // which is what a key rollover at the identity provider looks like from
+        // here: a `kid` nobody has ever heard of.
+        let cache = Arc::new(crate::jwks::JwksCache::new(
+            empty_jwks(),
+            crate::jwks::JwksPolicy::default(),
+        ));
+        let auth =
+            JwtAuthenticator::new(jwks(), ISSUER, AUDIENCE).with_jwks_cache(Arc::clone(&cache));
+        let token = sign(Algorithm::RS256, Some("test-key-1"), &valid_claims());
+
+        assert_eq!(
+            auth.authenticate(&token),
+            Err(AuthError::InvalidToken),
+            "the cache is now the only answer to which keys this service trusts, \
+             so the set passed to `new` no longer verifies anything"
+        );
+        assert!(
+            !cache.note_unknown_kid(),
+            "and the refused request nudged the cache, so this is not the first"
+        );
+
+        // The refresh lands.
+        cache.install(jwks(), std::time::SystemTime::UNIX_EPOCH);
+
+        let principal = auth
+            .authenticate(&token)
+            .expect("the same token, against the refreshed set");
+        assert_eq!(principal.subject, "alice");
+        assert!(
+            cache.note_unknown_kid(),
+            "a successful verification leaves no nudge behind"
+        );
+    }
+
+    #[test]
+    fn an_unknown_kid_against_a_fixed_set_nudges_nothing() {
+        // The control: the fixed path must not have grown a dependency on a
+        // cache, and a verifier built the old way behaves exactly as it did.
+        let auth = authenticator();
+        let token = sign(Algorithm::RS256, Some("rotated-key-2"), &valid_claims());
+        assert_eq!(auth.authenticate(&token), Err(AuthError::InvalidToken));
     }
 
     #[test]

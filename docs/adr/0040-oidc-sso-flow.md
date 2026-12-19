@@ -1,6 +1,6 @@
 # ADR 0040 — The full OIDC login flow with automatic JWKS rotation (extends `seiva-identity`)
 
-- Status: Accepted (2026-12-16; the verification half is built, discovery and the login leg are not — see "Implementation status")
+- Status: Accepted (2026-12-19; verification and the rotation seam are built, the fetch and the login leg are not — see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0006 (identity and authentication), ADR 0019 (fail-closed authorization), ADR 0038 (OAuth 2.1 authorization server)
@@ -147,6 +147,36 @@ own names, with no check of what the surrounding code already does.
   `JwtAuthenticator::from_jwks_json(&jwks, issuer, audience)` and applies the
   claim names.
 - **Per-`kid` key selection, `iss`/`aud`/`exp` validation** — `seiva-identity`.
+- **`JwksCache`, `JwksSource` and the refresh policy (2026-12-19)** —
+  `crates/seiva-identity/src/jwks.rs`. The cache holds the current set behind a
+  read-mostly lock and `JwtAuthenticator::with_jwks_cache` makes a verifier read
+  it per request, so **a refresh replaces the trusted keys under a running
+  service**: the same token that fails before a rollover is picked up verifies
+  after it, which is the test that says the seam is real rather than declared.
+  Thirteen tests in the module and two in the verifier.
+  - **An unknown `kid` is a nudge, not a fetch.** Anybody can post a token naming
+    a key that does not exist; if each one provoked a request, a public endpoint
+    would be an amplifier pointed at the identity provider, attacking it with the
+    service's own address and credentials. `note_unknown_kid` records that one
+    was seen and `refresh_if_due` asks the source at most once per
+    `min_refresh_interval` (default five minutes), whoever asked and however
+    often. A test floods it with ten thousand unknown `kid`s and measures one
+    fetch.
+  - **Nothing per-`kid` is remembered** — one flag and one instant — because a
+    set keyed on an attacker-supplied string is unbounded memory with extra
+    steps.
+  - **Verification never waits on a fetch.** `authenticate` is synchronous and on
+    the request path; a fetch there would hold a request open on an external
+    service's latency, and under a flood hold all of them. A token whose key is
+    not yet known is refused and the client's retry succeeds after the refresh:
+    fail closed first, recover second.
+  - **A failed fetch keeps the keys and does not start the window**, so a
+    provider that is briefly unreachable does not log every caller out and the
+    next attempt is not held back by a window meant for a flood.
+  - **An idle set is refetched at `max_age`** (default an hour), so a rollover
+    nobody reports is still picked up.
+  - **The boot set counts as never fetched**, so the first refresh always asks:
+    a set copied to a file by hand months ago is the one most likely to be stale.
 
 So a Seiva service *does* accept an external IdP's tokens today, with no code
 written: export the issuer's JWKS to a file and set three variables.
@@ -156,14 +186,22 @@ written: export the issuer's JWKS to a file and set three variables.
 - **Discovery.** No `DiscoveryClient`, no `/.well-known/openid-configuration`
   fetch, no `jwks_uri`. The operator copies the JWKS by hand, and a key rollover
   at the IdP breaks verification until someone copies it again.
-- **`JwksCache` / `JwksSource`.** An unknown `kid` is rejected rather than
-  prompting a refetch — a deliberate consequence of `jwt.rs` being network-free,
-  and exactly the gap this ADR closes.
+- **Nothing fetches.** `JwksSource` is a port with a test double behind it and
+  no HTTP implementation, so the keys still only change when an operator calls
+  `install` or a product implements the port itself. The fetch belongs with
+  discovery below, behind ADR 0045's egress guard — a `jwks_uri` read out of a
+  discovery document is an address the service was *told* to dial.
+- **Nothing in `seiva-server` holds a cache.** `serve` still builds the verifier
+  from the JWKS file with `from_jwks_json`, so a deployment that wants rotation
+  wires the cache itself today. The wiring arrives with the fetch; a cache with
+  nothing to refresh it would be a knob that lies.
 - **The authorization-code leg.** No `begin_login`/`complete_login`, no `state`,
   `nonce` or `code_challenge` handling, no `userinfo` call, no
   `ProvisioningHook`. Seiva verifies a token someone else obtained; it does not
   log a human in.
 
-The status is now **Accepted** (2026-12-16): the design is the agreed direction.
-The Decision is discovery plus the login leg, and neither exists yet — but the
-verification half it builds on is already in place and configured, not missing.
+The status stays **Accepted** (2026-12-19): the design is the agreed direction.
+The Decision is discovery plus the login leg. Neither is built, but the seam they
+both need — a key set that can be replaced while requests are in flight, with a
+policy that an unknown `kid` cannot turn into load on the identity provider — now
+exists and is proved. What is missing is the thing that calls it.

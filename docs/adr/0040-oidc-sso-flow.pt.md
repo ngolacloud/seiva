@@ -1,6 +1,6 @@
 # ADR 0040 — O fluxo de login OIDC completo com rotação automática de JWKS (estende o `seiva-identity`)
 
-- Estado: Aceite (2026-12-16; a metade de verificação está construída, a descoberta e a perna de login não — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-19; a verificação e a costura de rotação estão construídas, a busca e a perna de login não — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0006 (identidade e autenticação), ADR 0019 (autorização fail-closed), ADR 0038 (authorization server OAuth 2.1)
@@ -160,6 +160,37 @@ pesquisa pelos nomes da própria Decisão, sem ir ver o que o código à volta j
   `JwtAuthenticator::from_jwks_json(&jwks, issuer, audience)` e aplica os nomes
   das claims.
 - **Escolha de chave por `kid`, validação de `iss`/`aud`/`exp`** — `seiva-identity`.
+- **`JwksCache`, `JwksSource` e a política de renovação (2026-12-19)** —
+  `crates/seiva-identity/src/jwks.rs`. A cache guarda o conjunto actual atrás de
+  um lock de leitura e o `JwtAuthenticator::with_jwks_cache` faz um verificador
+  lê-lo a cada pedido, pelo que **uma renovação substitui as chaves de confiança
+  com o serviço a correr**: o mesmo token que falha antes de uma rotação passa a
+  verificar depois dela, que é o teste que diz que a costura é real e não apenas
+  declarada. Treze testes no módulo e dois no verificador.
+  - **Um `kid` desconhecido é um aceno, não uma busca.** Qualquer um envia um
+    token a nomear uma chave que não existe; se cada um provocasse um pedido, um
+    endpoint público seria um amplificador apontado ao fornecedor de identidade,
+    a atacá-lo com o endereço e as credenciais do próprio serviço. O
+    `note_unknown_kid` regista que se viu um e o `refresh_if_due` pergunta à fonte
+    no máximo uma vez por `min_refresh_interval` (cinco minutos por omissão),
+    pergunte quem perguntar e quantas vezes forem. Um teste inunda-o com dez mil
+    `kid` desconhecidos e mede uma busca.
+  - **Nada é recordado por `kid`** — um sinalizador e um instante — porque um
+    conjunto indexado por uma string dada pelo atacante é memória sem limite com
+    passos a mais.
+  - **A verificação nunca espera por uma busca.** O `authenticate` é síncrono e
+    está no caminho do pedido; uma busca ali seguraria um pedido na latência de um
+    serviço externo, e sob uma inundação seguraria todos. Um token cuja chave
+    ainda não se conhece é recusado e a repetição do cliente passa depois da
+    renovação: primeiro fechar, depois recuperar.
+  - **Uma busca falhada mantém as chaves e não abre a janela**, pelo que um
+    fornecedor brevemente inalcançável não deita ninguém fora e a tentativa
+    seguinte não fica presa a uma janela feita para uma inundação.
+  - **Um conjunto parado é rebuscado ao fim do `max_age`** (uma hora por
+    omissão), para que uma rotação que ninguém reporta seja apanhada na mesma.
+  - **O conjunto de arranque conta como nunca buscado**, pelo que a primeira
+    renovação pergunta sempre: um conjunto copiado à mão para um ficheiro há
+    meses é o que tem mais probabilidade de estar velho.
 
 Ou seja: um serviço Seiva **aceita hoje** os tokens de um IdP externo sem se
 escrever uma linha — basta exportar o JWKS do emissor para um ficheiro e definir
@@ -171,15 +202,24 @@ três variáveis.
   `/.well-known/openid-configuration`, nem `jwks_uri`. O operador copia o JWKS à
   mão, e uma rotação de chave no IdP parte a verificação até alguém o copiar de
   novo.
-- **`JwksCache` / `JwksSource`.** Um `kid` desconhecido é recusado em vez de
-  provocar uma nova busca — consequência deliberada de o `jwt.rs` não ter rede, e
-  precisamente a lacuna que este ADR fecha.
+- **Nada busca.** O `JwksSource` é um porto com um duplo de teste atrás e
+  nenhuma implementação HTTP, pelo que as chaves só mudam quando um operador
+  chama o `install` ou um produto implementa o porto. A busca pertence à
+  descoberta, aqui em baixo, e vai atrás da guarda de saída do ADR 0045 — um
+  `jwks_uri` lido de um documento de descoberta é um endereço que ao serviço
+  **mandaram** discar.
+- **Nada no `seiva-server` guarda uma cache.** O `serve` continua a construir o
+  verificador a partir do ficheiro JWKS com `from_jwks_json`, pelo que uma
+  composição que queira rotação liga a cache ela própria hoje. A ligação chega
+  com a busca; uma cache sem nada que a renove seria um botão que mente.
 - **A perna de authorization-code.** Não há `begin_login`/`complete_login`, nem
   tratamento de `state`, `nonce` ou `code_challenge`, nem chamada a `userinfo`,
   nem `ProvisioningHook`. O Seiva verifica um token que outro obteve; não
   autentica uma pessoa.
 
-O estado passa a **Aceite** (2026-12-16): o desenho é a direcção acordada. A
-Decisão é a descoberta mais a perna de login, e nenhuma existe ainda — mas a
-metade de verificação sobre a qual assenta já está no sítio e configurada, não em
-falta.
+O estado mantém-se **Aceite** (2026-12-19): o desenho é a direcção acordada. A
+Decisão é a descoberta mais a perna de login. Nenhuma está construída, mas a
+costura de que ambas precisam — um conjunto de chaves que se substitui com
+pedidos em voo, e uma política que impede um `kid` desconhecido de virar carga no
+fornecedor de identidade — existe agora e está provada. O que falta é quem a
+chame.
