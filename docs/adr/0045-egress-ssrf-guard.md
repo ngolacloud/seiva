@@ -1,6 +1,6 @@
 # ADR 0045 — A guarded outbound HTTP client: egress / SSRF protection for webhooks, mail and OIDC
 
-- Status: Accepted (2026-12-19; the webhook egress vector is guarded, and the shared primitive carries the policy, the checks, the lists — hosts and address ranges alike — and the resolve-and-pin verdict; the guarded client now dials through it with the address the guard approved, and the re-validating redirect loop and the per-host breaker are not built — see "Implementation status")
+- Status: Accepted (2026-12-19; the webhook egress vector is guarded, and the shared primitive carries the policy, the checks, the lists — hosts and address ranges alike — and the resolve-and-pin verdict; the guarded client dials through it with the address the guard approved and re-validates every redirect hop; the per-host breaker is not built, and no product code takes the client yet — see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0012 (cloud-native health probes and limits), ADR 0026 (per-route load control), ADR 0033 (webhook delivery engine)
@@ -51,8 +51,12 @@ across the whole request.
 - **`EgressPolicy`** — the rules: the blocked IP ranges (loopback, private,
   link-local, unique-local, the metadata `169.254.169.254`/`fd00:ec2::254`), an
   optional per-product **allowlist** (only these hosts/ranges) and **denylist**,
-  the permitted schemes (`https` by default), the max redirects, and the timeouts.
-  Policy is injected; the mechanism is fixed.
+  the permitted schemes (`https` by default). Policy is injected; the mechanism is
+  fixed. The redirect cap and the timeouts sit on the **client's** builder and
+  not here: the policy says what a destination may *be*, the client says how it
+  is dialled. (This bullet listed both on the policy until 2026-12-19. The
+  owner's decision moved them, because a policy that no `check_*` reads is not a
+  policy.)
 - **Resolve-and-pin dial.** For every connection the guard resolves the host,
   rejects the request if **any** resolved IP is in a blocked range, then **pins**
   the chosen validated IP and connects to it directly — the IP that was checked is
@@ -63,7 +67,12 @@ across the whole request.
   manual loop that runs the **same** resolve-and-pin validation on **each** hop and
   enforces the redirect cap; a hop to a blocked range aborts the whole request.
   Credentials/authorization headers are **not** forwarded across a cross-origin
-  redirect.
+  redirect, where origin is scheme, host and port. A `301`, `302` or `303`
+  answering a request that carries a body is **refused** rather than rewritten
+  into a bodyless `GET`: a destination that wants the body moved answers `307`
+  or `308`. (The refusal is the owner's decision, 2026-12-19; browsers and
+  `reqwest` rewrite, and for a webhook sender rewriting means delivering an
+  empty `GET` where a signed payload was going.)
 - **Timeouts and circuit breaking.** Connect and read timeouts bound every call
   (ADR 0012/0026 applied to the outbound direction); a **per-host circuit breaker**
   (reusing `seiva-resilience`, ADR 0033) trips a repeatedly-failing destination so
@@ -395,17 +404,88 @@ the egress is.
   file before reading it, so it probed an empty source. Both reported something
   plausible and neither reported the truth.
 
+- **The redirect loop (2026-12-19).** `reqwest` follows no redirect; the client
+  drives the chain in `src/redirect.rs` and runs `check_url` over each hop before
+  it is dialled, so the host of hop *n* goes through the same door the first URL
+  did and the pinned dial underneath re-resolves it. A hop the policy refuses is
+  `SendError::Hop` and **carries the destination**, because a chain reaching for
+  `169.254.169.254` is the one thing in that enum an operator has to be able to
+  see. The cap defaults to three — an `http` to `https` upgrade, a host to its
+  canonical name, a path to its trailing-slash form — and a cap of zero refuses
+  every hop.
+- **The loop is testable because the exchange is a parameter.** This is the
+  lesson of the last slice applied rather than repeated. A loop written straight
+  onto `reqwest::Client::execute` would have been unassertable here for the same
+  reason the redirect *policy* line was: the guard refuses every address a local
+  test server could listen on. So `follow` takes the exchange as an argument. In
+  the client it is `Client::execute`; in the tests it is a closure that answers
+  from a script of crafted `302`s and never opens a socket. Twenty-one unit
+  tests, no network, and the cap, the re-validation, the credential stripping
+  and the method rule are proved by **behaviour** and not by reading the source.
+  `reqwest::Response` is `From` an `http::Response`, which is what makes it
+  possible; `http` is a dev-dependency and adds no package, because `reqwest`
+  already carries it.
+- **A `302` to a `POST` is refused.** `next_method` follows `307` and `308` as
+  they stand and refuses `301`, `302` and `303` for any method but `GET` and
+  `HEAD`. The alternative — the RFC's and `reqwest`'s — turns the `POST` into a
+  `GET` and drops the body, which for the one caller this client exists for means
+  delivering an empty request where a signed payload was going, and reporting
+  success. That is the automatic behaviour this loop replaced, so re-implementing
+  it by hand would have been the whole slice for nothing.
+- **Credentials stop at the origin.** `Authorization`, `Cookie` and
+  `Proxy-Authorization` are dropped on any hop that changes scheme, host or port;
+  a header that is not a credential survives. `https://example.com` and
+  `https://example.com:443` are one origin, and an `http` to `https` upgrade on
+  the same host is **not** — the stricter reading, and the owner's decision.
+  Scheme, host and port each have a test that fails when only that comparison is
+  deleted; the first two of those tests exist because the probes found that the
+  port comparison was silently carrying the scheme's weight.
+- **`Url::join` refuses almost nothing, and that is written down.** A `Location`
+  of `ht!tp://[not a url` has no valid scheme, so it is read as a **relative
+  reference** and percent-encoded onto the current origin — it is not an error, it
+  is a request to a strange path on a host the policy already allowed, and it
+  goes through `check_url` like any other hop. Measured while a test that assumed
+  otherwise failed. `SendError::BadLocation` covers the two cases that really are
+  errors: a `Location` that is not text, and one that is absolute and unparseable.
+- **A `300` and a `304` are not hops.** `is_redirect` admits exactly `301`,
+  `302`, `303`, `307` and `308`. `300 Multiple Choices` names no single
+  destination and `304 Not Modified` is an answer about a cached copy; following
+  either would be inventing a hop. A `3xx` with no `Location` is likewise the
+  server's answer and is returned as it stands.
+- **The unguarded way out is gone.** `request` returned `reqwest`'s own
+  `RequestBuilder`, and `.send()` on that was one unvalidated exchange — the
+  path this ADR says the framework does not have. It now returns
+  `GuardedRequest`, which has no `reqwest` terminal on it, so the only way to
+  send what it holds is through the loop. The owner's decision, and an API change
+  nothing in production pays for because nothing takes this client yet.
+- **Sixteen probes, sixteen bite** — fifteen by behaviour. Not re-validating a
+  hop kills two; a cap that is never reached kills two and one that is off by one
+  kills two; not advancing the hop count kills one; forwarding credentials kills
+  four; dropping scheme, host or port from the origin comparison kills one each;
+  rewriting a `303` into a `GET` kills one and rewriting a `307` kills one;
+  admitting every `3xx` kills one; accepting only absolute `Location`s kills two;
+  turning a `Location`-less `3xx` into an error kills one; stripping only
+  `Authorization` kills one and stripping every header kills one; reading a
+  non-text `Location` lossily kills one.
+- **The one arm no test here proves, and the trade behind it.** A hop arriving
+  for a body that cannot be replayed is `SendError::BodyNotReplayable`. Making
+  `Request::try_clone` answer `None` needs a streaming body, which needs
+  `reqwest`'s `stream` feature — and that feature, measured, adds `wasm-streams`
+  to all nine lockfiles that carry this crate: a package never compiled on any
+  target this framework ships, pulled in to prove one `ok_or`. The trade was
+  refused and the line is asserted by reading the source, with the same caveat as
+  the three configuration lines below. The experiment and its cost are recorded
+  so the next reader does not re-run it blind.
+
 ### Not built
 
-- **The re-validating redirect loop and the per-host breaker.** The client
-  refuses redirects outright instead of re-validating each hop. That is safe, and
-  it is not what the Decision asks for: a legitimate endpoint that answers `301`
-  is now unreachable through this client, where the Decision wants the hop checked
-  and followed under a cap. And there is no breaker in it. The owner's decision
-  (2026-12-19) is a breaker **per host inside the client**, with the webhook
-  engine's per-endpoint breaker staying where it is — two breakers in series, the
-  outer one about a destination the platform chose to call, the inner one about an
-  endpoint a tenant registered. Both are the next slices.
+- **The per-host circuit breaker.** There is none in the client. The owner's
+  decision (2026-12-19) is a breaker **per host inside the client**, with the
+  webhook engine's per-endpoint breaker staying where it is — two breakers in
+  series, the outer one about a destination the platform chose to call, the inner
+  one about an endpoint a tenant registered. `seiva-resilience` already has the
+  mechanism (ADR 0033); what is missing is the wiring and the argument for two in
+  series. The next slice.
 - **Nothing injects the client.** It exists and no caller takes it. The one
   caller with an outbound surface, the webhook sender, still builds its own
   `reqwest::Client` and calls `check_url` before each POST, which pins nothing;
@@ -436,8 +516,9 @@ the shared primitive the Decision asks for exists as its own crate, both vectors
 with an outbound surface go through it, and the primitive can now answer the
 question a name used to hide, the question a bare host used to need a fake URL
 for, and the question a denylist could only ever ask about a host somebody had
-written down. The client around it now exists and dials through the address the
-guard approved, which is where the resolved verdict stopped being a function
-nobody calls. What is left is the redirect loop, the per-host breaker, and the
-callers: a guarded client that no product code takes is a guard the platform owns
-and does not yet use.
+written down. The client around it dials through the address the guard approved
+and now carries the chain through the same door hop by hop, which is the half of
+this ADR that an attacker reaches with one `Location` header and no DNS tricks at
+all. What is left is the per-host breaker and the callers: a guarded client that
+no product code takes is a guard the platform owns and does not yet use, and that
+is now the only thing standing between this ADR and its own Decision.

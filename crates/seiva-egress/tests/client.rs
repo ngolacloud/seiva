@@ -32,7 +32,7 @@ fn policy() -> EgressPolicy {
 /// chain rather than reading `to_string()` is deliberate: the outer message is
 /// "error sending request", which would make a substring check pass for any
 /// failure at all.
-fn chain_says(error: &reqwest::Error, needle: &str) -> bool {
+fn chain_says(error: &(dyn std::error::Error + 'static), needle: &str) -> bool {
     let mut source: Option<&(dyn std::error::Error + 'static)> = Some(error);
     while let Some(current) = source {
         if current.to_string().contains(needle) {
@@ -332,8 +332,63 @@ fn the_builder_still_configures_what_no_behaviour_here_can_observe() {
         source.contains(".read_timeout(self.read_timeout)"),
         "a read that stalls must not hold a worker for ever"
     );
+    // Same category, different file: a hop arriving for a body that cannot be
+    // replayed must be an error and not a second request with the body gone.
+    // Proving it needs reqwest's `stream` feature, which costs `wasm-streams`
+    // in all nine lockfiles — refused, and recorded in the loop's own comment.
+    assert!(
+        include_str!("../src/redirect.rs").contains("replay.ok_or(SendError::BodyNotReplayable)?"),
+        "an unreplayable body must refuse the hop, not send it empty"
+    );
     // And that the defaults are the documented ones rather than drifting from
     // the prose: ten seconds is the webhook engine's own per-POST budget.
     assert_eq!(seiva_egress::client::DEFAULT_CONNECT_TIMEOUT.as_secs(), 5);
     assert_eq!(seiva_egress::client::DEFAULT_READ_TIMEOUT.as_secs(), 10);
+}
+
+#[test]
+fn the_cap_reaches_the_client_from_the_builder() {
+    // The loop's own tests pass a cap explicitly, which is how its rules are
+    // proved; that the DEFAULT travels builder → client → request is a wiring
+    // fact no behaviour here can see, so it is read out of the source for the
+    // same reason, and with the same caveat, as the three lines below.
+    let source = include_str!("../src/client.rs");
+
+    assert!(
+        source.contains("max_redirects: DEFAULT_MAX_REDIRECTS"),
+        "a client built without an opinion must start at the documented cap"
+    );
+    assert!(
+        source.contains("max_redirects: self.max_redirects"),
+        "the cap the builder was given must reach the client and the request"
+    );
+}
+
+#[test]
+fn there_is_no_unguarded_way_out_of_this_client() {
+    // ADR 0045: "there is no supported path to an unguarded outbound client".
+    // `request` used to return `reqwest`'s own `RequestBuilder`, whose `.send()`
+    // is exactly that path — one unvalidated exchange, redirects included.
+    //
+    // The type system is what enforces this now: `GuardedRequest` has no
+    // `reqwest` terminal on it, so `.send()` can only be this crate's. A type
+    // cannot be asserted at run time, so what is asserted is that no public
+    // function hands the inner builder or client back out.
+    let source = include_str!("../src/client.rs");
+
+    assert!(
+        source.contains("pub fn request(&self, method: Method, url: &str) -> Result<GuardedRequest, EgressError>"),
+        "the entry point must hand out this crate's request type and not reqwest's"
+    );
+    for leak in [
+        "pub fn inner(",
+        "pub fn client(",
+        "pub fn into_inner(",
+        "pub fn builder_mut(",
+    ] {
+        assert!(
+            !source.contains(leak),
+            "`{leak}` would hand the unguarded client back out"
+        );
+    }
 }
