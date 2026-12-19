@@ -1,6 +1,6 @@
 # ADR 0034 — `seiva-jobs`: uma fila de jobs durável com leases por cima do loop do `seiva-worker`
 
-- Estado: Aceite (2026-12-16; construído em parte — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-19; construído em parte — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0011 (idempotência durável), ADR 0012 (saúde e limites cloud-native), ADR 0021 (barramento de eventos in-process e coreografia), ADR 0028 (segurança de concorrência do worker)
@@ -149,6 +149,21 @@ inteira e ignorar o `exclude` do workspace.
 
 ### Construído
 
+- **Corrigido a 2026-12-19: o `retry` do porto passa a documentar o que faz.** A
+  frase prometia que o trabalho volta «com a tentativa incrementada». Nada faz
+  isso — nem o duplo em memória, nem o Postgres, cuja implementação já trazia o
+  comentário a explicar porquê — e nada o deve fazer: a tentativa é gasta no
+  momento do *claim*, que é a única colocação que acaba com um ciclo de crashes,
+  porque um trabalhador que morre a meio nem chega a chamar o `retry`. O que
+  estava errado era a frase, e era do género perigoso: um produto que escrevesse
+  o backend dele à letra dela cobrava cada falha duas vezes e mandava um trabalho
+  para a caixa de mortos a meio do orçamento que quem chamou pediu. O comentário
+  passa a dizê-lo, e a dizer porquê.
+  - **Com teste próprio.** O `the_attempt_is_spent_at_claim_time_so_a_crash_loop_ends`
+    só segurava a metade do claim, pelo que a metade do retry ficava presa por
+    aritmética e não por uma asserção que alguém leia. O
+    `a_retry_reschedules_and_does_not_spend_a_second_attempt` faz claim, retry e
+    claim outra vez, e mede a tentativa **2** — não a 3.
 - **Um backend de Postgres, e por isso «durável» passou a ser verdade**
   (2026-12-18). O `crates/seiva-jobs-sqlx` implementa o `JobQueue` **e** o
   `DeadLetterQueue` sobre uma tabela: o `claim` é um único `UPDATE … WHERE id IN
@@ -269,13 +284,6 @@ inteira e ignorar o `exclude` do workspace.
   passos, o que é pelo-menos-uma-vez e só é correcto para um handler idempotente
   — como a documentação do trait diz por palavras. Fechar isto precisa do backend
   e de um `UnitOfWork`, que o ADR 0002 regista como ainda ausente.
-- **A documentação do `retry` do porto diz coisa que nenhuma implementação faz.**
-  Promete que o trabalho volta «com a tentativa incrementada»; o duplo em memória
-  não toca na tentativa, e o Postgres também não. Os dois estão certos e a frase
-  está errada: a tentativa é gasta no momento do *claim*, que é o que impede um
-  trabalhador que morre a meio de a recuperar. É correcção de documentação, não de
-  comportamento, e é mudança de aspecto quebrador numa frase e não em código, por
-  isso fica aqui nomeada e entregue ao dono.
 - **Nada autoriza a superfície de administração, e este crate não o pode fazer.**
   O `seiva-jobs` não tem noção de utilizador; o `dead_payload` entrega os bytes a
   quem chamar. O scope mantém um inquilino fora da fila do outro, o que é

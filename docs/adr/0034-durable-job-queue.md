@@ -1,6 +1,6 @@
 # ADR 0034 — `seiva-jobs`: a durable job queue with leases on top of the `seiva-worker` loop
 
-- Status: Accepted (2026-12-16; built in part — see "Implementation status")
+- Status: Accepted (2026-12-19; built in part — see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0011 (durable idempotency), ADR 0012 (cloud-native health and limits), ADR 0021 (in-process event bus and choreography), ADR 0028 (worker concurrency safety)
@@ -146,6 +146,20 @@ pull request, since it scans the whole root and ignores the workspace `exclude`.
 
 ### Built
 
+- **Corrected 2026-12-19: the port's `retry` now documents what it does.** The
+  sentence promised the job comes back "with its attempt incremented". Nothing
+  does that — not the in-memory double, not Postgres, whose implementation
+  already carried the comment explaining why — and nothing should: the attempt is
+  spent at *claim* time, which is the only placement that ends a crash loop,
+  because a worker that dies mid-handle never calls `retry` at all. The sentence
+  was the thing that was wrong, and it was the dangerous kind of wrong: a product
+  writing its own backend to the letter of it would charge every failure twice and
+  dead-letter a job at half the budget its caller asked for. The doc comment now
+  says so and says why.
+  - **With a test of its own.** `the_attempt_is_spent_at_claim_time_so_a_crash_loop_ends`
+    held the claim half only, so the retry half was pinned by arithmetic rather
+    than by an assertion anybody would read. `a_retry_reschedules_and_does_not_spend_a_second_attempt`
+    claims, retries, claims again, and measures attempt **2** — not 3.
 - **A Postgres backend, so "durable" is now true** (2026-12-18).
   `crates/seiva-jobs-sqlx` implements `JobQueue` **and** `DeadLetterQueue` over
   one table: `claim` is a single `UPDATE … WHERE id IN (SELECT … FOR UPDATE SKIP
@@ -257,13 +271,6 @@ pull request, since it scans the whole root and ignores the workspace `exclude`.
   two steps, which is at-least-once and correct only for an idempotent handler —
   as the trait's documentation says in as many words. Closing it needs the
   backend and a `UnitOfWork`, which ADR 0002 records as still absent.
-- **The port's `retry` documentation says something no implementation does.** It
-  promises the job comes back "with its attempt incremented"; the in-memory double
-  does not touch the attempt, and neither does Postgres. Both are right and the
-  sentence is wrong: the attempt is spent at *claim* time, which is what keeps a
-  worker that dies mid-handle from getting it back. A documentation fix, not a
-  behaviour one, and it is a breaking-looking change to a sentence rather than to
-  code, so it is named here and left for the owner.
 - **Nothing authorises the admin surface, and this crate must not.** `seiva-jobs`
   has no notion of a user; `dead_payload` hands the bytes to whoever calls it.
   Scope keeps one tenant out of another's queue, which is a different question
