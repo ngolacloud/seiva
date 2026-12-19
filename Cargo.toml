@@ -75,6 +75,13 @@ exclude = [
     # `seiva-llm-reqwest` — it is kept out of the default members (the core build
     # stays SMTP- and TLS-free) and built by its own CI job via `--manifest-path`.
     "crates/seiva-mail-smtp",
+    # The DNS/MX pre-check adapter of seiva-mail (ADR 0041): the resolver behind
+    # the port. DORM-free, but it links hickory-resolver, and `seiva-mail` takes
+    # tokio with `default-features = false` precisely so a service that validates
+    # a header links no resolver — so, like `seiva-mail-smtp`, it is kept out of
+    # the default members and built by its own CI job via `--manifest-path`.
+    # Measured: `cargo tree --workspace -e normal | grep -c hickory` is 0.
+    "crates/seiva-mail-dns",
 ]
 members = [
     # Trait-only boundary the application layer codes against: UnitOfWork,

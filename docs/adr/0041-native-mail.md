@@ -1,6 +1,6 @@
 # ADR 0041 — Native mail: a `Mailer` port with an SMTP adapter and asynchronous send
 
-- Status: Accepted (2026-12-19; built in part — see "Implementation status")
+- Status: Accepted (2026-12-19; built in part — the DNS/MX pre-check now has its resolver; see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0002 (core ports and in-memory doubles), ADR 0034 (durable job queue + leases)
@@ -70,8 +70,13 @@ depending on the `Mailer` port and on `seiva-jobs` (ADR 0034) for async send.
   A synchronous `send` is available for the rare caller that must block.
 - **Deliverability awareness** — config for the signing identity (DKIM selector),
   the envelope sender, and **optional DNS/MX pre-checks** before enqueue (a bad
-  recipient domain fails fast instead of churning retries). Outbound MX lookups and
-  any webhook/callback go through the egress guard (ADR 0045), never a raw socket.
+  recipient domain fails fast instead of churning retries). The addresses an MX
+  resolves to go through the egress guard (ADR 0045), and any webhook/callback
+  goes through it too, never a raw socket. ("Outbound MX lookups go through the
+  egress guard" is how this read until 2026-12-19, and it was unimplementable as
+  written: a DNS *query* goes to a resolver at `127.0.0.53` or on a `10.x`, both
+  of which the guard blocks. What the guard can check — and now does — is the
+  address the lookup came back with.)
 - **Rate limiting** — a per-tenant send budget (reusing `seiva-ratelimit`,
   ADR 0015) caps a compromised or looping caller before it burns the relay's
   reputation.
@@ -115,9 +120,9 @@ its own lockfile and CI job, as `seiva-mail-smtp` is for `lettre`, and
   service sends no mail.
 - **Security.** TLS to the relay is mandatory (no plaintext auth); every
   header-bound field rejects CR/LF, closing header injection; bodies are
-  HTML-escaped; a per-tenant rate limit caps abuse; MX lookups and callbacks pass
-  through the egress/SSRF guard (ADR 0045); credentials come from config and are
-  never logged.
+  HTML-escaped; a per-tenant rate limit caps abuse; the addresses an MX resolves
+  to, and every callback, pass through the egress/SSRF guard (ADR 0045);
+  credentials come from config and are never logged.
 - **Resilience.** Delivery is a durable job (ADR 0034) with bounded-backoff retry
   and a dead-letter queue, so a transient relay outage is survived, not lost; send
   timeouts bound a stalled handshake; a secondary relay can be configured as a
@@ -133,8 +138,9 @@ per-tenant send budget are in the workspace as `seiva-mail`, and since 2026-12-1
 the SMTP transport is in `crates/seiva-mail-smtp`, outside it, and the template
 registry is in `crates/seiva-mail-templates`, inside it. **A composed deployment
 now renders, signs, sends and says where the bounces go.** Since 2026-12-19 the
-DNS/MX pre-check has its **port and its policy** in `seiva-mail`; what this
-Decision still names and nothing implements is the resolver behind it.
+DNS/MX pre-check has its **port and its policy** in `seiva-mail` and its
+**resolver** in `crates/seiva-mail-dns`, outside the workspace, so a pre-check
+configured today actually resolves.
 
 What is built:
 
@@ -376,6 +382,65 @@ What is built:
     mailbox would not be — the account-enumeration rule `public_reason` enforces
     is about addresses, and a domain's existence is public DNS.
 
+
+- **The resolver behind it: `seiva-mail-dns`** (2026-12-19). An excluded adapter
+  crate with its own lockfile and CI job — the shape the owner chose, and the
+  shape `seiva-mail-smtp` already has for `lettre`. `DnsPreCheck` reads the
+  system resolver configuration and implements `MxPreCheck` over
+  `hickory-resolver`. Twenty-three unit tests and four against the real resolver,
+  and fifteen probes — all fifteen bite, each killing between one and six tests.
+  - **The error mapping is the whole adapter**, and the previous entry in this
+    section got it wrong: it said "`NXDOMAIN` **and a name with no records** are
+    `Undeliverable`", which contradicts this ADR's own first decision two bullets
+    up. A name with no `MX` is the RFC 5321 §5.1 implicit-exchanger case and the
+    check goes on to the address records. What is built, and what the three unit
+    tests on `no_answer` pin: `NXDOMAIN` → `Undeliverable`; `NODATA` → fall back
+    to `A`/`AAAA`; `SERVFAIL`, `REFUSED`, a timeout, no connection →
+    `Unknown`. The two that matter arrive as the **same** error shape and differ
+    only by response code, so reading the shape and not the code is exactly the
+    mistake the old sentence described.
+  - **A null `MX` is honoured, and only when it is alone.** RFC 7505: a single
+    `MX` at the root means "this domain accepts no mail", and that is
+    `Undeliverable` at the cost of one query and no address lookup. A null `MX`
+    *beside* a real one is forbidden by RFC 7505 §3, so the zone is broken, and a
+    broken zone is not a statement — the real exchanger wins. One test each way.
+  - **The exchangers are tried lowest preference first**, like a relay, because
+    the order shows up in the verdict: a backup exchanger resolving inside must be
+    refused whether it was asked first or last. The sort is stable, so equal
+    preferences keep the answer's own order rather than gaining an alphabetical
+    one DNS never gave.
+  - **The egress guard is part of the verdict** — the owner's decision. Every
+    address an exchanger resolves to goes through `EgressPolicy::check_ip`, and
+    one blocked address makes the domain `Undeliverable`. Without it, an attacker
+    who controls a recipient domain's DNS gets the framework to open SMTP to an
+    address inside the deployment. The trade is accepted and stated: a deployment
+    whose internal relay answers on `10.x` will have mail to that domain refused,
+    and the alternative — an "except this one" switch — is how a guard becomes a
+    suggestion. Only `check_ip` is used, so this does not depend on ADR 0045's
+    resolve-and-pin slice.
+  - **The live tests need no network.** `localhost` comes from `/etc/hosts`, and
+    a reserved `.invalid` name is answered from `hickory-proto`'s RFC 6761 table;
+    both are deterministic with egress blocked. The `localhost` one is the owner's
+    decision end to end with nothing simulated — a real `Mail`, the real port, the
+    real resolver, the real guard, and the real queue the refused message never
+    reaches — and the probe that makes every lookup failure `Unknown` kills it,
+    which is what proves the implicit-MX fallback really runs against a real
+    resolver rather than only against a table.
+  - **One dependency is there for a feature and not for a line of code.**
+    `hickory-proto` and `hickory-resolver` both take `once_cell` with
+    `default-features = false, features = ["critical-section"]`, and once_cell
+    then needs a `critical-section` implementation that nothing in this small
+    graph provides. In the root workspace some other crate enables once_cell's
+    `std` and feature unification hides it — which is precisely the unification an
+    excluded crate with its own lockfile gives up. Measured, not guessed: the lib
+    tests linked and the first test that built a resolver failed with
+    `undefined symbol: _critical_section_1_0_acquire`. The fix is one line asking
+    for `once_cell/std`, and it adds no package.
+  - **`cargo tree --workspace -e normal | grep -c hickory` is still 0.** The root
+    lockfile carries `hickory-resolver` transitively through `async-rs`, outside
+    the normal graph, and this crate is how it stays outside it. Its CI job takes
+    the pull-request check count from 23 to 24.
+
   One domain is one lookup: the recipients fold to distinct domains, lowercased.
   Measured while writing it, and worth not rediscovering: `Address::new`
   **refuses** a domain ending in a root dot, so `normalise_domain`'s dot-trim can
@@ -481,16 +546,19 @@ What is **not** built, and what that means for a deployment composed as it stand
   with it. Whether that domain's SPF record authorises the relay is the
   deployment's to arrange and nothing here measures it, so a misconfigured
   envelope is quieter than no envelope at all.
-- **The resolver behind the DNS/MX pre-check.** The port, the policy and the
-  double are built (2026-12-19); nothing resolves anything. `seiva-mail-dns` —
-  an excluded adapter crate with its own lockfile and CI job, the shape the
-  owner chose — does not exist yet, so every deployment's pre-check answers
-  `Unknown` for every domain, which is a pre-check that is off. The slice that
-  builds it owes two things this one could not fake: the mapping from a real
-  resolver's errors onto `DomainVerdict` (`NXDOMAIN` and a name with no records
-  are `Undeliverable`; a timeout, `SERVFAIL` and `REFUSED` are `Unknown`), and
-  the ADR 0045 egress path for the lookups, which that Decision also names and
-  which `seiva-egress` does not have — it checks a URL and dials nothing.
+- **Nothing wires the pre-check in by default.** `seiva-mail-dns` exists and a
+  deployment that constructs it gets the check; a deployment that does not still
+  calls `enqueue_mail` and asks DNS nothing. That is the Decision's own
+  "optional", so it is a gap only in the sense that no composition root in this
+  repository composes one — there is no mail service here to compose.
+- **The relay host is not checked at start-up.** `SmtpMailer` dials a configured
+  relay, not the recipient's MX, so the guard has nothing to say about the
+  recipient's side of that connection — and nothing says anything about the relay
+  host either. The owner's decision (2026-12-19) is to check it at start-up and
+  **warn only**, never refuse: an internal relay on a `10.x` is a legitimate
+  deployment and refusing it would be a guard breaking the thing it guards.
+  `seiva-mail-smtp` has no `tracing` dependency today, so the slice that does it
+  adds one.
 - No provider fallback — which this Decision names and which does not exist.
 
 The status is therefore **Accepted, built in part**: the shape an application
