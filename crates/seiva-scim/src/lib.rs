@@ -220,7 +220,39 @@ pub struct ScimUser {
     /// Attributes the product declares beyond the core schema (a seat, a branch,
     /// a role claim). Carried through untouched: this crate does not interpret
     /// them, the [`DirectorySink`] does.
-    #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
+    ///
+    /// **Flattened**, because that is where SCIM puts them. RFC 7643 §3 gives an
+    /// extension its own schema URN and a provider sends it as a *top-level*
+    /// member keyed on that URN —
+    /// `"urn:ietf:params:scim:schemas:extension:enterprise:2.0:User": {…}` beside
+    /// `userName`, not nested under a key called `extensions`, which no provider
+    /// sends because SCIM does not define it. Until 2026-12-19 this field was not
+    /// flattened, so every extension a provider pushed was **silently dropped**:
+    /// Entra ID's `department` and `employeeNumber` arrived, matched no field,
+    /// and serde discarded them without a word, and the [`DirectorySink`] this
+    /// documentation says "decides what its product does with them" never saw
+    /// them at all.
+    ///
+    /// Only a member whose key is a **schema URN** is collected; every other
+    /// top-level member is dropped, exactly as an unrecognised member was dropped
+    /// before. Flattening alone would take them all, and that is not a lenient
+    /// reading of SCIM — it is a hole. `tenant` is the one that proves it:
+    /// [`ScimUser::tenant`] is `#[serde(skip)]` precisely so a body cannot name
+    /// its own tenant (ADR 0019), and a bare flatten would put the body's
+    /// `"tenant": "other"` straight back into the resource, echo it in the
+    /// response, and hand it to the [`DirectorySink`] as an extension called
+    /// `tenant` for an adapter to map onto a column. A member keyed on a URN
+    /// cannot collide with a core attribute, which is exactly why RFC 7643 keys
+    /// extensions that way.
+    ///
+    /// Dropped and not refused, because ADR 0019's property is that a body
+    /// naming its tenant is *structurally ignored* — there is nothing for a
+    /// handler to compare and therefore nothing to get wrong — and a `400` would
+    /// replace that with a rule somebody has to keep. A misspelled core
+    /// attribute is therefore still ignored rather than reported; turning it into
+    /// a `400` that names the attribute is a tightening the owner can ask for,
+    /// and it costs the structural refusal above.
+    #[serde(default, flatten, deserialize_with = "extensions_from_wire")]
     pub extensions: serde_json::Map<String, serde_json::Value>,
     /// The SCIM envelope.
     ///
@@ -229,6 +261,23 @@ pub struct ScimUser {
     /// failing. Microsoft Entra's `POST /Users` body carries no `meta` at all.
     #[serde(default = "user_meta")]
     pub meta: ScimMeta,
+}
+
+/// Collects the flattened top-level members a `User` carried, keeping only those
+/// keyed on a schema URN.
+///
+/// See [`ScimUser::extensions`] for why the filter is not a strictness
+/// preference: without it, `tenant` and every other core attribute name becomes a
+/// writable extension, and ADR 0019's structural refusal stops being structural.
+fn extensions_from_wire<'de, D>(
+    deserializer: D,
+) -> Result<serde_json::Map<String, serde_json::Value>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let mut members = serde_json::Map::deserialize(deserializer)?;
+    members.retain(|key, _| key.starts_with("urn:"));
+    Ok(members)
 }
 
 /// The `meta` a `User` carries when the wire did not.

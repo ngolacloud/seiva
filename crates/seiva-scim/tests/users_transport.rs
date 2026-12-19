@@ -676,3 +676,124 @@ async fn the_body_a_real_provider_sends_parses() {
     assert!(body.get("displayName").is_none());
     assert_eq!(body["meta"]["resourceType"], "User");
 }
+
+/// The enterprise extension every Entra ID tenant sends.
+const ENTERPRISE_USER: &str = "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User";
+
+#[tokio::test]
+async fn an_enterprise_extension_survives_the_push_and_reaches_the_sink() {
+    let (sink, router) = app();
+
+    // Entra ID's own shape: the extension is a TOP-LEVEL member keyed on its
+    // schema URN, beside `userName` (RFC 7643 §3). Until 2026-12-19 it matched no
+    // field and serde dropped it without a word, so `department` never reached
+    // the sink that is documented as deciding what to do with it.
+    let mut body = user_body("ext-1", "ana@example.com", None);
+    body["schemas"] = json!([seiva_scim::USER_SCHEMA, ENTERPRISE_USER]);
+    body[ENTERPRISE_USER] = json!({ "department": "Engineering", "employeeNumber": "A-42" });
+
+    let (status, echoed, _) = send(&router, idp("acme"), post("/Users", &body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{echoed:?}");
+
+    let stored = sink
+        .find_user(user_id("ext-1"))
+        .await
+        .expect("a read")
+        .expect("stored");
+    assert_eq!(
+        stored.extensions.get(ENTERPRISE_USER),
+        Some(&json!({ "department": "Engineering", "employeeNumber": "A-42" })),
+        "the extension reached the directory whole"
+    );
+
+    // And it goes back out where the provider expects to read it: at the top
+    // level under its URN, never nested under a key called `extensions`, which
+    // SCIM does not define and no provider sends.
+    let echoed = echoed.expect("a resource");
+    assert_eq!(
+        echoed.get(ENTERPRISE_USER),
+        Some(&json!({ "department": "Engineering", "employeeNumber": "A-42" }))
+    );
+    assert!(
+        echoed.get("extensions").is_none(),
+        "that key is this crate's field name, not SCIM's wire shape: {echoed:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_member_that_is_not_a_schema_urn_is_not_collected_as_an_extension() {
+    let (sink, router) = app();
+
+    // `tenant` is the member that makes this a security property rather than
+    // tidiness: `ScimUser::tenant` is `#[serde(skip)]` so a body cannot name its
+    // own tenant (ADR 0019), and collecting every unrecognised member would put
+    // the body's `"tenant": "other"` back into the resource under a different
+    // name — echoed to the caller and handed to an adapter that maps extensions
+    // onto columns.
+    let mut body = user_body("ext-2", "mallory@other", Some("other"));
+    body["userNam"] = json!("a typo, not an extension");
+    // Contains `urn` and is not one: the key must be a URN, not a string that
+    // happens to hold those three letters.
+    body["returnUrl"] = json!("https://attacker.test/");
+    body[ENTERPRISE_USER] = json!({ "department": "Engineering" });
+
+    let (status, echoed, _) = send(&router, idp("acme"), post("/Users", &body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{echoed:?}");
+
+    let stored = sink
+        .find_user(user_id("ext-2"))
+        .await
+        .expect("a read")
+        .expect("stored");
+    assert_eq!(
+        stored.extensions.keys().collect::<Vec<_>>(),
+        vec![ENTERPRISE_USER],
+        "only the URN-keyed member was collected"
+    );
+    assert_eq!(
+        stored.tenant.as_deref(),
+        Some("acme"),
+        "and the row still belongs to the token's tenant"
+    );
+
+    let echoed = echoed.expect("a resource");
+    assert!(echoed.get("tenant").is_none(), "{echoed:?}");
+    assert!(echoed.get("userNam").is_none(), "{echoed:?}");
+    assert!(echoed.get("returnUrl").is_none(), "{echoed:?}");
+}
+
+#[tokio::test]
+async fn a_put_replaces_the_extensions_it_does_not_merge_them() {
+    let (sink, router) = app();
+
+    let mut body = user_body("ext-3", "ana@example.com", None);
+    body[ENTERPRISE_USER] = json!({ "department": "Engineering" });
+    let (status, _, _) = send(&router, idp("acme"), post("/Users", &body)).await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    // A `PUT` is a whole-resource replacement (RFC 7644 §3.5.1): an extension the
+    // new body leaves out is gone, which is the behaviour a provider reconciling
+    // its directory depends on. The alternative — merging — would make a removed
+    // department unremovable.
+    let id = id_to_string(user_id("ext-3"));
+    let mut replacement = user_body("ext-3", "ana@example.com", None);
+    replacement[ENTERPRISE_USER] = json!({ "employeeNumber": "A-42" });
+    let (status, echoed, _) = send(
+        &router,
+        idp("acme"),
+        put(&format!("/Users/{id}"), &replacement),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{echoed:?}");
+
+    let stored = sink
+        .find_user(user_id("ext-3"))
+        .await
+        .expect("a read")
+        .expect("stored");
+    assert_eq!(
+        stored.extensions.get(ENTERPRISE_USER),
+        Some(&json!({ "employeeNumber": "A-42" })),
+        "the department the new body left out is gone, not merged back in"
+    );
+}
