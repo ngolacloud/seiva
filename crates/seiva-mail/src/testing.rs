@@ -4,10 +4,12 @@
 //! Neither of these is a transport — [`MemoryMailer`] remembers, [`ConsoleMailer`]
 //! writes — and both are off by default so a release build cannot reach one.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 
+use crate::precheck::{DomainVerdict, MxPreCheck};
 use crate::{Mail, MailError, MailResult, Mailer};
 
 /// Captures every message for assertions, and sends nothing anywhere.
@@ -198,5 +200,76 @@ impl Mailer for ConsoleMailer {
         }
         let _ = writeln!(out, "===");
         Ok(())
+    }
+}
+
+/// A [`MxPreCheck`] whose answers are a table, and which counts its lookups.
+///
+/// ADR 0002's doubles rule applied to the pre-check: a module that enqueues mail
+/// should be exercisable without a resolver, a network, or a domain somebody
+/// has to keep dead on purpose.
+///
+/// The default verdict is [`DomainVerdict::Deliverable`], so a test that cares
+/// about one bad domain names only that one. [`asked`](StaticPreCheck::asked)
+/// is what proves the de-duplication: five addresses at one domain are one
+/// entry, not five.
+#[derive(Clone, Default)]
+pub struct StaticPreCheck {
+    state: Arc<Mutex<PreCheckState>>,
+}
+
+#[derive(Default)]
+struct PreCheckState {
+    verdicts: BTreeMap<String, DomainVerdict>,
+    asked: Vec<String>,
+}
+
+impl StaticPreCheck {
+    /// Every domain is deliverable until one is named otherwise.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Fixes the verdict for one domain. The key is normalised the way
+    /// [`normalise_domain`](crate::precheck::normalise_domain) normalises it,
+    /// so `EXAMPLE.COM.` and `example.com` name the same row.
+    ///
+    /// # Panics
+    ///
+    /// If another thread panicked while holding the lock. A poisoned double is a
+    /// failed test, and swallowing it would hide which one failed.
+    #[must_use]
+    pub fn with(self, domain: &str, verdict: DomainVerdict) -> Self {
+        self.state
+            .lock()
+            .expect("pre-check mutex")
+            .verdicts
+            .insert(crate::precheck::normalise_domain(domain), verdict);
+        self
+    }
+
+    /// The domains asked about, in order, one entry per lookup.
+    ///
+    /// # Panics
+    ///
+    /// If another thread panicked while holding the lock. A poisoned double is a
+    /// failed test, and swallowing it would hide which one failed.
+    #[must_use]
+    pub fn asked(&self) -> Vec<String> {
+        self.state.lock().expect("pre-check mutex").asked.clone()
+    }
+}
+
+#[async_trait]
+impl MxPreCheck for StaticPreCheck {
+    async fn check_domain(&self, domain: &str) -> DomainVerdict {
+        let mut state = self.state.lock().expect("pre-check mutex");
+        state.asked.push(domain.to_owned());
+        state
+            .verdicts
+            .get(domain)
+            .copied()
+            .unwrap_or(DomainVerdict::Deliverable)
     }
 }

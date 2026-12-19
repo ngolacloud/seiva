@@ -21,6 +21,7 @@ use seiva_jobs::{Enqueued, HandlerError, JobError, JobHandler, JobQueue, LeasedJ
 use seiva_ports::Scope;
 use serde::{Deserialize, Serialize};
 
+use crate::precheck::{check_recipients, MxPreCheck};
 use crate::{Address, Attachment, Mail, MailError, Mailer};
 
 /// The job kind a mail send is dispatched by.
@@ -160,6 +161,71 @@ pub async fn enqueue_mail(
         job = job.idempotency_key(key);
     }
     queue.enqueue(job).await
+}
+
+/// Why a checked enqueue did not accept the message.
+///
+/// Two failures that must not be collapsed: a refused message is the caller's
+/// to fix and will be refused again, while a refused *queue* is the
+/// deployment's and may well work on the next call. Mapping the first into the
+/// second — a `JobError::Backend` carrying a `MailError` — would tell a caller
+/// to retry a typo forever.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum EnqueueError {
+    /// The pre-check refused a recipient's domain, so **nothing was enqueued**.
+    /// Always [`MailError::UndeliverableDomain`] today.
+    Refused(MailError),
+    /// The queue refused the job. The message was valid.
+    Queue(JobError),
+}
+
+impl std::fmt::Display for EnqueueError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            EnqueueError::Refused(error) => write!(f, "the message was refused: {error}"),
+            EnqueueError::Queue(error) => write!(f, "the queue refused the job: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for EnqueueError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            EnqueueError::Refused(error) => Some(error),
+            EnqueueError::Queue(error) => Some(error),
+        }
+    }
+}
+
+/// [`enqueue_mail`] with the optional DNS/MX pre-check of ADR 0041 in front of
+/// it.
+///
+/// The Decision asks for the check to run **before enqueue**, and sequencing two
+/// calls by hand is how a pre-check ends up wired at four call sites out of
+/// five. This runs the check, and enqueues only if nothing was refused — so a
+/// domain that cannot accept mail never becomes a job that a worker claims,
+/// hands to the relay, and retries until the attempt budget is gone.
+///
+/// The check is still optional: a product that does not want it calls
+/// [`enqueue_mail`], which is unchanged.
+///
+/// # Errors
+///
+/// [`EnqueueError::Refused`] if a recipient domain is undeliverable — nothing
+/// was enqueued. [`EnqueueError::Queue`] if the queue refused the job.
+pub async fn enqueue_mail_checked(
+    queue: &dyn JobQueue,
+    check: &dyn MxPreCheck,
+    message: &Mail,
+    idempotency_key: Option<&str>,
+) -> Result<Enqueued, EnqueueError> {
+    check_recipients(check, message)
+        .await
+        .map_err(EnqueueError::Refused)?;
+    enqueue_mail(queue, message, idempotency_key)
+        .await
+        .map_err(EnqueueError::Queue)
 }
 
 /// Delivers a mail job through a [`Mailer`].
