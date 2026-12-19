@@ -3913,7 +3913,9 @@ dependencies = [
 name = "seiva-egress"
 version = "0.4.0"
 dependencies = [
+ "async-trait",
  "thiserror 2.0.21",
+ "tokio",
  "url",
 ]
 

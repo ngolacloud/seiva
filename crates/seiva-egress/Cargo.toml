@@ -34,3 +34,28 @@ categories = ["web-programming", "network-programming"]
 url = "2.5"
 # Display and Error for the refusal, without hand-written impls that drift.
 thiserror = "2"
+# Only the `resolve` feature links the two below. The default build stays `url` +
+# `thiserror`, which is the whole point of a guard crate every other crate can
+# depend on: a policy check must not drag a runtime into a library that only
+# wanted to know whether a URL is allowed.
+#
+# `async-trait` and not a native `async fn` in the trait: the port must be
+# object-safe, because a composition root binds `Arc<dyn HostResolver>` and
+# swaps the real resolver for a double. Rust 1.88 — this workspace's measured
+# MSRV — has no dyn-compatible `async fn` in traits.
+async-trait = { workspace = true, optional = true }
+# `net` for `lookup_host`, `rt` because it runs the system resolver on the
+# blocking pool. Nothing else.
+tokio = { workspace = true, features = ["net", "rt"], optional = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }
+
+[features]
+# The host-resolution port, the resolve-and-pin check, and the `tokio` resolver
+# behind it. Off by default: a crate that only calls `check_url` links no
+# runtime, and `cargo tree` proves it.
+resolve = ["dep:async-trait", "dep:tokio"]
+# The `StaticResolver` double, so a product can prove its own egress decisions
+# without DNS, a network, or a name somebody has to keep pointed at 127.0.0.1.
+testing = ["resolve"]

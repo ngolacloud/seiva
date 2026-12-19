@@ -73,6 +73,17 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use url::{Host, Url};
 
+/// Resolve-and-pin: the host-resolution port, the check that reads a name's
+/// addresses, and the `tokio` resolver behind it.
+///
+/// Behind the `resolve` feature, so the default build of this crate stays `url`
+/// plus `thiserror` and a caller that only asks `check_url` links no runtime.
+#[cfg(feature = "resolve")]
+pub mod resolve;
+
+#[cfg(feature = "resolve")]
+pub use resolve::{check_url_resolved, HostResolver, ResolveError, SystemResolver};
+
 /// Why a destination was refused.
 ///
 /// `#[non_exhaustive]`: ADR 0045 names rules this crate does not enforce yet (a
@@ -103,6 +114,17 @@ pub enum EgressError {
     /// The host is on this policy's denylist.
     #[error("the destination is on this policy's denylist")]
     Denied,
+    /// The host is a name, and the lookup that would have turned it into
+    /// addresses did not answer. Carries the resolver's own words, because an
+    /// operator reading a log needs to tell a timeout from a `SERVFAIL`.
+    ///
+    /// Apart from [`EgressError::Blocked`] on purpose: nothing was refused
+    /// here, nothing was approved either, and a caller deciding whether to
+    /// retry needs those to be different answers. Only
+    /// [`resolve::check_url_resolved`] returns it; `check_url` resolves nothing
+    /// and never can.
+    #[error("the destination's host could not be resolved: {0}")]
+    Unresolvable(String),
 }
 
 /// One entry of an allowlist or a denylist.

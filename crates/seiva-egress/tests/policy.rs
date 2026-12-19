@@ -220,10 +220,16 @@ fn a_resolved_address_goes_through_the_same_ranges() {
 
 #[test]
 fn a_name_that_resolves_into_a_blocked_range_passes_the_url_check() {
-    // Documented, not an oversight: this crate does not resolve, so a caller that
-    // stops at `check_url` is still open to a name pointing inside. The test is
-    // here so the limitation is a measured fact rather than a sentence in a doc
-    // comment, and so the slice that closes it has something to change.
+    // Documented, not an oversight: `check_url` does not resolve, so a caller
+    // that stops here is still open to a name pointing inside. The test is here
+    // so the limitation is a measured fact rather than a sentence in a doc
+    // comment.
+    //
+    // `resolve::check_url_resolved` is what closes it, and
+    // `tests/resolve.rs::a_name_that_resolves_into_a_blocked_range_is_refused`
+    // refuses this very URL. The pair is the point: the same destination, one
+    // verdict from the half that cannot see an address and another from the half
+    // that can.
     assert_eq!(
         EgressPolicy::https_only().check_url("https://internal.example.com/x"),
         Ok(()),
