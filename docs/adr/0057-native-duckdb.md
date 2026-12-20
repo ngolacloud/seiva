@@ -481,9 +481,32 @@ ADR 0056 is built in part, and the `seiva-orm` family it renames — including t
 `seiva-orm-sqlite` that D3 sits beside — does not exist yet, which sets D3's
 order rather than blocking it. ADR 0045's guard exists and is what D6 calls.
 
-The slices still to come, smallest proof first:
+The slices still to come:
 
 - **The guarded destinations (D6).** `httpfs` and `postgres` behind their
-  features, every destination string through `EgressPolicy` first.
+  features, every destination string through `EgressPolicy` first. **Three
+  measurements say this slice is not simply the next one**, and they are recorded
+  here rather than discovered again:
+  - **There is no `postgres` feature.** Neither `duckdb` 1.20001.0 nor
+    `libduckdb-sys` 1.20001.0 mentions Postgres anywhere in its manifest — read,
+    not assumed. The Postgres scanner is a **loadable** extension, so the only way
+    to reach `ATTACH … (TYPE postgres)` is `INSTALL`/`LOAD` at runtime. That is
+    exactly the door D4's slice closed and locked: `autoinstall_known_extensions`
+    and `autoload_known_extensions` off, `lock_configuration` on. **D6's Postgres
+    half and D4's lock contradict each other as written**, and which one gives way
+    is a decision, not an implementation detail.
+  - **`httpfs` implies a different build of the engine.** In both crates the
+    feature pulls `bundled-cmake`, which swaps the `cc` amalgamation build for a
+    **CMake** build of DuckDB and adds `pkg-config` and OpenSSL. The 24-minute,
+    7.0 GB figure measured above is for the amalgamation; it does not describe
+    this one.
+  - **And it cannot be compiled on the development machine at all.** `cmake` is
+    not installed there, so the feature can be neither built nor tested locally.
+    `ubuntu-latest` carries cmake, so CI could — on top of a job that already
+    takes about 32 minutes and already holds a 2 GiB cache entry against the
+    repository's 10 GB budget.
+  - Nothing is unguarded while this waits: the bulk engine refuses **every** path
+    containing `://` today, so a remote destination is a refusal and not an
+    unchecked dial.
 - **The embedded executor (D3).** Last, because it is the surface that waits on
   ADR 0056's `seiva-orm` family to exist at all.

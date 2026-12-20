@@ -507,9 +507,32 @@ incluindo o `seiva-orm-sqlite` ao lado do qual o D3 se senta — ainda não exis
 o que define a ordem do D3 em vez de o bloquear. A guarda da ADR 0045 existe e é
 o que o D6 chama.
 
-As fatias que faltam, a prova mais pequena primeiro:
+As fatias que faltam:
 
 - **Os destinos protegidos (D6).** O `httpfs` e o `postgres` atrás das features
-  deles, cada string de destino pelo `EgressPolicy` primeiro.
+  deles, cada string de destino pelo `EgressPolicy` primeiro. **Três medições
+  dizem que esta fatia não é simplesmente a seguinte**, e ficam aqui registadas
+  em vez de voltarem a ser descobertas:
+  - **Não existe feature `postgres` nenhuma.** Nem o `duckdb` 1.20001.0 nem o
+    `libduckdb-sys` 1.20001.0 mencionam Postgres em sítio nenhum do manifesto —
+    lido, não assumido. O scanner de Postgres é uma extensão **carregável**, por
+    isso a única forma de chegar ao `ATTACH … (TYPE postgres)` é `INSTALL`/`LOAD`
+    em tempo de execução. É precisamente a porta que a fatia do D4 fechou e
+    trancou: `autoinstall_known_extensions` e `autoload_known_extensions`
+    desligados, `lock_configuration` ligado. **A metade Postgres do D6 e o cadeado
+    do D4 contradizem-se tal como estão escritos**, e qual deles cede é uma
+    decisão e não um pormenor de implementação.
+  - **O `httpfs` implica outra construção do motor.** Nos dois crates a feature
+    arrasta o `bundled-cmake`, que troca a construção por amálgama do `cc` por uma
+    construção **CMake** do DuckDB e acrescenta o `pkg-config` e o OpenSSL. Os 24
+    minutos e os 7,0 GB medidos acima são os da amálgama; não descrevem esta.
+  - **E não se consegue compilar de todo na máquina de desenvolvimento.** O
+    `cmake` não está lá instalado, por isso a feature não se constrói nem se testa
+    localmente. O `ubuntu-latest` traz cmake, por isso o CI conseguiria — em cima
+    de um job que já leva cerca de 32 minutos e já guarda uma entrada de cache de
+    2 GiB contra o orçamento de 10 GB do repositório.
+  - Nada fica desprotegido enquanto isto espera: o motor em massa recusa hoje
+    **todo** o caminho que contenha `://`, por isso um destino remoto é uma recusa
+    e não uma discagem por verificar.
 - **O executor embebido (D3).** Por último, porque é a superfície que espera que a
   família `seiva-orm` da ADR 0056 exista de todo.
