@@ -10,11 +10,15 @@
 //! This is the first cut of the boundary; its exact shape is fixed by the Seiva
 //! core ADR. The ports below are the ones a module relies on:
 //! [`UnitOfWork`], [`EventPublisher`], [`Clock`], [`IdGenerator`] and the durable
-//! [`IdempotencyStore`] (ADR 0011).
+//! [`IdempotencyStore`] (ADR 0011), plus the analytical read port
+//! [`AnalyticalQueries`] (ADR 0057).
 
 #![forbid(unsafe_code)]
 
 use async_trait::async_trait;
+
+mod analytics;
+pub use analytics::{AnalyticalQueries, Answer, Question, RaggedAnswer, Value};
 
 mod audit_chain;
 pub use audit_chain::{

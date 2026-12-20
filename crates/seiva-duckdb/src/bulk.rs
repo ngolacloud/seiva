@@ -302,6 +302,17 @@ impl Engine {
             .map_err(BulkError::Failed)
     }
 
+    /// The connection, for the sibling modules of this crate.
+    ///
+    /// `pub(crate)` and not `pub`: a caller holding the raw `Connection` could
+    /// turn the extension autoloading back on and attach whatever it liked, and
+    /// the whole point of [`Self::execute_raw`] is that stepping outside the
+    /// invariant should take a word that says so.
+    #[cfg(feature = "analytics")]
+    pub(crate) fn connection(&self) -> &Connection {
+        &self.connection
+    }
+
     /// How many rows a single-value query answers with. For counting what an
     /// import landed.
     ///

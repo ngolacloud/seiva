@@ -229,8 +229,8 @@ same bargain `seiva-mail-smtp` and `seiva-mail-dns` already take.
 
 ## Implementation status (2026-12-20)
 
-**Two slices are built: the crate with the bulk engine, and the read-only
-invariant.** D2, D3 and D6 are not built.
+**Three slices are built: the crate with the bulk engine, the read-only
+invariant, and the analytical read port.** D3 and D6 are not built.
 
 ### Built
 
@@ -400,19 +400,89 @@ invariant.** D2, D3 and D6 are not built.
     found it missing: a `detach` that did nothing passed every other test here.
     After detaching, the name stops resolving.
 
+- **The analytical read port (D2)** — the port in
+  `crates/seiva-ports/src/analytics.rs`, the double in
+  `crates/seiva-testing/src/analytics.rs`, and the adapter in
+  `crates/seiva-duckdb/src/analytics.rs` behind the `analytics` feature. Twenty-
+  eight tests: eight on the port, six on the double, fourteen on the adapter
+  against a real DuckDB.
+  - **A question is a name and its arguments, and the SQL lives in the
+    adapter.** `Question::named("consumption").with("tenant", Value::Text(…))`,
+    and `Analytics::over(engine).question("consumption", "SELECT …", &["tenant"])`
+    on the other side. The application layer never spells a dialect, which is the
+    coupling the port exists to prevent; the price is one line of infrastructure
+    per question, and what it buys is a single place where every question can be
+    made to obey D5 today and D6 later, rather than each use case obeying them on
+    its honour.
+  - **The argument names are checked against the ones the question declares, in
+    order.** `?` placeholders bind positionally, so a caller who passes the right
+    values under the wrong names would otherwise get a crookedly-bound answer
+    rather than an error. Three cases are tested — a missing argument, an extra
+    one, and a misspelt one — and each is refused with a message naming what the
+    question takes and what it was asked with.
+  - **An answer is rows of a small owned `Value`, with the column names
+    alongside.** Eight variants and no more: `Null`, `Bool`, `Int`, `Float`,
+    `Decimal { units, scale }`, `Text`, `Bytes`, `Instant`. The port carries no
+    dependency at all — not `serde`, not `chrono`, not DuckDB — so an application
+    crate that uses it links nothing new.
+  - **Money survives, and that is the whole reason `Decimal` is a variant.** A
+    decimal is carried as integer units and a scale on the way out *and* on the
+    way in, never approximated into an `f64`. Reading matters; binding matters
+    more, because a filter bound to 123.45000000000001 silently selects the wrong
+    rows rather than visibly printing the wrong number.
+    - **The first binding test did not actually prove it, and a probe said so.**
+      Binding 12.34 as `units as f64 / 10^scale` changed no test result: that
+      value survives the round trip through a double closely enough for DuckDB's
+      comparison to match anyway. The test now asks for
+      `123456789012345678.91`, whose nearest double is `123456789012345680`, and
+      seats a neighbouring row one cent away — so an approximation that misses
+      returns no row and an approximation that rounds returns the wrong tenant.
+      The probe then kills it.
+  - **A number too wide for the port fails instead of wrapping.** `UBIGINT`,
+    `HUGEINT` and `UHUGEINT` collapse into `Int` **only when the value fits**;
+    past that the question is refused, naming the column. A report that silently
+    answers `i64::MAX` is worse than one that fails. Probed: `as i64` in place of
+    the `try_from` kills the test.
+  - **A type with no port shape is refused, not flattened.** Dates, times and the
+    nested shapes (list, struct, map, array, union) have no `Value`, and a
+    deployment that needs one casts in its own SQL where the choice of spelling is
+    visible. The match also carries a catch-all that refuses, because
+    `duckdb::types::Value` grows between releases and a type this adapter has
+    never seen should become a refusal rather than a guess.
+  - **An empty answer still carries its column names**, read from the statement
+    when there is no row to read them from — a report cannot render an empty table
+    without its headings. Probed: dropping that fallback kills the test.
+  - **A ragged answer cannot be built.** `Answer::new` counts every row against
+    the columns and refuses, naming the row and both widths. The constructor is
+    the only way in, so no consumer has to defend against a short row.
+  - **`Debug` prints the question names and never their SQL** or the engine. A
+    deployment's statements are not secret, but a log line is not where they
+    belong. Probed: adding the SQL to the `Debug` output kills the test.
+  - **DuckDB's API is blocking, so each question runs on a blocking thread**, and
+    the engine sits behind a `Mutex`. That is the honest shape rather than a
+    missing optimisation: DuckDB is one reader-writer process, and a pool would
+    only move the contention somewhere harder to see. `ask_blocking` is public
+    beside the `async` port, and a test calls it with no runtime at all.
+  - **The double names what it knows.** `ScriptedAnalytics` answers from a map of
+    scripted answers, and an unscripted question is an **error listing the names
+    it does have** — never an empty answer, which is the shape that turns a typo
+    in a test into a passing assertion about nothing. It also records the
+    question **before** the lookup, so the failing test can see what was asked.
+    Both are probed: returning an empty answer, or recording afterwards, kills a
+    test each. It needs no dependency and therefore no feature gate.
+  - **The port reaches both of the other slices.** One test answers a question
+    from a store attached read-only (D5), another from Parquet exported and
+    re-imported through the bulk engine (D4) — so the three surfaces are shown
+    to be one crate rather than three that happen to share a directory.
+
 ### Not built
 
-Two of the three things this Decision builds on are themselves unbuilt, which
-sets the order rather than blocking it. ADR 0056 is built in part, and the
-`seiva-orm` family it renames — including the `seiva-orm-sqlite` that D3 sits
-beside — does not exist yet; `crates/seiva-ports` does exist, so D2's port has
-somewhere to land. ADR 0045's guard exists and is what D6 calls.
+ADR 0056 is built in part, and the `seiva-orm` family it renames — including the
+`seiva-orm-sqlite` that D3 sits beside — does not exist yet, which sets D3's
+order rather than blocking it. ADR 0045's guard exists and is what D6 calls.
 
 The slices still to come, smallest proof first:
 
-- **The analytical port (D2).** The port in `seiva-ports`, the adapter behind it,
-  and an in-memory double, so a product can prove its own analytical decisions
-  without a DuckDB.
 - **The guarded destinations (D6).** `httpfs` and `postgres` behind their
   features, every destination string through `EgressPolicy` first.
 - **The embedded executor (D3).** Last, because it is the surface that waits on

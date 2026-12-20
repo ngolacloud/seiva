@@ -1,12 +1,16 @@
 //! In-memory reference doubles for the core ports (ADR 0002).
 //!
-//! One double per port in [`seiva_ports`]. Construct a use case with these and
+//! One double per port in [`seiva_ports`], including the analytical read port of
+//! ADR 0057 ([`ScriptedAnalytics`]). Construct a use case with these and
 //! assert on recorded events and transaction outcomes, with no server, broker
 //! or database involved. Each double is cheap to clone and shares its recorded
 //! state, so a test can hold a handle, pass a clone into the handler, and read
 //! back what happened.
 
 #![forbid(unsafe_code)]
+
+mod analytics;
+pub use analytics::ScriptedAnalytics;
 
 #[cfg(feature = "llm")]
 pub mod llm;
