@@ -54,10 +54,13 @@ tokio = { workspace = true, features = ["net", "rt"], optional = true }
 reqwest = { version = "0.12", default-features = false, features = [
     "rustls-tls",
 ], optional = true }
-# The per-host breaker (ADR 0045, F3). ADR 0033's mechanism, not a second one:
-# `thiserror` + `tokio/time` + the `tracing` facade, so it brings no runtime of
-# its own and nothing this crate did not already link under `resolve`. Only the
-# `client` feature pulls it, and a client without `with_breaker` builds none.
+# The per-host breaker (ADR 0045, F3) and the monotonic clock the resolution
+# cache ages its entries by. ADR 0033's mechanism, not a second one: `thiserror`
+# + `tokio/time` + the `tracing` facade, so it brings no runtime of its own and
+# nothing `resolve` did not already link. Pulled by `resolve` and not by `client`
+# since 2026-12-20, because the cache is a `HostResolver` and lives there; a
+# resolver without `CachingResolver` and a client without `with_breaker` build
+# neither.
 seiva-resilience = { version = "0.4.0", path = "../seiva-resilience", optional = true }
 
 [dev-dependencies]
@@ -77,15 +80,15 @@ reqwest = { version = "0.12", default-features = false, features = [
 ] }
 
 [features]
-# The host-resolution port, the resolve-and-pin check, and the `tokio` resolver
-# behind it. Off by default: a crate that only calls `check_url` links no
-# runtime, and `cargo tree` proves it.
-resolve = ["dep:async-trait", "dep:tokio"]
+# The host-resolution port, the resolve-and-pin check, the `tokio` resolver
+# behind it and the short resolution cache. Off by default: a crate that only
+# calls `check_url` links no runtime, and `cargo tree` proves it.
+resolve = ["dep:async-trait", "dep:tokio", "dep:seiva-resilience"]
 # The `StaticResolver` double, so a product can prove its own egress decisions
 # without DNS, a network, or a name somebody has to keep pointed at 127.0.0.1.
 testing = ["resolve"]
 # The guarded outbound client: a `reqwest` resolver that asks the policy, and a
 # client built with redirects off and bounded timeouts. Off by default, because a
 # crate that only wanted to know whether a URL is allowed must not link an HTTP
-# stack to find out.
-client = ["resolve", "dep:reqwest", "dep:seiva-resilience"]
+# stack to find out. `seiva-resilience` arrives through `resolve`.
+client = ["resolve", "dep:reqwest"]

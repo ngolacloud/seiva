@@ -1,6 +1,6 @@
 # ADR 0045 — A guarded outbound HTTP client: egress / SSRF protection for webhooks, mail and OIDC
 
-- Status: Accepted (2026-12-19; the webhook egress vector is guarded, and the shared primitive carries the policy, the checks, the lists — hosts and address ranges alike — and the resolve-and-pin verdict; the guarded client dials through it with the address the guard approved, re-validates every redirect hop and carries a breaker per destination; the webhook delivery sender sends through it — see "Implementation status")
+- Status: Accepted (2026-12-19; the webhook egress vector is guarded, and the shared primitive carries the policy, the checks, the lists — hosts and address ranges alike — and the resolve-and-pin verdict; the guarded client dials through it with the address the guard approved, re-validates every redirect hop and carries a breaker per destination; the webhook delivery sender sends through it; every mechanism the Decision names is built — see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0012 (cloud-native health probes and limits), ADR 0026 (per-route load control), ADR 0033 (webhook delivery engine)
@@ -657,13 +657,63 @@ the egress is.
   `seiva-egress/client` to that crate's dev-dependencies and its lockfile for no
   property gained.
 
+- **The DNS-resolution cache (2026-12-20).** `crates/seiva-egress/src/cache.rs`,
+  behind the `resolve` feature: `CachingResolver`, a decorator that takes an
+  `Arc<dyn HostResolver>` and **is** one, so the guarded client, the bare
+  `check_url_resolved` and a mail path looking up an exchanger all get it by
+  being handed one. Composed into the client the cache sits **inside** the guard
+  — the client's own resolver wraps it — which is what makes the next bullet
+  true. Eleven tests; six probes, six bite.
+
+  Four owner decisions (2026-12-20), each of which was the narrower option:
+  - **The TTL is the rebinding window, so there is no default one.**
+    `tokio::net::lookup_host`, and the libc `getaddrinfo` under it, **throw the
+    record's own TTL away**: the answer is addresses and nothing else. Measured,
+    and it is the fact the whole design turns on — this cache cannot honour the
+    publisher's TTL, only impose one of its own, and the length of that one is
+    exactly how long a hostile name's first answer keeps being dialled. So the
+    cache is **off** unless built, like `with_breaker`, and building it demands
+    the number: `CachingResolver::new(inner, ttl)`. A caller chooses the window
+    on purpose rather than inheriting it. A `ttl` of zero is a pass-through, not
+    an error, which is the honest reading of "cache nothing".
+  - **The addresses are cached, not the verdict.** The policy runs again over the
+    cached addresses on every dial — the handful of range comparisons the
+    Consequences section budgets for. Caching the verdict would be faster and
+    wrong invisibly: a range added to a denylist, or an allowlist narrowed, would
+    keep being dialled until the entry aged out.
+    `the_verdict_is_not_cached_only_the_addresses` asks one cache, after one
+    lookup, under two policies, and gets two answers. That test kills no probe —
+    there is no line to delete, because `resolve` returns `Vec<IpAddr>` and there
+    is nowhere to put a verdict — so it is a fence and not a measurement, and it
+    is written down as one.
+  - **A failure is never cached.** Negative caching would save lookups against a
+    dead endpoint and turn a one-second `SERVFAIL` into a full-TTL outage for a
+    destination that is healthy. Nothing is written on the error path, so the
+    next attempt asks again.
+  - **The map has a cap, and full, it stops inserting.** It is keyed by host
+    name, and in a multi-tenant platform the set of host names is chosen by
+    whoever registers webhooks. `DEFAULT_MAX_NAMES` is 1024, `max_names` moves
+    it. Full, the cache keeps serving what it holds and resolves everything
+    else — and a name it **already holds** is still refreshed, because
+    refreshing is not growth. That exception is its own probe: without it, a
+    cache that filled up once would go permanently cold for the very names it
+    was holding.
+
+  Two properties that only hold because the whole answer is stored: the "one bad
+  address refuses the whole name" rule survives the cache
+  (`every_address_survives_the_cache` — a cache that kept the first address would
+  hand back a clean half of a hostile answer), and `Debug` prints how many names
+  are held and **not which**, because a cache dumped into a log line would print
+  every destination the platform has dialled.
+
+  Cost: `seiva-resilience` moves from the `client` feature to `resolve`, since
+  the cache ages its entries by that crate's monotonic `TimeSource` — ADR 0033's
+  clock and not a second one, which is also what lets `ManualTimeSource` prove
+  the TTL with no sleeping. Measured: **zero lines in all nine lockfiles**, and
+  all nine still resolve under `--locked`.
+
 ### Not built
 
-- **The DNS-resolution cache.** The Decision asks for "a short DNS-resolution
-  cache [that] avoids re-resolving on the hot path without widening the rebinding
-  window beyond its TTL". There is none: every dial resolves. That is correct and
-  slower than the Decision allows for, and it is the one performance claim in this
-  ADR that the code does not make good on.
 - **Three of the four vectors still build their own outbound call.** The webhook
   sender is the one that does not, as of 2026-12-19. `seiva-mail-smtp` opens its
   own connection to the relay and checks the host at start-up only;
@@ -704,6 +754,10 @@ all. The callers have started: the webhook delivery sender takes the guarded
 client, so the one vector in this framework that posts tenant-controlled URLs
 over the network now dials the address the guard approved, and there is no way to
 hand that adapter an unguarded client because its constructor does not accept
-one. Every mechanism the Decision names now exists bar the resolution cache, and
-the first caller takes it. What is left is the cache, and the three vectors that
-have no outbound call of their own to guard yet.
+one. Every mechanism the Decision names now exists — the policy, the lists, the
+resolve-and-pin verdict, the client, the redirect loop, the per-destination
+breaker and, since 2026-12-20, the short resolution cache — and the first caller
+takes them. What is left is not a mechanism: it is the three vectors that have no
+outbound call of their own to guard yet, and a cache that nobody turns on,
+because the owner's decision is that turning it on means naming the rebinding
+window it opens.

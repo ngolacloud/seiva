@@ -1,6 +1,6 @@
 # ADR 0045 — Um cliente HTTP de saída guardado: protecção de egress / SSRF para webhooks, mail e OIDC
 
-- Estado: Aceite (2026-12-19; o vector de egress dos webhooks está protegido, e a primitiva partilhada já leva a política, as verificações, as listas — hosts e gamas de endereços por igual — e o veredicto de resolver-e-fixar; o cliente protegido liga pelo endereço que a guarda aprovou, re-valida cada salto de redireccionamento e leva um disjuntor por destino; o emissor de entrega de webhooks envia por ele — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-19; o vector de egress dos webhooks está protegido, e a primitiva partilhada já leva a política, as verificações, as listas — hosts e gamas de endereços por igual — e o veredicto de resolver-e-fixar; o cliente protegido liga pelo endereço que a guarda aprovou, re-valida cada salto de redireccionamento e leva um disjuntor por destino; o emissor de entrega de webhooks envia por ele; todo o mecanismo que a Decisão nomeia está construído — ver «Estado da implementação»)
 - Data: 2026-11-23
 - Decisores: NgolaCloud
 - Segue: ADR 0012 (saúde e limites cloud-native), ADR 0026 (controlo de carga por rota), ADR 0033 (motor de entrega de webhooks)
@@ -678,13 +678,63 @@ vive onde está a saída.
   acrescentaria o `seiva-egress/client` às dev-dependencies desse crate e ao seu
   lockfile sem ganhar propriedade nenhuma.
 
+- **A cache de resolução de DNS (2026-12-20).**
+  `crates/seiva-egress/src/cache.rs`, atrás da feature `resolve`: o
+  `CachingResolver`, um decorador que recebe um `Arc<dyn HostResolver>` e **é**
+  um, por isso o cliente protegido, o `check_url_resolved` nu e um caminho de
+  mail a procurar um exchanger recebem-na todos da mesma maneira — por lha
+  entregarem. Composta no cliente, a cache fica **dentro** da guarda (o
+  resolvedor do próprio cliente embrulha-a), que é o que torna o ponto seguinte
+  verdade. Onze testes; seis sondas, seis mordem.
+
+  Quatro decisões do dono (2026-12-20), e cada uma foi a opção mais estreita:
+  - **O TTL é a janela de rebinding, por isso não há TTL por omissão.** O
+    `tokio::net::lookup_host`, e o `getaddrinfo` da libc por baixo, **deitam fora
+    o TTL do próprio registo**: a resposta são endereços e mais nada. Medido, e é
+    o facto de que o desenho todo depende — esta cache não pode honrar o TTL de
+    quem publica, só impor um seu, e o comprimento desse é exactamente quanto
+    tempo a primeira resposta de um nome hostil continua a ser discada. Por isso
+    a cache está **desligada** se não for construída, como o `with_breaker`, e
+    construí-la exige o número: `CachingResolver::new(inner, ttl)`. Quem a liga
+    escolhe a janela de propósito em vez de a herdar. Um `ttl` de zero é
+    passagem directa e não erro, que é a leitura honesta de «não guardar nada».
+  - **Guardam-se os endereços, não o veredicto.** A política volta a correr sobre
+    os endereços guardados em cada discagem — a meia dúzia de comparações de gama
+    que a secção de Consequências orçamenta. Guardar o veredicto seria mais
+    rápido e errado de forma invisível: uma gama acrescentada a uma lista de
+    recusa, ou uma lista de permissão estreitada, continuaria a ser discada até a
+    entrada envelhecer. O `the_verdict_is_not_cached_only_the_addresses` faz uma
+    pergunta a uma cache, depois de um lookup, sob duas políticas, e recebe duas
+    respostas. Esse teste não mata sonda nenhuma — não há linha para apagar,
+    porque o `resolve` devolve `Vec<IpAddr>` e não há onde pôr um veredicto — por
+    isso é uma vedação e não uma medição, e fica escrito como tal.
+  - **Uma falha nunca é guardada.** Guardar negativas pouparia lookups contra um
+    endpoint morto e transformaria um `SERVFAIL` de um segundo numa avaria de TTL
+    inteiro para um destino que está saudável. Nada se escreve no caminho de
+    erro, por isso a tentativa seguinte volta a perguntar.
+  - **O mapa tem tecto e, cheio, deixa de inserir.** É indexado por nome de host,
+    e numa plataforma multi-inquilino o conjunto de nomes é escolhido por quem
+    regista webhooks. O `DEFAULT_MAX_NAMES` é 1024 e o `max_names` muda-o. Cheio,
+    a cache continua a servir o que tem e resolve tudo o resto — e um nome que
+    **já lá está** continua a ser refrescado, porque refrescar não é crescer.
+    Essa excepção tem sonda própria: sem ela, uma cache que enchesse uma vez
+    ficava fria para sempre justamente para os nomes que estava a segurar.
+
+  Duas propriedades que só se aguentam por se guardar a resposta inteira: a regra
+  «um endereço mau recusa o nome todo» sobrevive à cache
+  (`every_address_survives_the_cache` — uma cache que guardasse o primeiro
+  endereço devolveria a metade limpa de uma resposta hostil), e o `Debug` imprime
+  quantos nomes segura e **não quais**, porque uma cache despejada numa linha de
+  log imprimiria todos os destinos que a plataforma discou.
+
+  Custo: o `seiva-resilience` passa da feature `client` para a `resolve`, porque
+  a cache envelhece as entradas pelo `TimeSource` monótono desse crate — o
+  relógio do ADR 0033 e não um segundo, que é também o que deixa o
+  `ManualTimeSource` provar o TTL sem dormir. Medido: **zero linhas nos nove
+  lockfiles**, e os nove continuam a resolver sob `--locked`.
+
 ### Por construir
 
-- **A cache de resolução de DNS.** A Decisão pede «uma cache curta de resolução
-  de DNS [que] evita re-resolver no caminho quente sem alargar a janela de
-  rebinding para além do seu TTL». Não há nenhuma: cada discagem resolve. É
-  correcto e mais lento do que a Decisão admite, e é a única promessa de
-  desempenho deste ADR que o código não cumpre.
 - **Três dos quatro vectores continuam a construir a sua própria chamada de
   saída.** O emissor de webhooks é o que já não o faz, desde 2026-12-19. O
   `seiva-mail-smtp` abre a sua própria ligação ao relay e verifica o host só no
@@ -726,6 +776,10 @@ de DNS nenhum. Os chamadores começaram: o emissor de entrega de webhooks recebe
 cliente protegido, por isso o único vector desta framework que faz POST para URLs
 controlados por inquilinos passa a ligar pelo endereço que a guarda aprovou, e não
 há forma de entregar a esse adaptador um cliente desprotegido porque o construtor
-não o aceita. Todo o mecanismo que a Decisão nomeia existe agora, tirando a cache
-de resolução, e o primeiro chamador recebe-o. O que falta é a cache, e os três
-vectores que ainda não têm chamada de saída própria para proteger.
+não o aceita. Todo o mecanismo que a Decisão nomeia existe agora — a política, as listas, o
+veredicto de resolver-e-fixar, o cliente, o ciclo de redireccionamentos, o
+disjuntor por destino e, desde 2026-12-20, a cache curta de resolução — e o
+primeiro chamador recebe-os. O que falta não é mecanismo: são os três vectores
+que ainda não têm chamada de saída própria para proteger, e uma cache que ninguém
+liga, porque a decisão do dono é que ligá-la obriga a nomear a janela de
+rebinding que abre.
