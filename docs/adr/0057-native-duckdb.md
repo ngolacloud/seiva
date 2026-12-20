@@ -227,12 +227,137 @@ same bargain `seiva-mail-smtp` and `seiva-mail-dns` already take.
   not a reason for a `domain` crate to name a column type. The analytical port is
   a port; the engine behind it stays on the far side of it.
 
-## Implementation status (2026-12-19)
+## Implementation status (2026-12-20)
 
-**Nothing in this Decision is built.** There is no `seiva-duckdb` crate, no
-analytical port in `seiva-ports`, no CI job and no dependency on `duckdb`
-anywhere in the repository — measured, not assumed: `duckdb` appears in no
-manifest and in no lockfile.
+**The first slice is built: the crate exists, the bulk engine works over real
+files, and the build cost is measured rather than guessed.** D2, D3, D5 and D6
+are not built.
+
+### Built
+
+- **`seiva-duckdb`, the excluded crate (D1, D7).** One crate with one feature so
+  far, `bulk`; its own `Cargo.lock`; its own CI job built through
+  `--manifest-path`. A default build of it depends on `thiserror` and nothing
+  else — four crates in the whole tree, no `duckdb`, no C++.
+  - **The CI job asserts that bargain rather than describing it.** A step runs
+    `cargo tree --edges normal` with no features and fails if `duckdb` or
+    `libduckdb-sys` appears anywhere in the output. Asserted on the dependency
+    graph and not on the build log, because a cached build prints no `Compiling`
+    line and a log-grep would pass for the wrong reason. **The control is inside
+    the step**: it then runs the same pattern over `--all-features` and fails if
+    it finds *nothing*, so the check cannot pass because the pattern stopped
+    matching. The pattern itself is `duckdb v[0-9]` and not a bare `duckdb`,
+    because `cargo tree` prints the crate's own path on its first line and that
+    path ends in `seiva-duckdb` — a looser pattern fails the step forever, for a
+    reason nobody would guess from the message. Measured: 0 and 2.
+  - **The compile cost, measured on this machine from cold** (22 cores, `-j 4`):
+    **24 min 24 s** of wall clock, about **47 minutes of CPU**, **7.0 GB peak
+    RSS**. That is the number the exclusion exists to keep out of `check`, and it
+    is why the job carries `Swatinem/rust-cache` keyed to this crate alone.
+  - **`default-features = false` is load-bearing, not tidiness.** The default
+    feature set of `libduckdb-sys` is `capi-v1, vcpkg, pkg-config, download-lib`,
+    and `download-lib = ["dep:ureq"]` puts an HTTP client with its own TLS stack —
+    `ureq`, `rustls`, `ring`, `aws-lc-rs`, `aws-lc-sys` — into a crate whose
+    entire job is reading local files. Measured: **160 packages with the
+    defaults, 128 without.** `capi-v1` survives the cut because the `duckdb`
+    crate already asks for it by name; without one of `capi-v1`/`capi-v2`,
+    `libduckdb-sys` is a `compile_error!`, and the `duckdb` crate re-exports
+    neither — so there is exactly one correct spelling here and this is it.
+  - **The bundled build reaches no network.** `bundled` unpacks the
+    `duckdb.tar.gz` the crate ships and compiles it with `cc`; the download path
+    in `libduckdb-sys`'s build script is behind
+    `all(not(feature = "bundled"), feature = "download-lib")`, which this crate
+    satisfies neither half of. Read from the build script, not assumed.
+  - **The version is spelled `1.20001` and not `1.2`.** duckdb-rs numbers its
+    releases `1.2<upstream>`, so a `1.2` requirement silently means "whatever
+    1.x is newest". A requirement should name the version that was tested.
+- **The bulk engine (D4)** — `crates/seiva-duckdb/src/bulk.rs`. `export`
+  (`COPY (query) TO`), `import` (`COPY table FROM`, appending into a table the
+  caller shaped) and `create_from` (`CREATE TABLE AS SELECT * FROM read_…`,
+  taking the columns and types from the file, which is how a Parquet import
+  avoids silently casting). `Format` is a closed enum of `Parquet` and `Csv`,
+  never a caller's string, because the format reaches SQL as a keyword and a
+  `&str` there would be the one hole the rules below cannot close. Twenty-three
+  tests, eighteen of them over real files in a `tempfile::TempDir`.
+  - **DuckDB fetches missing extensions by itself, and that had to be shut
+    off.** This is the slice's most useful finding and it came from a probe that
+    was meant to prove something duller. The claim under test was "without
+    `features = ["parquet"]`, a Parquet `COPY` fails". It does not fail: a build
+    without the feature exports Parquet happily, because DuckDB notices the
+    missing extension and **fetches it from `extensions.duckdb.org` mid-query**.
+    Measured: the export took **571 ms** instead of a few, `duckdb_extensions()`
+    went from **one loaded extension to two**, `parquet` came back
+    `installed = true`, and the program printed nothing.
+    - So a crate that declares which extensions it *links* does not decide which
+      extensions it *runs*. `Engine::in_memory` issues
+      `SET autoinstall_known_extensions = false` and
+      `SET autoload_known_extensions = false`, and both halves are needed: with
+      only the first off, DuckDB still loads a copy already sitting in
+      `~/.duckdb/extensions` from some other program's download — which is how
+      this would have passed CI on a warm machine and failed on a cold one.
+      Probed: disabling either line fails two tests.
+    - **And then it locks the configuration, because the door had a handle on the
+      inside.** The first version of this entry claimed that with the settings
+      off "what this crate can do is exactly what it was compiled with". That was
+      an overclaim and the measurement says so: a caller holding an engine can
+      run `SET autoload_known_extensions = true` through `Engine::execute`, it
+      **succeeds**, the value flips, and DuckDB is back to fetching extensions
+      mid-query. "The settings are off" was a statement about what the
+      constructor did, not about what the engine can do.
+      `SET lock_configuration = true` is what makes it the second thing: measured,
+      the reopening then fails and the value stays `false`.
+    - **The lock costs every other runtime knob, which is why `Limits` exists.**
+      A locked engine refuses a `memory_limit`, so `Engine::in_memory_with(Limits
+      { memory_mib, threads })` applies the knobs worth having **before** the
+      lock — and the order is itself probed: swapping the two calls fails two
+      tests. `Limits` is a closed struct of **numbers** and not a
+      `&[(&str, &str)]` of settings, because `autoload_known_extensions` is a
+      setting name: the obvious shape would have handed the caller back the key to
+      the door.
+    - Six tests hold all of it. One asserts DuckDB's own
+      `install_mode = 'STATICALLY_LINKED'` for `parquet`, so dropping the feature
+      by accident fails the suite instead of quietly going online. One asserts
+      both settings are off. One asks for `read_json_auto` — the `json`
+      extension, which this crate does not link — and requires the query to
+      **fail**, with reading a local CSV as the control that it is the extension
+      that is missing and not the call. One requires the reopening to fail. One
+      requires the limits to have taken *and* the lock to have happened after
+      them. One asks for two **different** thread counts and requires each to come
+      back, so the limit cannot be a default that happens to match.
+    - This makes D6's boundary real a slice early. Whatever `httpfs` and
+      `postgres` eventually cost, they will arrive as features and through the
+      egress guard, rather than because a query asked nicely.
+  - **The path is escaped, not refused.** `COPY … TO '<path>'` takes a literal
+    and no bind parameter, so the path is concatenated and single quotes are
+    **doubled** — SQL's own escape. Refusing would have been the easy answer and
+    the wrong one: `/tmp/o'brien.parquet` is a legitimate filename, and a test
+    writes to exactly that name and reads it back through DuckDB.
+  - **Every scheme is refused, by one rule.** A path containing `://` is refused
+    before anything is dialled or written, even though this slice enables neither
+    `httpfs` nor `postgres` and DuckDB would fail on it anyway. The refusal is
+    here so that enabling those features under D6 is a **new** door rather than
+    an old one that quietly started opening — and a test asks
+    `duckdb_extensions()` directly to prove the refusal is the guard's and not a
+    missing extension's.
+    - The first draft carried a list of prefixes — `s3://`, `gcs://`, `az://`,
+      `file://` and eight more — and **a probe that disabled the whole list
+      changed no test result**: every entry contains `://`, so the general rule
+      was already doing all the work and the list was proving nothing. It was
+      deleted. A list would also have to be kept current with whatever an
+      extension adds, which is the opposite of what a refusal should depend on.
+  - **A table name is validated *and* quoted.** Validation alone breaks a
+    legitimate reserved word (`COPY order FROM …` is a syntax error); quoting
+    alone accepts a name carrying a `"`. Both, with one schema qualifier allowed
+    and each part checked on its own. The headline test exports, then imports
+    into `events"; DROP TABLE users; --`, and asserts the refusal **and** that
+    `users` still has its row.
+  - **`Debug` prints no connection.** `Engine { .. }`, pinned by a test, so a
+    data tool's logs do not start carrying handles.
+  - **In-memory only, deliberately.** This slice opens no file-backed database:
+    the `.duckdb` file an executor creates and owns belongs to D3, and attaching
+    anything belongs to D5.
+
+### Not built
 
 Two of the three things this Decision builds on are themselves unbuilt, which
 sets the order rather than blocking it. ADR 0056 is built in part, and the
@@ -240,13 +365,8 @@ sets the order rather than blocking it. ADR 0056 is built in part, and the
 beside — does not exist yet; `crates/seiva-ports` does exist, so D2's port has
 somewhere to land. ADR 0045's guard exists and is what D6 calls.
 
-The slices this Decision implies, smallest proof first:
+The slices still to come, smallest proof first:
 
-- **The crate and the bulk engine (D1, D4, D7).** An excluded crate, `bundled`,
-  its own lockfile and CI job, and `COPY TO`/`COPY FROM` over local Parquet and
-  CSV. It needs no port, no network feature and no attached store, so it is the
-  slice that proves the build and the job without proving anything else — and it
-  is where the compile cost gets measured on the runner.
 - **The read-only invariant (D5).** The attach helper, refusing a write to a
   foreign store, with the probe that removes `READ_ONLY`.
 - **The analytical port (D2).** The port in `seiva-ports`, the adapter behind it,

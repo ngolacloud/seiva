@@ -40,7 +40,7 @@ change (measured 2026-12-19), and the reason differs:
 | `seiva-data-dorm`, `seiva-outbox-relay` | `publish = false`: the DORM boundary, kept out of the published surface ([ADR 0004](adr/0004-dorm-data-layer-gateway.md)) |
 | `seiva-data-seaorm` | `publish = false`, unlike its sqlx sibling. `--data seaorm` records the layer and the project builds, but the reference adapter cannot be installed from the registry |
 | `seiva-controller-test` | `publish = false`: a proof crate for the `#[seiva::controller]` macro, not a product |
-| `seiva-auth-webauthn`, `seiva-llm-reqwest`, `seiva-rag-pgvector`, `seiva-jobs-sqlx`, `seiva-mail-smtp` | Publishable, simply never published. Each sits outside the default workspace — an MPL-2.0 dependency and Rust 1.89 for the first, a heavy HTTP/TLS stack for the second, a Postgres client for the next two, `lettre` with its own TLS stack for the last — and each builds in a CI job of its own |
+| `seiva-auth-webauthn`, `seiva-llm-reqwest`, `seiva-rag-pgvector`, `seiva-jobs-sqlx`, `seiva-mail-smtp`, `seiva-mail-dns`, `seiva-duckdb` | Publishable, simply never published. Each sits outside the default workspace — an MPL-2.0 dependency and Rust 1.89 for the first, a heavy HTTP/TLS stack for the second, a Postgres client for the next two, `lettre` with its own TLS stack for the fifth, `hickory-resolver` for the sixth, and a C++ amalgamation that takes ~24 minutes to compile for the last — and each builds in a CI job of its own |
 
 Two more are absent only because no release has happened since they were added:
 `seiva-mail-templates` (2026-12-18) and `seiva-egress` (2026-12-19). They are
@@ -87,12 +87,13 @@ once `seiva-ports` and `seiva-sql-ambient-tx` of the same version are in the ind
 
 A bump is not only the `version` field:
 
-- **The eighteen lockfiles outside the root.** Every workspace-excluded crate and
+- **The twenty lockfiles outside the root.** Every workspace-excluded crate and
   app keeps its own `Cargo.lock`, and the CI jobs that build them run `--locked`:
   `apps/ai-gateway`, `apps/admin-data-e2e`, `apps/dorm-e2e`, `apps/webhook-delivery-service`,
   `apps/webhook-delivery-e2e`, `benchmarks/hot-path`, `crates/seiva-auth-webauthn`,
   `crates/seiva-data-dorm`, `crates/seiva-data-seaorm`, `crates/seiva-data-sqlx`,
-  `crates/seiva-jobs-sqlx`, `crates/seiva-llm-reqwest`, `crates/seiva-mail-smtp`,
+  `crates/seiva-duckdb`, `crates/seiva-jobs-sqlx`, `crates/seiva-llm-reqwest`,
+  `crates/seiva-mail-dns`, `crates/seiva-mail-smtp`,
   `crates/seiva-mcp`, `crates/seiva-outbox-relay`, `crates/seiva-rag-pgvector`,
   `crates/seiva-rag-worker` and `benchmarks/rust-frameworks/seiva`. Let cargo reconcile each one
   (`cargo metadata --manifest-path <dir>/Cargo.toml`) — never edit a lockfile by
