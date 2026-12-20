@@ -614,7 +614,7 @@ where
 
 /// The caller's tenant for a group request, or the refusal.
 ///
-/// Same two refusals as [`tenant_of`], against [`GROUP_SCOPE`](crate::GROUP_SCOPE):
+/// Same two refusals as [`tenant_of`], against [`GROUP_SCOPE`]:
 /// a product may well hand an identity provider one scope and not the other.
 fn group_tenant_of(ctx: &Ctx) -> Result<String, ScimError> {
     require_permission(ctx.principal(), GROUP_SCOPE).map_err(|problem| {

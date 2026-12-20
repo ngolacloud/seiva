@@ -161,6 +161,15 @@ jobs:
 
   # Documentation builds with intra-doc links treated as errors, matching DORM's
   # gate: a redundant or dangling `[`link`]` fails here rather than shipping.
+  #
+  # `--all-features` is here because without it the gate was blind to its own
+  # subject. Measured on `feda503`: this command with both flags failed with
+  # `redundant explicit link target` in `seiva-scim/src/http.rs:617`, while the
+  # job as it stood was green — the flags cover different halves, and a doc
+  # comment needs both to be seen. `--document-private-items` reaches a private
+  # item; `--all-features` reaches an item behind a feature. Either on its own
+  # leaves a doc comment that nothing ever renders, and a rustdoc error that
+  # nothing ever reports.
   docs:
     runs-on: ubuntu-latest
     env:
@@ -170,7 +179,7 @@ jobs:
       - run: rustup toolchain install stable
       - uses: Swatinem/rust-cache@v2
       - name: Build the docs
-        run: cargo doc --no-deps --workspace --document-private-items
+        run: cargo doc --no-deps --workspace --document-private-items --all-features
 
   # Nothing else in CI builds the PUBLISHED site: the `docs` job above builds
   # rustdoc, and `pages.yml` runs only on a push to `main` — after a merge, too
