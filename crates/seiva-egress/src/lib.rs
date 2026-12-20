@@ -152,7 +152,8 @@ mod redirect;
 
 #[cfg(feature = "client")]
 pub use client::{
-    ClientError, GuardedClient, GuardedClientBuilder, GuardedRequest, GuardedResolver, SendError,
+    ClientError, GuardedClient, GuardedClientBuilder, GuardedRequest, GuardedResolver, Redirects,
+    SendError,
 };
 
 /// Why a destination was refused.

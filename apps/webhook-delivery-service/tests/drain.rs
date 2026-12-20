@@ -31,6 +31,8 @@ use seiva_data_dorm::{
     connect, delivery_migrations, idempotency_migrations, DormConfig, DormDeliveryLedger,
     DormIdempotencyStore, DormUnitOfWork,
 };
+use seiva_egress::resolve::StaticResolver;
+use seiva_egress::EgressPolicy;
 use seiva_events::{dispatch, SubscriberRegistry};
 use seiva_messaging::CloudEvent;
 use seiva_ports::{BoxError, Scope, UnitOfWork};
@@ -40,7 +42,9 @@ use seiva_webhook_delivery::{
 use seiva_webhooks::delivery::{DeliveryConfig, DeliveryLedger, DeliveryStatus, SigningSecrets};
 use seiva_webhooks::{SignedHeaders, Webhook, DEFAULT_TOLERANCE};
 use tokio::sync::oneshot;
-use webhook_delivery_service::{run_delivery, DeliverySettings, ReqwestSender};
+use webhook_delivery_service::{
+    delivery_client_builder, run_delivery, DeliverySettings, ReqwestSender,
+};
 
 const SECRET: &str = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
 const SUBSCRIPTION: &str = "sub_drain";
@@ -62,12 +66,18 @@ impl SigningSecrets for OneSecret {
 /// every POST and, once `expected` distinct verified deliveries have arrived,
 /// fires the returned signal exactly once. A duplicate delivery id (a redelivery)
 /// is counted at most once, so the signal means the whole backlog landed.
-async fn start_counting_https_server(expected: usize) -> (u16, oneshot::Receiver<()>) {
+///
+/// The certificate's PEM comes back with the port: the delivery client trusts it
+/// as a root and verifies the handshake for real, which is the difference
+/// between this and the `danger_accept_invalid_certs(true)` this test used while
+/// the sender still took a bare `reqwest::Client`.
+async fn start_counting_https_server(expected: usize) -> (u16, Vec<u8>, oneshot::Receiver<()>) {
     let _ = rustls::crypto::ring::default_provider().install_default();
 
     let cert = rcgen::generate_simple_self_signed(vec!["webhook.test".to_string()]).unwrap();
+    let pem = cert.cert.pem().into_bytes();
     let tls = axum_server::tls_rustls::RustlsConfig::from_pem(
-        cert.cert.pem().into_bytes(),
+        pem.clone(),
         cert.key_pair.serialize_pem().into_bytes(),
     )
     .await
@@ -131,7 +141,7 @@ async fn start_counting_https_server(expected: usize) -> (u16, oneshot::Receiver
             .unwrap();
     });
 
-    (port, rx)
+    (port, pem, rx)
 }
 
 /// A DORM config for the test database from the gating DSN.
@@ -169,13 +179,21 @@ async fn the_worker_drains_a_backlog_on_its_own() {
     };
 
     // --- a local HTTPS receiver that verifies each delivery and signals at BACKLOG.
-    let (port, all_delivered) = start_counting_https_server(BACKLOG).await;
+    let (port, cert_pem, all_delivered) = start_counting_https_server(BACKLOG).await;
     let endpoint = format!("https://webhook.test:{port}/ingest");
-    let client = reqwest::Client::builder()
-        .resolve("webhook.test", format!("127.0.0.1:{port}").parse().unwrap())
-        .danger_accept_invalid_certs(true)
-        .build()
-        .unwrap();
+    // The delivery client, built exactly as the service builds it, with the two
+    // things only a test may say: the lookup that sends `webhook.test` at the
+    // loopback this server listens on, and the permit for that one address.
+    // `reqwest`'s own `.resolve()` would NOT do — an override is consulted ahead
+    // of the configured resolver, so it bypasses the guard and would make this
+    // test green with the whole slice removed.
+    let client = delivery_client_builder(
+        EgressPolicy::https_only().permit_blocked_cidr("127.0.0.1/32".parse().unwrap()),
+        Arc::new(StaticResolver::new().with("webhook.test", &["127.0.0.1"])),
+    )
+    .add_root_certificate(reqwest::Certificate::from_pem(&cert_pem).unwrap())
+    .build()
+    .unwrap();
 
     // --- the DORM boundary: one unit of work for the enqueue/setup transactions,
     // one ledger handle shared by the subscriber, the read-backs, and the worker.

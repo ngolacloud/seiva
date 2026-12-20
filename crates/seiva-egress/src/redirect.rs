@@ -25,7 +25,7 @@ use reqwest::{Method, Request, Response, StatusCode};
 use seiva_resilience::BreakerError;
 
 use crate::breaker::Breakers;
-use crate::client::SendError;
+use crate::client::{Redirects, SendError};
 use crate::origin::{origin, same_origin};
 use crate::EgressPolicy;
 
@@ -108,7 +108,7 @@ pub(crate) fn is_policy_refusal(error: &reqwest::Error) -> bool {
 /// the hop names.
 pub(crate) async fn follow<F, Fut>(
     policy: &EgressPolicy,
-    max_redirects: u32,
+    redirects: Redirects,
     breakers: Option<&Breakers>,
     mut request: Request,
     exchange: F,
@@ -176,6 +176,13 @@ where
             None => exchange(request).await.map_err(SendError::Send)?,
         };
         let status = response.status();
+
+        // `Never` answers before the `Location` is even read: the caller asked
+        // for the destination's own answer, and nothing is dialled for a hop it
+        // will not take, so there is nothing here for the policy to vet.
+        let Redirects::UpTo(max_redirects) = redirects else {
+            return Ok(response);
+        };
 
         if !is_redirect(status) {
             return Ok(response);
@@ -343,7 +350,7 @@ mod tests {
             let exchange = &exchange;
             follow(
                 &policy(),
-                max_redirects,
+                Redirects::UpTo(max_redirects),
                 None,
                 request,
                 |request| async move { exchange.run(request) },
@@ -444,6 +451,83 @@ mod tests {
             ],
             "a cap of two means two hops taken and the third refused"
         );
+    }
+
+    async fn drive_never(
+        request: Request,
+        script: Vec<Response>,
+    ) -> (Result<Response, SendError>, Exchange) {
+        let exchange = Exchange::new(script);
+        let outcome = {
+            let exchange = &exchange;
+            follow(
+                &policy(),
+                Redirects::Never,
+                None,
+                request,
+                |request| async move { exchange.run(request) },
+            )
+            .await
+        };
+        (outcome, exchange)
+    }
+
+    #[tokio::test]
+    async fn never_follow_returns_the_redirect_as_the_answer() {
+        let (outcome, exchange) = drive_never(
+            request(Method::GET, "https://example.com/"),
+            vec![answer(302, Some("https://example.com/elsewhere"))],
+        )
+        .await;
+
+        let response = outcome.expect("a 302 is an answer, not a failure");
+        assert_eq!(response.status().as_u16(), 302);
+        assert_eq!(
+            response
+                .headers()
+                .get(LOCATION)
+                .and_then(|value| value.to_str().ok()),
+            Some("https://example.com/elsewhere"),
+            "the caller may read the Location; it is data, not a destination"
+        );
+        assert_eq!(
+            exchange.urls(),
+            vec!["https://example.com/"],
+            "exactly one dial: the hop was never taken"
+        );
+    }
+
+    #[tokio::test]
+    async fn never_follow_does_not_vet_a_location_it_will_not_dial() {
+        // The one place `Never` and `UpTo(0)` genuinely differ, and the reason
+        // the two are not the same value: a `302` towards a blocked address
+        // comes back as the destination's own answer, because nothing is
+        // dialled for it. `UpTo(0)` on the same script is `SendError::Hop` —
+        // asserted next door in `a_blocked_hop_is_reported_before_the_cap_is`.
+        let (outcome, exchange) = drive_never(
+            request(Method::GET, "https://example.com/"),
+            vec![answer(
+                302,
+                Some("http://169.254.169.254/latest/meta-data/"),
+            )],
+        )
+        .await;
+
+        let response = outcome.expect("nothing was dialled, so nothing was refused");
+        assert_eq!(response.status().as_u16(), 302);
+        assert_eq!(exchange.urls().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn never_follow_leaves_an_ordinary_answer_alone() {
+        let (outcome, exchange) = drive_never(
+            request(Method::GET, "https://example.com/"),
+            vec![answer(200, None)],
+        )
+        .await;
+
+        assert_eq!(outcome.expect("a 200 comes back").status().as_u16(), 200);
+        assert_eq!(exchange.urls().len(), 1);
     }
 
     #[tokio::test]
@@ -823,7 +907,7 @@ mod tests {
             let exchange = &exchange;
             follow(
                 &policy(),
-                3,
+                Redirects::UpTo(3),
                 Some(breakers),
                 request,
                 |request| async move { exchange.run(request) },

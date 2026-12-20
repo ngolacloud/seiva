@@ -25,6 +25,9 @@ use axum::body::Bytes;
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
 use axum::Router;
+use seiva_egress::client::GuardedClient;
+use seiva_egress::resolve::StaticResolver;
+use seiva_egress::EgressPolicy;
 use seiva_events::{dispatch, SubscriberRegistry};
 use seiva_messaging::CloudEvent;
 use seiva_ports::Scope;
@@ -64,15 +67,18 @@ impl SigningSecrets for OneSecret {
 /// signed POST never arrives at the place the redirect points to — and because
 /// that place is `/ingest` on this same server, the proof is the signal staying
 /// silent, and no real address is ever contacted.
-async fn start_verifying_https_server() -> (u16, oneshot::Receiver<()>) {
+async fn start_verifying_https_server() -> (u16, Vec<u8>, oneshot::Receiver<()>) {
     // rustls 0.23 needs a process-wide provider before a ServerConfig is built.
     let _ = rustls::crypto::ring::default_provider().install_default();
 
-    // A self-signed certificate for the hostname the engine will POST to. The
-    // client accepts invalid certs (a test), so only the handshake matters.
+    // A self-signed certificate for the hostname the engine will POST to. Its PEM
+    // comes back with the port and the client trusts it as a ROOT, so the
+    // handshake is verified for real — the guarded client offers no way to turn
+    // verification off, and this suite no longer needs one.
     let cert = rcgen::generate_simple_self_signed(vec!["webhook.test".to_string()]).unwrap();
+    let pem = cert.cert.pem().into_bytes();
     let tls = axum_server::tls_rustls::RustlsConfig::from_pem(
-        cert.cert.pem().into_bytes(),
+        pem.clone(),
         cert.key_pair.serialize_pem().into_bytes(),
     )
     .await
@@ -141,37 +147,46 @@ async fn start_verifying_https_server() -> (u16, oneshot::Receiver<()>) {
             .unwrap();
     });
 
-    (port, rx)
+    (port, pem, rx)
 }
 
-/// The client the engine posts with: the production policy plus the two things a
-/// test needs.
+/// The client the engine posts with: the production build plus the three things
+/// only a test may say.
 ///
-/// `redirect(Policy::none())` is the line `webhook-delivery-service`'s
-/// `delivery_http_client` carries, and it is here rather than imported because
-/// importing it would pull the whole delivery service — DORM, a Postgres client —
-/// into an end-to-end test that needs neither. It is one line, and the test below
-/// is what gives it teeth: delete it and that test goes red, which is the thing
-/// that was not true of this suite before.
-fn delivery_client(port: u16) -> reqwest::Client {
-    reqwest::Client::builder()
-        .resolve("webhook.test", format!("127.0.0.1:{port}").parse().unwrap())
-        // A self-signed test certificate: skip verification on the client side.
-        .danger_accept_invalid_certs(true)
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .unwrap()
+/// `never_follow()` is what `webhook-delivery-service`'s `delivery_client_builder`
+/// carries, and it is spelled again here rather than imported because importing
+/// it would pull the whole delivery service — DORM, a Postgres client — into an
+/// end-to-end test that needs neither. It is one call, and the test below is what
+/// gives it teeth: delete it and that test goes red, which is the thing that was
+/// not true of this suite before.
+///
+/// The three test-only parts: the lookup that sends `webhook.test` at the
+/// loopback this server listens on, the permit for exactly that address, and the
+/// server's own certificate as a trusted root. Note what is NOT here —
+/// `reqwest`'s `.resolve()` override, which the guarded client does not expose
+/// and which would bypass the guard if it did (an override is consulted ahead of
+/// the configured resolver), and `danger_accept_invalid_certs`, which it will
+/// never expose.
+fn delivery_client(cert_pem: &[u8]) -> GuardedClient {
+    GuardedClient::builder(
+        EgressPolicy::https_only().permit_blocked_cidr("127.0.0.1/32".parse().unwrap()),
+        Arc::new(StaticResolver::new().with("webhook.test", &["127.0.0.1"])),
+    )
+    .never_follow()
+    .add_root_certificate(reqwest::Certificate::from_pem(cert_pem).unwrap())
+    .build()
+    .unwrap()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_published_event_is_delivered_over_real_https_and_recorded() {
-    let (port, verified) = start_verifying_https_server().await;
+    let (port, cert_pem, verified) = start_verifying_https_server().await;
 
     // `webhook.test` passes the egress guard (not localhost, not an IP literal);
     // reqwest resolves it to the local server's loopback address + port. The
     // destination URL carries the real port so the connect targets it.
     let endpoint = format!("https://webhook.test:{port}/ingest");
-    let client = delivery_client(port);
+    let client = delivery_client(&cert_pem);
 
     // The ledger (the durable source of truth) and the engine over the REAL sender.
     let ledger = InMemoryLedger::new();
@@ -260,7 +275,7 @@ async fn a_published_event_is_delivered_over_real_https_and_recorded() {
 /// signal **never fires**, and nothing outside this process is ever contacted.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_redirecting_endpoint_is_not_followed_and_is_recorded_as_failed() {
-    let (port, verified) = start_verifying_https_server().await;
+    let (port, cert_pem, verified) = start_verifying_https_server().await;
     let endpoint = format!("https://webhook.test:{port}/bounce");
 
     let ledger = InMemoryLedger::new();
@@ -273,7 +288,7 @@ async fn a_redirecting_endpoint_is_not_followed_and_is_recorded_as_failed() {
     };
     let engine = DeliveryEngine::new(
         ledger.clone(),
-        ReqwestSender::new(delivery_client(port)),
+        ReqwestSender::new(delivery_client(&cert_pem)),
         OneSecret,
         config,
     );

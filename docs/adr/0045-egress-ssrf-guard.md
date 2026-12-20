@@ -1,6 +1,6 @@
 # ADR 0045 — A guarded outbound HTTP client: egress / SSRF protection for webhooks, mail and OIDC
 
-- Status: Accepted (2026-12-19; the webhook egress vector is guarded, and the shared primitive carries the policy, the checks, the lists — hosts and address ranges alike — and the resolve-and-pin verdict; the guarded client dials through it with the address the guard approved, re-validates every redirect hop and carries a breaker per destination; no product code takes the client yet — see "Implementation status")
+- Status: Accepted (2026-12-19; the webhook egress vector is guarded, and the shared primitive carries the policy, the checks, the lists — hosts and address ranges alike — and the resolve-and-pin verdict; the guarded client dials through it with the address the guard approved, re-validates every redirect hop and carries a breaker per destination; the webhook delivery sender sends through it — see "Implementation status")
 - Date: 2026-11-23
 - Deciders: NgolaCloud
 - Follows: ADR 0012 (cloud-native health probes and limits), ADR 0026 (per-route load control), ADR 0033 (webhook delivery engine)
@@ -184,15 +184,18 @@ the egress is.
 - **Called before every POST** — `crates/seiva-webhooks/src/delivery/engine.rs:616`;
   a blocked destination is a permanent `Failed`, not a retry.
 - **Redirects refused on the production path** —
-  `apps/webhook-delivery-service/src/lib.rs:314` builds the sender's client with
-  `redirect(reqwest::redirect::Policy::none())`, because the guard checked the
-  registered URL and not wherever a `302` would send the signed POST. The
-  `ReqwestSender::new` doc comment (`:66`) tells every implementor to do the same.
+  `apps/webhook-delivery-service/src/lib.rs`: `delivery_client_builder` builds the
+  sender's client with `never_follow()`, because the guard checked the registered
+  URL and not wherever a `302` would send the signed POST. It was
+  `redirect(reqwest::redirect::Policy::none())` on a bare `reqwest::Client` until
+  2026-12-19, and `ReqwestSender::new`'s doc comment asked every caller to spell
+  that line themselves — see the callers entry below for why asking was not
+  enough.
 - **A redirect is refused, and proved twice (2026-12-19).** The 2026-12-16 entry
   recorded that `redirect`, `302` and `307` appeared **zero** times in every test
   suite in the repository — one line of configuration holding up half of an SSRF
   guard, and deleting it left the whole suite green. Now:
-  `webhook-delivery-service/tests/no_redirects.rs` holds the client alone (and a
+  `webhook-delivery-service/tests/guarded_sender.rs` holds the client alone (and a
   control test, so the claim is not vacuous: a default client **does** follow the
   same `302`), and `webhook-delivery-e2e` holds the whole chain — subscriber,
   ledger, engine, a real TLS handshake — against an endpoint that answers `302`
@@ -569,6 +572,91 @@ the egress is.
   ADR keeps recording. The permit makes the test say out loud which address it is
   reaching, in the policy, where a reviewer sees it.
 
+- **The callers: the webhook sender sends through the guarded client
+  (2026-12-19).** `ReqwestSender::new` takes a `GuardedClient` and no longer
+  accepts a `reqwest::Client`, in both adapters that implement `HttpSender`
+  against a real network — `apps/webhook-delivery-service/src/lib.rs` (the
+  production composition root) and `apps/webhook-delivery-e2e/src/lib.rs` (the
+  end-to-end copy, which exists so that suite does not drag DORM and a Postgres
+  client in). `delivery_http_client` returns the guarded client over
+  `EgressPolicy::https_only()` and `SystemResolver`;
+  `delivery_http_client_with(policy, resolver)` is the seam a deployment on a
+  private network and the two test suites use; `delivery_client_builder` is the
+  same thing half-built, so `never_follow()` is decided in exactly one place.
+  This is the entry the "Nothing injects the client" bullet below used to
+  contradict.
+
+  What changed in the guard to make this possible, and why each change is not
+  the obvious one:
+  - **`Redirects::Never`, not `max_redirects(0)`.** The delivery ledger records
+    what the endpoint answered, and `302` there is a finding a tenant can act on:
+    the engine reads a `3xx` as a permanent `Failed` and writes the status down.
+    The redirect loop merged a slice earlier turns a `302` on a POST into
+    `SendError::MethodWouldChange`, which `HttpSender`'s contract makes a
+    **transport** failure — so putting the sender on the loop as it stood would
+    have turned "your endpoint redirects, recorded, failed" into "retried five
+    times, breaker opened, no status in the ledger". A cap of zero would not have
+    helped: it answers `TooManyRedirects` and throws the status away too. Two
+    different jobs, so two spellings — `max_redirects(n)` follows and bounds,
+    `never_follow()` hands the `3xx` back. Nothing merged changed its behaviour;
+    `UpTo(0)` still refuses, and the one test that distinguished them is
+    `never_follow_does_not_vet_a_location_it_will_not_dial`.
+  - **`add_root_certificate`, and no `danger_accept_invalid_certs`.** Both
+    suites served their receiver under a self-signed certificate and reached for
+    reqwest's switch; the certificate was in their hand all along. The builder
+    now takes a root, verification stays **on**, and the switch is not offered
+    and will not be: a guard whose TLS verification a caller can turn off is a
+    guard an attacker on the path walks through. Removing the loop that installs
+    the roots reddens the end-to-end suite.
+  - **`reqwest`'s `.resolve()` override would have bypassed the guard.** Both
+    suites used it to send `webhook.test` at their loopback. An override is
+    consulted **ahead of** the configured resolver, so a client built with one
+    never asks `GuardedResolver` at all — the pinned dial would have been
+    decoration and both suites would have been green with the whole slice
+    removed. They now bind a `StaticResolver` through the guard instead, and the
+    guarded builder does not expose `.resolve()`.
+  - **Loopback needs an explicit permit, which is what `permit_blocked_cidr` is
+    for.** Both suites permit exactly `127.0.0.1/32`. That is the escape hatch
+    merged earlier in this ADR earning its keep in the place it was argued for.
+
+  Proof, in `apps/webhook-delivery-service/tests/guarded_sender.rs` (five tests)
+  and the two end-to-end tests:
+  - a `302` is not followed and comes back as the answer, with the control that a
+    default `reqwest::Client` **does** follow the same one;
+  - the default policy refuses `127.0.0.1`, `[::1]`, `10.0.0.5` and
+    `169.254.169.254` under both schemes before anything is sent, with the control
+    that a public `https` destination is still allowed — so the permit the first
+    test needs is doing real work;
+  - **the hole this slice closes**: a name whose lookup answers
+    `169.254.169.254` is refused at the **dial**, while `check_url` on that same
+    name — the check `validate_egress` runs, and all it can run — says yes. The
+    refusal is identified by **type** (`EgressError` surviving the error chain),
+    not by message, with the control that an address the policy **permits** fails
+    at the socket instead. The first attempt at that control used `203.0.113.7`
+    and the guard refused it: `is_blocked_v4` blocks the documentation ranges, so
+    TEST-NET-1, 2 and 3 are all unavailable to a control, and so is every other
+    address a test could aim at without leaving the machine.
+
+  One more assertion, in the service crate's unit tests: the three Standard
+  Webhooks header names are valid wire names, because the adapter spells them
+  with `HeaderName::from_static`, which **panics** on a name with an uppercase
+  letter — a panic that would land in a worker loop and not in a test the day one
+  of those constants is respelled in `seiva-webhooks`. The companion half is that
+  a header *value* is fallible rather than a panic, asserted with a raw `\r\n` in
+  a `webhook-id`: header injection if it ever went through.
+
+  Six probes, six bite: the `Never` short-circuit in the loop, `never_follow()`
+  in `delivery_client_builder`, `never_follow()` in the end-to-end client, the
+  root-certificate loop in `build`, `check_ip` inside `check_host_resolved` (that
+  one reddens only the rebinding test, which is the one that is supposed to be
+  about it), and `value`'s fallibility.
+
+  Not converted: the `ReqwestSender` inlined in
+  `crates/seiva-data-dorm/tests/webhook_delivery_dorm.rs`. It is a fixture inside
+  a test, not a path a tenant's traffic takes, and converting it would add
+  `seiva-egress/client` to that crate's dev-dependencies and its lockfile for no
+  property gained.
+
 ### Not built
 
 - **The DNS-resolution cache.** The Decision asks for "a short DNS-resolution
@@ -576,15 +664,16 @@ the egress is.
   window beyond its TTL". There is none: every dial resolves. That is correct and
   slower than the Decision allows for, and it is the one performance claim in this
   ADR that the code does not make good on.
-- **Nothing injects the client.** It exists and no caller takes it. The one
-  caller with an outbound surface, the webhook sender, still builds its own
-  `reqwest::Client` and calls `check_url` before each POST, which pins nothing;
-  replacing that client is its own slice, and until then that caller is as safe as
-  the addresses it dials, over TLS with redirects off. So `check_url_resolved` and
-  `check_host_resolved` are now reachable through a client **and still called by
-  no product code**.
-- **Two of the four vectors inject it; two have no outbound surface to inject
-  it into.** `seiva-webhooks` calls `check_url` before every POST.
+- **Three of the four vectors still build their own outbound call.** The webhook
+  sender is the one that does not, as of 2026-12-19. `seiva-mail-smtp` opens its
+  own connection to the relay and checks the host at start-up only;
+  `seiva-notifications` (0042) Web Push and the OIDC fetch (0040) have no
+  outbound surface at all yet, so there is nothing there to inject into. The
+  Decision's "there is no supported path to an unguarded outbound client" is
+  true of the webhook path and is a goal, not a fact, for the rest.
+- **What each vector consults, and at which door.** `seiva-webhooks` calls
+  `check_url` before every POST **and** sends through the guarded client, so the
+  address is checked too.
   `seiva-mail-dns` calls `check_ip` on every address a recipient's exchanger
   resolves to, and there a blocked address is a **refusal**, because there the
   DNS is the attacker's to write (ADR 0041). `seiva-mail-smtp` calls `check_host`
@@ -599,7 +688,9 @@ the egress is.
   (This bullet said "nothing injects it yet" until 2026-12-19, and was already
   false when it was written: `seiva-mail-dns` merged with `check_ip` in it. The
   sentence that made it wrong — "the first has no MX lookup" — had been true two
-  slices earlier and was not re-read.)
+  slices earlier and was not re-read. The sibling bullet above said "nothing
+  injects the client" until the callers slice landed on the same day, and that
+  one was true when written.)
 
 The status stays **Accepted** (2026-12-19): the design is the agreed direction,
 the shared primitive the Decision asks for exists as its own crate, both vectors
@@ -609,8 +700,10 @@ for, and the question a denylist could only ever ask about a host somebody had
 written down. The client around it dials through the address the guard approved
 and now carries the chain through the same door hop by hop, which is the half of
 this ADR that an attacker reaches with one `Location` header and no DNS tricks at
-all. What is left is the callers. Every mechanism the Decision names now exists bar
-the resolution cache, and not one line of product code takes any of it: the
-webhook sender still builds its own `reqwest::Client`. A guarded client nobody
-injects is a guard the platform owns and does not use, and it is now the only
-thing standing between this ADR and its own Decision.
+all. The callers have started: the webhook delivery sender takes the guarded
+client, so the one vector in this framework that posts tenant-controlled URLs
+over the network now dials the address the guard approved, and there is no way to
+hand that adapter an unguarded client because its constructor does not accept
+one. Every mechanism the Decision names now exists bar the resolution cache, and
+the first caller takes it. What is left is the cache, and the three vectors that
+have no outbound call of their own to guard yet.

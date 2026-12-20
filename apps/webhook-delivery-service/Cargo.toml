@@ -56,6 +56,11 @@ seiva = { path = "../../crates/seiva", default-features = false }
 # DORM used directly for the startup migration (db::with_session + db::run) and
 # the e2e's raw-SQL clean slate. Published version, same as the gateway resolves.
 dorm-core = "0.6"
+# The ADR 0045 egress guard, with its guarded client: the resolve-once-and-pin
+# dial this crate's `HttpSender` sends through. `client` is what pulls reqwest +
+# rustls in; the adapter itself only needs reqwest for `HeaderName`/`HeaderValue`
+# and the `Retry-After` header map.
+seiva-egress = { path = "../../crates/seiva-egress", features = ["client"] }
 # The reqwest/TLS `HttpSender` adapter this crate adds. `default-features = false`
 # + `rustls-tls` keeps it off native-tls/OpenSSL — a self-contained TLS stack.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
@@ -72,6 +77,10 @@ seiva-messaging = { path = "../../crates/seiva-messaging", default-features = fa
 # The unit of work + the DORM inbox the e2e enqueues inside, plus the idempotency
 # DDL. `DormDeliveryLedger`/`connect`/`DormConfig` come from the main dep above.
 seiva-ports = { path = "../../crates/seiva-ports" }
+# `StaticResolver`: the lookup a test binds to drive the guarded client at its own
+# server, and to make a name answer a blocked address on purpose. `testing` is a
+# dev-only feature; the binary links the system resolver.
+seiva-egress = { path = "../../crates/seiva-egress", features = ["testing"] }
 # The webhook signer/verifier the local HTTPS receiver checks each delivery with.
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
 serde_json = "1"
