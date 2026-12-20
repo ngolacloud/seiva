@@ -82,6 +82,14 @@ exclude = [
     # the default members and built by its own CI job via `--manifest-path`.
     # Measured: `cargo tree --workspace -e normal | grep -c hickory` is 0.
     "crates/seiva-mail-dns",
+    # The native DuckDB surfaces (ADR 0057). `duckdb` with `bundled` compiles the
+    # DuckDB C++ amalgamation: measured from cold on a 22-core machine with
+    # `-j 4`, 24 min 24 s of wall clock, ~47 CPU-minutes and 7.0 GB peak RSS. That
+    # is the dominant cost of having DuckDB at all, so the crate is kept out of
+    # every default build and gets its own CI job via `--manifest-path`. Its own
+    # job asserts the other half: with no features it pulls in no `duckdb` and no
+    # `libduckdb-sys` at all, only `thiserror`.
+    "crates/seiva-duckdb",
 ]
 members = [
     # Trait-only boundary the application layer codes against: UnitOfWork,

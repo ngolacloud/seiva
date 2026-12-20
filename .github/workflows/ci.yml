@@ -354,6 +354,67 @@ jobs:
       - name: cargo-deny — the excluded lockfile
         run: cargo deny --manifest-path "$MANIFEST" check advisories bans licenses sources
 
+  # Native DuckDB (ADR 0057): the bulk data engine, over real Parquet and CSV
+  # files in a temporary directory. Excluded from the workspace because
+  # `bundled` compiles the DuckDB C++ amalgamation — minutes of cc1plus that the
+  # `check` gate above must never pay. Its own lockfile is audited here.
+  duckdb:
+    name: duckdb
+    runs-on: ubuntu-latest
+    env:
+      MANIFEST: crates/seiva-duckdb/Cargo.toml
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the toolchain
+        run: rustup toolchain install stable --component rustfmt --component clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/seiva-duckdb
+      - name: Format
+        run: cargo fmt --manifest-path "$MANIFEST" --all --check
+      # The bargain this crate's exclusion buys (D7): with no features, nothing
+      # here links DuckDB. Asserted on the dependency graph rather than on the
+      # build log, because a cached build prints no `Compiling` line and would
+      # make a log-grep pass for the wrong reason.
+      #
+      # The pattern matches a package ENTRY — `duckdb v1…` — and not a bare
+      # `duckdb`, because `cargo tree` prints the crate's own path on its first
+      # line and that path ends in `seiva-duckdb`. A looser pattern would fail
+      # this step forever, for a reason no one would guess from the message.
+      # Both halves are measured: 0 matches here, 2 under `--all-features`.
+      - name: A default build pulls in no DuckDB at all
+        run: |
+          set -euo pipefail
+          tree=$(cargo tree --manifest-path "$MANIFEST" --locked --edges normal)
+          printf '%s\n' "$tree"
+          found=$(printf '%s\n' "$tree" | grep -cE '(^|[^a-zA-Z0-9_-])(lib)?duckdb(-sys)? v[0-9]' || true)
+          if [ "$found" -ne 0 ]; then
+            echo "::error::a default build of seiva-duckdb links DuckDB ($found entries)"
+            exit 1
+          fi
+          # The control: the same pattern over the full feature set MUST find it,
+          # or the check above is passing because the pattern matches nothing.
+          full=$(cargo tree --manifest-path "$MANIFEST" --locked --all-features --edges normal)
+          found=$(printf '%s\n' "$full" | grep -cE '(^|[^a-zA-Z0-9_-])(lib)?duckdb(-sys)? v[0-9]' || true)
+          if [ "$found" -eq 0 ]; then
+            echo "::error::the pattern matches nothing even with every feature on"
+            exit 1
+          fi
+      - name: Lint
+        run: cargo clippy --manifest-path "$MANIFEST" --all-targets --all-features --locked -- -D warnings
+      - name: Test (COPY TO/FROM over real Parquet and CSV files)
+        run: cargo test --manifest-path "$MANIFEST" --all-features --locked
+      - name: Docs
+        run: cargo doc --manifest-path "$MANIFEST" --locked --no-deps --all-features
+        env:
+          RUSTDOCFLAGS: -D warnings
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - name: cargo-deny — the excluded lockfile
+        run: cargo deny --manifest-path "$MANIFEST" check advisories bans licenses sources
+
   # Passkeys (ADR 0037): the WebAuthn ceremonies against a simulated P-256
   # authenticator. Excluded from the workspace because `webauthn-rs` asks Rust
   # 1.89 and is MPL-2.0 (allowed for those crates only in deny.toml); its

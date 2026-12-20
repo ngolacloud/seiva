@@ -239,12 +239,144 @@ que o `seiva-mail-smtp` e o `seiva-mail-dns` já fazem.
   puras consigam ver, e não é razão para um crate de `domain` nomear um tipo de
   coluna. O porto analítico é um porto; o motor por trás dele fica do lado de lá.
 
-## Estado da implementação (2026-12-19)
+## Estado da implementação (2026-12-20)
 
-**Nada nesta Decisão está construído.** Não há crate `seiva-duckdb`, não há porto
-analítico no `seiva-ports`, não há job de CI e não há dependência de `duckdb` em
-lado nenhum do repositório — medido, não assumido: o `duckdb` não aparece em
-manifesto nenhum nem em lockfile nenhum.
+**A primeira fatia está construída: o crate existe, o motor em massa funciona
+sobre ficheiros a sério, e o custo da construção está medido e não adivinhado.**
+O D2, o D3, o D5 e o D6 não estão construídos.
+
+### Construído
+
+- **`seiva-duckdb`, o crate excluído (D1, D7).** Um crate com uma feature até
+  agora, `bulk`; `Cargo.lock` próprio; job de CI próprio, construído por
+  `--manifest-path`. Uma construção por omissão dele depende do `thiserror` e de
+  mais nada — quatro crates na árvore inteira, zero `duckdb`, zero C++.
+  - **O job de CI afirma esse negócio em vez de o descrever.** Um passo corre
+    `cargo tree --edges normal` sem features e reprova se o `duckdb` ou o
+    `libduckdb-sys` aparecer em qualquer parte da saída. Afirmado sobre o grafo de
+    dependências e não sobre o log da construção, porque uma construção em cache
+    não imprime linha `Compiling` nenhuma e um grep ao log passaria pela razão
+    errada. **O controlo está dentro do passo**: a seguir corre o mesmo padrão
+    sobre `--all-features` e reprova se *não* encontrar nada, de modo que a
+    verificação não pode passar por o padrão ter deixado de casar. O próprio
+    padrão é `duckdb v[0-9]` e não um `duckdb` simples, porque o `cargo tree`
+    imprime o caminho do crate na primeira linha e esse caminho acaba em
+    `seiva-duckdb` — um padrão mais solto reprova o passo para sempre, por uma
+    razão que ninguém adivinharia pela mensagem. Medido: 0 e 2.
+  - **O custo de compilação, medido nesta máquina a frio** (22 núcleos, `-j 4`):
+    **24 min 24 s** de relógio, cerca de **47 minutos de CPU**, **7,0 GB de pico
+    de RSS**. É este o número que a exclusão existe para manter fora do `check`,
+    e é por isso que o job leva o `Swatinem/rust-cache` com chave só para este
+    crate.
+  - **`default-features = false` é carga, não arrumação.** O conjunto de features
+    por omissão do `libduckdb-sys` é `capi-v1, vcpkg, pkg-config, download-lib`, e
+    o `download-lib = ["dep:ureq"]` mete um cliente HTTP com pilha de TLS própria
+    — `ureq`, `rustls`, `ring`, `aws-lc-rs`, `aws-lc-sys` — num crate cujo
+    trabalho inteiro é ler ficheiros locais. Medido: **160 pacotes com as
+    omissões, 128 sem elas.** O `capi-v1` sobrevive ao corte porque o crate
+    `duckdb` já o pede pelo nome; sem um de `capi-v1`/`capi-v2` o `libduckdb-sys`
+    é um `compile_error!`, e o crate `duckdb` não reexporta nenhum dos dois — por
+    isso há exactamente uma grafia correcta aqui, e é esta.
+  - **A construção `bundled` não chega à rede.** O `bundled` descomprime o
+    `duckdb.tar.gz` que o crate traz e compila-o com o `cc`; o caminho de
+    descarregamento no build script do `libduckdb-sys` está atrás de
+    `all(not(feature = "bundled"), feature = "download-lib")`, e este crate não
+    satisfaz nenhuma das duas metades. Lido no build script, não assumido.
+  - **A versão escreve-se `1.20001` e não `1.2`.** O duckdb-rs numera as suas
+    versões `1.2<upstream>`, por isso um requisito `1.2` quer dizer em silêncio
+    «o 1.x mais recente que houver». Um requisito deve nomear a versão que foi
+    testada.
+- **O motor em massa (D4)** — `crates/seiva-duckdb/src/bulk.rs`. `export`
+  (`COPY (consulta) TO`), `import` (`COPY tabela FROM`, a acrescentar a uma tabela
+  que o chamador moldou) e `create_from` (`CREATE TABLE AS SELECT * FROM read_…`,
+  a tirar colunas e tipos do próprio ficheiro, que é como uma importação de
+  Parquet evita converter em silêncio). O `Format` é um enum fechado de `Parquet`
+  e `Csv`, nunca uma string do chamador, porque o formato chega ao SQL como
+  palavra-chave e um `&str` aí seria o único buraco que as regras abaixo não
+  fecham. Vinte e três testes, dezoito deles sobre ficheiros a sério num
+  `tempfile::TempDir`.
+  - **O DuckDB vai buscar sozinho as extensões que lhe faltam, e isso teve de
+    ser fechado.** É o achado mais útil desta fatia e veio de uma sonda que se
+    destinava a provar outra coisa, bem mais aborrecida. A afirmação em teste era
+    «sem `features = ["parquet"]`, um `COPY` de Parquet falha». Não falha: uma
+    construção sem a feature exporta Parquet alegremente, porque o DuckDB repara
+    na extensão em falta e **vai buscá-la a `extensions.duckdb.org` a meio da
+    consulta**. Medido: a exportação levou **571 ms** em vez de uns poucos, o
+    `duckdb_extensions()` passou de **uma extensão carregada para duas**, o
+    `parquet` voltou com `installed = true`, e o programa não imprimiu nada.
+    - Ou seja: um crate que declara que extensões *liga* não decide que extensões
+      *corre*. O `Engine::in_memory` emite
+      `SET autoinstall_known_extensions = false` e
+      `SET autoload_known_extensions = false`, e as duas metades são precisas: só
+      com a primeira desligada, o DuckDB ainda carrega uma cópia já pousada em
+      `~/.duckdb/extensions` pelo descarregamento de outro programa qualquer — que
+      é como isto passaria no CI numa máquina quente e reprovaria numa fria.
+      Sondado: desligar qualquer uma das linhas reprova dois testes.
+    - **E depois tranca a configuração, porque a porta tinha maçaneta por
+      dentro.** A primeira versão desta entrada afirmava que, com as definições
+      desligadas, «o que este crate pode fazer é exactamente aquilo com que foi
+      compilado». Era uma afirmação a mais, e a medição di-lo: um chamador que
+      tenha o motor na mão corre `SET autoload_known_extensions = true` pelo
+      `Engine::execute`, **passa**, o valor vira, e o DuckDB volta a ir buscar
+      extensões a meio da consulta. «As definições estão desligadas» era uma
+      afirmação sobre o que o construtor fez, não sobre o que o motor pode fazer.
+      O `SET lock_configuration = true` é o que a torna na segunda: medido, a
+      reabertura passa a falhar e o valor fica em `false`.
+    - **A tranca custa todos os outros botões de execução, e é por isso que há o
+      `Limits`.** Um motor trancado recusa um `memory_limit`, por isso o
+      `Engine::in_memory_with(Limits { memory_mib, threads })` aplica os botões
+      que valem a pena **antes** da tranca — e a ordem é ela própria sondada:
+      trocar as duas chamadas reprova dois testes. O `Limits` é uma estrutura
+      fechada de **números** e não um `&[(&str, &str)]` de definições, porque
+      `autoload_known_extensions` é um nome de definição: a forma óbvia devolvia
+      ao chamador a chave da porta.
+    - Seis testes seguram isto tudo. Um afirma o
+      `install_mode = 'STATICALLY_LINKED'` que o próprio DuckDB diz para o
+      `parquet`, de modo que deixar cair a feature por acidente reprova a suite em
+      vez de ir calado para a rede. Um afirma que as duas definições estão
+      desligadas. Um pede o `read_json_auto` — a extensão `json`, que este crate
+      não liga — e exige que a consulta **falhe**, com a leitura de um CSV local
+      como controlo de que o que falta é a extensão e não a chamada. Um exige que
+      a reabertura falhe. Um exige que os limites tenham pegado *e* que a tranca
+      tenha vindo depois deles. Um pede dois números de threads **diferentes** e
+      exige que cada um volte, para que o limite não possa ser um valor por
+      omissão que calhe de bater certo.
+    - Isto torna a fronteira do D6 real uma fatia mais cedo. Seja o que for que o
+      `httpfs` e o `postgres` venham a custar, hão-de chegar como features e pela
+      guarda de egress, e não porque uma consulta pediu com jeitinho.
+  - **O caminho é escapado, não recusado.** O `COPY … TO '<caminho>'` leva um
+    literal e parâmetro ligado nenhum, por isso o caminho é concatenado e as
+    plicas são **duplicadas** — o escape do próprio SQL. Recusar teria sido a
+    resposta fácil e a errada: `/tmp/o'brien.parquet` é um nome de ficheiro
+    legítimo, e há um teste que escreve exactamente nesse nome e o lê de volta
+    pelo DuckDB.
+  - **Todo o esquema é recusado, por uma regra só.** Um caminho que contenha
+    `://` é recusado antes de se discar ou escrever o que quer que seja, mesmo
+    não tendo esta fatia nem `httpfs` nem `postgres` e falhando o DuckDB nele de
+    qualquer maneira. A recusa está cá para que ligar essas features no D6 seja
+    uma porta **nova** e não uma antiga que começou a abrir-se em silêncio — e há
+    um teste que pergunta ao `duckdb_extensions()` directamente, para provar que
+    a recusa é da guarda e não de uma extensão em falta.
+    - O primeiro rascunho trazia uma lista de prefixos — `s3://`, `gcs://`,
+      `az://`, `file://` e mais oito — e **uma sonda que desligou a lista inteira
+      não mudou resultado de teste nenhum**: cada entrada contém `://`, por isso a
+      regra geral já fazia o trabalho todo e a lista não provava nada. Foi
+      apagada. Uma lista teria também de ser mantida a par do que cada extensão
+      acrescenta, que é o contrário daquilo de que uma recusa deve depender.
+  - **Um nome de tabela é validado *e* citado.** Validar sozinho parte uma
+    palavra reservada legítima (`COPY order FROM …` é erro de sintaxe); citar
+    sozinho aceita um nome que carregue um `"`. Os dois, com um qualificador de
+    esquema permitido e cada parte verificada por si. O teste-cabeçalho exporta e
+    depois importa para `events"; DROP TABLE users; --`, e afirma a recusa **e**
+    que a `users` ainda tem a sua linha.
+  - **O `Debug` não imprime ligação nenhuma.** `Engine { .. }`, fixado por um
+    teste, para que os logs de uma ferramenta de dados não comecem a carregar
+    handles.
+  - **Só em memória, de propósito.** Esta fatia não abre base de dados nenhuma em
+    ficheiro: o `.duckdb` que um executor cria e possui pertence ao D3, e montar
+    o que quer que seja pertence ao D5.
+
+### Por construir
 
 Duas das três coisas sobre que esta Decisão assenta estão elas próprias por
 construir, o que define a ordem em vez de a bloquear. A ADR 0056 está construída
@@ -253,13 +385,8 @@ em parte, e a família `seiva-orm` que ela renomeia — incluindo o
 `crates/seiva-ports` existe, por isso o porto do D2 tem onde aterrar. A guarda da
 ADR 0045 existe e é o que o D6 chama.
 
-As fatias que esta Decisão implica, a prova mais pequena primeiro:
+As fatias que faltam, a prova mais pequena primeiro:
 
-- **O crate e o motor em massa (D1, D4, D7).** Um crate excluído, `bundled`,
-  lockfile e job de CI próprios, e `COPY TO`/`COPY FROM` sobre Parquet e CSV
-  locais. Não precisa de porto, nem de feature de rede, nem de store montado, por
-  isso é a fatia que prova a construção e o job sem provar mais nada — e é onde o
-  custo de compilação é medido no runner.
 - **A invariante de só-leitura (D5).** O auxiliar de montagem, a recusar uma
   escrita a um store estrangeiro, com a sonda que tira o `READ_ONLY`.
 - **O porto analítico (D2).** O porto no `seiva-ports`, o adaptador por trás dele,

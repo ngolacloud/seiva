@@ -40,7 +40,7 @@ Onze dos 55 crates da árvore não estão lá por um motivo que publicar não re
 | `seiva-data-dorm`, `seiva-outbox-relay` | `publish = false`: a fronteira do DORM, mantida fora da superfície publicada ([ADR 0004](adr/0004-dorm-data-layer-gateway.md)) |
 | `seiva-data-seaorm` | `publish = false`, ao contrário do irmão de sqlx. O `--data seaorm` regista a camada e o projecto compila, mas o adaptador de referência não se instala a partir do registo |
 | `seiva-controller-test` | `publish = false`: um crate de prova para a macro `#[seiva::controller]`, não um produto |
-| `seiva-auth-webauthn`, `seiva-llm-reqwest`, `seiva-rag-pgvector`, `seiva-jobs-sqlx`, `seiva-mail-smtp` | Publicáveis, apenas nunca publicados. Cada um está fora do workspace por omissão — uma dependência MPL-2.0 e Rust 1.89, no primeiro; uma pilha HTTP/TLS pesada, no segundo; um cliente de Postgres, nos dois seguintes; o `lettre` com a pilha de TLS dele, no último — e cada um compila num job de CI próprio |
+| `seiva-auth-webauthn`, `seiva-llm-reqwest`, `seiva-rag-pgvector`, `seiva-jobs-sqlx`, `seiva-mail-smtp`, `seiva-mail-dns`, `seiva-duckdb` | Publicáveis, apenas nunca publicados. Cada um está fora do workspace por omissão — uma dependência MPL-2.0 e Rust 1.89, no primeiro; uma pilha HTTP/TLS pesada, no segundo; um cliente de Postgres, nos dois seguintes; o `lettre` com a pilha de TLS dele, no quinto; o `hickory-resolver`, no sexto; e um amálgama C++ que leva ~24 minutos a compilar, no último — e cada um compila num job de CI próprio |
 
 Outros dois faltam só porque não houve release desde que foram acrescentados: o
 `seiva-mail-templates` (2026-12-18) e o `seiva-egress` (2026-12-19). São membros
@@ -89,13 +89,14 @@ O `seiva-data-sqlx` está fora do workspace
 
 Um bump não é só o campo `version`:
 
-- **Os dezoito lockfiles fora da raiz.** Cada crate e cada app excluídos do
+- **Os vinte lockfiles fora da raiz.** Cada crate e cada app excluídos do
   workspace têm o seu `Cargo.lock`, e os jobs de CI que os compilam correm com
   `--locked`: `apps/ai-gateway`, `apps/admin-data-e2e`, `apps/dorm-e2e`,
   `apps/webhook-delivery-service`, `apps/webhook-delivery-e2e`, `benchmarks/hot-path`,
   `crates/seiva-auth-webauthn`, `crates/seiva-data-dorm`,
-  `crates/seiva-data-seaorm`, `crates/seiva-data-sqlx`,
-  `crates/seiva-jobs-sqlx`, `crates/seiva-llm-reqwest`, `crates/seiva-mail-smtp`,
+  `crates/seiva-data-seaorm`, `crates/seiva-data-sqlx`, `crates/seiva-duckdb`,
+  `crates/seiva-jobs-sqlx`, `crates/seiva-llm-reqwest`, `crates/seiva-mail-dns`,
+  `crates/seiva-mail-smtp`,
   `crates/seiva-mcp`, `crates/seiva-outbox-relay`, `crates/seiva-rag-pgvector`,
   `crates/seiva-rag-worker` e `benchmarks/rust-frameworks/seiva`. Deixa o cargo reconciliar cada um
   (`cargo metadata --manifest-path <dir>/Cargo.toml`) — nunca se edita um lockfile
