@@ -241,9 +241,8 @@ que o `seiva-mail-smtp` e o `seiva-mail-dns` já fazem.
 
 ## Estado da implementação (2026-12-20)
 
-**A primeira fatia está construída: o crate existe, o motor em massa funciona
-sobre ficheiros a sério, e o custo da construção está medido e não adivinhado.**
-O D2, o D3, o D5 e o D6 não estão construídos.
+**Duas fatias estão construídas: o crate com o motor em massa, e a invariante de
+só-leitura.** O D2, o D3 e o D6 não estão construídos.
 
 ### Construído
 
@@ -293,8 +292,8 @@ O D2, o D3, o D5 e o D6 não estão construídos.
   Parquet evita converter em silêncio). O `Format` é um enum fechado de `Parquet`
   e `Csv`, nunca uma string do chamador, porque o formato chega ao SQL como
   palavra-chave e um `&str` aí seria o único buraco que as regras abaixo não
-  fecham. Vinte e três testes, dezoito deles sobre ficheiros a sério num
-  `tempfile::TempDir`.
+  fecham. Vinte e nove testes ao todo, vinte e três deles sobre ficheiros a sério
+  num `tempfile::TempDir`.
   - **O DuckDB vai buscar sozinho as extensões que lhe faltam, e isso teve de
     ser fechado.** É o achado mais útil desta fatia e veio de uma sonda que se
     destinava a provar outra coisa, bem mais aborrecida. A afirmação em teste era
@@ -376,6 +375,51 @@ O D2, o D3, o D5 e o D6 não estão construídos.
     ficheiro: o `.duckdb` que um executor cria e possui pertence ao D3, e montar
     o que quer que seja pertence ao D5.
 
+- **A invariante de só-leitura (D5)** — o `attach_read_only`, a única montagem
+  que este crate oferece, e o `detach`. Sem parâmetro de modo: «todo o store que
+  o DuckDB não criou é montado `READ_ONLY`» é a invariante, e um
+  `attach(caminho, alias, modo)` tê-la-ia tornado num valor por omissão. Seis
+  testes.
+  - **A invariante é uma propriedade da superfície da API e não do motor, e é a
+    medição que o diz.** O `SET lock_configuration = true` não ajuda aqui: um
+    motor trancado continua a aceitar um `ATTACH 'outro.duckdb' AS x` simples, e
+    uma escrita por ali continua a aterrar no disco — medido. Não há definição
+    nenhuma do DuckDB que proíba uma montagem com escrita e deixe o `COPY` a
+    funcionar. Logo a fronteira não pode ser uma vedação.
+  - **Por isso o `execute` passou a `execute_raw`.** Quem precisa de mais do que
+    as operações tipadas não fica bloqueado — escreve `execute_raw`, e essa
+    palavra fica no código dele onde um leitor a vê. A ADR 0045 faz o mesmo
+    argumento sobre o egress: uma guarda com atalho suportado é uma sugestão, e a
+    alternativa honesta é uma porta que diz o que é. A própria fixture da suite
+    passa por essa porta, de propósito: a única maneira de **construir** um store
+    estrangeiro para testar contra ele é ser um chamador que saiu da invariante —
+    que é exactamente o que a fronteira descreve.
+  - **O teste-cabeçalho tenta cinco escritas diferentes** — `INSERT`, `UPDATE`,
+    `DELETE`, `CREATE TABLE`, `DROP TABLE` — contra um store estrangeiro montado,
+    exige que todas sejam recusadas, e depois relê o ficheiro com um motor novo
+    para provar que os bytes no disco não se mexeram. Sondado: tirar o
+    `READ_ONLY` do `ATTACH` mata-o.
+  - **De um store estrangeiro pode-se exportar**, que é onde o D5 encontra o D4 e
+    porque é que só-leitura não é o mesmo que inútil: o objectivo de montar a base
+    de dados de outro é tirar dados de lá. Um teste faz a viagem toda — montar,
+    `COPY TO` para Parquet, reler o Parquet, verificar o valor.
+  - **Um alias é um nome só, e essa é uma regra diferente da de um nome de
+    tabela.** O primeiro rascunho usava a regra da tabela para ambos, e o `a.b`
+    passava: o DuckDB respondia então `Parser Error: syntax error at or near "."`.
+    Uma recusa, mas do DuckDB e não nossa — a forma de uma guarda que na verdade
+    empurra a conta para a frente. A regra do alias é agora a regra partilhada das
+    partes e mais nada: um `contains('.')` explícito esteve lá até uma sonda o
+    desligar e **nenhum teste mudar de resposta**, porque a regra das partes só
+    permite `[A-Za-z0-9_]` e já recusava um ponto.
+  - **Um ficheiro em falta não é verificado**, de propósito: um
+    `ATTACH … (READ_ONLY)` de um caminho que não existe já falha com a mensagem
+    do próprio DuckDB a nomear o caminho, e verificar antes seria uma verificação
+    que mente no instante em que o ficheiro desaparece entre o stat e a montagem.
+    Um teste afirma que a mensagem nomeia o ficheiro.
+  - **O `detach` solta mesmo**, e essa asserção existe porque uma sonda deu pela
+    falta dela: um `detach` que não fizesse nada passava todos os outros testes
+    daqui. Depois de soltar, o nome deixa de resolver.
+
 ### Por construir
 
 Duas das três coisas sobre que esta Decisão assenta estão elas próprias por
@@ -387,8 +431,6 @@ ADR 0045 existe e é o que o D6 chama.
 
 As fatias que faltam, a prova mais pequena primeiro:
 
-- **A invariante de só-leitura (D5).** O auxiliar de montagem, a recusar uma
-  escrita a um store estrangeiro, com a sonda que tira o `READ_ONLY`.
 - **O porto analítico (D2).** O porto no `seiva-ports`, o adaptador por trás dele,
   e um duplo em memória, para um produto poder provar as suas próprias decisões
   analíticas sem um DuckDB.

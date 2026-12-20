@@ -229,9 +229,8 @@ same bargain `seiva-mail-smtp` and `seiva-mail-dns` already take.
 
 ## Implementation status (2026-12-20)
 
-**The first slice is built: the crate exists, the bulk engine works over real
-files, and the build cost is measured rather than guessed.** D2, D3, D5 and D6
-are not built.
+**Two slices are built: the crate with the bulk engine, and the read-only
+invariant.** D2, D3 and D6 are not built.
 
 ### Built
 
@@ -277,8 +276,8 @@ are not built.
   taking the columns and types from the file, which is how a Parquet import
   avoids silently casting). `Format` is a closed enum of `Parquet` and `Csv`,
   never a caller's string, because the format reaches SQL as a keyword and a
-  `&str` there would be the one hole the rules below cannot close. Twenty-three
-  tests, eighteen of them over real files in a `tempfile::TempDir`.
+  `&str` there would be the one hole the rules below cannot close. Twenty-nine
+  tests in all, twenty-three of them over real files in a `tempfile::TempDir`.
   - **DuckDB fetches missing extensions by itself, and that had to be shut
     off.** This is the slice's most useful finding and it came from a probe that
     was meant to prove something duller. The claim under test was "without
@@ -357,6 +356,50 @@ are not built.
     the `.duckdb` file an executor creates and owns belongs to D3, and attaching
     anything belongs to D5.
 
+- **The read-only invariant (D5)** — `attach_read_only`, the only attach this
+  crate offers, and `detach`. No mode parameter: "any store DuckDB did not create
+  is attached `READ_ONLY`" is the invariant, and an `attach(path, alias, mode)`
+  would have made it a default. Six tests.
+  - **The invariant is a property of the API surface, not of the engine, and the
+    measurement is why.** `SET lock_configuration = true` does not help here: a
+    locked engine still accepts a plain `ATTACH 'other.duckdb' AS x`, and a write
+    through it still lands on disk — measured. There is no DuckDB setting that
+    forbids a writable attach while leaving `COPY` working. So the boundary
+    cannot be a fence.
+  - **`execute` is therefore `execute_raw`.** A caller who needs more than the
+    typed operations is not blocked — they write `execute_raw`, and that word
+    sits in their code where a reader will see it. ADR 0045 makes the same
+    argument about egress: a guard with a supported override is a suggestion, and
+    the honest alternative is a door that says what it is. The test suite's own
+    fixture goes through that door, deliberately: the only way to *build* a
+    foreign store to test against is to be a caller who stepped outside the
+    invariant, which is exactly what the boundary describes.
+  - **The headline test tries five different writes** — `INSERT`, `UPDATE`,
+    `DELETE`, `CREATE TABLE`, `DROP TABLE` — against an attached foreign store,
+    requires every one to be refused, and then re-reads the file from a fresh
+    engine to prove the bytes on disk did not move. Probed: taking `READ_ONLY`
+    out of the `ATTACH` kills it.
+  - **A foreign store can be exported from**, which is where D5 meets D4 and why
+    read-only is not the same as useless: the point of attaching somebody else's
+    database is to get data out of it. One test does the whole trip —
+    attach, `COPY TO` Parquet, read the Parquet back, check the value.
+  - **An alias is one name, and that is a different rule from a table name.** The
+    first draft used the table rule for both, and `a.b` passed it: DuckDB then
+    answered `Parser Error: syntax error at or near "."`. A refusal, but DuckDB's
+    and not ours — the shape of a guard that is really passing the buck. The
+    alias rule is now the shared part rule and nothing else: an explicit
+    `contains('.')` stood there until a probe disabled it and **no test changed
+    its answer**, because the part rule allows `[A-Za-z0-9_]` only and therefore
+    already refused a dot.
+  - **A missing file is not checked for**, deliberately: `ATTACH … (READ_ONLY)`
+    of a path that is not there already fails with DuckDB's own message naming
+    the path, and a check beforehand would be a check that lies the moment the
+    file is removed between the stat and the attach. A test asserts the message
+    names the file.
+  - **`detach` really lets go**, and that assertion exists because a probe
+    found it missing: a `detach` that did nothing passed every other test here.
+    After detaching, the name stops resolving.
+
 ### Not built
 
 Two of the three things this Decision builds on are themselves unbuilt, which
@@ -367,8 +410,6 @@ somewhere to land. ADR 0045's guard exists and is what D6 calls.
 
 The slices still to come, smallest proof first:
 
-- **The read-only invariant (D5).** The attach helper, refusing a write to a
-  foreign store, with the probe that removes `READ_ONLY`.
 - **The analytical port (D2).** The port in `seiva-ports`, the adapter behind it,
   and an in-memory double, so a product can prove its own analytical decisions
   without a DuckDB.

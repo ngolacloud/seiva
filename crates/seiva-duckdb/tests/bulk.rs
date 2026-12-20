@@ -14,10 +14,10 @@ use tempfile::TempDir;
 fn seeded() -> Engine {
     let engine = Engine::in_memory().expect("DuckDB starts");
     engine
-        .execute("CREATE TABLE events (id BIGINT, tenant VARCHAR, amount DOUBLE)")
+        .execute_raw("CREATE TABLE events (id BIGINT, tenant VARCHAR, amount DOUBLE)")
         .expect("the table is created");
     engine
-        .execute(
+        .execute_raw(
             "INSERT INTO events VALUES (1, 'acme', 10.5), (2, 'acme', 20.25), (3, 'globex', 30.0)",
         )
         .expect("the rows land");
@@ -158,10 +158,10 @@ fn an_identifier_that_breaks_out_does_not_drop_the_table() {
     let file = dir.path().join("events.parquet");
     let engine = seeded();
     engine
-        .execute("CREATE TABLE users (id BIGINT)")
+        .execute_raw("CREATE TABLE users (id BIGINT)")
         .expect("the table is created");
     engine
-        .execute("INSERT INTO users VALUES (1)")
+        .execute_raw("INSERT INTO users VALUES (1)")
         .expect("a row");
     engine
         .export("SELECT * FROM events", &file, Format::Parquet)
@@ -207,7 +207,7 @@ fn a_schema_qualified_name_reaches_its_schema() {
     let file = dir.path().join("events.parquet");
     let engine = seeded();
     engine
-        .execute("CREATE SCHEMA analytics")
+        .execute_raw("CREATE SCHEMA analytics")
         .expect("the schema is created");
     engine
         .export("SELECT * FROM events", &file, Format::Parquet)
@@ -382,7 +382,7 @@ fn the_extension_door_has_no_handle_on_the_inside() {
     // engine can do. A caller holding an engine could put DuckDB straight back
     // to fetching extensions mid-query.
     let engine = Engine::in_memory().expect("DuckDB starts");
-    let reopen = engine.execute("SET autoload_known_extensions = true");
+    let reopen = engine.execute_raw("SET autoload_known_extensions = true");
     assert!(reopen.is_err(), "the setting was accepted: {reopen:?}");
     assert_eq!(
         engine
@@ -428,7 +428,7 @@ fn the_limits_are_applied_before_the_door_closes_on_them() {
     );
     // And the lock still happened afterwards.
     assert!(engine
-        .execute("SET autoload_known_extensions = true")
+        .execute_raw("SET autoload_known_extensions = true")
         .is_err());
 }
 
@@ -454,6 +454,165 @@ fn the_limit_is_the_callers_number_and_not_a_default() {
             "threads = {wanted} did not take"
         );
     }
+}
+
+/// A `.duckdb` file with one row in it, made by a DIFFERENT engine.
+///
+/// Note what this helper has to use to build the fixture: `execute_raw` and a
+/// plain `ATTACH`, because the crate offers no writable attach at all. The
+/// fixture is written by the one door that says it is a door — which is the
+/// boundary D5 draws, demonstrated by the test suite's own shape.
+fn a_foreign_store(dir: &TempDir) -> std::path::PathBuf {
+    let file = dir.path().join("foreign.duckdb");
+    let owner = Engine::in_memory().expect("DuckDB starts");
+    owner
+        .execute_raw(&format!("ATTACH '{}' AS mine", file.display()))
+        .expect("the owner attaches its own file");
+    owner
+        .execute_raw("CREATE TABLE mine.ledger (id BIGINT, tenant VARCHAR)")
+        .expect("the owner creates its table");
+    owner
+        .execute_raw("INSERT INTO mine.ledger VALUES (1, 'acme')")
+        .expect("the owner writes its row");
+    owner.execute_raw("DETACH mine").expect("the owner lets go");
+    file
+}
+
+#[test]
+fn a_foreign_store_is_readable_and_not_writable() {
+    // The invariant of D5, in one test: read yes, write no, and no way to ask
+    // for anything else — `attach_read_only` has no mode parameter.
+    let dir = TempDir::new().expect("a temporary directory");
+    let file = a_foreign_store(&dir);
+    let engine = Engine::in_memory().expect("DuckDB starts");
+
+    engine
+        .attach_read_only(&file, "theirs")
+        .expect("a foreign store attaches");
+    assert_eq!(
+        engine
+            .count("SELECT count(*) FROM theirs.ledger")
+            .expect("reading works"),
+        1
+    );
+
+    for write in [
+        "INSERT INTO theirs.ledger VALUES (2, 'globex')",
+        "UPDATE theirs.ledger SET tenant = 'other'",
+        "DELETE FROM theirs.ledger",
+        "CREATE TABLE theirs.extra (id BIGINT)",
+        "DROP TABLE theirs.ledger",
+    ] {
+        let outcome = engine.execute_raw(write);
+        assert!(
+            outcome.is_err(),
+            "a foreign store accepted `{write}`: {outcome:?}"
+        );
+    }
+
+    // Letting go really lets go: the name stops resolving. Without this
+    // assertion a `detach` that did nothing passed every test here — probed.
+    engine.detach("theirs").expect("letting go works");
+    let after_detach = engine.count("SELECT count(*) FROM theirs.ledger");
+    assert!(
+        after_detach.is_err(),
+        "the store is still attached after detach: {after_detach:?}"
+    );
+
+    // And the file on disk still says what it said.
+    let after = Engine::in_memory().expect("DuckDB starts");
+    after
+        .attach_read_only(&file, "again")
+        .expect("it attaches again");
+    assert_eq!(
+        after
+            .count("SELECT count(*) FROM again.ledger")
+            .expect("reading works"),
+        1,
+        "the foreign store changed on disk"
+    );
+}
+
+#[test]
+fn a_foreign_store_can_be_exported_from() {
+    // Why read-only is not the same as useless, and where D5 meets D4: the
+    // whole point of attaching somebody else's store is to get data OUT of it.
+    let dir = TempDir::new().expect("a temporary directory");
+    let file = a_foreign_store(&dir);
+    let out = dir.path().join("extract.parquet");
+    let engine = Engine::in_memory().expect("DuckDB starts");
+    engine
+        .attach_read_only(&file, "theirs")
+        .expect("a foreign store attaches");
+
+    engine
+        .export("SELECT * FROM theirs.ledger", &out, Format::Parquet)
+        .expect("the export runs");
+    engine
+        .create_from("extracted", &out, Format::Parquet)
+        .expect("the import runs");
+    assert_eq!(
+        engine
+            .count("SELECT count(*) FROM extracted WHERE tenant = 'acme'")
+            .expect("counted"),
+        1
+    );
+}
+
+#[test]
+fn the_alias_goes_through_the_same_identifier_rule() {
+    let dir = TempDir::new().expect("a temporary directory");
+    let file = a_foreign_store(&dir);
+    let engine = Engine::in_memory().expect("DuckDB starts");
+
+    for alias in [
+        "theirs\"; DROP TABLE users; --",
+        "",
+        "a.b",
+        "1theirs",
+        "the irs",
+    ] {
+        let outcome = engine.attach_read_only(&file, alias);
+        assert!(
+            matches!(outcome, Err(BulkError::IdentifierRefused { .. })),
+            "{alias:?} was accepted as an alias: {outcome:?}"
+        );
+    }
+    // The control: a plain name, and a reserved word, both attach.
+    engine
+        .attach_read_only(&file, "order")
+        .expect("a reserved word is an alias");
+    engine.detach("order").expect("and detaches");
+}
+
+#[test]
+fn a_remote_store_is_refused_before_the_attach() {
+    let engine = Engine::in_memory().expect("DuckDB starts");
+    let outcome = engine.attach_read_only(Path::new("s3://bucket/their.duckdb"), "theirs");
+    assert!(
+        matches!(outcome, Err(BulkError::PathNotLocal { .. })),
+        "a remote store was attached: {outcome:?}"
+    );
+}
+
+#[test]
+fn a_store_that_is_not_there_fails_as_duckdb_puts_it() {
+    // No existence check of our own, deliberately: it would be a check that lies
+    // the moment the file is removed between the stat and the attach. DuckDB's
+    // own message names the path, which is what a reader needs.
+    let dir = TempDir::new().expect("a temporary directory");
+    let missing = dir.path().join("not-there.duckdb");
+    let engine = Engine::in_memory().expect("DuckDB starts");
+
+    let outcome = engine.attach_read_only(&missing, "theirs");
+    let Err(BulkError::Failed(error)) = outcome else {
+        panic!("a missing store did not fail as DuckDB's refusal: {outcome:?}");
+    };
+    let said = error.to_string();
+    assert!(
+        said.contains("not-there.duckdb"),
+        "the message does not name the file: {said}"
+    );
 }
 
 #[test]

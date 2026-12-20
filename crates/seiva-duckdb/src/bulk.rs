@@ -21,15 +21,21 @@
 //!    features later cannot silently widen this surface: under D6 a remote
 //!    destination must pass `EgressPolicy` first, and the day that lands it will
 //!    be a new door, not an old one that quietly started opening.
-//! 3. **The identifier.** A table name is an identifier, so it is validated
+//! 3. **The identifier.** A table name or an attach alias is an identifier, so it
+//!    is validated
 //!    against a narrow shape *and* double-quoted. Validating without quoting
 //!    would break a legitimate reserved word; quoting without validating would
 //!    accept a name carrying a `"`.
 //!
+//! The two identifiers are **not the same rule**: a table may be qualified
+//! (`analytics.events`), an alias may not, because an alias is a database name
+//! and there is nothing to qualify it with. The first draft used one rule for
+//! both and DuckDB answered the difference with a parser error.
+//!
 //! A fourth place is not a string at all: **the settings themselves**. The
 //! constructor turns DuckDB's extension autoloading off and then locks the
 //! configuration, because without the lock a caller can turn it back on through
-//! [`Engine::execute`] — measured, it succeeds. The limits worth having are
+//! [`Engine::execute_raw`] — measured, it succeeds. The limits worth having are
 //! typed numbers applied before the lock, never a list of setting names.
 //!
 //! What this slice does **not** do: it opens no file-backed database (that is
@@ -236,16 +242,64 @@ impl Engine {
     /// Run a statement the caller owns — the `CREATE TABLE` an import lands in,
     /// the `INSERT` a test sets up with.
     ///
-    /// Arbitrary SQL, deliberately: this crate is a data tool, and inside an
-    /// in-memory database the caller created there is nothing here to protect.
-    /// The invariant ADR 0057 does enforce is about **stores**, not statements —
-    /// and this engine attaches none.
+    /// **`_raw` is the whole point of the name.** The read-only invariant of
+    /// ADR 0057 (D5) is a property of the *methods this crate offers*, not of the
+    /// engine: measured, a locked engine still accepts a plain
+    /// `ATTACH 'other.duckdb' AS x` and still lets a write through to it. There is
+    /// no DuckDB setting that forbids a writable attach while leaving `COPY`
+    /// working, so the boundary cannot be a fence — it is the API surface, and
+    /// `attach_read_only` is the only attach on it.
+    ///
+    /// A caller who needs more than the typed operations is not blocked; they
+    /// write `execute_raw`, and that word sits in their code where a reader will
+    /// see it. ADR 0045 makes the same argument about egress: a guard with a
+    /// supported override is a suggestion, and the honest alternative is a door
+    /// that says what it is.
     ///
     /// # Errors
     ///
     /// [`BulkError::Failed`] with whatever DuckDB said.
-    pub fn execute(&self, sql: &str) -> Result<usize, BulkError> {
+    pub fn execute_raw(&self, sql: &str) -> Result<usize, BulkError> {
         self.connection.execute(sql, []).map_err(BulkError::Failed)
+    }
+
+    /// Attach a store this engine did not create, read-only (D5).
+    ///
+    /// The only attach this crate offers, and it has no mode parameter: "any
+    /// store DuckDB did not create is attached `READ_ONLY`" is the invariant, and
+    /// an `attach(path, alias, mode)` would have made it a default.
+    ///
+    /// A missing file is **not** checked for here. `ATTACH … (READ_ONLY)` of a
+    /// path that is not there already fails with DuckDB's own message, and a
+    /// check beforehand would be a check that lies the moment the file is removed
+    /// between the stat and the attach.
+    ///
+    /// # Errors
+    ///
+    /// [`BulkError::IdentifierRefused`] for an alias that is not a plain name,
+    /// [`BulkError::PathNotText`] or [`BulkError::PathNotLocal`] for the path,
+    /// and [`BulkError::Failed`] if DuckDB refused — including when the file is
+    /// not there, is not a DuckDB database, or is held open for writing by
+    /// another process.
+    pub fn attach_read_only(&self, path: &Path, alias: &str) -> Result<(), BulkError> {
+        let name = quoted_alias(alias)?;
+        let source = local_literal(path)?;
+        self.connection
+            .execute_batch(&format!("ATTACH '{source}' AS {name} (READ_ONLY);"))
+            .map_err(BulkError::Failed)
+    }
+
+    /// Let go of an attached store.
+    ///
+    /// # Errors
+    ///
+    /// [`BulkError::IdentifierRefused`] for an alias that is not a plain name,
+    /// [`BulkError::Failed`] if nothing is attached under it.
+    pub fn detach(&self, alias: &str) -> Result<(), BulkError> {
+        let name = quoted_alias(alias)?;
+        self.connection
+            .execute_batch(&format!("DETACH {name};"))
+            .map_err(BulkError::Failed)
     }
 
     /// How many rows a single-value query answers with. For counting what an
@@ -338,42 +392,59 @@ fn local_literal(path: &Path) -> Result<String, BulkError> {
     Ok(text.replace('\'', "''"))
 }
 
-/// A table name as a quoted identifier: validated AND quoted.
+/// One name, validated AND quoted.
 ///
 /// Validated, because quoting alone accepts a name carrying a `"`. Quoted,
 /// because validation alone breaks a legitimate reserved word like `order`.
-/// One schema qualifier is allowed, and each part is checked on its own.
-fn quoted_identifier(identifier: &str) -> Result<String, BulkError> {
+fn quoted_part(part: &str, whole: &str) -> Result<String, BulkError> {
     let refused = || BulkError::IdentifierRefused {
-        identifier: identifier.to_owned(),
+        identifier: whole.to_owned(),
     };
-    let mut parts = identifier.split('.');
-    let mut quoted = String::with_capacity(identifier.len() + 4);
-    let mut seen = 0usize;
-    for part in parts.by_ref() {
-        seen += 1;
-        if seen > 2 {
-            return Err(refused());
-        }
-        if part.is_empty() || part.len() > 128 {
-            return Err(refused());
-        }
-        let mut chars = part.chars();
-        let first = chars.next().ok_or_else(refused)?;
-        if !(first.is_ascii_alphabetic() || first == '_') {
-            return Err(refused());
-        }
-        if !chars.all(|c| c.is_ascii_alphanumeric() || c == '_') {
-            return Err(refused());
-        }
-        if seen == 2 {
-            quoted.push('.');
-        }
-        quoted.push('"');
-        quoted.push_str(part);
-        quoted.push('"');
+    if part.is_empty() || part.len() > 128 {
+        return Err(refused());
     }
-    Ok(quoted)
+    let mut chars = part.chars();
+    let first = chars.next().ok_or_else(refused)?;
+    if !(first.is_ascii_alphabetic() || first == '_') {
+        return Err(refused());
+    }
+    if !chars.all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return Err(refused());
+    }
+    Ok(format!("\"{part}\""))
+}
+
+/// A table name: one name, or a schema and a name.
+fn quoted_identifier(identifier: &str) -> Result<String, BulkError> {
+    let mut parts = identifier.split('.');
+    let first = quoted_part(parts.next().unwrap_or_default(), identifier)?;
+    let Some(second) = parts.next() else {
+        return Ok(first);
+    };
+    if parts.next().is_some() {
+        return Err(BulkError::IdentifierRefused {
+            identifier: identifier.to_owned(),
+        });
+    }
+    Ok(format!("{first}.{}", quoted_part(second, identifier)?))
+}
+
+/// An attach alias: **one** name, and never a qualified one.
+///
+/// A separate rule from [`quoted_identifier`] because the two are not the same
+/// grammar, and the first draft here used the table rule for both. `a.b` passed
+/// it and DuckDB then answered `Parser Error: syntax error at or near "."` —
+/// a refusal, but DuckDB's and not ours, which is the shape of a guard that is
+/// really just passing the buck. An alias is a database name: there is nothing
+/// to qualify it with.
+///
+/// It is [`quoted_part`] and nothing more. An explicit `alias.contains('.')`
+/// stood here until a probe disabled it and **no test changed its answer**: the
+/// part rule allows `[A-Za-z0-9_]` only, so it already refuses a dot. The second
+/// check was a second way to say the same thing, which is a line to delete and
+/// not a line to test.
+fn quoted_alias(alias: &str) -> Result<String, BulkError> {
+    quoted_part(alias, alias)
 }
 
 #[cfg(test)]
@@ -427,6 +498,26 @@ mod tests {
         );
         // A reserved word is fine BECAUSE it is quoted.
         assert_eq!(quoted_identifier("order").expect("reserved"), "\"order\"");
+    }
+
+    #[test]
+    fn an_alias_is_one_name_where_a_table_may_be_two() {
+        // The two grammars are not the same, and the first draft used one rule
+        // for both. A qualified name is a legitimate TABLE and never an alias.
+        assert_eq!(
+            quoted_identifier("analytics.events").expect("a qualified table"),
+            "\"analytics\".\"events\""
+        );
+        assert!(matches!(
+            quoted_alias("analytics.events"),
+            Err(BulkError::IdentifierRefused { .. })
+        ));
+        // And the parts rule is shared, so an alias gets it too.
+        assert_eq!(quoted_alias("order").expect("a reserved word"), "\"order\"");
+        assert!(matches!(
+            quoted_alias("1theirs"),
+            Err(BulkError::IdentifierRefused { .. })
+        ));
     }
 
     #[test]
