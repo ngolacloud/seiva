@@ -241,8 +241,8 @@ que o `seiva-mail-smtp` e o `seiva-mail-dns` já fazem.
 
 ## Estado da implementação (2026-12-20)
 
-**Duas fatias estão construídas: o crate com o motor em massa, e a invariante de
-só-leitura.** O D2, o D3 e o D6 não estão construídos.
+**Três fatias estão construídas: o crate com o motor em massa, a invariante de
+só-leitura, e o porto analítico de leitura.** O D3 e o D6 não estão construídos.
 
 ### Construído
 
@@ -420,21 +420,119 @@ só-leitura.** O D2, o D3 e o D6 não estão construídos.
     falta dela: um `detach` que não fizesse nada passava todos os outros testes
     daqui. Depois de soltar, o nome deixa de resolver.
 
+- **O porto analítico de leitura (D2)** — o porto em
+  `crates/seiva-ports/src/analytics.rs`, o duplo em
+  `crates/seiva-testing/src/analytics.rs`, e o adaptador em
+  `crates/seiva-duckdb/src/analytics.rs` atrás da feature `analytics`. Vinte e
+  oito testes: oito no porto, seis no duplo, catorze no adaptador contra um
+  DuckDB a sério.
+  - **Uma pergunta é um nome e os seus argumentos, e o SQL vive no adaptador.**
+    `Question::named("consumption").with("tenant", Value::Text(…))` de um lado, e
+    `Analytics::over(engine).question("consumption", "SELECT …", &["tenant"])` do
+    outro. A camada de aplicação nunca soletra um dialecto, que é precisamente o
+    acoplamento que o porto existe para evitar; o preço é uma linha de
+    infra-estrutura por pergunta, e o que ela compra é um único sítio onde toda a
+    pergunta pode ser obrigada a obedecer ao D5 hoje e ao D6 amanhã, em vez de
+    cada caso de uso lhes obedecer por honra.
+  - **Os nomes dos argumentos são verificados contra os que a pergunta declara,
+    por ordem.** Os marcadores `?` ligam-se por posição, por isso um chamador que
+    passe os valores certos com os nomes trocados receberia uma resposta ligada de
+    través em vez de um erro. Três casos estão testados — um argumento em falta,
+    um a mais, e um mal escrito — e cada um é recusado com uma mensagem que nomeia
+    o que a pergunta leva e com que foi perguntada.
+  - **Uma resposta são linhas de um `Value` próprio e pequeno, com os nomes das
+    colunas ao lado.** Oito variantes e mais nenhuma: `Null`, `Bool`, `Int`,
+    `Float`, `Decimal { units, scale }`, `Text`, `Bytes`, `Instant`. O porto não
+    carrega dependência nenhuma — nem `serde`, nem `chrono`, nem DuckDB — por isso
+    um crate de aplicação que o use não liga nada de novo.
+  - **O dinheiro sobrevive, e é essa a razão toda de o `Decimal` ser uma
+    variante.** Um decimal é carregado como unidades inteiras e uma escala à
+    saída *e* à entrada, nunca aproximado para um `f64`. Ler importa; ligar
+    importa mais, porque um filtro ligado a 123,45000000000001 selecciona em
+    silêncio as linhas erradas, em vez de imprimir visivelmente o número errado.
+    - **O primeiro teste de ligação não provava isto, e foi uma sonda que o
+      disse.** Ligar 12,34 como `units as f64 / 10^scale` não mudou resultado
+      nenhum: aquele valor sobrevive à ida e volta por um double com proximidade
+      bastante para a comparação do DuckDB casar na mesma. O teste pede agora
+      `123456789012345678,91`, cujo double mais próximo é `123456789012345680`, e
+      senta uma linha vizinha a um cêntimo de distância — assim uma aproximação
+      que falha devolve zero linhas e uma que arredonda devolve o inquilino
+      errado. A sonda passa então a matá-lo.
+  - **Um número largo de mais para o porto falha em vez de truncar.** `UBIGINT`,
+    `HUGEINT` e `UHUGEINT` colapsam em `Int` **só quando o valor cabe**; passado
+    isso a pergunta é recusada, nomeando a coluna. Um relatório que responde em
+    silêncio `i64::MAX` é pior do que um que falha. Sondado: um `as i64` no lugar
+    do `try_from` mata o teste.
+  - **Um tipo sem forma no porto é recusado, não achatado.** As datas, as horas e
+    as formas aninhadas (list, struct, map, array, union) não têm `Value`, e uma
+    instalação que precise de uma converte no seu próprio SQL, onde a escolha da
+    grafia fica à vista. O match leva ainda um caso apanha-tudo que recusa, porque
+    o `duckdb::types::Value` cresce entre versões e um tipo que este adaptador
+    nunca viu deve tornar-se uma recusa e não um palpite.
+  - **Uma resposta vazia continua a levar os nomes das colunas**, lidos do
+    statement quando não há linha de onde os ler — um relatório não consegue
+    desenhar uma tabela vazia sem os cabeçalhos. Sondado: tirar esse recurso mata
+    o teste.
+  - **Uma resposta irregular não se consegue construir.** O `Answer::new` conta
+    cada linha contra as colunas e recusa, nomeando a linha e as duas larguras. O
+    construtor é a única entrada, por isso nenhum consumidor tem de se defender de
+    uma linha curta.
+  - **O `Debug` imprime os nomes das perguntas e nunca o SQL delas** nem o motor.
+    Os statements de uma instalação não são segredo, mas uma linha de log não é o
+    sítio deles. Sondado: acrescentar o SQL à saída do `Debug` mata o teste.
+  - **A API do DuckDB é bloqueante, por isso cada pergunta corre numa thread
+    bloqueante**, e o motor senta-se atrás de um `Mutex`. Essa é a forma honesta e
+    não uma optimização em falta: o DuckDB é um processo leitor-escritor único, e
+    uma pool só mudaria a contenção para um sítio mais difícil de ver. O
+    `ask_blocking` é público ao lado do porto `async`, e um teste chama-o sem
+    runtime nenhum.
+  - **O duplo nomeia o que conhece.** O `ScriptedAnalytics` responde de um mapa de
+    respostas guionadas, e uma pergunta sem guião é um **erro que lista os nomes
+    que ele tem** — nunca uma resposta vazia, que é a forma que transforma uma
+    gralha num teste numa asserção passada sobre coisa nenhuma. Regista também a
+    pergunta **antes** da procura, para o teste que falha poder ver o que foi
+    perguntado. Ambas as coisas estão sondadas: devolver uma resposta vazia, ou
+    registar depois, mata um teste cada. Não precisa de dependência e portanto não
+    tem feature.
+  - **O porto chega às outras duas fatias.** Um teste responde a uma pergunta a
+    partir de um store anexado só-leitura (D5), outro a partir de Parquet
+    exportado e reimportado pelo motor em massa (D4) — por isso as três
+    superfícies ficam demonstradas como um crate só, e não três que calham
+    partilhar uma pasta.
+
 ### Por construir
 
-Duas das três coisas sobre que esta Decisão assenta estão elas próprias por
-construir, o que define a ordem em vez de a bloquear. A ADR 0056 está construída
-em parte, e a família `seiva-orm` que ela renomeia — incluindo o
-`seiva-orm-sqlite` ao lado do qual o D3 se senta — ainda não existe; o
-`crates/seiva-ports` existe, por isso o porto do D2 tem onde aterrar. A guarda da
-ADR 0045 existe e é o que o D6 chama.
+A ADR 0056 está construída em parte, e a família `seiva-orm` que ela renomeia —
+incluindo o `seiva-orm-sqlite` ao lado do qual o D3 se senta — ainda não existe,
+o que define a ordem do D3 em vez de o bloquear. A guarda da ADR 0045 existe e é
+o que o D6 chama.
 
-As fatias que faltam, a prova mais pequena primeiro:
+As fatias que faltam:
 
-- **O porto analítico (D2).** O porto no `seiva-ports`, o adaptador por trás dele,
-  e um duplo em memória, para um produto poder provar as suas próprias decisões
-  analíticas sem um DuckDB.
 - **Os destinos protegidos (D6).** O `httpfs` e o `postgres` atrás das features
-  deles, cada string de destino pelo `EgressPolicy` primeiro.
+  deles, cada string de destino pelo `EgressPolicy` primeiro. **Três medições
+  dizem que esta fatia não é simplesmente a seguinte**, e ficam aqui registadas
+  em vez de voltarem a ser descobertas:
+  - **Não existe feature `postgres` nenhuma.** Nem o `duckdb` 1.20001.0 nem o
+    `libduckdb-sys` 1.20001.0 mencionam Postgres em sítio nenhum do manifesto —
+    lido, não assumido. O scanner de Postgres é uma extensão **carregável**, por
+    isso a única forma de chegar ao `ATTACH … (TYPE postgres)` é `INSTALL`/`LOAD`
+    em tempo de execução. É precisamente a porta que a fatia do D4 fechou e
+    trancou: `autoinstall_known_extensions` e `autoload_known_extensions`
+    desligados, `lock_configuration` ligado. **A metade Postgres do D6 e o cadeado
+    do D4 contradizem-se tal como estão escritos**, e qual deles cede é uma
+    decisão e não um pormenor de implementação.
+  - **O `httpfs` implica outra construção do motor.** Nos dois crates a feature
+    arrasta o `bundled-cmake`, que troca a construção por amálgama do `cc` por uma
+    construção **CMake** do DuckDB e acrescenta o `pkg-config` e o OpenSSL. Os 24
+    minutos e os 7,0 GB medidos acima são os da amálgama; não descrevem esta.
+  - **E não se consegue compilar de todo na máquina de desenvolvimento.** O
+    `cmake` não está lá instalado, por isso a feature não se constrói nem se testa
+    localmente. O `ubuntu-latest` traz cmake, por isso o CI conseguiria — em cima
+    de um job que já leva cerca de 32 minutos e já guarda uma entrada de cache de
+    2 GiB contra o orçamento de 10 GB do repositório.
+  - Nada fica desprotegido enquanto isto espera: o motor em massa recusa hoje
+    **todo** o caminho que contenha `://`, por isso um destino remoto é uma recusa
+    e não uma discagem por verificar.
 - **O executor embebido (D3).** Por último, porque é a superfície que espera que a
   família `seiva-orm` da ADR 0056 exista de todo.
