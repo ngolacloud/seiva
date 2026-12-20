@@ -125,6 +125,13 @@ pub use resolve::{
     check_host_resolved, check_url_resolved, HostResolver, ResolveError, SystemResolver,
 };
 
+// The short resolution cache the Decision asks for. Documented in the module.
+#[cfg(feature = "resolve")]
+pub mod cache;
+
+#[cfg(feature = "resolve")]
+pub use cache::CachingResolver;
+
 /// The guarded outbound client: a `reqwest` resolver that asks this policy, a
 /// client built with bounded timeouts, and a redirect loop that re-validates
 /// every hop instead of letting `reqwest` follow one unchecked.
