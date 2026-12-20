@@ -55,8 +55,9 @@ valida endereços antes e ao longo do request inteiro.
 - **`EgressPolicy`** — as regras: os ranges de IP bloqueados (loopback, privado,
   link-local, unique-local, o metadados `169.254.169.254`/`fd00:ec2::254`), uma
   **allowlist** por-produto opcional (só estes hosts/ranges) e **denylist**, os
-  esquemas permitidos (`https` por omissão). A política é injectada; o mecanismo é
-  fixo. O tecto de redirects e os timeouts ficam no construtor do **cliente** e não
+  esquemas permitidos (`https` por omissão) e — acrescentada a 2026-12-19 — uma
+  lista explícita de **permissões**, gamas que anulam o bloqueio interno. A
+  política é injectada; o mecanismo é fixo. O tecto de redirects e os timeouts ficam no construtor do **cliente** e não
   aqui: a política diz o que um destino pode *ser*, o cliente diz *como* se liga.
   (Esta alínea punha os dois na política até 2026-12-19. A decisão do dono mudou-os,
   porque uma política que nenhum `check_*` lê não é uma política.)
@@ -85,6 +86,14 @@ valida endereços antes e ao longo do request inteiro.
   um `:8443` morto não pode levar um `:443` vivo atrás. O disjuntor só conta um
   pedido que **não produziu resposta**; um `5xx` é um host de pé. (Decisões do
   dono, 2026-12-19.)
+- **Uma só forma suportada de a enfraquecer, com nome para dar nas vistas.** O
+  `permit_blocked_cidr` é a excepção ao «não há forma suportada de desligar esta
+  guarda», e existe porque o bloqueio absoluto tornava a framework **inutilizável
+  on-premises em vez de segura lá**: uma instalação cujos endpoints de webhook,
+  relay de correio ou object store vivem na sua própria rede privada não está a
+  atacar-se a si mesma. É lida em último lugar e só contra o bloqueio interno,
+  pelo que uma denylist continua a ganhar-lhe e uma allowlist continua a estreitar
+  por cima dela, e não permite o *nome* `localhost`. (Decisão do dono, 2026-12-19.)
 - **O cliente partilhado, injectado.** O `seiva-webhooks` (0033), o `seiva-mail`
   (0041), o Web Push do `seiva-notifications` (0042), e o fetch de discovery/JWKS
   OIDC (0040) recebem todos este cliente em vez de um `reqwest::Client` cru. Uma
@@ -550,6 +559,33 @@ vive onde está a saída.
   disjuntor novo a cada chamada em vez de guardar o mapa mata três; contar a
   recusa da guarda como falha mata uma; reportar um disjuntor aberto como erro de
   transporte mata três; ignorar os disjuntores de todo mata três.
+
+- **O `permit_blocked_cidr` (2026-12-19), e o que ele de propósito não consegue
+  fazer.** A guarda era absoluta: três testes do `tests/policy.rs` afirmam que
+  pôr um endereço bloqueado na allowlist não lhe chega, e **os três continuam a
+  passar** — pôr na allowlist continua a não desbloquear, porque estreitar e
+  permitir são verbos diferentes. O que mudou é que passa a haver um verbo para
+  permitir, escrito de forma a não se confundir com estreitar numa revisão de
+  código. É lido em **último** lugar e só contra o bloqueio interno:
+  - uma denylist continua a ganhar, pelo que uma instalação pode permitir o
+    `10.0.0.0/8` e recusar o `10.0.0.5`;
+  - uma allowlist continua a estreitar, pelo que uma gama permitida que não esteja
+    permitida na allowlist é `NotAllowed`;
+  - o **nome** `localhost` continua recusado por muito que do `127.0.0.0/8` se
+    permita, porque é recusado antes de existir endereço nenhum.
+
+  Seis testes, e cinco sondas, cinco mordem: ler a permissão antes da denylist
+  mata duas, deixá-la alargar uma allowlist mata uma, ignorá-la mata cinco, tratar
+  qualquer permissão como permitindo tudo mata uma, e deixá-la chegar ao nome
+  `localhost` mata uma.
+- **Porque teve de existir para os chamadores sequer acontecerem.** Os testes
+  ponta-a-ponta dos webhooks conduzem um servidor HTTPS local apontando um nome a
+  `127.0.0.1`, que esta guarda recusa — e bem. Sem uma permissão explícita, as
+  únicas formas de injectar o cliente protegido no emissor eram deixar os testes
+  ponta-a-ponta a exercitar um cliente que a produção não usa, ou não ter
+  cobertura ponta-a-ponta nenhuma do caminho protegido. As duas são o modo de
+  falha que este ADR não se cansa de registar. A permissão obriga o teste a dizer
+  em voz alta que endereço está a alcançar, na política, onde um revisor o vê.
 
 ### Por construir
 
