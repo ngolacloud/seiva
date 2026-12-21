@@ -256,6 +256,40 @@ first time.
   are deliberately **not** exempt: the gate refuses an exemption nobody is using,
   so adding one "for safety" fails rather than quietly covering pages nobody
   checks.
+- **D2 — the rule became a property (2026-12-21).** The status entry above used
+  to say the gate's forbidden set was "a list of names rather than a property: a
+  crate that performs I/O through something not on the list passes". That is
+  closed, by two rules that are red by default where the denylist was green:
+  - **`CORE_ALLOWED` — everything the core reaches is vetted.** A dependency that
+    is on no list is a **violation**, so an arrival in the core's tree is a
+    decision somebody makes in a diff rather than a resolution that happens.
+    `CORE_FORBIDDEN` stays, because it says *why* in categories a reader
+    recognises and gives the better message when the answer really is a runtime;
+    the two run together. The first run measured four crates the hand list never
+    mentioned and `cargo tree --all-features` does not show, all through
+    `tracing`'s optional edges: `log`, `valuable`, `portable-atomic` and
+    `critical-section`. Each is in the list now **with the reason it is pure**,
+    which is the artefact the denylist could never produce.
+  - **`CORE_FORBIDDEN_IN_SOURCE` — and it performs no I/O.** D2 says that as a
+    separate clause from the tree, and an allowlist structurally cannot see it:
+    `std` appears in no dependency graph ever written, so a crate with an empty
+    `[dependencies]` can open a file and every graph rule reports it green. A
+    test fixture proves exactly that shape — both graph rules pass it, the source
+    rule catches it on the line that opens the file. A comment that *names*
+    `std::fs` to say the crate does not use it is not an offence, and the
+    exemption is narrow: a comment at the end of a line that opens a file exempts
+    nothing. A satellite may open whatever it likes; that is what a satellite is
+    for.
+
+  One walk serves both rules and the denylist, so three rules cannot quietly
+  disagree about what "its dependency tree" means — and it still starts from the
+  **manifest** rather than the lockfile, because `Cargo.lock` has no column for a
+  dev-dependency and starting there reports `seiva-git → tokio` through
+  `#[tokio::test]`, the false positive that gets a gate switched off. Nine probes
+  kill nine assertions, among them: vetting `nix` makes the test that says the
+  denylist is green and the allowlist red go green on both; descending past a
+  report turns one arrival into four; and seeding the walk from the lockfile
+  brings the dev-dependency false positive straight back.
 - **D5 — the port and the double (2026-12-17).** `crates/seiva-git`:
   `GitRepo` with `init`, `stage`, `remove`, `commit`, `branch`, `tag`, `diff`
   and `push`, object-safe, plus the in-memory repository behind a `testing`
@@ -352,10 +386,10 @@ first time.
   Built), but over crates that declare themselves rather than over one umbrella
   crate, and the three that declare it are a nucleus by statement, not by
   assembly. Nothing yet moves `seiva-ports`, `seiva-contract` and the `GitRepo`
-  port into a single `seiva-core`, and the gate's forbidden set is a list of
-  names rather than a property: a crate that performs I/O through something not
-  on the list passes. *(The "fitness function over an empty set" objection is
-  answered: an empty core is itself a violation.)*
+  port into a single `seiva-core`. *(Two earlier objections are now answered
+  rather than waited out: the "fitness function over an empty set" — an empty
+  core is itself a violation — and "a list of names rather than a property", see
+  Built.)*
 - **D4 — the verb has not changed.** *(Closed 2026-12-17; see Built above.)*
 - **D5 — no adapter.** The port and the double exist (see Built); `seiva-git-gix`
   does not, and neither does the CLI's switch from subprocess to port. Until the

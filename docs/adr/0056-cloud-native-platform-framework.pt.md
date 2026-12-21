@@ -269,6 +269,42 @@ este ADR corrige aconteceu da primeira vez.
   estreita. O `audits/` e o `releases/` **não** estão isentos de propósito: o
   portão recusa uma isenção que ninguém usa, pelo que acrescentar uma «por
   segurança» falha em vez de cobrir em silêncio páginas que ninguém verifica.
+- **D2 — a regra passou a propriedade (2026-12-21).** A entrada de estado acima
+  dizia que o conjunto proibido do portão era «uma lista de nomes e não uma
+  propriedade: um crate que faça E/S por algo que não está na lista passa». Está
+  fechado, por duas regras que são vermelhas por omissão onde a lista de recusa
+  era verde:
+  - **`CORE_ALLOWED` — tudo o que o núcleo alcança está aprovado.** Uma
+    dependência que não esteja em lista nenhuma é uma **violação**, por isso uma
+    chegada à árvore do núcleo é uma decisão que alguém toma num diff e não uma
+    resolução que acontece. A `CORE_FORBIDDEN` fica, porque diz *porquê* em
+    categorias que o leitor reconhece e dá a melhor mensagem quando a resposta é
+    mesmo um runtime; as duas correm juntas. A primeira passagem mediu quatro
+    crates que a lista à mão nunca mencionou e que o `cargo tree --all-features`
+    não mostra, todos pelas arestas opcionais do `tracing`: `log`, `valuable`,
+    `portable-atomic` e `critical-section`. Cada um está agora na lista **com a
+    razão de ser puro**, que é o artefacto que a lista de recusa nunca podia
+    produzir.
+  - **`CORE_FORBIDDEN_IN_SOURCE` — e não faz E/S.** O D2 di-lo como cláusula
+    separada da árvore, e uma lista de aprovados não a consegue ver por
+    construção: o `std` não aparece em grafo de dependências nenhum alguma vez
+    escrito, por isso um crate com `[dependencies]` vazio consegue abrir um
+    ficheiro e todas as regras de grafo dão-no verde. Um fixture prova
+    exactamente essa forma — as duas regras de grafo passam-no, a regra da fonte
+    apanha-o na linha que abre o ficheiro. Um comentário que *nomeie* o
+    `std::fs` para dizer que o crate não o usa não é ofensa, e a isenção é
+    estreita: um comentário no fim de uma linha que abre um ficheiro não isenta
+    nada. Um satélite abre o que lhe apetecer; é para isso que serve.
+
+  Uma só travessia serve as duas regras e a lista de recusa, para que três regras
+  não possam discordar em surdina sobre o que é «a sua árvore de dependências» — e
+  continua a partir do **manifesto** e não do lockfile, porque o `Cargo.lock` não
+  tem coluna para uma dev-dependency e partir de lá reporta `seiva-git → tokio`
+  pelo `#[tokio::test]`, o falso positivo que faz desligar um portão. Nove sondas
+  matam nove afirmações, entre elas: aprovar o `nix` põe a verde dos dois lados o
+  teste que diz que a lista de recusa é verde e a de aprovados é vermelha;
+  descer para lá de um relato transforma uma chegada em quatro; e semear a
+  travessia a partir do lockfile traz o falso positivo da dev-dependency de volta.
 - **D5 — o porto e o duplo (2026-12-17).** O `crates/seiva-git`: o `GitRepo` com
   `init`, `stage`, `remove`, `commit`, `branch`, `tag`, `diff` e `push`,
   object-safe, mais o repositório em memória atrás de uma feature `testing`
@@ -369,10 +405,10 @@ este ADR corrige aconteceu da primeira vez.
   «Construído»), mas sobre crates que se declaram a si próprios e não sobre um
   crate guarda-chuva, e os três que a declaram são um núcleo por afirmação, não
   por montagem. Nada move ainda o `seiva-ports`, o `seiva-contract` e o porto
-  `GitRepo` para um único `seiva-core`, e o conjunto proibido do portão é uma
-  lista de nomes e não uma propriedade: um crate que faça E/S por algo que não
-  está na lista passa. *(A objecção da «função de aptidão sobre um conjunto
-  vazio» está respondida: um núcleo vazio é ele próprio uma violação.)*
+  `GitRepo` para um único `seiva-core`. *(Duas objecções antigas estão agora
+  respondidas em vez de esperadas: a da «função de aptidão sobre um conjunto
+  vazio» — um núcleo vazio é ele próprio uma violação — e a da «lista de nomes e
+  não uma propriedade», ver «Construído».)*
 - **D4 — o verbo não mudou.** *(Fechado a 2026-12-17; ver «Construído» acima.)*
 - **D5 — sem adaptador.** O porto e o duplo existem (ver «Construído»); o
   `seiva-git-gix` não, nem a troca do subprocesso pelo porto na CLI. Até o

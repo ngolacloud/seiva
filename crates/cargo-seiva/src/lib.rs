@@ -1406,6 +1406,96 @@ pub const CORE_FORBIDDEN: &[&str] = &[
     "mongodb",
 ];
 
+/// What a `core` crate's dependency tree **may** reach: the vetted set, and
+/// nothing else.
+///
+/// [`CORE_FORBIDDEN`] names what is out. It is a good list and it stays, because
+/// it says *why* in categories a reader recognises — but on its own it answers
+/// the wrong question. ADR 0056 D2's own status entry says so: "the gate's
+/// forbidden set is a list of names rather than a property: a crate that
+/// performs I/O through something not on the list passes." A denylist is green
+/// by default, so every crate nobody has thought about is admitted in silence,
+/// and the list has to grow to keep up with crates.io.
+///
+/// This flips the default. A dependency that is not here is a **violation**, so
+/// a new arrival in the core's tree is a decision somebody makes in a diff
+/// rather than a thing that happens. What belongs here is a crate that carries
+/// data, derives code or describes a type: no reactor, no socket, no file, no
+/// driver.
+///
+/// Workspace members are not listed. A member declares its own side of the line
+/// with `layer = "core"`, and a member declared `satellite` is already an
+/// offence by its own rule; listing members here would mean saying the same
+/// thing twice in two places that can disagree.
+pub const CORE_ALLOWED: &[&str] = &[
+    // The async-fn-in-trait shim and the proc-macro toolchain every derive in
+    // this workspace is built on. They run at compile time and link nothing.
+    "async-trait",
+    "proc-macro2",
+    "quote",
+    "syn",
+    "unicode-ident",
+    // Serialisation: data in, data out. `serde_core` is the trait half,
+    // `itoa`, `ryu`, `memchr` and `zmij` are its number and scan primitives.
+    "serde",
+    "serde_core",
+    "serde_derive",
+    "serde_json",
+    "itoa",
+    "ryu",
+    "memchr",
+    "zmij",
+    // Types, not transports. `http` is the request/response *vocabulary* — a
+    // status code and a header map — and opens no connection; `bytes` is a
+    // buffer. The crate that would carry a socket is `hyper`, and it is on
+    // CORE_FORBIDDEN.
+    "http",
+    "bytes",
+    "pin-project-lite",
+    "once_cell",
+    // Observability as a façade. `tracing` records spans into whatever
+    // subscriber the binary installed; it writes nothing itself, and the crate
+    // that owns a writer is `tracing-subscriber`, which is not here. `log` is
+    // the same shape one generation earlier — a record goes to whatever logger
+    // the binary installed, and `env_logger` is the one that writes.
+    "tracing",
+    "tracing-attributes",
+    "tracing-core",
+    "log",
+    // These four arrive only through `tracing`, and only because this gate is
+    // deliberately feature-agnostic: the lockfile lists what *could* be linked,
+    // so an optional edge counts. Each is a primitive, and the reason it is here
+    // is that none of them can reach a file, a socket or a process.
+    //   `valuable`        — an object-safe reflection trait for a recorded value.
+    //   `portable-atomic` — atomics for targets whose `std` lacks them.
+    //   `critical-section`— "do not interrupt me", for no_std; the platform
+    //                       supplies the implementation, this crate is the hole.
+    "valuable",
+    "portable-atomic",
+    "critical-section",
+];
+
+/// What a crate's own source may not name, for the hole an allowlist cannot see.
+///
+/// [`CORE_ALLOWED`] judges the dependency graph, and `std` appears in no
+/// dependency graph ever written. A crate with an empty `[dependencies]` can
+/// still open a file, dial a socket and fork a process, and every allowlist in
+/// the world reports it green. These are the paths into `std`'s own I/O, so the
+/// rule covers the one gap by construction rather than by hoping nobody uses
+/// it.
+pub const CORE_FORBIDDEN_IN_SOURCE: &[&str] = &[
+    "std::fs",
+    "std::net",
+    "std::process",
+    "std::os::",
+    "std::io::Read",
+    "std::io::Write",
+    "std::io::BufRead",
+    "std::io::stdin",
+    "std::io::stdout",
+    "std::io::stderr",
+];
+
 /// The resolved dependency graph, as `Cargo.lock` records it: package name →
 /// the names it depends on.
 ///
@@ -1511,32 +1601,9 @@ pub fn check_core_layer(
         return violations;
     }
 
-    let by_name = |n: &str| crates.iter().find(|c| c.name == n);
-
     for subject in core {
-        // Breadth-first over the dependencies that are themselves crates of this
-        // workspace; everything else is a leaf whose name is all the rule needs.
-        let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-        // Start from the MANIFEST, not the lockfile. `Cargo.lock` records a
-        // workspace member's dev-dependencies alongside its real ones — it has
-        // no column for the difference — so starting there would disqualify
-        // every crate whose tests use `#[tokio::test]`, which is the false
-        // positive that gets a gate switched off. Measured: it reported
-        // `seiva-git → tokio` on the first run, through a dev-dependency.
-        let mut queue: Vec<(String, Vec<String>)> = subject
-            .deps
-            .iter()
-            .map(|d| (d.clone(), vec![subject.name.clone()]))
-            .collect();
-
-        while let Some((dep, via)) = queue.pop() {
-            if !seen.insert(dep.clone()) {
-                continue;
-            }
-            let mut path = via.clone();
-            path.push(dep.clone());
-
-            if forbidden.contains(&dep.as_str()) {
+        walk_core_tree(subject, crates, graph, &mut |dep, path| {
+            if forbidden.contains(&dep) {
                 violations.push(Violation {
                     rule: "core-layer-reaches-the-world",
                     module: subject.name.clone(),
@@ -1549,10 +1616,10 @@ pub fn check_core_layer(
                         subject.manifest
                     ),
                 });
-                continue;
+                return Walk::Stop;
             }
 
-            if let Some(target) = by_name(&dep) {
+            if let Some(target) = crates.iter().find(|c| c.name == dep) {
                 if target.layer == CrateLayer::Satellite {
                     violations.push(Violation {
                         rule: "core-layer-depends-on-a-satellite",
@@ -1566,25 +1633,190 @@ pub fn check_core_layer(
                             subject.manifest
                         ),
                     });
-                    continue;
+                    return Walk::Stop;
                 }
             }
-            // A crate of this workspace is walked through its MANIFEST, for the
-            // dev-dependency reason above. Everything else is walked through the
-            // resolved graph, which is the only place a transitive runtime two
-            // levels down is written without compiling anything — and for a
-            // crate that is not a workspace member the lockfile carries no
-            // dev-dependencies at all, so there is nothing to subtract.
-            let next_hops = by_name(&dep)
-                .map(|t| t.deps.clone())
-                .or_else(|| graph.get(&dep).cloned())
-                .unwrap_or_default();
-            for next in next_hops {
-                queue.push((next, path.clone()));
+            Walk::Descend
+        });
+    }
+
+    violations.sort_by(|a, b| (a.rule, &a.module).cmp(&(b.rule, &b.module)));
+    violations
+}
+
+/// Whether [`walk_core_tree`] goes on past the dependency it just offered.
+///
+/// A rule that has already reported a dependency has no use for its subtree:
+/// one unvetted crate would otherwise report its own forty transitive
+/// dependencies as forty more offences, and the one line a reader needs would
+/// be buried under them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Walk {
+    /// Go on into this dependency's own dependencies.
+    Descend,
+    /// Report made; do not descend.
+    Stop,
+}
+
+/// Breadth-first over everything `subject`'s dependency tree can reach, calling
+/// `visit` once per distinct dependency with the path that led to it.
+///
+/// One walk, shared by every rule about the core, so that two rules cannot
+/// quietly disagree about what "its dependency tree" means. Two things about it
+/// are decisions and not details:
+///
+/// - **It starts from the MANIFEST, not the lockfile.** `Cargo.lock` records a
+///   workspace member's dev-dependencies alongside its real ones — it has no
+///   column for the difference — so starting there would disqualify every crate
+///   whose tests use `#[tokio::test]`, which is the false positive that gets a
+///   gate switched off. Measured: it reported `seiva-git → tokio` on the first
+///   run, through a dev-dependency.
+/// - **A crate of this workspace is walked through its manifest; everything else
+///   through the resolved graph**, which is the only place a transitive runtime
+///   two levels down is written without compiling anything — and for a crate
+///   that is not a workspace member the lockfile carries no dev-dependencies at
+///   all, so there is nothing to subtract.
+pub fn walk_core_tree(
+    subject: &CrateLayering,
+    crates: &[CrateLayering],
+    graph: &std::collections::BTreeMap<String, Vec<String>>,
+    visit: &mut dyn FnMut(&str, &[String]) -> Walk,
+) {
+    let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut queue: Vec<(String, Vec<String>)> = subject
+        .deps
+        .iter()
+        .map(|d| (d.clone(), vec![subject.name.clone()]))
+        .collect();
+
+    while let Some((dep, via)) = queue.pop() {
+        if !seen.insert(dep.clone()) {
+            continue;
+        }
+        let mut path = via.clone();
+        path.push(dep.clone());
+
+        if visit(&dep, &path) == Walk::Stop {
+            continue;
+        }
+
+        let next_hops = crates
+            .iter()
+            .find(|c| c.name == dep)
+            .map(|t| t.deps.clone())
+            .or_else(|| graph.get(&dep).cloned())
+            .unwrap_or_default();
+        for next in next_hops {
+            queue.push((next, path.clone()));
+        }
+    }
+}
+
+/// Checks ADR 0056 D2 the other way round: a crate declared `core` reaches
+/// **only** what `allowed` names.
+///
+/// [`check_core_layer`] asks "does it reach anything on the forbidden list?" and
+/// is green by default, which is the weakness D2's own status entry names. This
+/// asks "is everything it reaches vetted?" and is red by default, so a crate
+/// that performs I/O through something nobody thought to forbid does not pass.
+/// Both run: the denylist still gives the better message when the answer is a
+/// runtime, because it says which category the crate fell into.
+///
+/// Workspace members are never unvetted here. A member declares its own layer,
+/// and a `satellite` in the core's tree is already [`check_core_layer`]'s
+/// offence; reporting it twice would make one mistake look like two.
+#[must_use]
+pub fn check_core_dependencies_are_vetted(
+    crates: &[CrateLayering],
+    graph: &std::collections::BTreeMap<String, Vec<String>>,
+    allowed: &[&str],
+) -> Vec<Violation> {
+    let mut violations = Vec::new();
+    let core: Vec<&CrateLayering> = crates
+        .iter()
+        .filter(|c| c.layer == CrateLayer::Core)
+        .collect();
+
+    for subject in core {
+        walk_core_tree(subject, crates, graph, &mut |dep, path| {
+            if crates.iter().any(|c| c.name == dep) || allowed.contains(&dep) {
+                return Walk::Descend;
+            }
+            violations.push(Violation {
+                rule: "core-layer-reaches-an-unvetted-crate",
+                module: subject.name.clone(),
+                message: format!(
+                    "{} is declared `core` and its dependency tree reaches `{dep}`, \
+                     which is on no vetted list, via {} ({}); ADR 0056 D2 is a \
+                     property and not a denylist — add `{dep}` to CORE_ALLOWED with \
+                     the reason it carries no runtime, no transport and no driver, or \
+                     take it out of the core's tree",
+                    subject.name,
+                    path.join(" → "),
+                    subject.manifest
+                ),
+            });
+            Walk::Stop
+        });
+    }
+
+    violations.sort_by(|a, b| (a.rule, &a.module).cmp(&(b.rule, &b.module)));
+    violations
+}
+
+/// Checks that a crate declared `core` performs no I/O in its own source.
+///
+/// `sources` is one entry per file: the crate's name, the file's path as it
+/// should be reported, and its text.
+///
+/// This exists because [`check_core_dependencies_are_vetted`] structurally
+/// cannot see it. `std` is in no dependency graph, so a crate with no
+/// dependencies at all can open a file and every graph rule reports it green.
+/// D2 says "and it performs no I/O" as a separate clause from the tree, and this
+/// is that clause.
+///
+/// It reads text, so it is honest about what it is: a crate determined to hide
+/// an `std::fs` behind an alias can. It catches the way a file actually gets
+/// opened by somebody who was not hiding anything, which is how this rule will
+/// be broken.
+#[must_use]
+pub fn check_core_performs_no_io(
+    crates: &[CrateLayering],
+    sources: &[(String, String, String)],
+    forbidden: &[&str],
+) -> Vec<Violation> {
+    let mut violations = Vec::new();
+    for (name, path, text) in sources {
+        let Some(subject) = crates.iter().find(|c| &c.name == name) else {
+            continue;
+        };
+        if subject.layer != CrateLayer::Core {
+            continue;
+        }
+        for (number, line) in text.lines().enumerate() {
+            // A doc comment may name `std::fs` to say the crate does not use it,
+            // which is the sentence this rule most wants written.
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("//") {
+                continue;
+            }
+            for needle in forbidden {
+                if line.contains(needle) {
+                    violations.push(Violation {
+                        rule: "core-layer-performs-io",
+                        module: name.clone(),
+                        message: format!(
+                            "{name} is declared `core` but {path}:{} names `{needle}` \
+                             ({}); ADR 0056 D2: \"and it performs no I/O\" — a core \
+                             crate describes the work, a satellite does it",
+                            number + 1,
+                            line.trim()
+                        ),
+                    });
+                }
             }
         }
     }
-
     violations.sort_by(|a, b| (a.rule, &a.module).cmp(&(b.rule, &b.module)));
     violations
 }
