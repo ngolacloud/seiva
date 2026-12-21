@@ -149,12 +149,54 @@ inteira e ignorar o `exclude` do workspace.
 
 ### Construído
 
+- **Corrigido a 2026-12-21: gastar a tentativa no claim não acaba sozinho com um
+  ciclo de crashes, e o ciclo não acabava.** A entrada de 2026-12-19 abaixo diz
+  que a colocação no claim «é a única colocação que acaba com um ciclo de
+  crashes». A primeira metade está certa — um trabalhador que morre nunca chama o
+  `retry`, logo nenhuma outra colocação pode funcionar. A segunda não se segue, e
+  **medi-la mostrou-a falsa**: o contador subia a cada recuperação e *ninguém o
+  lia*. Contra um Postgres a sério, um trabalho posto na fila com
+  `max_attempts = 3` cujo trabalhador nunca dá notícia foi reclamado outra vez na
+  tentativa **4, 5 e 6** — `in_flight` todo o tempo, `dead` nunca. O
+  `max_attempts` só era aplicado no `job_pass`, no caminho em que o trabalhador
+  sobrevive para relatar, que é o único caminho que não precisa de protecção. Pior
+  do que perder o trabalho: o ramo dos órfãos ordena do mais velho para o mais
+  novo, por isso o trabalho envenenado ocupava um lugar de **todos** os lotes, para
+  sempre.
+  - **Dois testes diziam-no e nenhum foi ver.** O
+    `the_attempt_is_spent_at_claim_time_so_a_crash_loop_ends`, em memória, tem o
+    nome da invariante, fazia um quarto claim para lá do orçamento e afirmava
+    apenas o `is_final_attempt()` — que já era verdade na tentativa 3. O gémeo em
+    Postgres, `the_attempt_is_spent_at_claim_time_and_a_crash_does_not_refund_it`,
+    leva o comentário «otherwise a job that reliably kills its worker retries
+    forever and never dead-letters» e pára na tentativa 2 de 3. Os dois diziam a
+    conclusão em prosa e paravam uma asserção antes de lá chegar.
+  - **A correcção é uma varredura dentro do `claim`, nos dois backends.** Uma linha
+    cuja locação expirou *e* cujo `attempt >= max_attempts` passa a `dead` antes
+    de o claim correr, com o `LEASE_LAPSED_WITH_NO_ATTEMPTS_LEFT` como erro
+    registado. A fronteira é a mesma que o `LeasedJob::is_final_attempt` dá ao
+    trabalhador vivo, por isso o que morre e o que relata uma falha permanente
+    acabam o trabalho no mesmo sítio. Vive dentro do `claim` e não numa varredura
+    de fundo para que um produto que nunca corra uma continue a não poder acumular
+    um trabalho que tenta para sempre, e o texto do erro é uma **constante
+    partilhada** porque quem lê dois backends não pode ver um incidente escrito de
+    duas maneiras.
+  - **O outro lado da varredura é o que mais importa.** Uma varredura que se
+    esquecesse da locação matava o trabalho que um trabalhador tem na mão *neste
+    momento* — o handler acaba, faz ack, e o ack é recusado porque alguém declarou
+    o trabalho morto por baixo dele, que é pior do que o defeito que corrige,
+    porque o trabalho foi mesmo feito. Os dois backends têm um teste que segura
+    uma locação viva com o orçamento já gasto, deixa o claim de outro trabalhador
+    correr a varredura, e exige que o ack passe. Oito sondas matam oito asserções,
+    entre elas: tirar a verificação da locação, mudar a fronteira para `>`, e
+    deixar cada backend escrever o erro à sua maneira.
 - **Corrigido a 2026-12-19: o `retry` do porto passa a documentar o que faz.** A
   frase prometia que o trabalho volta «com a tentativa incrementada». Nada faz
   isso — nem o duplo em memória, nem o Postgres, cuja implementação já trazia o
   comentário a explicar porquê — e nada o deve fazer: a tentativa é gasta no
-  momento do *claim*, que é a única colocação que acaba com um ciclo de crashes,
-  porque um trabalhador que morre a meio nem chega a chamar o `retry`. O que
+  momento do *claim*, que é a única colocação que *pode* acabar com um ciclo de
+  crashes, porque um trabalhador que morre a meio nem chega a chamar o `retry`.
+  (Não o acaba sozinha — ver a correcção de 2026-12-21 acima.) O que
   estava errado era a frase, e era do género perigoso: um produto que escrevesse
   o backend dele à letra dela cobrava cada falha duas vezes e mandava um trabalho
   para a caixa de mortos a meio do orçamento que quem chamou pediu. O comentário

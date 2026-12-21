@@ -21,7 +21,7 @@ use seiva_ports::{Clock, Id, Scope};
 use crate::{
     check_claim_arguments, check_new_job, dead_page_size, idempotency_scope, ClaimToken, DeadJob,
     DeadLetterQueue, Enqueued, JobHandler, JobQueue, JobResult, JobStatus, LeasedJob, NewJob,
-    StatusCounts,
+    StatusCounts, LEASE_LAPSED_WITH_NO_ATTEMPTS_LEFT,
 };
 
 /// A stored job, as a backend's row would hold it.
@@ -168,9 +168,27 @@ impl<C: Clock> InMemoryJobQueue<C> {
 }
 
 impl<C: Clock> InMemoryJobQueue<C> {
+    /// Whether `row`'s lease has lapsed with no attempt left to spend.
+    ///
+    /// This is the end of the orphan path. Without it the reclaim has no stop:
+    /// a job that kills its worker every time is handed back for ever, the
+    /// attempt counter climbing past `max_attempts` with nobody reading it.
+    /// The boundary is `attempt >= max_attempts`, the same one
+    /// [`LeasedJob::is_final_attempt`] gives the live worker, so a worker that
+    /// dies and a worker that reports a permanent failure end the job in the
+    /// same place.
+    fn expired_with_no_attempts_left(row: &Row, now: SystemTime) -> bool {
+        row.status == JobStatus::InFlight
+            && row.lease_expires_at.is_some_and(|expires| expires <= now)
+            && row.attempt >= row.max_attempts
+    }
+
     /// Whether `row` may be claimed now: due and pending, or an orphan whose lease
     /// has lapsed. The orphan arm is the lease's whole purpose — without it a
     /// crashed worker's job is stuck `in_flight` forever.
+    ///
+    /// A row this returns `true` for has **not** had its budget checked; the
+    /// sweep in `claim` runs first and takes the exhausted ones out of its way.
     fn claimable(row: &Row, now: SystemTime) -> bool {
         match row.status {
             JobStatus::Pending => row.run_at <= now,
@@ -225,6 +243,20 @@ impl<C: Clock> JobQueue for InMemoryJobQueue<C> {
         let now = self.clock.now();
         let mut state = self.lock();
         let mut leased = Vec::new();
+
+        // The sweep comes first, and it is not an optimisation: a row whose lease
+        // lapsed with its budget spent is dead, and claiming it again would spend
+        // an attempt that does not exist. Doing it here rather than in a
+        // background task means a product that never runs a sweeper still cannot
+        // accumulate a job that retries for ever.
+        for row in &mut state.rows {
+            if Self::expired_with_no_attempts_left(row, now) {
+                row.status = JobStatus::Dead;
+                row.lease_expires_at = None;
+                row.failed_at = Some(now);
+                row.last_error = Some(LEASE_LAPSED_WITH_NO_ATTEMPTS_LEFT.to_owned());
+            }
+        }
 
         for index in 0..state.rows.len() {
             if leased.len() == limit {

@@ -46,6 +46,7 @@ use chrono::{DateTime, Utc};
 use seiva_jobs::{
     backend, check_claim_arguments, check_new_job, dead_page_size, idempotency_scope, ClaimToken,
     DeadJob, DeadLetterQueue, Enqueued, JobQueue, JobResult, JobStatus, LeasedJob, NewJob,
+    LEASE_LAPSED_WITH_NO_ATTEMPTS_LEFT,
 };
 use seiva_ports::{Id, Scope};
 use sqlx::AssertSqlSafe;
@@ -439,6 +440,37 @@ impl JobQueue for PgJobQueue {
         let now = SystemTime::now();
         let expires = at(now + lease);
         let owned: Vec<String> = kinds.iter().map(|k| (*k).to_owned()).collect();
+
+        // The sweep comes first, and it is not an optimisation. A row whose lease
+        // lapsed with its attempt budget spent is dead; claiming it again spends an
+        // attempt that does not exist, and the claim below has no `max_attempts`
+        // guard precisely because this statement has taken those rows out of its
+        // way. Without it, a job that kills its worker every time is handed back
+        // for ever: measured here at `max_attempts = 3`, claimed again at attempt
+        // 4, 5 and 6, `in_flight` throughout and never `dead`.
+        //
+        // `attempt >= max_attempts` is the same boundary `LeasedJob::
+        // is_final_attempt` gives the live worker, so the worker that dies and the
+        // worker that reports a permanent failure end the job in the same place.
+        // It runs inside `claim` rather than in a background sweeper so that a
+        // product which never runs one still cannot accumulate a job that retries
+        // for ever.
+        let sweep = format!(
+            "UPDATE {table}
+                SET status = 'dead',
+                    lease_expires_at = NULL,
+                    last_error = $1,
+                    failed_at = $2
+              WHERE status = 'in_flight'
+                AND lease_expires_at <= $2
+                AND attempt >= max_attempts"
+        );
+        sqlx::query(AssertSqlSafe(sweep))
+            .bind(LEASE_LAPSED_WITH_NO_ATTEMPTS_LEFT)
+            .bind(at(now))
+            .execute(&self.pool)
+            .await
+            .map_err(backend)?;
 
         // One statement. The inner `SELECT … FOR UPDATE SKIP LOCKED` is what keeps
         // two workers off one row without either of them waiting; the outer

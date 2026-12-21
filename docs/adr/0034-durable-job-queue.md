@@ -146,12 +146,51 @@ pull request, since it scans the whole root and ignores the workspace `exclude`.
 
 ### Built
 
+- **Corrected 2026-12-21: spending the attempt at claim time does not end a crash
+  loop on its own, and the loop did not end.** The 2026-12-19 entry below says the
+  claim-time placement "is the only placement that ends a crash loop". The first
+  half is right — a worker that dies never calls `retry`, so no other placement
+  can work. The second half does not follow, and **measuring it showed it false**:
+  the counter went up on every reclaim and *nothing ever read it*. Against a real
+  Postgres, a job enqueued with `max_attempts = 3` whose worker never reports back
+  was claimed again at attempt **4, 5 and 6** — `in_flight` throughout, never
+  `dead`. `max_attempts` was enforced only in `job_pass`, on the path where the
+  worker survives to report, which is the one path that does not need protecting.
+  Worse than losing the job: the orphan branch orders oldest-first, so the poison
+  job took a slot of **every** batch, for ever.
+  - **Two tests said so and neither looked.** The in-memory
+    `the_attempt_is_spent_at_claim_time_so_a_crash_loop_ends` is named after the
+    invariant, claimed a fourth time past the budget, and asserted only
+    `is_final_attempt()` — which was already true at attempt 3. Its Postgres twin
+    `the_attempt_is_spent_at_claim_time_and_a_crash_does_not_refund_it` carries the
+    comment "otherwise a job that reliably kills its worker retries forever and
+    never dead-letters" and stops at attempt 2 of 3. Both stated the conclusion
+    in prose and stopped one assertion short of reaching it.
+  - **The fix is a sweep inside `claim`, in both backends.** A row whose lease has
+    lapsed *and* whose `attempt >= max_attempts` becomes `dead` before the claim
+    runs, with `LEASE_LAPSED_WITH_NO_ATTEMPTS_LEFT` as its recorded error. The
+    boundary is the same one `LeasedJob::is_final_attempt` gives the live worker,
+    so a worker that dies and a worker that reports a permanent failure end the job
+    in the same place. It lives inside `claim` rather than in a background sweeper
+    so that a product which never runs one still cannot accumulate a job that
+    retries for ever, and the error text is a **shared constant** because an
+    operator reading two backends must not see one incident worded two ways.
+  - **The other side of the sweep is the one that matters more.** A sweep that
+    forgot the lease check would kill the job a worker is holding *right now* — the
+    handler finishes, acks, and the ack is refused because somebody declared the
+    job dead underneath it, which is worse than the defect it fixes because the
+    work was actually done. Both backends have a test that holds a live lease with
+    its budget already spent, lets another worker's claim run the sweep, and
+    requires the ack to succeed. Eight probes kill eight assertions, among them:
+    dropping the lease check, moving the boundary to `>`, and letting each backend
+    word the error itself.
 - **Corrected 2026-12-19: the port's `retry` now documents what it does.** The
   sentence promised the job comes back "with its attempt incremented". Nothing
   does that — not the in-memory double, not Postgres, whose implementation
   already carried the comment explaining why — and nothing should: the attempt is
-  spent at *claim* time, which is the only placement that ends a crash loop,
-  because a worker that dies mid-handle never calls `retry` at all. The sentence
+  spent at *claim* time, which is the only placement that *can* end a crash loop,
+  because a worker that dies mid-handle never calls `retry` at all. (It does not
+  end one by itself — see the 2026-12-21 correction above.) The sentence
   was the thing that was wrong, and it was the dangerous kind of wrong: a product
   writing its own backend to the letter of it would charge every failure twice and
   dead-letter a job at half the budget its caller asked for. The doc comment now

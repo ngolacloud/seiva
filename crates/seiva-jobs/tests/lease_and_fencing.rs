@@ -11,7 +11,7 @@ use std::time::{Duration, SystemTime};
 use seiva_jobs::testing::{InMemoryJobQueue, RecordingHandler};
 use seiva_jobs::{
     job_pass, Backoff, Enqueued, HandlerError, JobError, JobHandlers, JobPolicy, JobQueue,
-    JobStatus, LeasedJob, NewJob,
+    JobStatus, LeasedJob, NewJob, LEASE_LAPSED_WITH_NO_ATTEMPTS_LEFT,
 };
 use seiva_ports::Scope;
 use seiva_testing::FixedClock;
@@ -363,13 +363,111 @@ async fn the_attempt_is_spent_at_claim_time_so_a_crash_loop_ends() {
     }
 
     assert_eq!(q.attempt(enqueued.id()), Some(3));
-    let last = q
+
+    // This is where the test used to stop, and stopping here is what let the
+    // defect live: it claimed a FOURTH time and asserted only that the job
+    // `is_final_attempt()`, which was already true at attempt 3. The loop it is
+    // named after did not end — the job came back at attempt 4, 5 and 6, and
+    // would have come back for ever.
+    let after = q
         .claim(&["poison"], 10, Duration::from_secs(30))
         .await
         .expect("claim");
     assert!(
-        last[0].is_final_attempt(),
-        "past the budget the job reports that a failure now dead-letters"
+        after.is_empty(),
+        "the budget is spent, so there is nothing left to hand out: got {} job(s) at \
+         attempt {:?}",
+        after.len(),
+        q.attempt(enqueued.id())
+    );
+    assert_eq!(
+        q.status(enqueued.id()),
+        Some(JobStatus::Dead),
+        "a crash loop ends in the dead-letter queue, where an operator can see it, \
+         and not in an `in_flight` row nobody is looking at"
+    );
+    assert_eq!(
+        q.last_error(enqueued.id()).as_deref(),
+        Some(LEASE_LAPSED_WITH_NO_ATTEMPTS_LEFT),
+        "and it says why, in the words every backend uses for this one event"
+    );
+    assert_eq!(
+        q.attempt(enqueued.id()),
+        Some(3),
+        "the sweep does not spend a fourth attempt on a budget of three"
+    );
+}
+
+#[tokio::test]
+async fn a_live_lease_is_never_swept_however_many_attempts_are_spent() {
+    // The other side of the sweep, and the one that matters more: a sweep that
+    // forgot to check the lease would kill the job a worker is holding RIGHT NOW.
+    // The handler would finish, ack, and the ack would be refused because somebody
+    // declared the job dead underneath it — worse than the defect it fixes,
+    // because the work was actually done.
+    let clock = FixedClock::at_unix_secs(1_000);
+    let q = queue(clock.clone());
+    let enqueued = q
+        .enqueue(NewJob::new("held", b"p".to_vec(), tenant()).max_attempts(1))
+        .await
+        .expect("enqueue");
+
+    let held = q
+        .claim(&["held"], 10, Duration::from_secs(30))
+        .await
+        .expect("claim");
+    assert_eq!(held[0].attempt(), 1, "the budget of one is now spent");
+    assert!(held[0].is_final_attempt(), "and this is the final attempt");
+
+    // Another worker's claim is what runs the sweep. The clock has NOT advanced,
+    // so the lease is live.
+    let other = q
+        .claim(&["held"], 10, Duration::from_secs(30))
+        .await
+        .expect("claim");
+    assert!(other.is_empty(), "the live lease still hides it");
+    assert_eq!(
+        q.status(enqueued.id()),
+        Some(JobStatus::InFlight),
+        "a job whose lease is live is not dead, whatever its attempt count says"
+    );
+    assert!(
+        q.ack(&held[0]).await.expect("ack"),
+        "and the worker that holds it can still record the work"
+    );
+}
+
+#[tokio::test]
+async fn a_lapsed_lease_with_budget_left_is_handed_back_and_not_buried() {
+    // A sweep one comparison too eager turns every slow handler into a dead job.
+    let clock = FixedClock::at_unix_secs(1_000);
+    let q = queue(clock.clone());
+    let enqueued = q
+        .enqueue(NewJob::new("slow", b"p".to_vec(), tenant()).max_attempts(3))
+        .await
+        .expect("enqueue");
+
+    let first = q
+        .claim(&["slow"], 10, Duration::from_secs(30))
+        .await
+        .expect("claim");
+    assert_eq!(first[0].attempt(), 1);
+    clock.advance(Duration::from_secs(31));
+
+    let second = q
+        .claim(&["slow"], 10, Duration::from_secs(30))
+        .await
+        .expect("claim");
+    assert_eq!(
+        second.len(),
+        1,
+        "two attempts of three are left, so the lapsed lease hands the job back"
+    );
+    assert_eq!(second[0].attempt(), 2);
+    assert_eq!(
+        q.status(enqueued.id()),
+        Some(JobStatus::InFlight),
+        "and nothing was buried on the way"
     );
 }
 
