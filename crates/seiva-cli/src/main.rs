@@ -4763,16 +4763,39 @@ mod tests {
 
         // The measurement is real: a live listener makes its own address busy,
         // and releasing it frees the address again.
-        let held = TcpListener::bind("127.0.0.1:0").expect("the test can take a port");
-        let addr = held
-            .local_addr()
-            .expect("the listener has an address")
-            .to_string();
-        assert!(addr_in_use(&addr), "{addr} is held by this test");
-        drop(held);
+        //
+        // The second half is a claim about the whole machine, not about this
+        // test: between the drop and the question, any other process may take
+        // the ephemeral port back, and on this machine one once did (the test
+        // failed a single time in a full parallel suite and passed 5/5 alone).
+        // So each attempt proves its own window — after asking, it takes the
+        // address back, and an attempt that cannot is evidence of nothing and
+        // is retried on a fresh port. A real regression, `addr_in_use` calling
+        // a free address busy, has no window to blame: it fails every attempt.
+        let mut answered_free = false;
+        for _ in 0..8 {
+            let held = TcpListener::bind("127.0.0.1:0").expect("the test can take a port");
+            let addr = held
+                .local_addr()
+                .expect("the listener has an address")
+                .to_string();
+            assert!(addr_in_use(&addr), "{addr} is held by this test");
+            drop(held);
+            let answer = addr_in_use(&addr);
+            // Taking the address back is what makes the answer above admissible:
+            // it says nobody else was holding it when we asked.
+            if let Ok(back) = TcpListener::bind(&addr) {
+                drop(back);
+                if !answer {
+                    answered_free = true;
+                    break;
+                }
+            }
+        }
         assert!(
-            !addr_in_use(&addr),
-            "{addr} is free once the listener is dropped"
+            answered_free,
+            "addr_in_use must answer false for an address this test just released, \
+             and in eight attempts on free ports it never did"
         );
 
         // The ORDER, which is the defect: ask before spawning cargo, and before
