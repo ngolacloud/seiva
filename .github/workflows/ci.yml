@@ -491,7 +491,14 @@ jobs:
         # `tee` + the next step because the suite is green WITHOUT a Redis or a
         # Postgres too: the live proofs skip, loudly, when the URLs are unset. A
         # green run here must mean they ran, not that a service name drifted.
-        run: cargo test --manifest-path "$MANIFEST" --locked --all-features -- --nocapture | tee auth-webauthn.log
+        # `set -o pipefail` and not just the pipe: GitHub's default shell for a
+        # `run:` is `bash -e`, WITHOUT pipefail, so the step's exit code is `tee`'s
+        # and a failing test goes green. This job's guard below checks only the
+        # skip markers, so before this line a failed ceremony proof was invisible
+        # twice over.
+        run: |
+          set -o pipefail
+          cargo test --manifest-path "$MANIFEST" --locked --all-features -- --nocapture | tee auth-webauthn.log
       - name: The live Redis and Postgres proofs really ran
         run: |
           set -euo pipefail
@@ -635,7 +642,12 @@ jobs:
         # `tee` + the next step because the suite is green WITHOUT a database too:
         # every test skips, loudly, when the DSN is unset. A green run here must
         # mean the queue was exercised, not that the service name drifted.
-        run: cargo test --manifest-path "$MANIFEST" --all-features --locked -- --nocapture | tee jobs-sqlx.log
+        # `set -o pipefail` and not just the pipe: see the note in auth-webauthn.
+        # The guard below names one test of twenty-eight, so the exit code is what
+        # covers the other twenty-seven.
+        run: |
+          set -o pipefail
+          cargo test --manifest-path "$MANIFEST" --all-features --locked -- --nocapture | tee jobs-sqlx.log
       - name: The live tests really ran
         run: |
           set -euo pipefail
@@ -765,7 +777,10 @@ jobs:
         # they skip, loudly, when the URL is unset. A green run here must mean the
         # budget was exercised, not that the service name drifted — which is the
         # exact failure this job exists to end.
-        run: cargo test -p seiva-ratelimit-redis --locked -- --nocapture | tee ratelimit-redis.log
+        # `set -o pipefail` and not just the pipe: see the note in auth-webauthn.
+        run: |
+          set -o pipefail
+          cargo test -p seiva-ratelimit-redis --locked -- --nocapture | tee ratelimit-redis.log
       - name: The live budget really ran
         run: |
           set -euo pipefail
@@ -808,7 +823,9 @@ jobs:
         # `tee` + the next step because these tests are green WITHOUT a Redis too:
         # they skip, loudly, when the URL is unset. A green here must mean the
         # frames really crossed.
+        # `set -o pipefail` and not just the pipe: see the note in auth-webauthn.
         run: |
+          set -o pipefail
           cargo test -p seiva-realtime --features redis-bridge --locked \
             -- --nocapture | tee realtime-redis.log
       - name: The live bridge really ran

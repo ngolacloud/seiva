@@ -1378,6 +1378,94 @@ impl CrateLayering {
     }
 }
 
+/// Finds `run:` steps whose shell pipes a command whose failure would be lost.
+///
+/// `workflow` is the file's path, for the message, and `text` its contents.
+///
+/// # The defect this exists for
+///
+/// GitHub's default shell for a `run:` step on Linux is `bash -e`, **without**
+/// `pipefail`. So `cargo test … | tee out.log` exits with `tee`'s status, which
+/// is zero whatever the tests did, and a step that greps the log afterwards
+/// covers only the test names it happens to name. Measured on this machine:
+/// `bash -e -c 'false | tee /dev/null'` gives 0; the same with `-o pipefail`
+/// gives 1.
+///
+/// A step is clean if its block says `pipefail` anywhere, or if it declares
+/// `shell: bash`, which GitHub runs as `bash --noprofile --norc -eo pipefail`.
+///
+/// # What it reads
+///
+/// Steps are split on the `- name:` / `- uses:` lines at the file's step
+/// indentation, and a pipe is a `|` with a space on each side — not `||`, and
+/// not the block scalar `run: |`, which is YAML and not a shell at all.
+#[must_use]
+pub fn check_workflow_pipes(workflow: &str, text: &str) -> Vec<Violation> {
+    let mut violations = Vec::new();
+    let mut step: Vec<(usize, &str)> = Vec::new();
+
+    let flush = |step: &Vec<(usize, &str)>, violations: &mut Vec<Violation>| {
+        if step.is_empty() {
+            return;
+        }
+        let body: String = step.iter().map(|(_, l)| *l).collect::<Vec<_>>().join("\n");
+        if body.contains("pipefail") || body.contains("shell: bash") {
+            return;
+        }
+        for (number, line) in step {
+            // A comment is prose, and prose about a pipe is how this rule gets
+            // explained in the file it governs.
+            let code = line.trim_start();
+            if code.starts_with('#') {
+                continue;
+            }
+            // `run: |` and `run: |-` introduce a YAML block scalar: that bar is
+            // not a shell pipe, and treating it as one would flag every
+            // multi-line step in the file.
+            // A pipeline that ends in `|| true` has SAID it tolerates failure, and
+            // the exemption is deliberately that narrow: the words have to be on
+            // the pipeline's own line, so tolerating a failure stays a decision
+            // somebody writes in the diff. The repository's one use of it is the
+            // adoption canary, where `seiva doctor` is expected to exit non-zero
+            // on a bare runner and the log is then inspected properly with awk.
+            if code.ends_with("|| true") {
+                continue;
+            }
+            let piped = line.split("||").collect::<Vec<_>>().join("__OR__");
+            if piped.contains(" | ") && !code.ends_with(": |") && !code.ends_with(": |-") {
+                violations.push(Violation {
+                    rule: "ci-pipe-swallows-the-exit-code",
+                    module: workflow.to_owned(),
+                    message: format!(
+                        "{workflow}:{number} pipes a command and the step sets no \
+                         `pipefail`: GitHub runs a `run:` as `bash -e`, so this step's \
+                         exit code is the LAST command's and a failure upstream of the \
+                         pipe reports green — `{}`. Add `set -o pipefail` to the block, \
+                         or `shell: bash` to the step.",
+                        code.trim()
+                    ),
+                });
+            }
+        }
+    };
+
+    for (index, line) in text.lines().enumerate() {
+        let trimmed = line.trim_start();
+        let is_step_start = (trimmed.starts_with("- name:") || trimmed.starts_with("- uses:"))
+            && line.len() - trimmed.len() >= 6;
+        if is_step_start {
+            flush(&step, &mut violations);
+            step.clear();
+        }
+        step.push((index + 1, line));
+    }
+    flush(&step, &mut violations);
+
+    violations
+        .sort_by(|a, b| (a.rule, &a.module, &a.message).cmp(&(b.rule, &b.module, &b.message)));
+    violations
+}
+
 /// What a `core` crate's dependency tree may not reach: a runtime, a transport
 /// or a driver, in ADR 0056 D2's own words.
 ///
