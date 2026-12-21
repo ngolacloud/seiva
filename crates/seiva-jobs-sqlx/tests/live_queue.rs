@@ -22,7 +22,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use seiva_jobs::{DeadLetterQueue, DEFAULT_DEAD_PAGE};
-use seiva_jobs::{Enqueued, JobError, JobQueue, NewJob};
+use seiva_jobs::{Enqueued, JobError, JobQueue, NewJob, LEASE_LAPSED_WITH_NO_ATTEMPTS_LEFT};
 use seiva_jobs_sqlx::sqlx::PgPool;
 use seiva_jobs_sqlx::{PgJobQueue, PgJobsConfig};
 use seiva_ports::Scope;
@@ -219,6 +219,135 @@ async fn the_attempt_is_spent_at_claim_time_and_a_crash_does_not_refund_it() {
         second[0].max_attempts(),
         3,
         "the budget is the one enqueued"
+    );
+}
+
+#[tokio::test]
+async fn a_job_that_kills_its_worker_every_time_ends_in_the_dead_letter_queue() {
+    // The test above proves the attempt is not refunded, and stops at 2 of 3. That
+    // is where the defect lived: spending the attempt is necessary and not
+    // sufficient, because nothing read the counter. Measured against this very
+    // Postgres before the fix, `max_attempts = 3` was claimed again at attempt 4,
+    // 5 and 6 — `in_flight` throughout, never `dead`, and oldest-first so it took
+    // a slot of every batch for ever.
+    let table = "jobs_crash_loop_ends";
+    let queue = live!(table);
+    let id = queue
+        .enqueue(NewJob::new("poison", b"x".to_vec(), acme()).max_attempts(3))
+        .await
+        .expect("enqueue")
+        .id();
+
+    for expected in 1..=3 {
+        let claimed = queue
+            .claim(&["poison"], 1, SHORT_LEASE)
+            .await
+            .expect("claim");
+        assert_eq!(
+            claimed.len(),
+            1,
+            "attempt {expected} of 3 is still inside the budget"
+        );
+        assert_eq!(claimed[0].attempt(), expected);
+        // The worker dies: no ack, no retry, no fail.
+        tokio::time::sleep(SHORT_LEASE + Duration::from_millis(200)).await;
+    }
+
+    let after = queue
+        .claim(&["poison"], 1, SHORT_LEASE)
+        .await
+        .expect("claim");
+    assert!(
+        after.is_empty(),
+        "the budget is spent, so there is nothing left to hand out: got {} job(s)",
+        after.len()
+    );
+
+    let dead = queue
+        .list_dead(&acme(), DEFAULT_DEAD_PAGE)
+        .await
+        .expect("list_dead");
+    assert_eq!(
+        dead.len(),
+        1,
+        "the crash loop ends where an operator can see it"
+    );
+    assert_eq!(dead[0].id, id, "and it is the job that kept crashing");
+    assert_eq!(
+        dead[0].attempts, 3,
+        "the sweep does not spend a fourth attempt on a budget of three"
+    );
+    assert_eq!(
+        dead[0].last_error.as_deref(),
+        Some(LEASE_LAPSED_WITH_NO_ATTEMPTS_LEFT),
+        "and it says why, in the words every backend uses for this one event — an \
+         operator reading two backends must not see one incident worded two ways"
+    );
+}
+
+#[tokio::test]
+async fn a_lapsed_lease_with_budget_left_is_handed_back_and_not_buried() {
+    // The other side of the same statement, because a sweep that is one comparison
+    // too eager turns every slow handler into a dead job. `max_attempts = 3` with
+    // one attempt spent must come back, not die.
+    let queue = live!("jobs_lapsed_with_budget");
+    queue
+        .enqueue(NewJob::new("slow", b"x".to_vec(), acme()).max_attempts(3))
+        .await
+        .expect("enqueue");
+
+    let first = queue.claim(&["slow"], 1, SHORT_LEASE).await.expect("claim");
+    assert_eq!(first[0].attempt(), 1);
+    tokio::time::sleep(SHORT_LEASE + Duration::from_millis(200)).await;
+
+    let second = queue.claim(&["slow"], 1, SHORT_LEASE).await.expect("claim");
+    assert_eq!(
+        second.len(),
+        1,
+        "two attempts of three are left, so the lapsed lease hands the job back"
+    );
+    assert_eq!(second[0].attempt(), 2);
+    assert!(
+        queue
+            .list_dead(&acme(), DEFAULT_DEAD_PAGE)
+            .await
+            .expect("list_dead")
+            .is_empty(),
+        "and nothing was buried on the way"
+    );
+}
+
+#[tokio::test]
+async fn a_live_lease_is_never_swept_however_many_attempts_are_spent() {
+    // The sweep keys on `lease_expires_at <= now` as well as the budget. A sweep
+    // that forgot the lease would kill the job a worker is holding RIGHT NOW,
+    // which is worse than the defect it fixes: the handler finishes, acks, and the
+    // ack is refused because somebody declared the job dead underneath it.
+    let queue = live!("jobs_live_lease_not_swept");
+    queue
+        .enqueue(NewJob::new("held", b"x".to_vec(), acme()).max_attempts(1))
+        .await
+        .expect("enqueue");
+
+    let held = queue.claim(&["held"], 1, LONG_LEASE).await.expect("claim");
+    assert_eq!(held[0].attempt(), 1, "the budget of one is now spent");
+    assert!(held[0].is_final_attempt(), "and this is the final attempt");
+
+    // A claim by somebody else runs the sweep. The held job must survive it.
+    let other_worker = queue.claim(&["held"], 1, LONG_LEASE).await.expect("claim");
+    assert!(other_worker.is_empty(), "the live lease still hides it");
+    assert!(
+        queue
+            .list_dead(&acme(), DEFAULT_DEAD_PAGE)
+            .await
+            .expect("list_dead")
+            .is_empty(),
+        "a job whose lease is live is not dead, whatever its attempt count says"
+    );
+
+    assert!(
+        queue.ack(&held[0]).await.expect("ack"),
+        "and the worker that holds it can still record the work"
     );
 }
 

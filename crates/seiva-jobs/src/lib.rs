@@ -251,6 +251,26 @@ impl fmt::Debug for NewJob {
 /// The default attempt budget: the first try plus four retries.
 pub const DEFAULT_MAX_ATTEMPTS: u32 = 5;
 
+/// What a backend records when it dead-letters a job whose worker never came
+/// back and whose attempt budget is spent.
+///
+/// It is a constant rather than a string each backend writes, because a job's
+/// last error is what an operator reads at three in the morning, and two
+/// backends that word the same event differently make one incident look like
+/// two. Every implementation of [`JobQueue`] writes exactly this.
+///
+/// # Why there is an error to record at all
+///
+/// Spending the attempt at claim time is necessary and **not sufficient**. The
+/// counter went up on every reclaim and nothing ever read it, so a job that
+/// reliably kills its worker — an OOM, an abort, a pod evicted mid-handle — was
+/// handed back for ever: measured against a real Postgres at `max_attempts = 3`,
+/// claimed again at attempt 4, 5 and 6, `in_flight` throughout and never `dead`.
+/// `max_attempts` was enforced only on the path where the worker survived to
+/// report, which is the one path that does not need protecting.
+pub const LEASE_LAPSED_WITH_NO_ATTEMPTS_LEFT: &str =
+    "the worker holding the lease never reported back and the attempt budget is spent";
+
 /// A job leased to this worker.
 ///
 /// Holding one is the worker's licence to run the work *and* its proof of
