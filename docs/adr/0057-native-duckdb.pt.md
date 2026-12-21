@@ -144,12 +144,31 @@ tira o `READ_ONLY` e o mata.
 
 ### D6 — Todo o destino passa primeiro pela guarda de egress
 
-O `httpfs` e o `postgres` ficam cada um atrás da sua feature, e uma construção por
-omissão não liga nenhuma. Quando são ligadas, **o host ou endereço é verificado
-contra o `EgressPolicy` antes de o DuckDB ser informado dele** — `check_host` para
-um alvo de `ATTACH`, `check_url` para uma fonte `s3://` ou `https://`, e
-`check_ip` para um endereço resolvido, exactamente como o `seiva-mail-dns` faz a
-um exchanger.
+**Emendado a 2026-12-21: o Postgres sai do âmbito.** Esta decisão dizia primeiro
+`httpfs` e `postgres`, e construir o D4 e o D5 mediu que as duas metades não podem
+ser ambas verdadeiras. Não há feature `postgres` nenhuma atrás da qual pôr uma
+guarda — lido nos manifestos do `duckdb` 1.20001.0 e do `libduckdb-sys` 1.20001.0,
+nenhum deles menciona Postgres em sítio nenhum. O scanner é uma extensão
+**carregável**, por isso a única estrada até ao `ATTACH … (TYPE postgres)` é
+`INSTALL`/`LOAD` em tempo de execução, e é precisamente a porta que a fatia do D4
+fechou e trancou (`autoinstall_known_extensions` e `autoload_known_extensions`
+desligados, `lock_configuration` ligado) depois de medir o DuckDB a ir buscar uma
+extensão à rede a meio de uma consulta, em silêncio.
+
+Portanto um dos dois tinha de ceder, e o cadeado fica. O DuckDB no Seiva lê
+Parquet, CSV e stores que são dele ou que lhe entregaram só para ler; não estica o
+braço para dentro de outra base de dados viva. O Postgres do projecto é lido pelo
+`seiva-orm`, que é onde as leituras transaccionais já vivem (a nota do próprio D2
+sobre o caminho OLTP diz o mesmo). Uma aplicação que precise mesmo de DuckDB sobre
+Postgres pode construir o seu crate com o seu motor — o que não pode é lá chegar
+por este enquanto a configuração estiver trancada, e essa é a resposta pretendida
+e não um descuido.
+
+O que resta do D6 é o `httpfs`, atrás da sua feature, com uma construção por
+omissão a não ligar nada. Quando é ligada, **o host ou endereço é verificado
+contra o `EgressPolicy` antes de o DuckDB ser informado dele** — `check_url` para
+uma fonte `s3://` ou `https://` e `check_ip` para um endereço resolvido,
+exactamente como o `seiva-mail-dns` faz a um exchanger.
 
 A verificação acontece do nosso lado da fronteira porque não pode acontecer do
 outro: o socket é aberto por C++ dentro do motor, depois de a string ter sido
@@ -341,8 +360,9 @@ só-leitura, e o porto analítico de leitura.** O D3 e o D6 não estão constru�
       exige que cada um volte, para que o limite não possa ser um valor por
       omissão que calhe de bater certo.
     - Isto torna a fronteira do D6 real uma fatia mais cedo. Seja o que for que o
-      `httpfs` e o `postgres` venham a custar, hão-de chegar como features e pela
-      guarda de egress, e não porque uma consulta pediu com jeitinho.
+      `httpfs` venha a custar, há-de chegar como feature e pela guarda de egress,
+      e não porque uma consulta pediu com jeitinho. O `postgres` não chega de
+      todo: é esta tranca que o põe fora do âmbito, e o D6 di-lo.
   - **O caminho é escapado, não recusado.** O `COPY … TO '<caminho>'` leva um
     literal e parâmetro ligado nenhum, por isso o caminho é concatenado e as
     plicas são **duplicadas** — o escape do próprio SQL. Recusar teria sido a
@@ -509,19 +529,14 @@ o que o D6 chama.
 
 As fatias que faltam:
 
-- **Os destinos protegidos (D6).** O `httpfs` e o `postgres` atrás das features
-  deles, cada string de destino pelo `EgressPolicy` primeiro. **Três medições
-  dizem que esta fatia não é simplesmente a seguinte**, e ficam aqui registadas
-  em vez de voltarem a ser descobertas:
-  - **Não existe feature `postgres` nenhuma.** Nem o `duckdb` 1.20001.0 nem o
-    `libduckdb-sys` 1.20001.0 mencionam Postgres em sítio nenhum do manifesto —
-    lido, não assumido. O scanner de Postgres é uma extensão **carregável**, por
-    isso a única forma de chegar ao `ATTACH … (TYPE postgres)` é `INSTALL`/`LOAD`
-    em tempo de execução. É precisamente a porta que a fatia do D4 fechou e
-    trancou: `autoinstall_known_extensions` e `autoload_known_extensions`
-    desligados, `lock_configuration` ligado. **A metade Postgres do D6 e o cadeado
-    do D4 contradizem-se tal como estão escritos**, e qual deles cede é uma
-    decisão e não um pormenor de implementação.
+- **Os destinos protegidos (D6).** O `httpfs` atrás da feature dele, cada string
+  de destino pelo `EgressPolicy` primeiro. **Uma decisão já cortou a fatia ao meio
+  e duas medições dizem que o resto não é simplesmente a fatia seguinte**, e ficam
+  aqui registadas em vez de voltarem a ser descobertas:
+  - **A metade Postgres foi-se, e o cadeado fica** — decidido a 2026-12-21, e a
+    Decisão acima é emendada em vez de reinterpretada em surdina. A medição que o
+    forçou: não existe feature `postgres` em manifesto nenhum dos dois, por isso a
+    única estrada até lá era o `INSTALL`/`LOAD` que o D4 trancou.
   - **O `httpfs` implica outra construção do motor.** Nos dois crates a feature
     arrasta o `bundled-cmake`, que troca a construção por amálgama do `cc` por uma
     construção **CMake** do DuckDB e acrescenta o `pkg-config` e o OpenSSL. Os 24
