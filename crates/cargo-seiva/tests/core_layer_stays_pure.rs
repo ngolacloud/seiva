@@ -25,7 +25,10 @@ use std::path::{Path, PathBuf};
 
 use std::collections::BTreeMap;
 
-use cargo_seiva::{check_core_layer, lock_graph, CrateLayer, CrateLayering, CORE_FORBIDDEN};
+use cargo_seiva::{
+    check_core_dependencies_are_vetted, check_core_layer, check_core_performs_no_io, lock_graph,
+    CrateLayer, CrateLayering, CORE_ALLOWED, CORE_FORBIDDEN, CORE_FORBIDDEN_IN_SOURCE,
+};
 
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -335,5 +338,295 @@ dependencies = []
             .contains("fake-core → middle-ext → tokio"),
         "the path has to name the hop through the lockfile, got: {}",
         violations[0].message
+    );
+}
+
+// ---------------------------------------------------------------------------
+// The property, not the list.
+//
+// ADR 0056 D2's own status entry names the weakness the tests above cannot fix:
+// "the gate's forbidden set is a list of names rather than a property: a crate
+// that performs I/O through something not on the list passes." A denylist is
+// green by default. These tests hold the other direction — everything the core
+// reaches is vetted, and the core's own source opens nothing — so that an
+// arrival nobody thought about is red rather than silent.
+// ---------------------------------------------------------------------------
+
+/// Every `.rs` file of every workspace member, as `(crate, path, text)`.
+///
+/// Read from disk rather than from a list, because the rule is about the source
+/// that exists and not about the source somebody remembered to enumerate.
+fn sources() -> Vec<(String, String, String)> {
+    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, out);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                out.push(path);
+            }
+        }
+    }
+
+    let root = workspace_root();
+    let mut out = Vec::new();
+    for subject in members() {
+        // `src/` only: a core crate's own tests may read a fixture off disk, and
+        // D2 is about what the crate *is*, not about how it is tested.
+        let dir = root
+            .join(Path::new(&subject.manifest).parent().expect("a crate dir"))
+            .join("src");
+        let mut files = Vec::new();
+        walk(&dir, &mut files);
+        files.sort();
+        for file in files {
+            let rel = file
+                .strip_prefix(&root)
+                .unwrap_or(&file)
+                .to_string_lossy()
+                .into_owned();
+            let text = std::fs::read_to_string(&file).expect("a source file");
+            out.push((subject.name.clone(), rel, text));
+        }
+    }
+    out
+}
+
+#[test]
+fn the_declared_core_reaches_only_vetted_crates() {
+    let crates = members();
+    let violations = check_core_dependencies_are_vetted(&crates, &resolved(), CORE_ALLOWED);
+    assert!(
+        violations.is_empty(),
+        "something new arrived in the core's dependency tree. That is a decision, \
+         not a resolution: add it to CORE_ALLOWED with the reason it carries no \
+         runtime, no transport and no driver, or keep it out.\n{}",
+        violations
+            .iter()
+            .map(|v| format!("  [{}] {}", v.rule, v.message))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+}
+
+#[test]
+fn an_unvetted_crate_is_red_where_the_denylist_is_green() {
+    // The whole point of the slice, in one fixture. `nix` opens files, forks
+    // processes and dials sockets; it is on nobody's denylist, because no
+    // denylist can name every crate that does I/O. The two rules are run over
+    // the same tree and disagree, in the direction the ADR named.
+    let crates = vec![
+        CrateLayering {
+            name: "fake-core".into(),
+            manifest: "crates/fake-core/Cargo.toml".into(),
+            layer: CrateLayer::Core,
+            deps: vec!["fake-middle".into()],
+        },
+        CrateLayering {
+            name: "fake-middle".into(),
+            manifest: "crates/fake-middle/Cargo.toml".into(),
+            layer: CrateLayer::Undeclared,
+            deps: vec!["nix".into()],
+        },
+    ];
+
+    let denylist = check_core_layer(&crates, &declared_only(), CORE_FORBIDDEN);
+    assert!(
+        denylist.is_empty(),
+        "the denylist is expected to pass this tree — that is the weakness: {denylist:?}"
+    );
+
+    let allowlist = check_core_dependencies_are_vetted(&crates, &declared_only(), CORE_ALLOWED);
+    assert_eq!(allowlist.len(), 1, "{allowlist:?}");
+    assert_eq!(allowlist[0].rule, "core-layer-reaches-an-unvetted-crate");
+    assert!(
+        allowlist[0]
+            .message
+            .contains("fake-core → fake-middle → nix"),
+        "the whole path must be shown: {}",
+        allowlist[0].message
+    );
+}
+
+#[test]
+fn one_unvetted_crate_is_one_line_and_not_its_whole_subtree() {
+    // A rule that descended past its own report would turn one arrival into
+    // forty, and the line a maintainer needs would be the one they cannot find.
+    let mut graph: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    graph.insert("nix".into(), vec!["libc".into(), "cfg-if".into()]);
+    graph.insert("libc".into(), vec!["rustversion".into()]);
+
+    let crates = vec![CrateLayering {
+        name: "fake-core".into(),
+        manifest: "crates/fake-core/Cargo.toml".into(),
+        layer: CrateLayer::Core,
+        deps: vec!["nix".into()],
+    }];
+
+    let violations = check_core_dependencies_are_vetted(&crates, &graph, CORE_ALLOWED);
+    assert_eq!(
+        violations.len(),
+        1,
+        "`libc`, `cfg-if` and `rustversion` are `nix`'s problem, not three more \
+         offences: {violations:?}"
+    );
+}
+
+#[test]
+fn a_workspace_member_is_never_reported_as_unvetted() {
+    // A member declares its own layer, and a satellite in the core's tree is
+    // already `check_core_layer`'s offence. Reporting it here too would make one
+    // mistake look like two, and would make CORE_ALLOWED a second place to
+    // declare membership — two lists that can disagree.
+    let crates = vec![
+        CrateLayering {
+            name: "fake-core".into(),
+            manifest: "crates/fake-core/Cargo.toml".into(),
+            layer: CrateLayer::Core,
+            deps: vec!["fake-other".into()],
+        },
+        CrateLayering {
+            name: "fake-other".into(),
+            manifest: "crates/fake-other/Cargo.toml".into(),
+            layer: CrateLayer::Core,
+            deps: vec![],
+        },
+    ];
+    assert!(
+        check_core_dependencies_are_vetted(&crates, &declared_only(), CORE_ALLOWED).is_empty(),
+        "a declared member is not an unvetted crates.io arrival"
+    );
+}
+
+#[test]
+fn the_declared_core_performs_no_io_in_its_own_source() {
+    let sources = sources();
+    assert!(
+        sources.len() >= 200,
+        "expected to read the workspace's source, read {} files — did the layout \
+         move? This gate would otherwise pass over nothing",
+        sources.len()
+    );
+    // And specifically over the core, which is what the rule is about.
+    let core_files = sources
+        .iter()
+        .filter(|(name, _, _)| {
+            matches!(
+                name.as_str(),
+                "seiva-contract" | "seiva-git" | "seiva-ports"
+            )
+        })
+        .count();
+    assert!(
+        core_files >= 3,
+        "read {core_files} files of the declared core; the rule would be vacuous"
+    );
+
+    let violations = check_core_performs_no_io(&members(), &sources, CORE_FORBIDDEN_IN_SOURCE);
+    assert!(
+        violations.is_empty(),
+        "ADR 0056 D2's second clause is broken:\n{}",
+        violations
+            .iter()
+            .map(|v| format!("  [{}] {}", v.rule, v.message))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+}
+
+#[test]
+fn a_crate_with_no_dependencies_at_all_can_still_open_a_file() {
+    // The hole an allowlist structurally cannot see: `std` is in no dependency
+    // graph ever written, so every graph rule reports this crate green.
+    let crates = vec![CrateLayering {
+        name: "fake-core".into(),
+        manifest: "crates/fake-core/Cargo.toml".into(),
+        layer: CrateLayer::Core,
+        deps: vec![],
+    }];
+    assert!(
+        check_core_dependencies_are_vetted(&crates, &declared_only(), CORE_ALLOWED).is_empty(),
+        "the graph rule cannot see this, and that is the premise"
+    );
+    assert!(
+        check_core_layer(&crates, &declared_only(), CORE_FORBIDDEN).is_empty(),
+        "nor can the denylist"
+    );
+
+    let sources = vec![(
+        "fake-core".to_owned(),
+        "crates/fake-core/src/lib.rs".to_owned(),
+        "pub fn load() -> String {\n    std::fs::read_to_string(\"/etc/passwd\").unwrap()\n}\n"
+            .to_owned(),
+    )];
+    let violations = check_core_performs_no_io(&crates, &sources, CORE_FORBIDDEN_IN_SOURCE);
+    assert_eq!(violations.len(), 1, "{violations:?}");
+    assert_eq!(violations[0].rule, "core-layer-performs-io");
+    assert!(
+        violations[0].message.contains("src/lib.rs:2"),
+        "the line has to be named, or the maintainer greps for it: {}",
+        violations[0].message
+    );
+}
+
+#[test]
+fn a_comment_that_names_the_path_is_not_an_offence() {
+    // The sentence this rule most wants written is "this crate names no
+    // `std::fs`". A rule that punished it would teach people to stop explaining
+    // themselves, and the exemption is narrow: a comment line, not a comment
+    // anywhere on a line that also opens a file.
+    let crates = vec![CrateLayering {
+        name: "fake-core".into(),
+        manifest: "crates/fake-core/Cargo.toml".into(),
+        layer: CrateLayer::Core,
+        deps: vec![],
+    }];
+
+    let innocent = vec![(
+        "fake-core".to_owned(),
+        "crates/fake-core/src/lib.rs".to_owned(),
+        "//! This port describes the work; it names no `std::fs` and opens nothing.\n\
+         // Not even std::net::TcpStream.\n\
+         pub trait Store {}\n"
+            .to_owned(),
+    )];
+    assert!(
+        check_core_performs_no_io(&crates, &innocent, CORE_FORBIDDEN_IN_SOURCE).is_empty(),
+        "a comment explaining the rule is not a breach of it"
+    );
+
+    let guilty = vec![(
+        "fake-core".to_owned(),
+        "crates/fake-core/src/lib.rs".to_owned(),
+        "pub fn load() { let _ = std::fs::read(\"x\"); } // and a trailing comment\n".to_owned(),
+    )];
+    assert_eq!(
+        check_core_performs_no_io(&crates, &guilty, CORE_FORBIDDEN_IN_SOURCE).len(),
+        1,
+        "a comment at the end of a line that opens a file exempts nothing"
+    );
+}
+
+#[test]
+fn a_satellite_may_open_whatever_it_likes() {
+    // Half of D2 is that the satellites exist *to* do this. A rule that fired on
+    // every crate would be a rule nobody could keep.
+    let crates = vec![CrateLayering {
+        name: "fake-satellite".into(),
+        manifest: "crates/fake-satellite/Cargo.toml".into(),
+        layer: CrateLayer::Satellite,
+        deps: vec!["tokio".into()],
+    }];
+    let sources = vec![(
+        "fake-satellite".to_owned(),
+        "crates/fake-satellite/src/lib.rs".to_owned(),
+        "pub fn load() { let _ = std::fs::read(\"x\"); }\n".to_owned(),
+    )];
+    assert!(
+        check_core_performs_no_io(&crates, &sources, CORE_FORBIDDEN_IN_SOURCE).is_empty(),
+        "a satellite does the I/O; that is what it is for"
     );
 }
