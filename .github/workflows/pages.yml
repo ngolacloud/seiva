@@ -44,8 +44,16 @@ jobs:
 
       # DORM-free: the default workspace excludes the DORM-coupled crates, so the
       # public docs build with no credentials.
+      #
+      # `--all-features` because this build is what readers get at /api/. Without
+      # it rustdoc documents each member with its DEFAULT features, and measured
+      # on 2026-12-21 the published site was missing 209 pages: `AwsKms`,
+      # `AzureKms`, the whole `seiva_scim::http` module, all three messaging
+      # publishers, `seiva_grpc::status`, and every other item behind an optional
+      # feature. It still needs no credentials — the optional features pull
+      # crates, not secrets.
       - name: Build the API docs (rustdoc)
-        run: cargo doc --no-deps --workspace
+        run: cargo doc --no-deps --workspace --all-features
 
       - name: Build the documentation site (mkdocs)
         run: mkdocs build
