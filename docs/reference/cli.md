@@ -30,25 +30,28 @@ $ seiva --help
 Project Commands:
   project     Create a new Seiva project
   new         Create a new Seiva project (short for `seiva project new`)
-  generate    Generate code into the project: a module, a service, a migration [alias: g]
+  generate    Generate code into the project: a module, an operation, a service, a migration [alias: g]
   module      Add, split and merge the project's modules
+  upgrade     Bring an existing project up to this seiva's conventions
   ext         Add optional extensions (e.g. the admin console)
 
 Development Commands:
   start       Run the project locally, with hot-reload [alias: run]
+  task        Run one of the project's own tasks (`[tasks]` in seiva.toml), or list them
   db          The data layer: setup, migrations, seed data, studio
   user        Manage user credential records
 
 Contract Commands:
   openapi     Print the OpenAPI 3.1 document
   routes      List every route the project serves, with the permission it requires
+  client      Generate a typed client for this project's API
   proto       Print the proto3 service document
   expand      Show what the Seiva macros expand to, through `cargo expand`
 
 Quality Commands:
   lint        Check the architecture rules (the fitness functions)
   check       Run every gate a pull request should pass, and report them all
-  doctor      Report the environment: framework version and linked data layer
+  doctor      Check the environment: toolchain, the tools the project needs, the project
 
 Tooling Commands:
   completion  Print the shell completion script (bash, zsh, fish, elvish, powershell)
@@ -65,8 +68,13 @@ for that command — for example `seiva module new --help`.
 - `-C <dir>` runs any command as if started in `<dir>` (as `git -C` does):
   `seiva -C services/shop check`.
 - `--json` prints machine-readable output where a table would be printed
-  (`seiva routes --json`); `--dry-run` lists what a generator would write
-  (`seiva new`, `generate`, `module new`, `module split`).
+  (`seiva routes --json`, `doctor --json`, `version --json`); `--dry-run` lists
+  what a generator would write (`seiva new`, `generate`, `module new`,
+  `module split`).
+- `-q` silences seiva's own progress notes ("building …", "starting …"), but
+  errors and the command's output still print. `-v` echoes every external
+  command, shell-quoted, before it runs: `+ cargo run --quiet --bin shop-api`.
+  The two flags cannot be combined.
 - Colour is off when `NO_COLOR` is set, when the output is not a terminal, or
   with `TERM=dumb`.
 - Exit status, also under `seiva --help`:
@@ -187,6 +195,32 @@ Created module `polls` (facade v1, 5 layers). Registered in the workspace, seiva
 `--admin` registers an admin resource (surfaced by the optional
 `seiva-console-admin` extension); `--data external` opts the module out of DORM.
 
+### One more operation — `seiva generate operation <module> <name>`
+
+```console
+$ seiva generate operation polls close
+  edit    modules/polls/facade/src/lib.rs
+  edit    modules/polls/application/src/lib.rs
+  edit    modules/polls/interface/src/lib.rs
+$ seiva routes | grep close
+POST    /v1/polls/close   polls.close   polls_close
+```
+
+The unit of generation is one facade method. The command carries it through
+the three layers that see it:
+
+- **facade:** a validated `CloseRequest` DTO, a `CloseResponse` DTO, and the
+  method guarded by `#[requires("polls.close")]`;
+- **application:** the method as a stub that answers `{"accepted": true}`, with a
+  unit test of it;
+- **interface:** the controller's delegation.
+
+The project builds, `seiva check` passes, and the route is served right away.
+What is left is the real work: the request's fields, the use case, and granting
+`polls.close` to the callers that need it. `create`, `get` and `list` are refused,
+because the controller routes them itself. `--dry-run` lists the three files
+without writing them.
+
 ## 4. Run it — `seiva start`
 
 Runs the project's `apps/<name>-api` server in development — Seiva's dev-server
@@ -254,6 +288,41 @@ Inside a project these document **your** modules via link-time facade discovery
 framework's built-in demonstration facade instead. The bodies are *faithful* —
 the DTO directly, with its real fields (see
 [API documents](../topics/api-documents.md)).
+
+### A typed client — `seiva client generate`
+
+```console
+$ seiva client generate                       # client/api.ts, from the project's OpenAPI document
+seiva: wrote client/api.ts (4 operations).
+$ seiva client generate --out ../web/src/api.ts
+$ seiva client generate --service orders --out -   # a split service's client, to stdout
+```
+
+```ts
+import { Client, ApiError } from "./client/api.ts";
+
+const api = new Client({ baseUrl: "http://127.0.0.1:8080", token: () => session.token });
+const poll = await api.pollsCreate({ title: "Lunch?" });    // typed request and response
+try {
+  await api.pollsList();
+} catch (e) {
+  if (e instanceof ApiError) console.log(e.status, e.problem?.title);  // the RFC 9457 body
+}
+```
+
+One dependency-free TypeScript file over the platform `fetch`, rendered from the
+same document `seiva openapi` prints:
+
+- a type for each named schema;
+- a request type and a response type for each operation, named from its operation id
+  (`polls_create` → `PollsCreateRequest` / `PollsCreateResponse`);
+- a `Client` with one method per operation (`pollsCreate`), whose doc comment
+  names the permission the route requires.
+
+A non-2xx answer throws an `ApiError` carrying the problem detail. 64- and 128-bit
+integers (the generated ids are `u128`) are typed `number`, and their comment
+says so: `JSON.parse` keeps them exact only up to 2^53. Regenerate the file
+when the facades change; it is not meant to be edited.
 
 ## 6. The data layer — `seiva db …`
 

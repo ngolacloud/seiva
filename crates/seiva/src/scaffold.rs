@@ -52,6 +52,9 @@ pub enum ScaffoldError {
     MissingAnchor { anchor: String, what: String },
 }
 
+pub mod operation;
+pub use operation::{add_operation, operation_paths, OperationFiles};
+
 /// The marker line in the workspace `Cargo.toml` members array before which new
 /// module crate members are inserted.
 const MEMBERS_ANCHOR: &str = "# seiva:module-members (managed by the seiva CLI)";
@@ -2521,6 +2524,13 @@ fn patch_entry(line: &str) -> Option<(&str, &str)> {
     let (name, rest) = line.split_once('=')?;
     let path = rest.split_once("path = \"")?.1.split('"').next()?;
     Some((name.trim(), path))
+}
+
+/// The facade trait (and type-name stem) for a snake_case name:
+/// `order_items` → `OrderItems`.
+#[must_use]
+pub fn facade_trait_name(snake: &str) -> String {
+    to_pascal_case(snake)
 }
 
 /// Converts a validated snake_case name to PascalCase for the facade trait and
