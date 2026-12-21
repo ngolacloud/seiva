@@ -44,7 +44,9 @@ subject/text/HTML sets rendered from typed context, with the HTML part escaped
 and the text part not, overridable per tenant. Depending on `Mail` does not drag
 an engine in.
 
-Still later slices: the DKIM selector and the DNS/MX pre-check. The per-tenant
+The DKIM selector and the DNS/MX pre-check have landed: `MxPreCheck` and
+`check_recipients` here, `SmtpMailerBuilder::dkim`/`dkim_for` in
+`seiva-mail-smtp`. The per-tenant
 send budget (ADR 0015) **is** here, as `SendCap` and `Outbox`, charged at
 admission — but only a product that goes through `Outbox` pays it; `enqueue_mail`
 is still public and bypasses it.

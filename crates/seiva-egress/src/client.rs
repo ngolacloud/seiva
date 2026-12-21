@@ -39,14 +39,21 @@
 //! what this crate can do is not hand out the inner client, so the supported
 //! path has no such hatch, and say plainly that an unsupported one exists.
 //!
-//! # What it does not do yet
+//! # Redirects and the breaker, which this paragraph used to deny
 //!
-//! Redirects are **off**, not re-validated: `Policy::none()`. ADR 0045 asks for
-//! a manual loop that re-runs the whole check on each hop and bounds the count;
-//! until that exists, refusing a `302` is the safe half of it, and it is the
-//! same posture the webhook sender already takes. The per-host circuit breaker
-//! is likewise a later slice; the delivery engine's own per-**endpoint** breaker
-//! is unaffected by any of this.
+//! Both have landed, and the wording here lagged them. `Policy::none()` is still
+//! what the inner `reqwest::Client` is given (line below) — but that is now a
+//! *decision*, not a gap: this crate follows the chain itself, in `redirect.rs`,
+//! so that every hop goes through the same two doors as the first one.
+//! [`Redirects::UpTo`] follows a bounded chain and runs the whole policy over
+//! each hop; [`Redirects::Never`] keeps the old posture for a caller that wants
+//! a `3xx` handed back. One hop past the cap is [`SendError::TooManyRedirects`],
+//! and a refused hop is [`SendError::Hop`], which names the destination rather
+//! than reporting a transport error.
+//!
+//! The per-host circuit breaker is in `breaker.rs`: an open breaker is
+//! [`SendError::BreakerOpen`], and nothing is dialled. The delivery engine's own
+//! per-**endpoint** breaker is unaffected by any of this.
 
 use std::net::SocketAddr;
 use std::sync::Arc;

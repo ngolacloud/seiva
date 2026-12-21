@@ -28,10 +28,14 @@
 //!
 //! There is no template engine here either, for the same reason. The copy lives
 //! in `seiva-mail-templates`, which renders a named subject, text body and HTML
-//! body from typed context, escaping the HTML part and never the text one. DKIM
-//! and the MX pre-check are still later slices of ADR 0041;
-//! `docs/adr/0041-native-mail.md` says in its implementation status what each of
-//! them means for a deployment.
+//! body from typed context, escaping the HTML part and never the text one.
+//!
+//! DKIM and the MX pre-check have both landed since this paragraph was written:
+//! the pre-check is [`MxPreCheck`] with [`check_recipients`] here, and DKIM is
+//! `SmtpMailerBuilder::dkim` / `dkim_for` in `seiva-mail-smtp`, per tenant with
+//! the platform's identity as the fallback. `docs/adr/0041-native-mail.md` says
+//! in its implementation status what each of them means for a deployment, and
+//! what of ADR 0041 is still outstanding.
 //!
 //! # Example
 //!

@@ -29,10 +29,17 @@
 //!
 //! # What this slice does not do
 //!
-//! The `/Users` and `/Groups` endpoints, the SCIM `filter` query, `startIndex` /
-//! `count` pagination, `PATCH` (RFC 7644) and `/Bulk` are later slices; so is the
-//! persistent [`DirectorySink`] adapter and the `AdminResource` registration. The
-//! ADR's implementation status says so.
+//! The `/Users` and `/Groups` endpoints have landed, behind the `http` feature,
+//! and with them the SCIM `filter` query (`eq` over an allowlisted attribute),
+//! `startIndex` / `count` pagination and `PATCH` (RFC 7644): see
+//! `http::users_router` and `http::groups_router`. Written as plain text and not
+//! as intra-doc links on purpose: the module is behind the `http` feature, and a
+//! link into it dangles — with `-D warnings`, red — whenever the docs are built
+//! without that feature.
+//!
+//! `/Bulk` is still a later slice, and so are the persistent [`DirectorySink`]
+//! adapter and the `AdminResource` registration. The ADR's implementation status
+//! says which is which.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
