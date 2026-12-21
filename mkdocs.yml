@@ -288,6 +288,7 @@ nav:
       - Settings and environment: reference/settings.md
       - Contract descriptor: reference/contract-descriptor.md
       - Wire schema: reference/wire-schema.md
+      - Problem types: reference/problem-types.md
       - The crates: reference/crates/index.md
   - How-to guides:
       - howto/index.md

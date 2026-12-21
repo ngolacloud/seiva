@@ -149,6 +149,112 @@ pub const PROBLEM_MEMBERS: [&str; 6] = [
     "request_id",
 ];
 
+/// The problem types this framework publishes.
+///
+/// **These names are contract.** A client that speaks more than one language
+/// translates the `type`, never the `title`: RFC 9457 says the title is a
+/// human-readable summary for somebody who does not recognise the type, and a
+/// translation keyed on English prose breaks the moment the prose is reworded.
+/// So a name here is as public as a route, and renaming one breaks every client
+/// that learned it.
+///
+/// Two rules keep the list honest, and both are gated by tests below:
+///
+/// - **The name is the type, not the place.** Two call sites that refuse for the
+///   same reason carry the same type — `require_owns` and `Scoped::owned_by` both
+///   answer [`RESOURCE_NOT_OWNED`](problem_type::RESOURCE_NOT_OWNED), because a
+///   client has no use for knowing which
+///   function in this crate said no.
+/// - **`urn:` and not `https://`.** A dereferenceable URI promises a page
+///   somebody has to serve and keep serving; an identifier does not need to be a
+///   page to be stable.
+///
+/// A [`Problem::new`] with a bare status still defaults to `about:blank`, which
+/// RFC 9457 defines as "no semantics beyond the status code". That is the honest
+/// answer when a caller has not said what went wrong — and it is why `new` is
+/// the one constructor that does not set a type.
+pub mod problem_type {
+    /// `401` — the credential presented did not authenticate.
+    pub const UNAUTHORIZED: &str = "urn:seiva:unauthorized";
+    /// `403` — the permission guard denied the caller.
+    pub const FORBIDDEN: &str = "urn:seiva:forbidden";
+    /// `404` — no such resource.
+    pub const NOT_FOUND: &str = "urn:seiva:not-found";
+    /// `409` — the request clashes with the resource's current state.
+    pub const CONFLICT: &str = "urn:seiva:conflict";
+    /// `422` — the body parsed but did not validate.
+    pub const UNPROCESSABLE_ENTITY: &str = "urn:seiva:unprocessable-entity";
+    /// `429` — a rate limit was exceeded.
+    pub const TOO_MANY_REQUESTS: &str = "urn:seiva:too-many-requests";
+    /// `500` — the server failed, and the cause is not the caller's to know.
+    pub const INTERNAL: &str = "urn:seiva:internal";
+
+    /// `403` — the caller is authenticated but the resource belongs to another
+    /// tenant. Distinct from [`PERMISSION_REQUIRED`]: no permission grants it.
+    pub const RESOURCE_NOT_OWNED: &str = "urn:seiva:resource-not-owned";
+    /// `403` — a named permission is required and the caller does not hold it.
+    pub const PERMISSION_REQUIRED: &str = "urn:seiva:permission-required";
+    /// `401` — authentication ran and rejected the credential.
+    pub const CREDENTIAL_REJECTED: &str = "urn:seiva:credential-rejected";
+    /// `500` — authentication could not run at all, so nothing was decided
+    /// about the credential. Not the same answer as [`CREDENTIAL_REJECTED`].
+    pub const AUTHENTICATION_UNAVAILABLE: &str = "urn:seiva:authentication-unavailable";
+
+    /// `400`/`413` — the request body could not be read, or was too large. The
+    /// status varies; the reason does not.
+    pub const REQUEST_BODY_REJECTED: &str = "urn:seiva:request-body-rejected";
+    /// `422` — the body is not well-formed JSON.
+    pub const MALFORMED_JSON: &str = "urn:seiva:malformed-json";
+    /// `422` — the body carries a field the schema does not accept.
+    pub const UNKNOWN_FIELD: &str = "urn:seiva:unknown-field";
+    /// `422` — the body is well-formed and a validation rule refused it.
+    pub const VALIDATION_FAILED: &str = "urn:seiva:validation-failed";
+
+    /// `429` — this caller's own rate limit was exceeded.
+    pub const RATE_LIMIT_EXCEEDED: &str = "urn:seiva:rate-limit-exceeded";
+    /// `503` — the shared rate-limit store is unavailable and the policy fails
+    /// closed. Nothing is known about this caller's budget.
+    pub const RATE_LIMITER_UNAVAILABLE: &str = "urn:seiva:rate-limiter-unavailable";
+    /// `503` — the service shed this request to stay up.
+    pub const SERVICE_OVERLOADED: &str = "urn:seiva:service-overloaded";
+    /// `504` — the route exceeded its own deadline.
+    pub const ROUTE_TIMED_OUT: &str = "urn:seiva:route-timed-out";
+
+    /// `400` — the `Idempotency-Key` header is missing or malformed.
+    pub const IDEMPOTENCY_KEY_INVALID: &str = "urn:seiva:idempotency-key-invalid";
+    /// `409` — the key was used before with a different request.
+    pub const IDEMPOTENCY_KEY_REUSED: &str = "urn:seiva:idempotency-key-reused";
+    /// `409` — the first request with this key is still running.
+    pub const IDEMPOTENT_REQUEST_IN_PROGRESS: &str = "urn:seiva:idempotent-request-in-progress";
+
+    /// Every published type, for a client that wants the whole list and for the
+    /// tests that keep it well-formed.
+    pub const ALL: [&str; 22] = [
+        UNAUTHORIZED,
+        FORBIDDEN,
+        NOT_FOUND,
+        CONFLICT,
+        UNPROCESSABLE_ENTITY,
+        TOO_MANY_REQUESTS,
+        INTERNAL,
+        RESOURCE_NOT_OWNED,
+        PERMISSION_REQUIRED,
+        CREDENTIAL_REJECTED,
+        AUTHENTICATION_UNAVAILABLE,
+        REQUEST_BODY_REJECTED,
+        MALFORMED_JSON,
+        UNKNOWN_FIELD,
+        VALIDATION_FAILED,
+        RATE_LIMIT_EXCEEDED,
+        RATE_LIMITER_UNAVAILABLE,
+        SERVICE_OVERLOADED,
+        ROUTE_TIMED_OUT,
+        IDEMPOTENCY_KEY_INVALID,
+        IDEMPOTENCY_KEY_REUSED,
+        IDEMPOTENT_REQUEST_IN_PROGRESS,
+    ];
+}
+
 impl Problem {
     /// A problem with the given status and title, `type` defaulting to
     /// `about:blank` and no detail/instance/request id yet.
@@ -167,39 +273,53 @@ impl Problem {
     /// A `401 Unauthorized` problem (the caller presented a bearer credential that
     /// did not authenticate). The caller adds the `WWW-Authenticate` header.
     pub fn unauthorized(detail: impl Into<String>) -> Self {
-        Self::new(StatusCode::UNAUTHORIZED, "Unauthorized").with_detail(detail)
+        Self::new(StatusCode::UNAUTHORIZED, "Unauthorized")
+            .with_detail(detail)
+            .with_type(problem_type::UNAUTHORIZED)
     }
 
     /// A `403 Forbidden` problem (the permission guard denied the caller).
     pub fn forbidden(detail: impl Into<String>) -> Self {
-        Self::new(StatusCode::FORBIDDEN, "Forbidden").with_detail(detail)
+        Self::new(StatusCode::FORBIDDEN, "Forbidden")
+            .with_detail(detail)
+            .with_type(problem_type::FORBIDDEN)
     }
 
     /// A `404 Not Found` problem.
     pub fn not_found(detail: impl Into<String>) -> Self {
-        Self::new(StatusCode::NOT_FOUND, "Not Found").with_detail(detail)
+        Self::new(StatusCode::NOT_FOUND, "Not Found")
+            .with_detail(detail)
+            .with_type(problem_type::NOT_FOUND)
     }
 
     /// A `409 Conflict` problem (the request clashes with the current state of the
     /// resource, e.g. a unique name that is already taken).
     pub fn conflict(detail: impl Into<String>) -> Self {
-        Self::new(StatusCode::CONFLICT, "Conflict").with_detail(detail)
+        Self::new(StatusCode::CONFLICT, "Conflict")
+            .with_detail(detail)
+            .with_type(problem_type::CONFLICT)
     }
 
     /// A `422 Unprocessable Entity` problem (the body failed to parse or validate).
     pub fn unprocessable_entity(detail: impl Into<String>) -> Self {
-        Self::new(StatusCode::UNPROCESSABLE_ENTITY, "Unprocessable Entity").with_detail(detail)
+        Self::new(StatusCode::UNPROCESSABLE_ENTITY, "Unprocessable Entity")
+            .with_detail(detail)
+            .with_type(problem_type::UNPROCESSABLE_ENTITY)
     }
 
     /// A `429 Too Many Requests` problem (the caller exceeded a rate limit). The
     /// caller adds a `Retry-After` header separately.
     pub fn too_many_requests(detail: impl Into<String>) -> Self {
-        Self::new(StatusCode::TOO_MANY_REQUESTS, "Too Many Requests").with_detail(detail)
+        Self::new(StatusCode::TOO_MANY_REQUESTS, "Too Many Requests")
+            .with_detail(detail)
+            .with_type(problem_type::TOO_MANY_REQUESTS)
     }
 
     /// A `500 Internal Server Error` problem.
     pub fn internal(detail: impl Into<String>) -> Self {
-        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").with_detail(detail)
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")
+            .with_detail(detail)
+            .with_type(problem_type::INTERNAL)
     }
 
     /// Sets the `type` URI.
@@ -352,6 +472,100 @@ const _: () = assert!(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn every_published_type_is_a_well_formed_stable_name() {
+        for t in problem_type::ALL {
+            let name = t
+                .strip_prefix("urn:seiva:")
+                .unwrap_or_else(|| panic!("`{t}` is not under `urn:seiva:`"));
+            assert!(!name.is_empty(), "`{t}` has no name");
+            assert!(
+                name.chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'),
+                "`{t}` is not lower-case kebab: a type is an identifier, not prose"
+            );
+            assert!(
+                !name.starts_with('-') && !name.ends_with('-') && !name.contains("--"),
+                "`{t}` has a stray hyphen"
+            );
+        }
+    }
+
+    #[test]
+    fn no_two_problems_share_a_type() {
+        let mut seen: Vec<&str> = problem_type::ALL.to_vec();
+        seen.sort_unstable();
+        let before = seen.len();
+        seen.dedup();
+        assert_eq!(
+            seen.len(),
+            before,
+            "two entries of ALL are the same name; a duplicate makes the key useless to a client"
+        );
+    }
+
+    #[test]
+    fn every_constant_in_the_module_is_listed_in_all() {
+        // The one thing the compiler cannot check: a constant added above and
+        // forgotten below is a published type no client can discover. Counted
+        // from the source, because there is no reflection to count it with.
+        let source = include_str!("lib.rs");
+        let start = source
+            .find("pub mod problem_type {")
+            .expect("the module is there");
+        let body = &source[start..];
+        let end = body.find("\n}\n").expect("the module closes");
+        let declared = body[..end]
+            .lines()
+            .filter(|l| l.trim_start().starts_with("pub const ") && !l.contains("ALL:"))
+            .count();
+        assert_eq!(
+            declared,
+            problem_type::ALL.len(),
+            "{declared} constants are declared but ALL lists {}; add it to ALL",
+            problem_type::ALL.len()
+        );
+    }
+
+    #[test]
+    fn each_named_constructor_stamps_its_own_type() {
+        // The point of the whole change: a client translating the type never
+        // meets `about:blank` on a problem this framework built for it.
+        let cases: [(Problem, &str); 7] = [
+            (Problem::unauthorized("d"), problem_type::UNAUTHORIZED),
+            (Problem::forbidden("d"), problem_type::FORBIDDEN),
+            (Problem::not_found("d"), problem_type::NOT_FOUND),
+            (Problem::conflict("d"), problem_type::CONFLICT),
+            (
+                Problem::unprocessable_entity("d"),
+                problem_type::UNPROCESSABLE_ENTITY,
+            ),
+            (
+                Problem::too_many_requests("d"),
+                problem_type::TOO_MANY_REQUESTS,
+            ),
+            (Problem::internal("d"), problem_type::INTERNAL),
+        ];
+        for (problem, expected) in cases {
+            assert_eq!(&*problem.type_uri, expected);
+            assert_ne!(&*problem.type_uri, "about:blank");
+        }
+    }
+
+    #[test]
+    fn a_bare_new_still_says_about_blank_and_that_is_the_honest_answer() {
+        // RFC 9457: `about:blank` means "no semantics beyond the status code".
+        // A caller who has not said what went wrong should not be given a name
+        // that claims they did.
+        let p = Problem::new(StatusCode::IM_A_TEAPOT, "Teapot");
+        assert_eq!(&*p.type_uri, "about:blank");
+        assert_eq!(
+            &*p.with_type(problem_type::CONFLICT).type_uri,
+            problem_type::CONFLICT,
+            "and with_type is how a caller says it"
+        );
+    }
     use super::*;
 
     struct Name(String);

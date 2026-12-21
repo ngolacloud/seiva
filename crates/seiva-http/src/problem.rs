@@ -17,7 +17,7 @@ use axum::response::{IntoResponse, Response};
 // live in `seiva-contract`; re-exported here so `seiva_http::Problem` and
 // `seiva_http::problem::{set_expose_error_details, expose_error_details}` are
 // unchanged for every existing caller.
-pub use seiva_contract::{expose_error_details, set_expose_error_details, Problem};
+pub use seiva_contract::{expose_error_details, problem_type, set_expose_error_details, Problem};
 
 /// The media type mandated by RFC 9457 for a problem document.
 pub const PROBLEM_JSON: &str = "application/problem+json";

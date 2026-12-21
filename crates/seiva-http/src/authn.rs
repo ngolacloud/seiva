@@ -34,7 +34,7 @@ use seiva_identity::{Authenticator, Principal};
 
 #[cfg(feature = "mtls")]
 use crate::mtls::{CertificateAuthenticator, PeerCertificate};
-use crate::problem::{Problem, ProblemResponse};
+use crate::problem::{problem_type, Problem, ProblemResponse};
 use crate::request_id::RequestIdExt;
 
 /// The `X-API-Key` request header carrying an opaque API key.
@@ -303,6 +303,7 @@ fn auth_unavailable(request: Request) -> Response {
     let request_id = request.extensions().request_id();
     ProblemResponse(
         Problem::internal("the authentication service failed")
+            .with_type(problem_type::AUTHENTICATION_UNAVAILABLE)
             .with_instance(request.uri().path().to_owned())
             .with_request_id_opt(request_id),
     )
@@ -315,6 +316,7 @@ fn unauthorized(request: Request, scheme: &'static str) -> Response {
     let request_id = request.extensions().request_id();
     let mut response = ProblemResponse(
         Problem::unauthorized("the presented credential did not authenticate")
+            .with_type(problem_type::CREDENTIAL_REJECTED)
             .with_instance(request.uri().path().to_owned())
             .with_request_id_opt(request_id),
     )

@@ -20,7 +20,7 @@ use axum::response::{IntoResponse, Response};
 
 use seiva_identity::Principal;
 
-use crate::problem::{Problem, ProblemResponse};
+use crate::problem::{problem_type, Problem, ProblemResponse};
 use crate::request_id::RequestIdExt;
 
 /// HTTP-flavoured object-level authorization helpers on the transport-free
@@ -52,9 +52,10 @@ impl PrincipalExt for Principal {
         if self.owns(resource_tenant) {
             Ok(())
         } else {
-            Err(Problem::forbidden(
-                "caller does not own the requested resource",
-            ))
+            Err(
+                Problem::forbidden("caller does not own the requested resource")
+                    .with_type(problem_type::RESOURCE_NOT_OWNED),
+            )
         }
     }
 }
@@ -115,9 +116,10 @@ impl<T> Scoped<T> {
         if principal.owns(&self.tenant) {
             Ok(self.value)
         } else {
-            Err(Problem::forbidden(
-                "caller does not own the requested resource",
-            ))
+            Err(
+                Problem::forbidden("caller does not own the requested resource")
+                    .with_type(problem_type::RESOURCE_NOT_OWNED),
+            )
         }
     }
 }
@@ -151,9 +153,10 @@ pub fn require_permission(principal: &Principal, required: &str) -> Result<(), P
     if required.is_empty() || principal.has(required) {
         Ok(())
     } else {
-        Err(Problem::forbidden(format!(
-            "permission `{required}` is required"
-        )))
+        Err(
+            Problem::forbidden(format!("permission `{required}` is required"))
+                .with_type(problem_type::PERMISSION_REQUIRED),
+        )
     }
 }
 
