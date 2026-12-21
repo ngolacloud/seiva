@@ -267,7 +267,11 @@ async fn a_job_that_kills_its_worker_every_time_ends_in_the_dead_letter_queue() 
         .list_dead(&acme(), DEFAULT_DEAD_PAGE)
         .await
         .expect("list_dead");
-    assert_eq!(dead.len(), 1, "the crash loop ends where an operator can see it");
+    assert_eq!(
+        dead.len(),
+        1,
+        "the crash loop ends where an operator can see it"
+    );
     assert_eq!(dead[0].id, id, "and it is the job that kept crashing");
     assert_eq!(
         dead[0].attempts, 3,
