@@ -1378,6 +1378,249 @@ impl CrateLayering {
     }
 }
 
+/// The `[features]` table of a manifest, as `(name, items)`.
+///
+/// Cargo lets an array span lines, and a reader that works line by line gets
+/// both halves of this gate wrong: a multi-line `default = [...]` makes every
+/// feature it turns on look optional, and a multi-line `testing = ["resolve"]`
+/// loses the arrow that covers `resolve`. Neither shape was in this workspace
+/// when the rule was written — `seiva-observability`'s `tracing` is multi-line
+/// but implies nothing — which is exactly why it is read properly here instead
+/// of waiting for the first false positive to teach somebody to ignore the gate.
+fn features_table(manifest: &str) -> Vec<(String, Vec<String>)> {
+    let Some(section) = manifest.split("\n[features]").nth(1) else {
+        return Vec::new();
+    };
+    // A `[` at the start of a line opens the next table; one inside an array does not.
+    let section: String = section
+        .lines()
+        .take_while(|line| !line.starts_with('['))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let mut table = Vec::new();
+    let mut pending: Option<(String, String)> = None;
+    for line in section.lines() {
+        let trimmed = line.trim();
+        if let Some((name, text)) = pending.as_mut() {
+            text.push_str(trimmed);
+            if trimmed.contains(']') {
+                let items = text
+                    .split('"')
+                    .skip(1)
+                    .step_by(2)
+                    .map(str::to_owned)
+                    .collect();
+                table.push((name.clone(), items));
+                pending = None;
+            }
+            continue;
+        }
+        if trimmed.starts_with('#') {
+            continue;
+        }
+        let Some((name, value)) = trimmed.split_once('=') else {
+            continue;
+        };
+        let name = name.trim();
+        if name.is_empty()
+            || !name
+                .chars()
+                .all(|c| c.is_alphanumeric() || c == '-' || c == '_')
+        {
+            continue;
+        }
+        if value.contains(']') {
+            let items = value
+                .split('"')
+                .skip(1)
+                .step_by(2)
+                .map(str::to_owned)
+                .collect();
+            table.push((name.to_owned(), items));
+        } else {
+            pending = Some((name.to_owned(), value.to_owned()));
+        }
+    }
+    table
+}
+
+/// Reads the non-default features a manifest declares.
+///
+/// A feature is non-default when it is declared in `[features]`, is not
+/// `default` itself, and is not reached from `default`'s own list.
+#[must_use]
+pub fn non_default_features(manifest: &str) -> Vec<String> {
+    let table = features_table(manifest);
+    let default: Vec<String> = table
+        .iter()
+        .find(|(name, _)| name == "default")
+        .map(|(_, items)| items.clone())
+        .unwrap_or_default();
+    let mut declared: Vec<String> = table
+        .into_iter()
+        .map(|(name, _)| name)
+        .filter(|name| name != "default" && !default.contains(name))
+        .collect();
+    declared.sort();
+    declared
+}
+
+/// The features each feature of a manifest turns on in its own crate.
+///
+/// `--features testing` on a crate whose `testing = ["resolve"]` enables
+/// `resolve` too, and a gate that does not follow that calls a covered feature
+/// a hole. Entries naming another crate (`dep:…`, `other/feat`) are not this
+/// crate's features and are left out.
+#[must_use]
+pub fn feature_implications(manifest: &str) -> Vec<(String, Vec<String>)> {
+    features_table(manifest)
+        .into_iter()
+        .map(|(name, items)| {
+            let implied = items
+                .into_iter()
+                .filter(|item| !item.contains(':') && !item.contains('/'))
+                .collect();
+            (name, implied)
+        })
+        .collect()
+}
+
+/// Everything `seeds` turns on in this crate, the seeds included.
+#[must_use]
+pub fn feature_closure(manifest: &str, seeds: &[String]) -> Vec<String> {
+    let implications = feature_implications(manifest);
+    let mut reached: Vec<String> = seeds.to_vec();
+    let mut index = 0;
+    while index < reached.len() {
+        let current = reached[index].clone();
+        index += 1;
+        if let Some((_, implied)) = implications.iter().find(|(name, _)| *name == current) {
+            for next in implied {
+                if !reached.contains(next) {
+                    reached.push(next.clone());
+                }
+            }
+        }
+    }
+    reached.sort();
+    reached.dedup();
+    reached
+}
+
+/// Every workspace member that declares a non-default feature must be tested
+/// with it somewhere in the workflow.
+///
+/// `cargo test --workspace` builds each member with its DEFAULT features, so a
+/// test behind an optional feature is compiled out and the suite reports green
+/// having never run it. Measured in this repository before the rule existed:
+/// `seiva-messaging` ran 2 of its 10 tests, `seiva-cli` 55 of 60 and
+/// `seiva-grpc` 8 of 10 — fifteen tests that existed, passed, and that nothing
+/// in CI ran.
+///
+/// A crate counts as covered when some `cargo test` line names it with
+/// `--all-features`, when a `--features` argument names the feature (bare or as
+/// `crate/feature`), or when the crate appears in a `for crate in …` list of a
+/// step whose body runs `cargo test -p "$crate" --all-features`. That last form
+/// matters: a gate that only reads literal paths cannot see a loop variable, and
+/// would call a covered crate a hole.
+#[must_use]
+pub fn check_optional_features_are_tested(
+    workflow: &str,
+    ci: &str,
+    members: &[(String, String)],
+) -> Vec<Violation> {
+    let test_lines: Vec<&str> = ci
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.starts_with('#') && l.contains("cargo test"))
+        .collect();
+
+    // Crates tested with every feature, named outright on a `cargo test` line.
+    let mut all_features: Vec<String> = Vec::new();
+    for line in &test_lines {
+        if !line.contains("--all-features") {
+            continue;
+        }
+        let mut rest = *line;
+        while let Some(at) = rest.find("-p ") {
+            rest = &rest[at + 3..];
+            let name = rest
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .trim_matches('"');
+            if !name.is_empty() {
+                all_features.push(name.to_owned());
+            }
+        }
+    }
+
+    // The loop form: `for crate in a b c; do … cargo test -p "$crate" --all-features`.
+    if ci.contains(r#"cargo test -p "$crate" --all-features"#) {
+        for block in ci.split("for crate in ").skip(1) {
+            let list = block.split("; do").next().unwrap_or("");
+            for word in list.split_whitespace() {
+                let word = word.trim_end_matches('\\');
+                if !word.is_empty() && word != "do" {
+                    all_features.push(word.to_owned());
+                }
+            }
+        }
+    }
+
+    // Features named one by one.
+    let mut named: Vec<String> = Vec::new();
+    for line in &test_lines {
+        let mut rest = *line;
+        while let Some(at) = rest.find("--features") {
+            rest = &rest[at + "--features".len()..];
+            let arg = rest
+                .trim_start_matches([' ', '='])
+                .split_whitespace()
+                .next()
+                .unwrap_or("");
+            for item in arg.split(',') {
+                if !item.is_empty() {
+                    named.push(item.to_owned());
+                }
+            }
+        }
+    }
+
+    let mut violations = Vec::new();
+    for (crate_name, manifest) in members {
+        if all_features.contains(crate_name) {
+            continue;
+        }
+        // What the `--features` arguments turn on in THIS crate, including what
+        // those features turn on in turn.
+        let prefix = format!("{crate_name}/");
+        let seeds: Vec<String> = named
+            .iter()
+            .filter(|item| !item.contains('/') || item.starts_with(&prefix))
+            .map(|item| item.trim_start_matches(&prefix).to_owned())
+            .collect();
+        let enabled = feature_closure(manifest, &seeds);
+        for feature in non_default_features(manifest) {
+            if enabled.contains(&feature) {
+                continue;
+            }
+            violations.push(Violation {
+                rule: "optional-feature-never-tested",
+                module: crate_name.clone(),
+                message: format!(
+                    "{crate_name} declares the non-default feature `{feature}`, and no                      `cargo test` step of {workflow} enables it: `cargo test --workspace`                      builds this crate with its default features, so any test behind                      `{feature}` is compiled out and the green suite never ran it. Add                      `{crate_name}` to the all-features step, or name                      `{crate_name}/{feature}` in a `--features` argument."
+                ),
+            });
+        }
+    }
+
+    violations
+        .sort_by(|a, b| (a.rule, &a.module, &a.message).cmp(&(b.rule, &b.module, &b.message)));
+    violations
+}
+
 /// Finds `run:` steps whose shell pipes a command whose failure would be lost.
 ///
 /// `workflow` is the file's path, for the message, and `text` its contents.
