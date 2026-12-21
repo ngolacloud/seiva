@@ -53,7 +53,7 @@ use axum::response::{IntoResponse, Response};
 use seiva_identity::Principal;
 use seiva_ports::Clock;
 
-use crate::problem::{Problem, ProblemResponse};
+use crate::problem::{problem_type, Problem, ProblemResponse};
 use crate::request_id::RequestIdExt;
 
 /// How many requests a single client may make per window.
@@ -338,6 +338,7 @@ fn rate_limited_response(
     let seconds = retry_after.as_secs() + u64::from(retry_after.subsec_nanos() > 0);
     let mut response = ProblemResponse(
         Problem::too_many_requests("request rate limit exceeded")
+            .with_type(problem_type::RATE_LIMIT_EXCEEDED)
             .with_instance(path.to_owned())
             .with_request_id_opt(request_id),
     )
@@ -484,6 +485,7 @@ fn store_unavailable_response(path: &str, request_id: Option<String>) -> Respons
             axum::http::StatusCode::SERVICE_UNAVAILABLE,
             "rate limiter unavailable",
         )
+        .with_type(problem_type::RATE_LIMITER_UNAVAILABLE)
         .with_detail("the shared rate-limit store is unavailable; retry shortly")
         .with_instance(path.to_owned())
         .with_request_id_opt(request_id),

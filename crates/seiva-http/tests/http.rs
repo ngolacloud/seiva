@@ -101,6 +101,9 @@ async fn guarded_route_without_permission_is_a_403_problem() {
     let body = json_body(response.into_body()).await;
     assert_eq!(body["status"], 403);
     assert_eq!(body["title"], "Forbidden");
+    // The key a client translates. Asserted on the wire and not on the struct,
+    // because a type that does not survive serialisation is no key at all.
+    assert_eq!(body["type"], "urn:seiva:permission-required");
     assert!(body["detail"].as_str().unwrap().contains("demo.create"));
     assert!(body["request_id"].is_string());
 }
@@ -132,6 +135,7 @@ async fn invalid_body_is_a_422_problem() {
     assert_eq!(response.headers()["content-type"], PROBLEM_JSON);
     let body = json_body(response.into_body()).await;
     assert_eq!(body["status"], 422);
+    assert_eq!(body["type"], "urn:seiva:validation-failed");
     assert!(body["detail"].as_str().unwrap().contains("title"));
 }
 

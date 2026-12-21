@@ -59,7 +59,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Router;
 use tokio::sync::Semaphore;
 
-use crate::problem::{Problem, ProblemResponse};
+use crate::problem::{problem_type, Problem, ProblemResponse};
 use crate::request_id::RequestIdExt;
 
 /// The `Retry-After` (seconds) a shed `503` suggests before retrying. Small on
@@ -206,6 +206,7 @@ async fn route_controls(
 fn overloaded_response(path: &str, request_id: Option<String>) -> Response {
     let mut response = ProblemResponse(
         Problem::new(StatusCode::SERVICE_UNAVAILABLE, "service overloaded")
+            .with_type(problem_type::SERVICE_OVERLOADED)
             .with_detail("the route is at its concurrency limit; retry shortly")
             .with_instance(path.to_owned())
             .with_request_id_opt(request_id),
@@ -221,6 +222,7 @@ fn overloaded_response(path: &str, request_id: Option<String>) -> Response {
 fn gateway_timeout_response(path: &str, request_id: Option<String>) -> Response {
     ProblemResponse(
         Problem::new(StatusCode::GATEWAY_TIMEOUT, "route timed out")
+            .with_type(problem_type::ROUTE_TIMED_OUT)
             .with_detail("the route did not complete within its configured timeout")
             .with_instance(path.to_owned())
             .with_request_id_opt(request_id),

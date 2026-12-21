@@ -10,7 +10,7 @@ use axum::body::Bytes;
 use axum::extract::{FromRequest, Request};
 use serde::de::DeserializeOwned;
 
-use crate::problem::{Problem, ProblemResponse};
+use crate::problem::{problem_type, Problem, ProblemResponse};
 use crate::request_id::RequestIdExt;
 
 // `Validate`/`ValidationError` are transport-neutral contract types: they moved to
@@ -47,6 +47,7 @@ where
             // non-sensitive message. The title tracks the status.
             let status = error.status();
             Problem::new(status, status.canonical_reason().unwrap_or("Bad Request"))
+                .with_type(problem_type::REQUEST_BODY_REJECTED)
                 .with_detail(error.body_text())
                 .with_instance(instance.clone())
                 .with_request_id_opt(request_id.clone())
@@ -68,6 +69,7 @@ where
         })
         .map_err(|error| {
             Problem::unprocessable_entity(format!("invalid JSON body: {error}"))
+                .with_type(problem_type::MALFORMED_JSON)
                 .with_instance(instance.clone())
                 .with_request_id_opt(request_id.clone())
         })?;
@@ -76,6 +78,7 @@ where
             return Err(Problem::unprocessable_entity(format!(
                 "unknown field `{field}` is not accepted"
             ))
+            .with_type(problem_type::UNKNOWN_FIELD)
             .with_instance(instance.clone())
             .with_request_id_opt(request_id.clone())
             .into());
@@ -83,6 +86,7 @@ where
 
         value.validate().map_err(|error| {
             Problem::unprocessable_entity(error.to_string())
+                .with_type(problem_type::VALIDATION_FAILED)
                 .with_instance(instance)
                 .with_request_id_opt(request_id)
         })?;

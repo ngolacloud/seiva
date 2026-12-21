@@ -34,7 +34,7 @@ use axum::http::StatusCode;
 use seiva_identity::Principal;
 use sha2::{Digest, Sha256};
 
-use crate::problem::{Problem, ProblemResponse};
+use crate::problem::{problem_type, Problem, ProblemResponse};
 
 /// The header carrying the client's idempotency key.
 pub const IDEMPOTENCY_HEADER: &str = "idempotency-key";
@@ -79,7 +79,9 @@ impl IdempotencyKey {
 }
 
 fn bad_key(detail: &str) -> Problem {
-    Problem::new(StatusCode::BAD_REQUEST, "Bad Idempotency-Key").with_detail(detail)
+    Problem::new(StatusCode::BAD_REQUEST, "Bad Idempotency-Key")
+        .with_type(problem_type::IDEMPOTENCY_KEY_INVALID)
+        .with_detail(detail)
 }
 
 /// Extractor for an **optional** idempotency key: `Ok(None)` when the header is
@@ -157,6 +159,7 @@ pub fn fingerprint(
 #[must_use]
 pub fn mismatch_problem() -> Problem {
     Problem::new(StatusCode::CONFLICT, "Idempotency-Key reused")
+        .with_type(problem_type::IDEMPOTENCY_KEY_REUSED)
         .with_detail("this Idempotency-Key was already used for a request with different content")
 }
 
@@ -165,6 +168,7 @@ pub fn mismatch_problem() -> Problem {
 #[must_use]
 pub fn in_progress_problem() -> Problem {
     Problem::new(StatusCode::CONFLICT, "Idempotent request in progress")
+        .with_type(problem_type::IDEMPOTENT_REQUEST_IN_PROGRESS)
         .with_detail("a request with this Idempotency-Key is still being processed; retry shortly")
 }
 
