@@ -31,25 +31,28 @@ $ seiva --help
 Project Commands:
   project     Create a new Seiva project
   new         Create a new Seiva project (short for `seiva project new`)
-  generate    Generate code into the project: a module, a service, a migration [alias: g]
+  generate    Generate code into the project: a module, an operation, a service, a migration [alias: g]
   module      Add, split and merge the project's modules
+  upgrade     Bring an existing project up to this seiva's conventions
   ext         Add optional extensions (e.g. the admin console)
 
 Development Commands:
   start       Run the project locally, with hot-reload [alias: run]
+  task        Run one of the project's own tasks (`[tasks]` in seiva.toml), or list them
   db          The data layer: setup, migrations, seed data, studio
   user        Manage user credential records
 
 Contract Commands:
   openapi     Print the OpenAPI 3.1 document
   routes      List every route the project serves, with the permission it requires
+  client      Generate a typed client for this project's API
   proto       Print the proto3 service document
   expand      Show what the Seiva macros expand to, through `cargo expand`
 
 Quality Commands:
   lint        Check the architecture rules (the fitness functions)
   check       Run every gate a pull request should pass, and report them all
-  doctor      Report the environment: framework version and linked data layer
+  doctor      Check the environment: toolchain, the tools the project needs, the project
 
 Tooling Commands:
   completion  Print the shell completion script (bash, zsh, fish, elvish, powershell)
@@ -66,8 +69,13 @@ Data). O `-h` é o resumo de uma linha; o `--help` acrescenta **EXAMPLES** e
 - `-C <dir>` corre qualquer comando como se arrancasse em `<dir>` (como o
   `git -C`): `seiva -C services/shop check`.
 - `--json` imprime saída para máquinas onde se imprimiria uma tabela
-  (`seiva routes --json`); `--dry-run` lista o que um gerador escreveria
-  (`seiva new`, `generate`, `module new`, `module split`).
+  (`seiva routes --json`, `doctor --json`, `version --json`); `--dry-run` lista
+  o que um gerador escreveria (`seiva new`, `generate`, `module new`,
+  `module split`).
+- O `-q` cala as notas de progresso do próprio seiva («building …», «starting …»),
+  mas os erros e a saída do comando continuam a ser impressos. O `-v` mostra cada
+  comando externo, com as aspas da shell, antes de o correr:
+  `+ cargo run --quiet --bin shop-api`. As duas flags não se combinam.
 - A cor desliga-se com `NO_COLOR` definido, quando a saída não é um terminal, ou
   com `TERM=dumb`.
 - Códigos de saída, também no `seiva --help`:
@@ -189,6 +197,32 @@ Created module `polls` (facade v1, 5 layers). Registered in the workspace, seiva
 `--admin` regista um recurso de administração (exposto pela extensão opcional
 `seiva-console-admin`); `--data external` retira o módulo do DORM.
 
+### Mais uma operação — `seiva generate operation <módulo> <nome>`
+
+```console
+$ seiva generate operation polls close
+  edit    modules/polls/facade/src/lib.rs
+  edit    modules/polls/application/src/lib.rs
+  edit    modules/polls/interface/src/lib.rs
+$ seiva routes | grep close
+POST    /v1/polls/close   polls.close   polls_close
+```
+
+A unidade de geração é um método da fachada. O comando leva-o às três camadas
+que o vêem:
+
+- **fachada:** um DTO `CloseRequest` validado, um DTO `CloseResponse` e o método
+  guardado por `#[requires("polls.close")]`;
+- **application:** o método como um esboço que responde `{"accepted": true}`, com
+  um teste unitário;
+- **interface:** a delegação do controller.
+
+O projecto compila, o `seiva check` passa, e a rota fica servida de imediato.
+Fica a faltar o trabalho real: os campos do pedido, o caso de uso, e conceder
+`polls.close` a quem precisa de o chamar. `create`, `get` e `list` são recusados,
+porque o controller encaminha-os ele próprio. O `--dry-run` lista os três
+ficheiros sem os escrever.
+
 ## 4. Corrê-lo — `seiva start`
 
 Corre o servidor `apps/<name>-api` do projecto em desenvolvimento — o comando de
@@ -258,6 +292,42 @@ fachadas em tempo de link (sem lista central — OWASP API9); corre-os fora de u
 projecto e documentam antes a fachada de demonstração embutida do framework. Os
 corpos são *fiéis* — o DTO directamente, com os seus campos reais (ver
 [Documentos de API](../topics/api-documents.md)).
+
+### Um cliente tipado — `seiva client generate`
+
+```console
+$ seiva client generate                       # client/api.ts, a partir do documento OpenAPI do projecto
+seiva: wrote client/api.ts (4 operations).
+$ seiva client generate --out ../web/src/api.ts
+$ seiva client generate --service orders --out -   # o cliente de um serviço dividido, para o stdout
+```
+
+```ts
+import { Client, ApiError } from "./client/api.ts";
+
+const api = new Client({ baseUrl: "http://127.0.0.1:8080", token: () => session.token });
+const poll = await api.pollsCreate({ title: "Lunch?" });    // pedido e resposta tipados
+try {
+  await api.pollsList();
+} catch (e) {
+  if (e instanceof ApiError) console.log(e.status, e.problem?.title);  // o corpo RFC 9457
+}
+```
+
+O resultado é um único ficheiro TypeScript, sem dependências, sobre o `fetch` da
+plataforma. É gerado a partir do mesmo documento que o `seiva openapi` imprime e
+contém:
+
+- um tipo por cada schema com nome;
+- um tipo de pedido e um de resposta por operação, com o nome tirado do operation id
+  (`polls_create` → `PollsCreateRequest` / `PollsCreateResponse`);
+- um `Client` com um método por operação (`pollsCreate`), cujo comentário diz a
+  permissão que a rota exige.
+
+Uma resposta fora de 2xx lança um `ApiError` com o problem detail. Os inteiros de
+64 e 128 bits (os ids gerados são `u128`) ficam tipados como `number`, e o
+comentário avisa: o `JSON.parse` só os mantém exactos até 2^53. Regenera o
+ficheiro quando as fachadas mudam; não é para editar à mão.
 
 ## 6. A camada de dados — `seiva db …`
 

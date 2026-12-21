@@ -83,7 +83,12 @@ pub static ENTRIES: &[Entry] = &[
             ),
             ("the next migration", "seiva generate migration add_price"),
         ],
-        see_also: &["generate module", "generate service", "generate migration"],
+        see_also: &[
+            "generate module",
+            "generate operation",
+            "generate service",
+            "generate migration",
+        ],
     },
     Entry {
         path: "generate module",
@@ -99,6 +104,21 @@ pub static ENTRIES: &[Entry] = &[
             ),
         ],
         see_also: &["module new", "generate service"],
+    },
+    Entry {
+        path: "generate operation",
+        group: "Scaffold",
+        examples: &[
+            (
+                "`POST /v1/orders/cancel`, guarded by `orders.cancel`, through every layer",
+                "seiva generate operation orders cancel",
+            ),
+            (
+                "the files it would edit, without writing",
+                "seiva generate operation orders cancel --dry-run",
+            ),
+        ],
+        see_also: &["generate module", "routes", "client generate"],
     },
     Entry {
         path: "generate service",
@@ -316,6 +336,22 @@ pub static ENTRIES: &[Entry] = &[
         see_also: &["start", "check"],
     },
     Entry {
+        path: "task",
+        group: "Development",
+        examples: &[
+            (
+                "list the project's tasks ([tasks] in seiva.toml)",
+                "seiva task",
+            ),
+            ("run one", "seiva task openapi"),
+            (
+                "run one with extra arguments, appended quoted",
+                "seiva task seed -- --count 100",
+            ),
+        ],
+        see_also: &["start", "check"],
+    },
+    Entry {
         path: "db",
         group: "Development",
         examples: &[
@@ -501,7 +537,35 @@ pub static ENTRIES: &[Entry] = &[
                 "seiva routes --service orders",
             ),
         ],
-        see_also: &["openapi", "service add"],
+        see_also: &["openapi", "client generate", "service add"],
+    },
+    Entry {
+        path: "client",
+        group: "Contract",
+        examples: &[(
+            "a typed TypeScript client for this project's API, in client/api.ts",
+            "seiva client generate",
+        )],
+        see_also: &["openapi", "routes"],
+    },
+    Entry {
+        path: "client generate",
+        group: "Integration",
+        examples: &[
+            (
+                "a typed TypeScript client over fetch, in client/api.ts",
+                "seiva client generate",
+            ),
+            (
+                "into a front-end's source tree",
+                "seiva client generate --out ../web/src/api.ts",
+            ),
+            (
+                "the client of a split service, to standard output",
+                "seiva client generate --service orders --out -",
+            ),
+        ],
+        see_also: &["openapi", "routes", "module split"],
     },
     Entry {
         path: "proto",
@@ -612,6 +676,10 @@ pub static ENTRIES: &[Entry] = &[
             (
                 "just the version number, for scripts (= `seiva -V`)",
                 "seiva version --short",
+            ),
+            (
+                "the build identity as JSON, for scripts and agents",
+                "seiva version --json",
             ),
         ],
         see_also: &["doctor", "completion"],

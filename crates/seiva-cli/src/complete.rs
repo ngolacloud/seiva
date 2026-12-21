@@ -79,6 +79,14 @@ fn is_split(root: &Path, module: &str) -> bool {
     root.join(format!("apps/{module}-service")).is_dir()
 }
 
+/// Every module of this project — `generate operation`.
+pub fn modules() -> Vec<CompletionCandidate> {
+    project_modules(Path::new("."))
+        .into_iter()
+        .map(CompletionCandidate::new)
+        .collect()
+}
+
 /// Modules of this project that are not yet a microservice — `service add`.
 pub fn splittable_modules() -> Vec<CompletionCandidate> {
     let root = Path::new(".");

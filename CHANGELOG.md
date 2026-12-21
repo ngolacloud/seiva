@@ -150,6 +150,30 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Added
 
+- **`seiva generate operation <module> <name>`** adds one facade method and carries it
+  through the three layers that see it.
+  - It adds a validated request DTO and a response DTO, with the method guarded by
+    `#[requires("<module>.<name>")]` and served as `POST /v1/<resource>/<name>`.
+  - In the application the method is a stub that answers, with a unit test.
+  - In the interface it adds the controller's delegation.
+  - The edits are located by brace matching that skips comments and literals.
+  - A test applies the generator to the files `module new` writes, so a template
+    change cannot silently break it.
+- **Global `-q` and `-v`, and `seiva version --json`.**
+  - `-q` silences seiva's progress notes; errors and the command's output still print.
+  - `-v` echoes every external command before it runs, as `+ cargo run …`.
+  - `version --json` gives the build identity as fields: version, commit, build date,
+    rustc, MSRV, linked features and the framework version new projects pin.
+- **`seiva client generate [--out <path>] [--service <module>]`** writes a typed
+  TypeScript client from the project's OpenAPI document.
+  - It is one dependency-free file over `fetch`, with a type per named schema and a
+    request and response type per operation.
+  - A `Client` class has one method per operation, and its doc comment names the
+    required permission.
+  - A non-2xx answer throws an `ApiError` carrying the RFC 9457 problem.
+  - 64- and 128-bit integers are typed `number`, and a comment warns that they are
+    exact only up to 2^53.
+  - `--out -` prints the client to standard output.
 - **`seiva task [name] [-- args]`** runs the project's own commands from `[tasks]` in
   `seiva.toml` (through `sh -c`, from the project root), or lists them. Arguments
   after `--` are appended quoted, the task's exit code is seiva's, and an unknown task

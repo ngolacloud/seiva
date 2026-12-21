@@ -11,6 +11,53 @@ use clap_complete::engine::ArgValueCandidates;
 use seiva::scaffold::{self, GeneratedFile};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// `-q`: seiva's own progress notes are not printed (errors still are).
+static QUIET: AtomicBool = AtomicBool::new(false);
+/// `-v`: every external command is echoed (`+ cargo run ...`) before it runs.
+static VERBOSE: AtomicBool = AtomicBool::new(false);
+
+/// A progress note on stderr, silenced by `-q`.
+macro_rules! note {
+    ($($arg:tt)*) => {
+        if !QUIET.load(Ordering::Relaxed) {
+            eprintln!($($arg)*);
+        }
+    };
+}
+
+/// A progress line on stdout, silenced by `-q`.
+macro_rules! say {
+    ($($arg:tt)*) => {
+        if !QUIET.load(Ordering::Relaxed) {
+            println!($($arg)*);
+        }
+    };
+}
+
+/// `+ program arg ...`, shell-quoted: how `-v` shows a command it is about to run.
+fn trace_line(command: &std::process::Command) -> String {
+    std::iter::once(command.get_program())
+        .chain(command.get_args())
+        .map(|part| sh_quote(&part.to_string_lossy()))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Echoes a command under `-v`; chain it just before `.status()` / `.output()`.
+trait Traced {
+    fn traced(&mut self) -> &mut Self;
+}
+
+impl Traced for std::process::Command {
+    fn traced(&mut self) -> &mut Self {
+        if VERBOSE.load(Ordering::Relaxed) {
+            eprintln!("+ {}", trace_line(self));
+        }
+        self
+    }
+}
 
 /// The self-contained demonstration facade and user-create, compiled only when
 /// the `demo` feature is on (default off). A publishable binary cannot link the
@@ -18,6 +65,7 @@ use std::process::ExitCode;
 #[cfg(feature = "demo")]
 mod demo;
 
+mod client_ts;
 mod complete;
 mod help;
 mod manual;
@@ -55,6 +103,12 @@ struct Cli {
     /// Run as if seiva was started in DIR (like `git -C` and `make -C`).
     #[arg(short = 'C', long = "directory", value_name = "DIR", global = true)]
     directory: Option<PathBuf>,
+    /// Print no progress notes (errors still print).
+    #[arg(short = 'q', long, global = true, conflicts_with = "verbose")]
+    quiet: bool,
+    /// Echo every external command (`+ cargo run ...`) before running it.
+    #[arg(short = 'v', long, global = true)]
+    verbose: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -84,7 +138,7 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Generate code into the project: a module, a service, a migration.
+    /// Generate code into the project: a module, an operation, a service, a migration.
     ///
     /// The Rails/Nest-style entry point over the same generators as `seiva module
     /// new`, `seiva service add` and `seiva db dev`. `--dry-run` lists what a
@@ -212,6 +266,11 @@ enum Command {
         #[arg(long, value_name = "MODULE")]
         service: Option<String>,
     },
+    /// Generate a typed client for this project's API.
+    Client {
+        #[command(subcommand)]
+        action: ClientAction,
+    },
     /// Print the proto3 service document.
     ///
     /// Inside a project (a `seiva.toml` is present) this documents THAT project's
@@ -279,8 +338,11 @@ enum Command {
     /// Print the version, build and how to start (= `--version`).
     Version {
         /// Only `seiva <version>` (= `-V`), for scripts.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "json")]
         short: bool,
+        /// The build identity as one JSON object, for scripts and agents.
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -345,6 +407,24 @@ enum GenerateWhat {
         #[arg(add = ArgValueCandidates::new(complete::splittable_modules))]
         name: String,
         /// Print the files it would create and edit, and write nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// One more operation on a module: a facade method, served as
+    /// `POST /v1/<resource>/<name>`, carried through the layers.
+    ///
+    /// Adds to the facade a validated `<Name>Request` DTO, a `<Name>Response`
+    /// DTO and the method, guarded by `#[requires("<module>.<name>")]`; to the
+    /// application, the method as a stub that answers, and a unit test of it;
+    /// to the interface, the controller's delegation. `create`, `get` and `list`
+    /// are routed specially and are refused.
+    Operation {
+        /// The module that gets the operation.
+        #[arg(add = ArgValueCandidates::new(complete::modules))]
+        module: String,
+        /// The operation name, snake_case (e.g. `archive`).
+        name: String,
+        /// Print the files it would edit, and write nothing.
         #[arg(long)]
         dry_run: bool,
     },
@@ -448,6 +528,31 @@ enum ExtAction {
         /// The extension crate (TAB lists the known ones).
         #[arg(add = ArgValueCandidates::new(complete::extensions))]
         name: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum ClientAction {
+    /// Write a typed TypeScript client generated from the OpenAPI document.
+    ///
+    /// Builds and runs the composition root with `SEIVA_EMIT=openapi` (as
+    /// `seiva openapi` does) and renders one dependency-free `.ts` file over
+    /// the platform `fetch`: a type per named schema, a request and a response
+    /// type per operation (named from its operation id), and a `Client` class
+    /// with one method per operation. A non-2xx answer throws an `ApiError`
+    /// carrying the RFC 9457 problem. 64-bit and 128-bit integers are typed
+    /// `number`, exact only up to 2^53 once `JSON.parse` reads them.
+    Generate {
+        /// The client language; only `typescript` today.
+        #[arg(long, default_value = "typescript", value_parser = ["typescript"])]
+        lang: String,
+        /// Where to write the client (`-` for standard output).
+        #[arg(long, short = 'o', default_value = "client/api.ts")]
+        out: PathBuf,
+        /// Generate the client of a split module's service
+        /// (`apps/<module>-service`) instead of the monolith's.
+        #[arg(long, value_name = "MODULE")]
+        service: Option<String>,
     },
 }
 
@@ -575,6 +680,7 @@ fn format_rust(root: &Path, paths: impl IntoIterator<Item = String>) {
     match std::process::Command::new("rustfmt")
         .args(["--edition", "2021"])
         .args(&files)
+        .traced()
         .status()
     {
         Ok(status) if status.success() => {}
@@ -1751,9 +1857,10 @@ fn check(no_test: bool, fix: bool) -> ExitCode {
     for step in &steps {
         let (label, ok) = match step {
             CheckStep::Cargo(label, args) => {
-                eprintln!("seiva check: cargo {} ...", args.join(" "));
+                note!("seiva check: cargo {} ...", args.join(" "));
                 let ok = std::process::Command::new("cargo")
                     .args(args)
+                    .traced()
                     .status()
                     .is_ok_and(|s| s.success());
                 ((*label).to_owned(), ok)
@@ -1883,7 +1990,7 @@ fn db_seed(demo: bool) -> ExitCode {
         // Force demo even outside dev, as the flag promises.
         command.env("SEIVA_LOAD_DEMO", "1");
     }
-    match command.status() {
+    match command.traced().status() {
         Ok(status) if status.success() => ExitCode::SUCCESS,
         Ok(status) => ExitCode::from(u8::try_from(status.code().unwrap_or(1)).unwrap_or(1)),
         Err(error) => {
@@ -1984,11 +2091,12 @@ fn project_openapi_json(app: &str) -> Result<String, ExitCode> {
     if refuse_if_cannot_emit(app) {
         return Err(ExitCode::FAILURE);
     }
-    eprintln!("seiva: building `{app}` to read this project's facades ...");
+    note!("seiva: building `{app}` to read this project's facades ...");
     let output = match std::process::Command::new("cargo")
         .args(["run", "--quiet", "--bin", app])
         .env("SEIVA_EMIT", "openapi")
         .stderr(std::process::Stdio::inherit())
+        .traced()
         .output()
     {
         Ok(output) => output,
@@ -2110,26 +2218,28 @@ fn route_table(rows: &[RouteRow]) -> String {
     out
 }
 
-/// `seiva routes [--json] [--service <module>]`.
-fn routes(json: bool, service: Option<&str>) -> ExitCode {
+/// The OpenAPI document of the project here, or of a split module's service:
+/// the monolith (`<name>-api`) or `apps/<module>-service`, built and run with
+/// `SEIVA_EMIT=openapi`.
+fn project_openapi_doc(service: Option<&str>) -> Result<serde_json::Value, ExitCode> {
     let manifest = match std::fs::read_to_string("seiva.toml") {
         Ok(manifest) => manifest,
         Err(_) => {
             eprintln!(
                 "seiva: no seiva.toml here — run this inside a project (see `seiva project new`)."
             );
-            return ExitCode::FAILURE;
+            return Err(ExitCode::FAILURE);
         }
     };
     let app = match service {
         Some(module) => {
             if let Err(err) = scaffold::validate_name(module) {
                 eprintln!("seiva: {err}");
-                return ExitCode::FAILURE;
+                return Err(ExitCode::FAILURE);
             }
             if !Path::new(&scaffold::service_member_path(module)).is_dir() {
                 eprintln!("seiva: `{module}` is not split (no apps/{module}-service).");
-                return ExitCode::FAILURE;
+                return Err(ExitCode::FAILURE);
             }
             format!("{module}-service")
         }
@@ -2137,20 +2247,26 @@ fn routes(json: bool, service: Option<&str>) -> ExitCode {
             Some(name) => format!("{name}-api"),
             None => {
                 eprintln!("seiva: seiva.toml has no `[project] name`.");
-                return ExitCode::FAILURE;
+                return Err(ExitCode::FAILURE);
             }
         },
     };
-    let text = match project_openapi_json(&app) {
-        Ok(text) => text,
-        Err(code) => return code,
-    };
+    let text = project_openapi_json(&app)?;
     let doc: serde_json::Value = match serde_json::from_str(text.trim()) {
         Ok(doc) => doc,
         Err(err) => {
             eprintln!("seiva: `{app}` did not print an OpenAPI document: {err}");
-            return ExitCode::FAILURE;
+            return Err(ExitCode::FAILURE);
         }
+    };
+    Ok(doc)
+}
+
+/// `seiva routes [--json] [--service <module>]`.
+fn routes(json: bool, service: Option<&str>) -> ExitCode {
+    let doc = match project_openapi_doc(service) {
+        Ok(doc) => doc,
+        Err(code) => return code,
     };
     let rows = route_rows(&doc);
     if json {
@@ -2164,6 +2280,99 @@ fn routes(json: bool, service: Option<&str>) -> ExitCode {
     } else {
         print!("{}", route_table(&rows));
     }
+    ExitCode::SUCCESS
+}
+
+/// `seiva client generate [--lang typescript] [--out <path>] [--service <module>]`.
+fn client_generate(out: &Path, service: Option<&str>) -> ExitCode {
+    let doc = match project_openapi_doc(service) {
+        Ok(doc) => doc,
+        Err(code) => return code,
+    };
+    let source = client_ts::typescript_client(&doc);
+    if out == Path::new("-") {
+        print!("{source}");
+        return ExitCode::SUCCESS;
+    }
+    if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
+        if let Err(err) = std::fs::create_dir_all(dir) {
+            eprintln!("seiva: cannot create {}: {err}", dir.display());
+            return ExitCode::FAILURE;
+        }
+    }
+    if let Err(err) = std::fs::write(out, &source) {
+        eprintln!("seiva: cannot write {}: {err}", out.display());
+        return ExitCode::FAILURE;
+    }
+    let operations = source.matches("    return this.#request<").count();
+    note!(
+        "seiva: wrote {} ({operations} operation{}).",
+        out.display(),
+        if operations == 1 { "" } else { "s" }
+    );
+    ExitCode::SUCCESS
+}
+
+/// `seiva generate operation <module> <name> [--dry-run]`.
+fn generate_operation(module: &str, op: &str, dry_run: bool) -> ExitCode {
+    if !Path::new("seiva.toml").is_file() {
+        eprintln!(
+            "seiva: no seiva.toml here — run this inside a project (see `seiva project new`)."
+        );
+        return ExitCode::FAILURE;
+    }
+    if scaffold::operation::ROUTED_NAMES.contains(&op) {
+        eprintln!(
+            "seiva: `{op}` is routed by the controller itself (`create`, `get`, `list`); \
+             an operation needs another name (e.g. `archive`)."
+        );
+        return ExitCode::from(64);
+    }
+    let paths = scaffold::operation_paths(module);
+    let mut texts = Vec::with_capacity(3);
+    for path in &paths {
+        match std::fs::read_to_string(path) {
+            Ok(text) => texts.push(text),
+            Err(err) => {
+                eprintln!("seiva: reading {path}: {err} (is `{module}` a module of this project?)");
+                return ExitCode::from(64);
+            }
+        }
+    }
+    let files = scaffold::OperationFiles {
+        facade: texts.remove(0),
+        application: texts.remove(0),
+        interface: texts.remove(0),
+    };
+    let out = match scaffold::add_operation(module, op, &files) {
+        Ok(out) => out,
+        Err(err) => {
+            eprintln!("seiva: {err}");
+            return ExitCode::from(64);
+        }
+    };
+    if dry_run {
+        print_dry_run(&[], &paths);
+        return ExitCode::SUCCESS;
+    }
+    for (path, text) in paths
+        .iter()
+        .zip([&out.facade, &out.application, &out.interface])
+    {
+        if let Err(err) = std::fs::write(path, text) {
+            eprintln!("seiva: writing {path}: {err}");
+            return ExitCode::FAILURE;
+        }
+        println!("  edit    {path}");
+    }
+    format_rust(Path::new("."), paths.iter().cloned());
+    let trait_name = scaffold::facade_trait_name(module);
+    println!(
+        "\nAdded `{op}` to the `{trait_name}` facade: `POST` on its resource, guarded by \
+         `{module}.{op}`.\nNext: give `{}Request` its fields, implement the use case in \
+         the application, and grant `{module}.{op}` to the callers that need it.",
+        scaffold::facade_trait_name(op)
+    );
     ExitCode::SUCCESS
 }
 
@@ -2318,25 +2527,25 @@ fn start(watch: bool, no_watch: bool, port: Option<u16>, service: Option<&str>) 
         );
     }
     let (program, args) = start_plan(&app, hot_reload);
-    println!(
+    say!(
         "seiva: starting `{app}` in development{} ...",
         if hot_reload { " with hot-reload" } else { "" }
     );
 
     let mut command = std::process::Command::new(&program);
     command.args(&args).env("APP_ENV", "development");
-    println!("{}", start_banner(kind, service.is_some(), addr.as_deref()));
+    say!("{}", start_banner(kind, service.is_some(), addr.as_deref()));
     if serves_http {
         if let Some(addr) = &addr {
             command.env(HTTP_ADDR_ENV, addr);
         }
     } else if port.is_some() {
-        eprintln!(
+        note!(
             "seiva: `--port` has no effect on a `{}` project — it serves nothing.",
             kind.as_str()
         );
     }
-    match command.status() {
+    match command.traced().status() {
         Ok(status) if status.success() => ExitCode::SUCCESS,
         Ok(status) => ExitCode::from(u8::try_from(status.code().unwrap_or(1)).unwrap_or(1)),
         Err(error) => {
@@ -2421,6 +2630,7 @@ fn task(name: Option<&str>, args: &[String]) -> ExitCode {
     match std::process::Command::new("sh")
         .arg("-c")
         .arg(&line)
+        .traced()
         .status()
     {
         Ok(status) if status.success() => ExitCode::SUCCESS,
@@ -2522,6 +2732,7 @@ fn expand(args: &[String]) -> ExitCode {
     match std::process::Command::new("cargo")
         .arg("expand")
         .args(args)
+        .traced()
         .status()
     {
         Ok(status) if status.success() => ExitCode::SUCCESS,
@@ -2586,6 +2797,7 @@ fn has_cargo_subcommand(name: &str) -> bool {
         .args([name, "--version"])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
+        .traced()
         .status()
         .map(|status| status.success())
         .unwrap_or(false)
@@ -2643,8 +2855,8 @@ fn db_pull(out: Option<String>, dsn: Option<String>) -> ExitCode {
 
     let dorm = dorm_bin();
     let (program, args) = db_pull_plan(&dorm, &out, dsn.as_deref());
-    eprintln!("seiva: introspecting via `{dorm} db pull` → {out} ...");
-    match dorm_command(&program).args(&args).status() {
+    note!("seiva: introspecting via `{dorm} db pull` → {out} ...");
+    match dorm_command(&program).args(&args).traced().status() {
         Ok(status) if status.success() => {
             println!(
                 "Pulled the schema into `{out}`. Review it and fold each `model` into \
@@ -2704,7 +2916,7 @@ fn db_studio(port: Option<u16>, write: bool, dsn: Option<String>) -> ExitCode {
             " (read-only)"
         }
     );
-    match dorm_command(&dorm).args(&args).status() {
+    match dorm_command(&dorm).args(&args).traced().status() {
         Ok(status) if status.success() => ExitCode::SUCCESS,
         Ok(status) => ExitCode::from(u8::try_from(status.code().unwrap_or(1)).unwrap_or(1)),
         Err(error) => {
@@ -2797,9 +3009,10 @@ fn db_init(dir: Option<String>, backend: String) -> ExitCode {
         return ExitCode::FAILURE;
     }
     let dorm = dorm_bin();
-    eprintln!("seiva: scaffolding the DORM data layer in `{dir}/` via `{dorm} init` ...");
+    note!("seiva: scaffolding the DORM data layer in `{dir}/` via `{dorm} init` ...");
     match std::process::Command::new(&dorm)
         .args(["init", &dir])
+        .traced()
         .status()
     {
         Ok(status) if status.success() => {}
@@ -2942,7 +3155,12 @@ fn dorm_provider_of(dir: &str) -> String {
 /// spawn failure or a non-zero exit to an `ExitCode` for the caller to return.
 fn run_dorm_in(dir: &str, args: &[String]) -> Result<(), ExitCode> {
     let dorm = dorm_bin();
-    match dorm_command(&dorm).args(args).current_dir(dir).status() {
+    match dorm_command(&dorm)
+        .args(args)
+        .current_dir(dir)
+        .traced()
+        .status()
+    {
         Ok(status) if status.success() => Ok(()),
         Ok(status) => Err(ExitCode::from(
             u8::try_from(status.code().unwrap_or(1)).unwrap_or(1),
@@ -3355,8 +3573,12 @@ fn run_db_plan(plan: DbPlan, action: &str) -> ExitCode {
                 eprintln!("{refusal}");
                 return ExitCode::from(64);
             }
-            eprintln!("seiva: {action} via `{program} {}` ...", args.join(" "));
-            match std::process::Command::new(&program).args(&args).status() {
+            note!("seiva: {action} via `{program} {}` ...", args.join(" "));
+            match std::process::Command::new(&program)
+                .args(&args)
+                .traced()
+                .status()
+            {
                 Ok(status) if status.success() => ExitCode::SUCCESS,
                 Ok(status) => ExitCode::from(u8::try_from(status.code().unwrap_or(1)).unwrap_or(1)),
                 Err(error) => {
@@ -3478,11 +3700,12 @@ fn emit_project_proto(name: &str) -> ExitCode {
     if refuse_if_cannot_emit(&app) {
         return ExitCode::FAILURE;
     }
-    eprintln!("seiva: building `{app}` to document this project's facades ...");
+    note!("seiva: building `{app}` to document this project's facades ...");
     let output = match std::process::Command::new("cargo")
         .args(["run", "--quiet", "--bin", &app])
         .env("SEIVA_EMIT", "proto")
         .stderr(std::process::Stdio::inherit())
+        .traced()
         .output()
     {
         Ok(output) => output,
@@ -3572,6 +3795,7 @@ struct Finding {
 fn tool_version(program: &str, args: &[&str]) -> Option<String> {
     let out = std::process::Command::new(program)
         .args(args)
+        .traced()
         .output()
         .ok()?;
     if !out.status.success() {
@@ -3901,6 +4125,27 @@ fn doctor(json: bool) -> ExitCode {
     }
 }
 
+/// `seiva version --json`: the same build identity as the card, as fields.
+fn version_json() -> serde_json::Value {
+    let (commits_since, tag) = match env!("SEIVA_GIT_SINCE").split_once('|') {
+        Some((n, tag)) => (n.parse::<u64>().ok(), Some(tag)),
+        None => (None, None),
+    };
+    serde_json::json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "commit": env!("SEIVA_GIT_HASH"),
+        "commits_since_tag": commits_since,
+        "tag": tag,
+        "modified": !env!("SEIVA_GIT_DIRTY").is_empty(),
+        "built": env!("SEIVA_BUILD_DATE"),
+        "rustc": env!("SEIVA_RUSTC_VERSION"),
+        "msrv": MSRV,
+        "dorm_linked": seiva::DORM_ENABLED,
+        "demo": cfg!(feature = "demo"),
+        "scaffold_framework_version": scaffold::FRAMEWORK_VERSION,
+    })
+}
+
 /// The `--version` card (`-V` keeps the short, stable `seiva <version>` line for
 /// scripts): build identity, what this binary links, how a Seiva project is
 /// shaped, and what to run first. clap prints `seiva <long_version>`, so the text
@@ -3998,6 +4243,8 @@ fn main() -> ExitCode {
         }
     };
     let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
+    QUIET.store(cli.quiet, Ordering::Relaxed);
+    VERBOSE.store(cli.verbose, Ordering::Relaxed);
     if let Some(dir) = &cli.directory {
         if let Err(err) = std::env::set_current_dir(dir) {
             eprintln!("seiva: cannot enter {}: {err}", dir.display());
@@ -4012,8 +4259,10 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        Command::Version { short } => {
-            if short {
+        Command::Version { short, json } => {
+            if json {
+                println!("{}", version_json());
+            } else if short {
                 println!("seiva {}", env!("CARGO_PKG_VERSION"));
             } else {
                 println!("seiva {}", long_version_text());
@@ -4076,6 +4325,11 @@ fn main() -> ExitCode {
             ),
             GenerateWhat::Service { name, dry_run } => module_split(&name, dry_run),
             GenerateWhat::Migration { name } => db_dev(&name),
+            GenerateWhat::Operation {
+                module,
+                name,
+                dry_run,
+            } => generate_operation(&module, &name, dry_run),
         },
         Command::Upgrade { dry_run } => upgrade(dry_run),
         Command::Ext { action } => match action {
@@ -4104,6 +4358,9 @@ fn main() -> ExitCode {
         } => start(watch, no_watch, port, service.as_deref()),
         Command::Openapi { compact, .. } => openapi(compact),
         Command::Routes { json, service } => routes(json, service.as_deref()),
+        Command::Client {
+            action: ClientAction::Generate { out, service, .. },
+        } => client_generate(&out, service.as_deref()),
         Command::Proto => proto(),
         Command::User { action } => match action {
             UserAction::Create { username } => user_create(&username),
@@ -4114,6 +4371,39 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn verbose_echoes_the_command_shell_quoted() {
+        let mut command = std::process::Command::new("cargo");
+        command.args(["run", "--bin", "shop api", "it's"]);
+        assert_eq!(
+            trace_line(&command),
+            r"cargo run --bin 'shop api' 'it'\''s'"
+        );
+    }
+
+    #[test]
+    fn version_json_carries_the_build_identity() {
+        let v = version_json();
+        assert_eq!(v["version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(v["msrv"], MSRV);
+        assert_eq!(v["scaffold_framework_version"], scaffold::FRAMEWORK_VERSION);
+        for field in ["commit", "built", "rustc"] {
+            assert!(
+                v[field].as_str().is_some_and(|s| !s.is_empty()),
+                "{field}: {v}"
+            );
+        }
+        assert!(v["modified"].is_boolean() && v["dorm_linked"].is_boolean());
+    }
+
+    #[test]
+    fn quiet_and_verbose_are_global_and_exclusive() {
+        let parse = |args: &[&str]| crate::cli_command().try_get_matches_from(args);
+        assert!(parse(&["seiva", "routes", "-q"]).is_ok());
+        assert!(parse(&["seiva", "-v", "routes"]).is_ok());
+        assert!(parse(&["seiva", "-q", "-v", "routes"]).is_err());
+    }
 
     #[cfg(feature = "demo")]
     #[test]
@@ -4809,7 +5099,7 @@ mod tests {
         let asks = body
             .find("addr_in_use(")
             .expect("start measures the address");
-        for later in ["start_banner(", "command.status()"] {
+        for later in ["start_banner(", ".status()"] {
             let at = body
                 .find(later)
                 .unwrap_or_else(|| panic!("start reaches `{later}`"));
