@@ -281,3 +281,55 @@ fn a_feature_turned_on_through_another_counts_as_covered() {
         "`dep:tokio` is not a feature"
     );
 }
+
+#[test]
+fn a_multi_line_default_still_marks_what_it_turns_on() {
+    // Cargo lets the array span lines. A reader that works line by line sees
+    // `default = [` with no items, concludes that nothing is on by default, and
+    // reports every feature as untested — a gate crying wolf about a manifest
+    // that is perfectly fine. No member of this workspace is written this way
+    // today, which is why it is pinned here rather than discovered later.
+    let manifest = "[package]\nname = \"thing\"\n\n[features]\ndefault = [\n  \"std\",\n  \"json\",\n]\nstd = []\njson = []\namqp = [\"dep:lapin\"]\n";
+    assert_eq!(
+        non_default_features(manifest),
+        vec!["amqp".to_owned()],
+        "`std` and `json` are reached from `default`, however the array is written"
+    );
+
+    let members = vec![("thing".to_owned(), manifest.to_owned())];
+    let v = check_optional_features_are_tested(
+        "ci.yml",
+        "      - run: cargo test --workspace\n",
+        &members,
+    );
+    assert_eq!(v.len(), 1, "only `amqp` is optional here: {v:?}");
+}
+
+#[test]
+fn a_multi_line_arrow_still_covers_what_it_points_at() {
+    // The same shape on the other side: `--features testing` turns `resolve` on,
+    // and losing that arrow would report a hole where the step already covers it.
+    let manifest = "[package]\nname = \"egress\"\n\n[features]\nresolve = [\"dep:tokio\"]\ntesting = [\n  \"resolve\",\n]\n";
+    assert_eq!(
+        feature_closure(manifest, &["testing".to_owned()]),
+        vec!["resolve".to_owned(), "testing".to_owned()]
+    );
+    let members = vec![("egress".to_owned(), manifest.to_owned())];
+    assert!(
+        check_optional_features_are_tested(
+            "ci.yml",
+            "      - run: cargo test -p egress --features testing\n",
+            &members,
+        )
+        .is_empty(),
+        "naming `testing` covers `resolve` across the line break too"
+    );
+}
+
+#[test]
+fn a_comment_inside_the_features_table_is_not_a_feature() {
+    // `seiva-scim` and `seiva-duckdb` document each feature with a comment above
+    // it, some of them several lines long and carrying `=` and quotes.
+    let manifest = "[package]\nname = \"thing\"\n\n[features]\n# The bulk engine: `COPY TO` = the write half, \"and\" the read one.\nbulk = [\"dep:duckdb\"]\n";
+    assert_eq!(non_default_features(manifest), vec!["bulk".to_owned()]);
+}

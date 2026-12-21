@@ -1378,25 +1378,48 @@ impl CrateLayering {
     }
 }
 
-/// Reads the non-default features a manifest declares.
+/// The `[features]` table of a manifest, as `(name, items)`.
 ///
-/// A feature is non-default when it is declared in `[features]`, is not
-/// `default` itself, and is not reached from `default`'s own list.
-#[must_use]
-pub fn non_default_features(manifest: &str) -> Vec<String> {
+/// Cargo lets an array span lines, and a reader that works line by line gets
+/// both halves of this gate wrong: a multi-line `default = [...]` makes every
+/// feature it turns on look optional, and a multi-line `testing = ["resolve"]`
+/// loses the arrow that covers `resolve`. Neither shape was in this workspace
+/// when the rule was written — `seiva-observability`'s `tracing` is multi-line
+/// but implies nothing — which is exactly why it is read properly here instead
+/// of waiting for the first false positive to teach somebody to ignore the gate.
+fn features_table(manifest: &str) -> Vec<(String, Vec<String>)> {
     let Some(section) = manifest.split("\n[features]").nth(1) else {
         return Vec::new();
     };
-    let section = section.split("\n[").next().unwrap_or(section);
+    // A `[` at the start of a line opens the next table; one inside an array does not.
+    let section: String = section
+        .lines()
+        .take_while(|line| !line.starts_with('['))
+        .collect::<Vec<_>>()
+        .join("\n");
 
-    let mut declared = Vec::new();
-    let mut default = Vec::new();
+    let mut table = Vec::new();
+    let mut pending: Option<(String, String)> = None;
     for line in section.lines() {
-        let line = line.trim();
-        if line.starts_with('#') {
+        let trimmed = line.trim();
+        if let Some((name, text)) = pending.as_mut() {
+            text.push_str(trimmed);
+            if trimmed.contains(']') {
+                let items = text
+                    .split('"')
+                    .skip(1)
+                    .step_by(2)
+                    .map(str::to_owned)
+                    .collect();
+                table.push((name.clone(), items));
+                pending = None;
+            }
             continue;
         }
-        let Some((name, value)) = line.split_once('=') else {
+        if trimmed.starts_with('#') {
+            continue;
+        }
+        let Some((name, value)) = trimmed.split_once('=') else {
             continue;
         };
         let name = name.trim();
@@ -1407,18 +1430,38 @@ pub fn non_default_features(manifest: &str) -> Vec<String> {
         {
             continue;
         }
-        if name == "default" {
-            default = value
+        if value.contains(']') {
+            let items = value
                 .split('"')
                 .skip(1)
                 .step_by(2)
                 .map(str::to_owned)
                 .collect();
+            table.push((name.to_owned(), items));
         } else {
-            declared.push(name.to_owned());
+            pending = Some((name.to_owned(), value.to_owned()));
         }
     }
-    declared.retain(|f| !default.contains(f));
+    table
+}
+
+/// Reads the non-default features a manifest declares.
+///
+/// A feature is non-default when it is declared in `[features]`, is not
+/// `default` itself, and is not reached from `default`'s own list.
+#[must_use]
+pub fn non_default_features(manifest: &str) -> Vec<String> {
+    let table = features_table(manifest);
+    let default: Vec<String> = table
+        .iter()
+        .find(|(name, _)| name == "default")
+        .map(|(_, items)| items.clone())
+        .unwrap_or_default();
+    let mut declared: Vec<String> = table
+        .into_iter()
+        .map(|(name, _)| name)
+        .filter(|name| name != "default" && !default.contains(name))
+        .collect();
     declared.sort();
     declared
 }
@@ -1431,38 +1474,16 @@ pub fn non_default_features(manifest: &str) -> Vec<String> {
 /// crate's features and are left out.
 #[must_use]
 pub fn feature_implications(manifest: &str) -> Vec<(String, Vec<String>)> {
-    let Some(section) = manifest.split("\n[features]").nth(1) else {
-        return Vec::new();
-    };
-    let section = section.split("\n[").next().unwrap_or(section);
-
-    let mut out = Vec::new();
-    for line in section.lines() {
-        let line = line.trim();
-        if line.starts_with('#') {
-            continue;
-        }
-        let Some((name, value)) = line.split_once('=') else {
-            continue;
-        };
-        let name = name.trim();
-        if name.is_empty()
-            || !name
-                .chars()
-                .all(|c| c.is_alphanumeric() || c == '-' || c == '_')
-        {
-            continue;
-        }
-        let implied: Vec<String> = value
-            .split('"')
-            .skip(1)
-            .step_by(2)
-            .filter(|item| !item.contains(':') && !item.contains('/'))
-            .map(str::to_owned)
-            .collect();
-        out.push((name.to_owned(), implied));
-    }
-    out
+    features_table(manifest)
+        .into_iter()
+        .map(|(name, items)| {
+            let implied = items
+                .into_iter()
+                .filter(|item| !item.contains(':') && !item.contains('/'))
+                .collect();
+            (name, implied)
+        })
+        .collect()
 }
 
 /// Everything `seeds` turns on in this crate, the seeds included.
