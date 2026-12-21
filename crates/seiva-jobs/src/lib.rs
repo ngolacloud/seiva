@@ -24,11 +24,15 @@
 //!
 //! # What this crate does not contain
 //!
-//! No loop, no database, no Redis, no scheduler. [`job_pass`] is shaped to be
-//! handed straight to `seiva_worker::run_worker`, and the only implementations of
-//! [`JobQueue`] in the tree are the in-memory doubles behind the `testing`
-//! feature. A durable backend is a later slice; until it lands, nothing a product
-//! enqueues survives a restart, and the type names do not pretend otherwise.
+//! No loop, no database, no Redis, no scheduler — in *this* crate. [`job_pass`]
+//! is shaped to be handed straight to `seiva_worker::run_worker`.
+//!
+//! The in-memory doubles behind the `testing` feature are **not** the only
+//! implementations of [`JobQueue`] in the tree: `seiva-jobs-sqlx` carries
+//! `PgJobQueue`, a durable backend over Postgres with leases, fencing and a
+//! dead-letter queue, so what a product enqueues through it **does** survive a
+//! restart. It is an excluded crate with its own lockfile, and its live proofs
+//! run against a real Postgres in the `jobs-sqlx` CI job.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs, clippy::pedantic)]
