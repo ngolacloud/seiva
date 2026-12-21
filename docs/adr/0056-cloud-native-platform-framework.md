@@ -394,9 +394,48 @@ first time.
 - **D5 — no adapter.** The port and the double exist (see Built); `seiva-git-gix`
   does not, and neither does the CLI's switch from subprocess to port. Until the
   adapter lands, the port makes the *callers* testable and writes no repository.
-  The adapter brings `gix` into the workspace, which is a dependency decision —
-  weight, licence, MSRV — and the first one in this crate, so it is a slice of
-  its own.
+
+  **The dependency decision is now measured rather than deferred** (2026-12-21,
+  `gix` 0.91.0, `cargo tree --edges normal` over a scratch crate outside this
+  workspace). The three things the entry above asked about:
+
+  | | measured |
+  | --- | --- |
+  | Licence | `MIT OR Apache-2.0`, like Seiva itself |
+  | MSRV | **1.95**, against this workspace's **1.88** |
+  | Weight | depends entirely on the features, below |
+
+  | `gix` features | crates in the normal closure | what arrives |
+  | --- | --- | --- |
+  | `default-features = false` | **83** | nothing heavy, and no TLS |
+  | default | 127 | `uluru`, which is **MPL-2.0** |
+  | `blocking-network-client` | 101 | ssh and `git://`; still no TLS stack |
+  | `blocking-http-transport-reqwest-rust-tls` | **174** | `tokio`, `hyper`, `reqwest`, `rustls`, `aws-lc-rs` |
+
+  Three consequences follow from that table, and none of them is a preference:
+
+  - **The adapter is an excluded crate with its own CI job**, for two independent
+    reasons. MSRV 1.95 is above the workspace's 1.88 — exactly the
+    `seiva-auth-webauthn` precedent, which is excluded *because* `webauthn-rs`
+    asks 1.89 — and the https transport links `reqwest` and `rustls`, which is
+    exactly why `seiva-llm-reqwest`, `seiva-mail-smtp` and
+    `webhook-delivery-e2e` are excluded. Either reason alone decides it.
+  - **`push` over https is its own feature, not part of the adapter.** The local
+    verbs — `init`, `stage`, `remove`, `commit`, `branch`, `tag`, `diff` — cost
+    83 crates and no TLS at all. Letting the transport in by default would
+    double the tree and put a TLS stack behind a crate whose job is to write a
+    commit.
+  - **`default-features = false` is not an optimisation, it is the licence
+    answer.** `uluru` (MPL-2.0) arrives only through `gix-pack`'s
+    `pack-cache-lru-static`, which the default features turn on. `deny.toml`
+    allows MPL-2.0 per crate for the WebAuthn stack and for nothing else; with
+    the default features off, no new exception is needed. A performance cache
+    worth a licence exception is a trade somebody should make on purpose, and
+    this records that nobody has.
+
+  What is still a decision and not a measurement: whether `push` ships at all in
+  the first slice, or whether the CLI keeps shelling out for that one verb while
+  the local verbs go through the port.
 - **D6 — `examples/ngolacloud-mini` does not exist**, and neither does the gate
   that would require a new capability to appear in it. The three slices merged
   today (ADR 0038, 0034, 0036) each shipped without touching it, which is the rule

@@ -413,9 +413,50 @@ este ADR corrige aconteceu da primeira vez.
 - **D5 — sem adaptador.** O porto e o duplo existem (ver «Construído»); o
   `seiva-git-gix` não, nem a troca do subprocesso pelo porto na CLI. Até o
   adaptador aterrar, o porto torna testáveis os *chamadores* e não escreve
-  repositório nenhum. O adaptador traz o `gix` para o workspace, o que é decisão
-  de dependência — peso, licença, MSRV — e a primeira deste crate, pelo que é
-  fatia própria.
+  repositório nenhum.
+
+  **A decisão de dependência está agora medida em vez de adiada** (2026-12-21,
+  `gix` 0.91.0, `cargo tree --edges normal` sobre um crate de rascunho fora deste
+  workspace). As três coisas que a entrada acima perguntava:
+
+  | | medido |
+  | --- | --- |
+  | Licença | `MIT OR Apache-2.0`, como o próprio Seiva |
+  | MSRV | **1.95**, contra os **1.88** deste workspace |
+  | Peso | depende inteiramente das features, abaixo |
+
+  | features do `gix` | crates no fecho normal | o que chega |
+  | --- | --- | --- |
+  | `default-features = false` | **83** | nada pesado, e TLS nenhum |
+  | por omissão | 127 | o `uluru`, que é **MPL-2.0** |
+  | `blocking-network-client` | 101 | ssh e `git://`; ainda sem pilha de TLS |
+  | `blocking-http-transport-reqwest-rust-tls` | **174** | `tokio`, `hyper`, `reqwest`, `rustls`, `aws-lc-rs` |
+
+  Daquela tabela saem três consequências, e nenhuma delas é uma preferência:
+
+  - **O adaptador é um crate excluído com job de CI próprio**, por duas razões
+    independentes. O MSRV 1.95 está acima dos 1.88 do workspace — exactamente o
+    precedente do `seiva-auth-webauthn`, que está excluído *porque* o
+    `webauthn-rs` pede 1.89 — e o transporte https liga o `reqwest` e o `rustls`,
+    que é exactamente a razão de o `seiva-llm-reqwest`, o `seiva-mail-smtp` e o
+    `webhook-delivery-e2e` estarem excluídos. Qualquer uma das razões sozinha
+    decide.
+  - **O `push` por https é feature própria, não faz parte do adaptador.** Os
+    verbos locais — `init`, `stage`, `remove`, `commit`, `branch`, `tag`, `diff`
+    — custam 83 crates e TLS nenhum. Deixar entrar o transporte por omissão
+    duplicava a árvore e punha uma pilha de TLS atrás de um crate cujo trabalho é
+    escrever um commit.
+  - **O `default-features = false` não é uma optimização, é a resposta da
+    licença.** O `uluru` (MPL-2.0) só chega pelo `pack-cache-lru-static` do
+    `gix-pack`, que as features por omissão ligam. O `deny.toml` permite MPL-2.0
+    por crate para a pilha do WebAuthn e para mais nada; com as features por
+    omissão desligadas não é preciso excepção nova. Uma cache de desempenho que
+    valha uma excepção de licença é uma troca que alguém deve fazer de propósito,
+    e isto regista que ninguém a fez.
+
+  O que continua a ser decisão e não medição: se o `push` entra sequer na
+  primeira fatia, ou se a CLI continua a invocar o processo só para esse verbo
+  enquanto os verbos locais passam pelo porto.
 - **D6 — o `examples/ngolacloud-mini` não existe**, e o portão que exigiria que uma
   capacidade nova lá aparecesse também não. As três fatias fundidas hoje (ADR 0038,
   0034, 0036) saíram todas sem lhe tocar, que é a regra que este ADR vai aplicar
