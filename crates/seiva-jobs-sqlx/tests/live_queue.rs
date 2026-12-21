@@ -1022,3 +1022,124 @@ async fn a_table_name_that_is_not_an_identifier_is_refused_before_it_reaches_sql
         "the default table"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Three invariants only the in-memory double held.
+//
+// Measured 2026-12-21: this file and `crates/seiva-jobs/tests` share **zero**
+// test names — forty-one against the double, twenty-six here, two suites written
+// by hand for the same two ports. Most of the overlap is real under different
+// wording, and the three below were not covered at all on this side. Reading the
+// SQL says each of them holds today; nothing on this side would say so if the SQL
+// changed, and the backend that runs in production is this one.
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn the_global_scope_is_not_a_master_key_here_either() {
+    // `Scope::Global` is a scope, not an administrator. A product that wants a
+    // cross-tenant view builds it deliberately, tenant by tenant. The double has
+    // held this since it was written; this backend is the one an operator's
+    // console actually reads, and it was never asked.
+    let queue = live!("jobs_global_not_master");
+    queue
+        .enqueue(NewJob::new("secret", b"acme's work".to_vec(), acme()).max_attempts(1))
+        .await
+        .expect("enqueue");
+    let claimed = queue
+        .claim(&["secret"], 1, LONG_LEASE)
+        .await
+        .expect("claim");
+    assert!(
+        queue
+            .fail(&claimed[0], "so there is a dead row to try to read")
+            .await
+            .expect("fail"),
+        "the fixture needs one dead job"
+    );
+
+    assert_eq!(
+        queue
+            .list_dead(&acme(), DEFAULT_DEAD_PAGE)
+            .await
+            .expect("list_dead")
+            .len(),
+        1,
+        "the tenant that owns it sees it"
+    );
+    assert!(
+        queue
+            .list_dead(&Scope::Global, DEFAULT_DEAD_PAGE)
+            .await
+            .expect("list_dead")
+            .is_empty(),
+        "and the platform scope sees platform work, not everybody's"
+    );
+}
+
+#[tokio::test]
+async fn a_job_that_is_not_dead_cannot_be_replayed() {
+    // `replay` carries `AND status = 'dead'`. Without it this is an UPDATE by id
+    // that would reset a job somebody is holding right now — attempt back to zero,
+    // claim token back to zero, which also un-fences the worker's ack.
+    let queue = live!("jobs_replay_only_dead");
+    let pending = queue
+        .enqueue(NewJob::new("quiet", b"x".to_vec(), acme()))
+        .await
+        .expect("enqueue")
+        .id();
+    assert!(
+        !queue.replay(&acme(), pending).await.expect("replay"),
+        "a pending job is not dead work to replay"
+    );
+
+    let claimed = queue.claim(&["quiet"], 1, LONG_LEASE).await.expect("claim");
+    assert!(
+        !queue
+            .replay(&acme(), claimed[0].id())
+            .await
+            .expect("replay"),
+        "nor is a job a worker is holding"
+    );
+    assert!(
+        queue.ack(&claimed[0]).await.expect("ack"),
+        "and the holder's claim survived the attempt, token and all"
+    );
+    assert!(
+        !queue.replay(&acme(), pending).await.expect("replay"),
+        "nor is a job that finished"
+    );
+}
+
+#[tokio::test]
+async fn replaying_twice_does_not_produce_two_runs() {
+    // The second replay has nothing to do: the first one took the row out of
+    // `dead`. An operator who clicks twice — or two operators who both click —
+    // must not get the work done twice, and the report of `false` is how the
+    // surface knows to say "already replayed" rather than "replayed".
+    let queue = live!("jobs_replay_twice");
+    queue
+        .enqueue(NewJob::new("twice", b"x".to_vec(), acme()).max_attempts(1))
+        .await
+        .expect("enqueue");
+    let claimed = queue.claim(&["twice"], 1, LONG_LEASE).await.expect("claim");
+    let id = claimed[0].id();
+    assert!(queue.fail(&claimed[0], "dead").await.expect("fail"));
+
+    assert!(
+        queue.replay(&acme(), id).await.expect("replay"),
+        "the first replay is the one that does something"
+    );
+    assert!(
+        !queue.replay(&acme(), id).await.expect("replay"),
+        "and the second reports that there was nothing to do"
+    );
+
+    // One run, not two: exactly one job is due, and it is that one.
+    let due = queue
+        .claim(&["twice"], 10, LONG_LEASE)
+        .await
+        .expect("claim");
+    assert_eq!(due.len(), 1, "two replays did not become two jobs");
+    assert_eq!(due[0].id(), id);
+    assert_eq!(due[0].attempt(), 1, "the replay reset the budget, once");
+}
