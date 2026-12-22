@@ -10,9 +10,6 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Upgrading
 
-- **`JobQueue` gains `renew(job, lease) -> bool`.** A queue of your own must extend the
-  lease of a job that still holds its claim, and answer `false` when it does not. This is
-  a breaking change to `seiva-jobs`.
 - **`seiva_http::Ctx` is no longer an axum extractor; take `RequestCtx` instead.**
   `Ctx` moved to the transport-neutral `seiva-contract`, and the orphan rule only
   lets `seiva-http` give a foreign type a `FromRequestParts` through a newtype. A
@@ -21,6 +18,9 @@ While the project is pre-1.0, the public API may change in a minor release.
   needs no change, and every path to the types still resolves: `seiva_http::Ctx`,
   `seiva_identity::Principal` and `seiva_http::IdempotencyKey` are re-exports of
   the same types. This is a breaking change to `seiva-http`.
+- **`JobQueue` gains `renew(job, lease) -> bool`.** A queue of your own must extend the
+  lease of a job that still holds its claim, and answer `false` when it does not. This is
+  a breaking change to `seiva-jobs`.
 - **`seiva lint` now refuses a transport crate in a `facade`** (`seiva-http`,
   `seiva-grpc`, `seiva-server`, `seiva-mcp-server`, `axum`, `hyper`, `tonic`,
   `tower`). A facade that named `seiva-http` only for `Ctx`, `Problem` or `Validate`
