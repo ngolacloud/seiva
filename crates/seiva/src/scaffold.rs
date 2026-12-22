@@ -812,7 +812,32 @@ const LITE_LAYERS: [&str; 5] = [
 ///
 /// [`ScaffoldError::InvalidName`] for a name that is not snake_case.
 pub fn lite_module_files(module: &str, admin: bool) -> Result<Vec<GeneratedFile>, ScaffoldError> {
-    let layered = module_files_with(module, admin, false)?;
+    lite_module_files_with(module, admin, false)
+}
+
+/// [`lite_module_files`] plus the typed DORM repository (`seiva module new <m>
+/// --shape lite --data dorm`): the same `dorm_adapter` a layered module gets in
+/// its `infrastructure` crate, appended to `src/infrastructure.rs`, and the same
+/// optional `dorm-core`/`dorm-derive` behind a `dorm` feature — now the lite
+/// crate's feature, because the crate is the whole module. With the feature off
+/// (the default) the crate names no ORM, as before.
+///
+/// # Errors
+///
+/// [`ScaffoldError::InvalidName`] for a name that is not snake_case.
+pub fn lite_module_files_with_dorm_adapter(
+    module: &str,
+    admin: bool,
+) -> Result<Vec<GeneratedFile>, ScaffoldError> {
+    lite_module_files_with(module, admin, true)
+}
+
+fn lite_module_files_with(
+    module: &str,
+    admin: bool,
+    dorm_adapter: bool,
+) -> Result<Vec<GeneratedFile>, ScaffoldError> {
+    let layered = module_files_with(module, admin, dorm_adapter)?;
     let snake = module.replace('-', "_");
     let base = format!("modules/{module}");
     let find = |path: String| {
@@ -899,9 +924,12 @@ fn lite_lib_rs(module: &str) -> String {
 /// `[dependencies]` and `[dev-dependencies]`, first spelling wins, without the
 /// module's own layer crates (they are modules of this crate now).
 fn lite_cargo_toml(module: &str, manifests: &[String]) -> String {
+    // `[features]` too: `--data dorm` gives `infrastructure` a `dorm` feature, and
+    // in a lite module that feature is the crate's.
     let mut sections: Vec<(&str, Vec<String>)> = vec![
         ("dependencies", Vec::new()),
         ("dev-dependencies", Vec::new()),
+        ("features", Vec::new()),
     ];
     for manifest in manifests {
         let mut current: Option<usize> = None;
@@ -936,6 +964,12 @@ fn lite_cargo_toml(module: &str, manifests: &[String]) -> String {
     for (section, lines) in sections {
         if lines.is_empty() {
             continue;
+        }
+        if section == "features" {
+            out.push_str(
+                "\n# `dorm` turns on `infrastructure::dorm_adapter`, the typed DORM repository;\n\
+                 # off by default, so the module names no ORM.",
+            );
         }
         out.push_str(&format!("\n[{section}]\n"));
         for line in lines {
@@ -3482,6 +3516,56 @@ mod tests {
         // Each dependency once, even though several layers declared it.
         assert_eq!(cargo.matches("\nseiva-ports = ").count(), 1, "{cargo}");
         assert!(cargo.contains("[dev-dependencies]\ntokio"));
+    }
+
+    /// `--shape lite --data dorm`: the layered shape's typed DORM adapter, in the
+    /// lite crate's `src/infrastructure.rs` behind the lite crate's own `dorm`
+    /// feature. Without `--data dorm` the lite crate has no feature and no ORM.
+    #[test]
+    fn a_lite_module_paves_the_dorm_adapter_behind_its_own_feature() {
+        let get = |files: &[GeneratedFile], path: &str| {
+            files
+                .iter()
+                .find(|f| f.path == path)
+                .map(|f| f.contents.clone())
+                .unwrap()
+        };
+        let files = lite_module_files_with_dorm_adapter("tags", false).unwrap();
+        let infra = get(&files, "modules/tags/src/infrastructure.rs");
+        let adapter = &infra[infra
+            .find("#[cfg(feature = \"dorm\")]")
+            .expect("the gated adapter")..];
+        assert!(adapter.contains("pub mod dorm_adapter"));
+        assert!(adapter.contains("use crate::domain::{Record, RecordRepository, RepositoryError};"));
+        assert!(
+            !infra.contains("tags_domain"),
+            "no layer-crate path in a lite file"
+        );
+
+        let cargo = get(&files, "modules/tags/Cargo.toml");
+        assert!(
+            cargo.contains("dorm-core = { version = \"0.6\", optional = true }"),
+            "{cargo}"
+        );
+        assert!(
+            cargo.contains("dorm-derive = { version = \"0.3\", optional = true }"),
+            "{cargo}"
+        );
+        assert!(
+            cargo.contains("[features]\ndorm = [\"dep:dorm-core\", \"dep:dorm-derive\"]"),
+            "{cargo}"
+        );
+        // The optional deps sit in `[dependencies]`, not after `[features]`.
+        assert!(cargo.find("dorm-core").unwrap() < cargo.find("[dev-dependencies]").unwrap());
+
+        let plain = get(
+            &lite_module_files("tags", false).unwrap(),
+            "modules/tags/Cargo.toml",
+        );
+        assert!(
+            !plain.contains("dorm") && !plain.contains("[features]"),
+            "{plain}"
+        );
     }
 
     #[test]

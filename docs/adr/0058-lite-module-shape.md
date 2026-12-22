@@ -65,13 +65,17 @@ crate graph. The five-crate shape, now called `layered`, stays the default.**
    reached as `<m>::interface::…` / `<m>::infrastructure::…`. `seiva service add
    <m>` reads the shape from `module.toml` and generates a service that links the
    one crate. A lite module moves to a microservice exactly as a layered one does.
-6. **`generate operation` follows the shape; what cannot, refuses.** `seiva
+6. **`generate operation` and `--data dorm` follow the shape.** `seiva
    generate operation <m> <op>` reads the shape and makes the same edit in a lite
    module's `src/facade.rs`, `src/application.rs` and `src/interface.rs` that it
    makes in the three layer crates. Only the file paths and the facade import
    (`use crate::facade::{..}` instead of `use <m>_facade::{..}`) differ.
-   `--shape lite --data dorm` (the paved DORM adapter is a feature of a layered
-   `infrastructure` crate) exits 64, writes nothing and says what to do instead.
+   `--shape lite --data dorm` paves the same typed DORM adapter a layered
+   module's `infrastructure` crate gets. It is appended to `src/infrastructure.rs`,
+   behind a `dorm` feature of the lite crate with optional `dorm-core` /
+   `dorm-derive`. With the feature off, the default, the crate's dependency
+   tree holds no DORM crate. The DORM boundary is the layered one, held by the
+   same feature.
 7. **The reference.** `examples/bookmarks` is the scaffold's output, checked into
    the workspace. It is compiled, clippy'd and tested by the default CI gate, and
    `cargo-seiva`'s `examples_layering` gate asserts the lint *read* it layer by
@@ -122,9 +126,9 @@ crate graph. The five-crate shape, now called `layered`, stays the default.**
   
   Each of these is a way to walk around the lint on purpose. None is an honest
   mistake, and a lite module is small enough for review to see it.
-- **Not built in this slice:** the DORM adapter for lite modules, and `seiva
-  module reshape`, which would convert lite ↔ layered. Today moving a lite module to five crates is a manual move of
-  five files into five crates. Each is refused or absent, never half-done.
+- **Not built in this slice:** `seiva module reshape`, which would convert lite ↔
+  layered. Today moving a lite module to five crates is a manual move of five
+  files into five crates. It is absent, not half-done.
 - **Enforced by:**
   - `cargo-seiva`'s unit tests for the scanner (`src/lite.rs`);
   - the `examples_layering` gate (it reads `examples/bookmarks` layer by layer and
@@ -157,9 +161,16 @@ in this slice" above are not built.
   `scan_module_layers` and the tenant-scope scan.
 - `seiva generate operation` on a lite module: `operation_paths_for_shape` and
   `add_operation_for_shape` in `crates/seiva/src/scaffold/operation.rs`.
+- `--shape lite --data dorm`: `lite_module_files_with_dorm_adapter`, whose
+  manifest union carries `[features]`. Measured in a generated project
+  (2026-12-22): `cargo build -p tags` and `cargo build -p tags --features dorm`
+  both build. `cargo clippy --features tags/dorm -D warnings` is clean. `cargo
+  tree -e normal` has no DORM crate without the feature and `dorm-core` with it.
+  The default `cargo test` does not build with the feature, because that would
+  pull DORM into the DORM-free `check` job. The tests assert the generated text,
+  and through the binary they assert the hint and the lint.
 - `examples/bookmarks`, a default workspace member.
 
 ### Not built
 
-- `--data dorm` with `--shape lite` (refused, exit 64).
 - A lite ↔ layered conversion command.

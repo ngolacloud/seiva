@@ -4,8 +4,8 @@
 //! Proved here: the lite module is generated and registered as ONE crate; `seiva
 //! lint` reads its layers from the source and refuses a forbidden edge the
 //! compiler would accept; `service add` splits it like a layered one; `generate
-//! operation` edits its three layer files; and `--data dorm`, which cannot handle
-//! it yet, refuses before writing instead of writing a half-wired module.
+//! operation` edits its three layer files; and `--data dorm` paves the typed DORM
+//! adapter behind the lite crate's own `dorm` feature.
 //!
 //! Whether the generated crate COMPILES is proved by `seiva`'s
 //! `generated_lite_project_compiles_standalone` (a generated project, built
@@ -189,21 +189,31 @@ fn an_operation_is_generated_into_a_lite_modules_layer_files() {
     assert_eq!(read(root.join("modules/notes/src/facade.rs")), facade);
 }
 
-/// What the lite shape does not do yet is refused up front and writes nothing.
+/// `--shape lite --data dorm` paves the typed DORM adapter in the lite crate and
+/// says where it is; the lint still passes, since only `infrastructure` names it.
 #[test]
-fn what_a_lite_module_cannot_do_yet_is_refused_before_any_write() {
-    let root = project_with_lite_notes("refusals");
-
-    let dorm = run(
+fn a_lite_module_can_pave_the_dorm_adapter() {
+    let root = project_with_lite_notes("dorm");
+    let out = seiva(
         &root,
         &["module", "new", "tags", "--shape", "lite", "--data", "dorm"],
     );
-    assert_eq!(dorm.status.code(), Some(64), "{}", text(&dorm));
     assert!(
-        !root.join("modules/tags").exists(),
-        "nothing may be written"
+        text(&out).contains("tags::infrastructure::dorm_adapter::DormRecordRepository"),
+        "{}",
+        text(&out)
     );
+    let cargo = read(root.join("modules/tags/Cargo.toml"));
+    assert!(cargo.contains("[features]\ndorm = "), "{cargo}");
+    let infra = read(root.join("modules/tags/src/infrastructure.rs"));
+    assert!(infra.contains("pub mod dorm_adapter"), "{infra}");
+    seiva(&root, &["lint"]);
+}
 
+/// An unknown shape is refused before anything is written.
+#[test]
+fn an_unknown_shape_is_refused_before_any_write() {
+    let root = project_with_lite_notes("refusals");
     let unknown = run(&root, &["module", "new", "tags", "--shape", "thin"]);
     assert!(!unknown.status.success());
     assert!(!root.join("modules/tags").exists());

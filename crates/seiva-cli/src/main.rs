@@ -988,16 +988,11 @@ fn module_new(
     // An explicit `--data dorm` also paves the typed DORM repository behind the
     // module's `dorm` feature; the default stays on the in-memory adapter alone.
     let dorm_adapter = data_explicit && data == scaffold::DataLayer::Dorm;
-    if dorm_adapter && shape == scaffold::ModuleShape::Lite {
-        eprintln!(
-            "seiva: `--data dorm` paves a feature-gated DORM adapter in a layered module's \
-             `infrastructure` crate; a lite module has no such crate yet (ADR 0058). Use \
-             `--shape layered`, or drop `--data dorm` and keep the project's layer."
-        );
-        return ExitCode::from(64);
-    }
     let generated = match (shape, dorm_adapter) {
-        (scaffold::ModuleShape::Lite, _) => scaffold::lite_module_files(name, admin),
+        (scaffold::ModuleShape::Lite, true) => {
+            scaffold::lite_module_files_with_dorm_adapter(name, admin)
+        }
+        (scaffold::ModuleShape::Lite, false) => scaffold::lite_module_files(name, admin),
         (scaffold::ModuleShape::Layered, true) => {
             scaffold::module_files_with_dorm_adapter(name, admin)
         }
@@ -1058,11 +1053,23 @@ fn module_new(
     // Non-DORM adapters need no `data/` DORM project; point at the native tool.
     let data_note = match data {
         scaffold::DataLayer::Dorm if dorm_adapter => {
-            " Data layer: DORM (run `seiva db init` to scaffold migrations). Paved a typed \
-             DORM repository behind the `dorm` feature: enable it and swap \
-             `InMemoryRecordRepository` for `dorm_adapter::DormRecordRepository` in the \
-             composition root."
-                .to_owned()
+            // Where the adapter lives depends on the shape: the `infrastructure`
+            // crate's feature, or the lite crate's (ADR 0058).
+            let (feature_of, path) = match shape {
+                scaffold::ModuleShape::Layered => (
+                    format!("`{name}-infrastructure`"),
+                    "dorm_adapter::DormRecordRepository".to_owned(),
+                ),
+                scaffold::ModuleShape::Lite => (
+                    format!("the `{name}` crate"),
+                    format!("{name}::infrastructure::dorm_adapter::DormRecordRepository"),
+                ),
+            };
+            format!(
+                " Data layer: DORM (run `seiva db init` to scaffold migrations). Paved a typed \
+                 DORM repository behind the `dorm` feature of {feature_of}: enable it and swap \
+                 `InMemoryRecordRepository` for `{path}` in the composition root."
+            )
         }
         scaffold::DataLayer::Dorm => {
             " Data layer: DORM, experimental (run `seiva db init` to scaffold migrations)."

@@ -70,14 +70,17 @@ camada, não pelo grafo de crates. O formato de cinco crates, agora chamado
    `seiva service add <m>` lê o formato no `module.toml` e gera um serviço que
    liga o único crate. Um módulo lite passa a microsserviço exactamente como um
    layered.
-6. **O `generate operation` segue o formato; o que não sabe, recusa.** `seiva
+6. **O `generate operation` e o `--data dorm` seguem o formato.** `seiva
    generate operation <m> <op>` lê o formato e faz, no `src/facade.rs`,
    `src/application.rs` e `src/interface.rs` de um módulo lite, a mesma edição
    que faz nos três crates de camada. Só mudam os caminhos dos ficheiros e o
    import da fachada (`use crate::facade::{..}` em vez de `use <m>_facade::{..}`).
-   `--shape lite --data dorm` (o adaptador DORM pavimentado é uma feature de um
-   crate `infrastructure` layered) sai com 64, não escreve nada e diz o que fazer
-   em vez disso.
+   `--shape lite --data dorm` pavimenta o mesmo adaptador DORM tipado que o
+   crate `infrastructure` de um módulo layered recebe. Fica acrescentado ao
+   `src/infrastructure.rs`, atrás de uma feature `dorm` do crate lite, com
+   `dorm-core` / `dorm-derive` opcionais. Com a feature desligada, por omissão,
+   a árvore de dependências do crate não tem nenhum crate DORM. A fronteira DORM
+   é a do formato layered, guardada pela mesma feature.
 7. **A referência.** `examples/bookmarks` é a saída do scaffold, versionada no
    workspace. É compilado, passado pelo clippy e testado pelo gate de CI por
    omissão, e o gate `examples_layering` do `cargo-seiva` afirma que o lint o
@@ -132,10 +135,9 @@ camada, não pelo grafo de crates. O formato de cinco crates, agora chamado
   
   Cada um destes é uma maneira de contornar o lint de propósito. Nenhum é um
   erro honesto, e um módulo lite é pequeno o bastante para a revisão o ver.
-- **Não construído nesta fatia:** o adaptador DORM para módulos lite e um `seiva
-  module reshape`, que converteria lite ↔ layered. Hoje, passar um módulo lite a cinco crates é mover
-  à mão cinco ficheiros para cinco crates. Cada um destes é recusado ou ausente,
-  nunca feito a meio.
+- **Não construído nesta fatia:** um `seiva module reshape`, que converteria lite
+  ↔ layered. Hoje, passar um módulo lite a cinco crates é mover à mão cinco
+  ficheiros para cinco crates. Está ausente, não feito a meio.
 - **Imposto por:**
   - os testes unitários do leitor no `cargo-seiva` (`src/lite.rs`);
   - o gate `examples_layering`, que lê o `examples/bookmarks` camada a camada e
@@ -168,9 +170,16 @@ de «Não construído nesta fatia», acima, não estão construídos.
   `scan_module_layers` e à leitura do âmbito do tenant.
 - O `seiva generate operation` num módulo lite: `operation_paths_for_shape` e
   `add_operation_for_shape` em `crates/seiva/src/scaffold/operation.rs`.
+- O `--shape lite --data dorm`: `lite_module_files_with_dorm_adapter`, cuja
+  união dos manifestos leva o `[features]`. Medido num projecto gerado
+  (2026-12-22): `cargo build -p tags` e `cargo build -p tags --features dorm`
+  compilam ambos. O `cargo clippy --features tags/dorm -D warnings` passa limpo.
+  O `cargo tree -e normal` não tem nenhum crate DORM sem a feature e tem o
+  `dorm-core` com ela. O `cargo test` por omissão não compila com a feature,
+  porque isso traria o DORM para o job `check`, que não depende do DORM. Os
+  testes afirmam o texto gerado e, pelo binário, a indicação e o lint.
 - O `examples/bookmarks`, membro do workspace por omissão.
 
 ### Não construído
 
-- O `--data dorm` com `--shape lite` (recusado, sai com 64).
 - Um comando de conversão lite ↔ layered.
