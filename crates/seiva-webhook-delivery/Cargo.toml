@@ -50,7 +50,7 @@ seiva-ports = { workspace = true }
 # delivery job loops on — the SAME loop the outbox relay and the in-process
 # dispatcher use. `default-features = false` keeps the DORM toggle off; no data
 # layer rides in.
-seiva = { workspace = true, default-features = false }
+seiva = { workspace = true, default-features = false, features = ["worker"] }
 # The subscriber trait is object-safe (`Arc<dyn EventSubscriber>` at the
 # composition edge), so its async method is erased with `async-trait`.
 async-trait = { workspace = true }

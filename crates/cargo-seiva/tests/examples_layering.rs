@@ -77,3 +77,68 @@ fn examples_obey_the_tenant_scope_policy() {
          bypassing tenant isolation):\n{violations:#?}"
     );
 }
+
+/// What a module's public contract may never link: an async runtime or a
+/// transport. The layer rule above judges a facade's *declared* dependencies; this
+/// judges what they *pull in*, the way a real build resolves features (`cargo
+/// tree -p`, per package, not the workspace-wide union `cargo metadata` reports).
+/// A facade once reached axum and hyper through `seiva-http` (for `Ctx`) and tokio
+/// through `seiva`'s unconditional `seiva-worker` (ADR 0003, amended 2026-12-22).
+const FACADE_FORBIDDEN: &[&str] = &[
+    "tokio",
+    "mio",
+    "axum",
+    "axum-core",
+    "hyper",
+    "tonic",
+    "tower",
+];
+
+#[test]
+fn example_facades_link_no_runtime_and_no_transport() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let facades = [
+        "notes-facade",
+        "accounts-facade",
+        "polls-facade",
+        "shop-orders-facade",
+        "shop-catalog-facade",
+        "shop-inventory-facade",
+        "shop-payments-facade",
+        "shop-notifications-facade",
+    ];
+    for facade in facades {
+        let output = std::process::Command::new(env!("CARGO"))
+            .current_dir(&root)
+            .args(["tree", "--locked", "-q", "-e", "normal", "--prefix", "none"])
+            .args(["--format", "{p}", "-p", facade])
+            .output()
+            .expect("run cargo tree");
+        assert!(
+            output.status.success(),
+            "cargo tree -p {facade} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let tree = String::from_utf8(output.stdout).expect("utf-8 tree");
+        let crates: Vec<&str> = tree
+            .lines()
+            .filter_map(|l| l.split_whitespace().next())
+            .collect();
+        // A silently-empty tree would pass vacuously: the facade itself is line one.
+        assert_eq!(
+            crates.first(),
+            Some(&facade),
+            "unexpected tree for {facade}:\n{tree}"
+        );
+        let reached: Vec<&&str> = FACADE_FORBIDDEN
+            .iter()
+            .filter(|forbidden| crates.contains(forbidden))
+            .collect();
+        assert!(
+            reached.is_empty(),
+            "`{facade}` links {reached:?}: a facade is the public contract and must pull \
+             no async runtime or transport (declare `seiva` with `default-features = false` \
+             and take `Ctx`/`Problem`/`Validate` from `seiva-contract`)"
+        );
+    }
+}

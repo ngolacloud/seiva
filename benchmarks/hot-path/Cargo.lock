@@ -957,7 +957,6 @@ dependencies = [
  "inventory",
  "seiva-macros",
  "seiva-ports",
- "seiva-worker",
  "serde",
  "serde_json",
  "thiserror",
@@ -1054,16 +1053,6 @@ name = "seiva-ports"
 version = "0.4.0"
 dependencies = [
  "async-trait",
-]
-
-[[package]]
-name = "seiva-worker"
-version = "0.4.0"
-dependencies = [
- "metrics",
- "seiva-ports",
- "tokio",
- "tracing",
 ]
 
 [[package]]

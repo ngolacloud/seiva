@@ -36,6 +36,7 @@ pub mod seed;
 /// The framework worker runtime (the loop half of the data-layer boundary),
 /// re-exported from the standalone [`seiva_worker`] crate so downstream code and
 /// the composition root keep naming it `seiva::worker::{run_worker, WorkerConfig}`.
+#[cfg(feature = "worker")]
 pub use seiva_worker as worker;
 
 /// A 128-bit identifier that crosses the wire as a JSON string (ADR 0018), so no

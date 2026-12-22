@@ -52,7 +52,7 @@ seiva-webhook-delivery = { path = "../../crates/seiva-webhook-delivery" }
 seiva-webhooks = { path = "../../crates/seiva-webhooks" }
 # The framework worker runtime re-export (WorkerConfig/WorkerReport). Data-layer
 # free, so default features (the `dorm` toggle) are off here.
-seiva = { path = "../../crates/seiva", default-features = false }
+seiva = { path = "../../crates/seiva", default-features = false, features = ["worker"] }
 # DORM used directly for the startup migration (db::with_session + db::run) and
 # the e2e's raw-SQL clean slate. Published version, same as the gateway resolves.
 dorm-core = "0.6"

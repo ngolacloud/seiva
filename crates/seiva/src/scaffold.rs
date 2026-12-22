@@ -1892,7 +1892,8 @@ fn bin_cargo_toml(app: &str, kind: ProjectKind) -> String {
         ProjectKind::Worker => format!(
             "# A background worker: the worker-host loop + the shutdown signal from\n\
              # the runtime, 12-factor `AppEnv` from the config crate. No HTTP surface.\n\
-             seiva = {{ version = \"{FRAMEWORK_VERSION}\", default-features = false }}\n\
+             # `worker`: the shared loop, `seiva::worker::{{run_worker, WorkerConfig}}`.\n\
+             seiva = {{ version = \"{FRAMEWORK_VERSION}\", default-features = false, features = [\"worker\"] }}\n\
              seiva-server = \"{FRAMEWORK_VERSION}\"\n\
              seiva-config = \"{FRAMEWORK_VERSION}\"\n\
              tokio = {{ version = \"1\", features = [\"rt-multi-thread\", \"macros\"] }}\n\
@@ -1901,7 +1902,8 @@ fn bin_cargo_toml(app: &str, kind: ProjectKind) -> String {
         ProjectKind::Event => format!(
             "# An event-processor: the worker-host loop drains the in-process event\n\
              # bus each pass. No HTTP surface. Wire real brokers via the DORM outbox.\n\
-             seiva = {{ version = \"{FRAMEWORK_VERSION}\", default-features = false }}\n\
+             # `worker`: the shared loop, `seiva::worker::{{run_worker, WorkerConfig}}`.\n\
+             seiva = {{ version = \"{FRAMEWORK_VERSION}\", default-features = false, features = [\"worker\"] }}\n\
              seiva-server = \"{FRAMEWORK_VERSION}\"\n\
              seiva-config = \"{FRAMEWORK_VERSION}\"\n\
              seiva-events = \"{FRAMEWORK_VERSION}\"\n\

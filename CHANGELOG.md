@@ -22,6 +22,12 @@ While the project is pre-1.0, the public API may change in a minor release.
   `seiva-grpc`, `seiva-server`, `seiva-mcp-server`, `axum`, `hyper`, `tonic`,
   `tower`). A facade that named `seiva-http` only for `Ctx`, `Problem` or `Validate`
   switches that dependency to `seiva-contract`.
+- **`seiva::worker` is now behind the `worker` feature of `seiva`** (on by
+  default). A crate that declares `seiva` with `default-features = false` and uses
+  `seiva::worker` — every project generated as `--kind worker` or `--kind event`
+  does — adds `features = ["worker"]`; new projects are generated with it. Without
+  the feature, `seiva` no longer links `seiva-worker` and with it tokio. This is a
+  breaking change to `seiva`.
 
 ### Added
 
@@ -38,6 +44,9 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Changed
 
+- **A module's facade pulls no async runtime.** With `worker` off (the workspace
+  and scaffold declare `seiva` with `default-features = false`), the `examples/`
+  facades' dependency tree reaches neither tokio nor axum/hyper.
 - **A facade can name the request context without a transport.** `Ctx`,
   `Principal` and `IdempotencyKey` (with `IDEMPOTENCY_HEADER` and `MAX_KEY_LEN`)
   now live in `seiva-contract`, the core crate that already held `Problem` and
