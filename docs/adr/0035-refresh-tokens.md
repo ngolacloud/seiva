@@ -154,11 +154,11 @@ actionable answer and "rotate again" is not.
 
 ### Not built
 
-- **The access token is not minted here.** This crate verifies JWTs and holds no
+- **The access token is not minted here** *(built 2026-12-22, see below)*. This crate verifies JWTs and holds no
   signing key, so `IssuedPair` carries `access_expires_at` and the caller mints
   the token with its own signer. The Decision's "pairs it with a short-lived
   access JWT" is therefore half kept.
-- **No persistent adapter.** The in-memory double is the only implementation; the
+- **No persistent adapter** *(built 2026-12-22, see below)*. The in-memory double is the only implementation; the
   DORM-backed store behind a `dorm` feature that the Decision names does not
   exist, so nothing survives a restart yet.
 - **No transport.** No HTTP route, no `seiva-http` wiring, no CLI surface: a
@@ -174,3 +174,27 @@ actionable answer and "rotate again" is not.
 
 The status is **Accepted (2026-12-16; built in part — see "Implementation
 status")**.
+
+### Added on 2026-12-22
+
+- **`AccessTokenIssuer`** (`crates/seiva-identity/src/issuer.rs`) signs the access
+  token of an `IssuedPair` with ES256 and publishes the matching JWKS, which
+  `JwtAuthenticator` verifies. The key id is the key's RFC 7638 thumbprint. It holds
+  one key: publishing the old and the new key together during a rotation is not built.
+- **`SqlxRefreshTokenStore`** (`seiva-data-sqlx`) keeps sessions in Postgres. It is
+  sqlx and not the DORM store the Decision names, for the reasons recorded in ADR
+  0034. It works outside the ambient transaction, so a detected reuse is revoked even
+  though the request that revealed it fails.
+- **Correction: one-time use did not hold under concurrency.** `rotate` read the token
+  as live and then marked it spent, and `mark_rotated` returned nothing, so two
+  requests presenting one token at the same moment could both receive a successor and
+  the theft signal stayed silent. The port method is now `rotate(id, successor) ->
+  bool`: it spends the token and stores the successor as one step, and the caller that
+  did not win is treated as a reuse. The same step closes a second gap, a logout that
+  ran beside a rotation and missed the successor. Both are tested against Postgres.
+- **Consequence for clients.** Two tabs refreshing with one token at the same moment
+  look like a theft and end the session. A client must share one refresh between its
+  tabs.
+
+Still not built: HTTP routes, a CLI surface, and the `client_id` and scopes that ADR
+0038's grant needs.

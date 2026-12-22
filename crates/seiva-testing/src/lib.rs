@@ -403,7 +403,7 @@ impl RateLimitStore for InMemoryRateLimitStore {
 /// Keyed by `token_hash`, like the real thing: a test that reaches for a record
 /// any other way is testing something the production store will not offer.
 ///
-/// [`mark_rotated`](RefreshTokenStore::mark_rotated) takes the lock for the whole
+/// [`rotate`](RefreshTokenStore::rotate) takes the lock for the whole
 /// read-modify-write, so two tasks presenting the same live token cannot both see
 /// it live — the property the port's documentation demands of an adapter, held
 /// here by the mutex rather than by a transaction.
@@ -455,16 +455,18 @@ impl RefreshTokenStore for InMemoryRefreshTokenStore {
         Ok(records.iter().find(|r| r.token_hash == token_hash).cloned())
     }
 
-    async fn mark_rotated(&self, id: Id, successor: Id) -> PortResult<()> {
+    async fn rotate(&self, id: Id, successor: &RefreshTokenRecord) -> PortResult<bool> {
         let mut records = self.records.lock().expect("refresh store poisoned");
-        let Some(record) = records.iter_mut().find(|r| r.id == id) else {
-            return Err("no such refresh token".into());
-        };
-        if record.rotated_to.is_some() {
-            return Err("refresh token already rotated".into());
+        if records.iter().any(|r| r.token_hash == successor.token_hash) {
+            return Err("refresh token hash already present".into());
         }
-        record.rotated_to = Some(successor);
-        Ok(())
+        let live = |r: &&mut RefreshTokenRecord| r.id == id && r.rotated_to.is_none() && !r.revoked;
+        let Some(record) = records.iter_mut().find(live) else {
+            return Ok(false);
+        };
+        record.rotated_to = Some(successor.id);
+        records.push(successor.clone());
+        Ok(true)
     }
 
     async fn revoke_family(&self, family_id: Id) -> PortResult<u64> {

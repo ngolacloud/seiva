@@ -31,15 +31,19 @@
 //!
 //! [`RefreshTokens`] issues and rotates refresh tokens with one-time use and
 //! reuse detection, so a stolen refresh token takes its own session down instead
-//! of becoming a standing credential (ADR 0035).
+//! of becoming a standing credential (ADR 0035). [`AccessTokenIssuer`] signs the
+//! access token that goes with each one, for a product that is its own identity
+//! provider.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+pub mod issuer;
 pub mod jwks;
 pub mod jwt;
 pub mod refresh;
 
+pub use issuer::{AccessTokenIssuer, IssuerError};
 pub use jwks::{JwksCache, JwksError, JwksPolicy, JwksSource};
 pub use jwt::JwtAuthenticator;
 pub use refresh::{IssuedPair, RefreshError, RefreshPolicy, RefreshTokens};
