@@ -20,7 +20,7 @@ authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
 rust-version.workspace = true
-description = "Transport-neutral wire-contract types (Validate, ValidationError, RFC 9457 Problem) for the Delonix Seiva framework."
+description = "Transport-neutral wire-contract types (Validate, ValidationError, RFC 9457 Problem, the request context Ctx and its Principal) for the Delonix Seiva framework."
 
 # ADR 0056 D2: this crate is the nucleus, not a satellite — the wire-contract types (Validate, ValidationError, RFC 9457 Problem), transport-neutral: D2's second clause.
 # The `core_layer_stays_pure` gate reads this key and fails the crate if its

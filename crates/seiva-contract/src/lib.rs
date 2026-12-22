@@ -25,6 +25,18 @@
 
 #![forbid(unsafe_code)]
 
+// The request context a facade method may take as `&Ctx`, and the two pieces of
+// data it carries: the authenticated caller and the validated idempotency key.
+// Plain data, so they live in this core crate and a facade naming them depends
+// on no transport (ADR 0003, amended 2026-12-22).
+mod ctx;
+mod idempotency;
+mod principal;
+
+pub use ctx::Ctx;
+pub use idempotency::{IdempotencyKey, IDEMPOTENCY_HEADER, MAX_KEY_LEN};
+pub use principal::Principal;
+
 /// A domain-shaped validation check on a deserialized body. Keep it cheap and
 /// synchronous: structural and range checks, not I/O. Business rules that need
 /// ports belong in the application layer, not here.
