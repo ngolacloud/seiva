@@ -118,7 +118,8 @@ trace-context = ["dep:seiva-observability", "seiva-observability/tracing"]
 [dev-dependencies]
 # Drives the router without a live server: `ServiceExt::oneshot`.
 tower = { version = "0.5", features = ["util"] }
-tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "net", "io-util"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "net", "io-util", "time", "test-util"] }
+futures-util = { version = "0.3", default-features = false }
 # A controllable `Clock` so the rate-limiter's window is tested without sleeping.
 seiva-testing = { version = "0.4.0", path = "../seiva-testing" }
 # A test double of `RateLimitStore` that errors, to exercise the fail-open /

@@ -55,6 +55,7 @@
 use std::fmt;
 use std::future::Future;
 use std::net::{Ipv4Addr, SocketAddr};
+use std::num::NonZeroU64;
 use std::time::Duration;
 
 use axum::Router;
@@ -138,6 +139,11 @@ pub const RATE_LIMIT_MAX_REQUESTS_VAR: &str = "SEIVA_RATE_LIMIT_MAX_REQUESTS";
 /// The rate-limit window length in seconds. Defaults to
 /// [`RateLimit::DEFAULT_WINDOW`] (60s); a `0` is clamped to 1s.
 pub const RATE_LIMIT_WINDOW_SECS_VAR: &str = "SEIVA_RATE_LIMIT_WINDOW_SECS";
+
+/// How long, in whole seconds, a request may take until its response starts. Defaults to
+/// [`DEFAULT_REQUEST_TIMEOUT`](seiva_http::DEFAULT_REQUEST_TIMEOUT) (30s); `0` is refused.
+/// See [`HttpSecurity::request_timeout`].
+pub const REQUEST_TIMEOUT_SECS_VAR: &str = "SEIVA_REQUEST_TIMEOUT_SECS";
 
 /// How long, in whole seconds, the service keeps serving after a shutdown signal
 /// with `/health/ready` already answering `503`, before it stops accepting
@@ -379,6 +385,13 @@ fn resolve_security(reader: &mut EnvReader) -> Option<HttpSecurity> {
         RATE_LIMIT_WINDOW_SECS_VAR,
         RateLimit::DEFAULT_WINDOW.as_secs(),
     )?;
+    let request_timeout = match reader.optional_var(REQUEST_TIMEOUT_SECS_VAR) {
+        // Zero would answer `408` to everything, so it is a mistake, not an off switch.
+        Some(_) => reader
+            .optional_parsed::<NonZeroU64>(REQUEST_TIMEOUT_SECS_VAR, NonZeroU64::MIN)
+            .map(|secs| Duration::from_secs(secs.get()))?,
+        None => seiva_http::DEFAULT_REQUEST_TIMEOUT,
+    };
 
     // `0 requests` is the explicit off switch; otherwise the window is clamped to
     // at least a second so a `0` can never degenerate into an always-exhausted budget.
@@ -392,6 +405,7 @@ fn resolve_security(reader: &mut EnvReader) -> Option<HttpSecurity> {
         rate_limit,
         trust_forwarded_for,
         expose_docs,
+        request_timeout,
     })
 }
 
@@ -1192,6 +1206,27 @@ mod tests {
         ]))
         .expect("0 disables the drain, even in production");
         assert_eq!(cfg.shutdown_drain, Duration::ZERO);
+    }
+
+    #[test]
+    fn the_request_timeout_is_read_from_env_and_zero_fails_the_boot() {
+        let read = |value: &str| -> Result<Duration, _> {
+            load_from::<ServerConfig>(map(&[(REQUEST_TIMEOUT_SECS_VAR, value)]))
+                .map(|cfg| cfg.security.request_timeout)
+        };
+        assert_eq!(read("120").expect("valid"), Duration::from_secs(120));
+        for bad in ["0", "-1", "soon"] {
+            let err = read(bad).unwrap_err();
+            assert!(
+                err.problems()[0].contains(REQUEST_TIMEOUT_SECS_VAR),
+                "{bad}"
+            );
+        }
+        let cfg: ServerConfig = load_from(map(&[])).expect("defaults");
+        assert_eq!(
+            cfg.security.request_timeout,
+            seiva_http::DEFAULT_REQUEST_TIMEOUT
+        );
     }
 
     #[test]
