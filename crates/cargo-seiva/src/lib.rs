@@ -18,6 +18,8 @@ use seiva::manifest::{ManifestError, ModuleManifest};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+pub mod lite;
+
 /// A single contract violation found by the check.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Violation {
@@ -502,6 +504,12 @@ pub fn lint_project(root: &Path) -> Result<Report, LintError> {
         if let Some(scanned) = scan_one_module(dir)? {
             module_layers.push(scanned);
         }
+        // A lite module's code outside its five layers escapes the rule: report it.
+        if !identity_is_layered(dir) {
+            if let Some(lite) = lite::read_lite_module(dir)? {
+                report.violations.extend(lite::check_lite_unlayered(&lite));
+            }
+        }
     }
     report.violations.extend(check_layers(&module_layers));
     // Fitness function 3: data-layer neutrality (ADR 0030) — no ORM/adapter crate
@@ -581,7 +589,9 @@ fn scan_one_module(dir: &Path) -> Result<Option<ModuleLayers>, LintError> {
         }
     }
     if layers.is_empty() {
-        return Ok(None);
+        // No layer crate: a lite module (ADR 0058) keeps its five layers as Rust
+        // modules of one crate, read from their source.
+        return Ok(lite::read_lite_module(dir)?.map(|m| m.layers()));
     }
     let module = identity.unwrap_or_else(|| {
         dir.file_name()
@@ -687,7 +697,30 @@ fn scan_one_module_scope(dir: &Path) -> Result<Vec<ScopeSource>, LintError> {
             collect_rust_sources(&src, &module, layer, &mut out)?;
         }
     }
+    if identity_is_layered(dir) {
+        return Ok(out);
+    }
+    // A lite module (ADR 0058): the same layers, as `src/<layer>.rs` + `src/<layer>/`.
+    if let Some(lite) = lite::read_lite_module(dir)? {
+        for (layer, file, _, text) in lite.sources {
+            if SCOPE_SCANNED_LAYERS.contains(&layer.as_str()) {
+                out.push(ScopeSource {
+                    module: lite.module.clone(),
+                    layer,
+                    file: file.display().to_string(),
+                    text,
+                });
+            }
+        }
+    }
     Ok(out)
+}
+
+/// Whether `dir` holds at least one layer crate (`<dir>/<layer>/Cargo.toml`).
+fn identity_is_layered(dir: &Path) -> bool {
+    LAYERS
+        .iter()
+        .any(|layer| dir.join(layer).join("Cargo.toml").is_file())
 }
 
 /// Recursively collects every `.rs` file under `dir` into `out` as a [`ScopeSource`]

@@ -377,6 +377,7 @@ nav:
           - 0055 · The project schema, independent of the ORM: adr/0055-project-schema-independent-of-the-orm.md
           - 0056 · Cloud-native platform framework: adr/0056-cloud-native-platform-framework.md
           - 0057 · Native DuckDB: adr/0057-native-duckdb.md
+          - 0058 · The lite module shape: adr/0058-lite-module-shape.md
   - API reference: https://ngolacloud.github.io/seiva/api/
 
 # Raise anchor resolution from a note to a warning, so `mkdocs build --strict`

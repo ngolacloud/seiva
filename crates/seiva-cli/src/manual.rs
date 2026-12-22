@@ -215,8 +215,39 @@ pub static ENTRIES: &[Entry] = &[
                 "you own persistence; the framework ships no migration tooling for it",
                 "seiva module new billing --data external",
             ),
+            (
+                "one crate whose five layers are modules; `seiva lint` checks the layer \
+                 rule (ADR 0058)",
+                "seiva module new tags --shape lite",
+            ),
         ],
-        see_also: &["service add", "db init", "lint", "ext add"],
+        see_also: &[
+            "module reshape",
+            "service add",
+            "db init",
+            "lint",
+            "ext add",
+        ],
+    },
+    Entry {
+        path: "module reshape",
+        group: "Scaffold",
+        examples: &[
+            (
+                "move a lite module to five crates once it outgrows one, so the compiler \
+                 enforces the layer rule again (ADR 0058)",
+                "seiva module reshape tags --to layered",
+            ),
+            (
+                "list every file it would write and remove, changing nothing",
+                "seiva module reshape tags --to layered --dry-run",
+            ),
+            (
+                "fold a small layered module back into one crate",
+                "seiva module reshape notes --to lite",
+            ),
+        ],
+        see_also: &["module new", "lint"],
     },
     Entry {
         path: "module split",

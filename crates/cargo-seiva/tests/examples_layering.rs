@@ -142,3 +142,57 @@ fn example_facades_link_no_runtime_and_no_transport() {
         );
     }
 }
+
+/// The lite shape (ADR 0058) is held to the same rule, and this gate proves it
+/// READ the lite example rather than skipping it: a lite module has no layer
+/// crates, so a scan that only knew `<module>/<layer>/Cargo.toml` would leave it
+/// out and the rule above would pass over it in silence. So the example must be
+/// found, with all five layers, each naming exactly the siblings its role allows,
+/// and with no source outside a layer.
+#[test]
+fn the_lite_example_is_read_layer_by_layer_from_its_source() {
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let modules = scan_module_layers(&examples).expect("scan examples/");
+    let lite = modules
+        .iter()
+        .find(|m| m.module == "bookmarks")
+        .expect("the lite example `examples/bookmarks` must be scanned, not skipped");
+    let siblings = |layer: &str| -> Vec<&str> {
+        lite.layers[layer]
+            .iter()
+            .filter_map(|dep| dep.strip_prefix("bookmarks-"))
+            .collect()
+    };
+    assert_eq!(siblings("facade"), Vec::<&str>::new());
+    assert_eq!(siblings("domain"), Vec::<&str>::new());
+    assert_eq!(siblings("application"), vec!["domain", "facade"]);
+    // The source names what the code USES: the generated adapters implement the
+    // domain's repository port and never touch `application` (the layered
+    // manifest declares it anyway), so the source scan is the tighter reading.
+    assert_eq!(siblings("infrastructure"), vec!["domain"]);
+    assert_eq!(siblings("interface"), vec!["application", "facade"]);
+    // Crates are read too. Note what is NOT seen: the interface never spells
+    // `seiva_http` — `#[seiva::controller]` names it in its expansion — so a
+    // source scan sees `seiva` and `seiva-ports` there, not the transport. That
+    // is the macro blind spot ADR 0058 records.
+    assert_eq!(
+        lite.layers["interface"],
+        vec![
+            "bookmarks-application",
+            "bookmarks-facade",
+            "seiva",
+            "seiva-openapi",
+            "seiva-ports",
+            "serde-json",
+        ]
+    );
+
+    let read = cargo_seiva::lite::read_lite_module(&examples.join("bookmarks"))
+        .expect("read examples/bookmarks")
+        .expect("examples/bookmarks is a lite module");
+    let unlayered = cargo_seiva::lite::check_lite_unlayered(&read);
+    assert!(
+        unlayered.is_empty(),
+        "source outside the five layers:\n{unlayered:#?}"
+    );
+}

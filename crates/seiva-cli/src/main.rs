@@ -69,6 +69,7 @@ mod client_ts;
 mod complete;
 mod help;
 mod manual;
+mod reshape;
 
 /// The facades this `seiva` binary can render, discovered through the link-time
 /// inventory ([`seiva::contract::registered_facades`]) rather than a
@@ -397,6 +398,12 @@ enum GenerateWhat {
         /// Also register an admin resource for the console.
         #[arg(long)]
         admin: bool,
+        /// The module's layout (ADR 0058): `layered` (default — five crates, one per
+        /// layer, the dependency rule enforced by the crate graph) or `lite` (one
+        /// crate, the five layers as modules, the rule checked by `seiva lint`). A
+        /// lighter start for a small module, with a weaker guarantee.
+        #[arg(long, value_parser = ["layered", "lite"])]
+        shape: Option<String>,
         /// Print the files it would create and edit, and write nothing.
         #[arg(long)]
         dry_run: bool,
@@ -485,9 +492,32 @@ enum ModuleAction {
         /// permissions). Without this flag the module stays private to the console.
         #[arg(long)]
         admin: bool,
+        /// The module's layout (ADR 0058): `layered` (default — five crates, one per
+        /// layer, the dependency rule enforced by the crate graph) or `lite` (one
+        /// crate, the five layers as modules, the rule checked by `seiva lint`). A
+        /// lighter start for a small module, with a weaker guarantee.
+        #[arg(long, value_parser = ["layered", "lite"])]
+        shape: Option<String>,
         /// Print the files it would create and edit, and write nothing.
         #[arg(long)]
         dry_run: bool,
+    },
+    /// Convert a module between its two shapes (ADR 0058): `layered` (five crates)
+    /// and `lite` (one crate, the layers as modules). Rewrites the module's paths
+    /// and manifests and every workspace member that depends on it, computed whole
+    /// before anything is written; refuses what it cannot carry over.
+    Reshape {
+        /// The module to convert.
+        name: String,
+        /// The shape to convert to.
+        #[arg(long, value_parser = ["layered", "lite"])]
+        to: String,
+        /// Print the files it would write and remove, and change nothing.
+        #[arg(long)]
+        dry_run: bool,
+        /// Convert even when git reports uncommitted changes in the files it touches.
+        #[arg(long)]
+        allow_dirty: bool,
     },
     /// Deprecated: use `seiva service add` (ADR 0056 D4).
     ///
@@ -921,11 +951,25 @@ fn collision_refusal(manifest: &str, name: &str) -> Option<String> {
     ))
 }
 
-fn module_new(name: &str, data: &str, data_explicit: bool, admin: bool, dry_run: bool) -> ExitCode {
+fn module_new(
+    name: &str,
+    data: &str,
+    data_explicit: bool,
+    admin: bool,
+    shape: &str,
+    dry_run: bool,
+) -> ExitCode {
     if let Err(err) = scaffold::validate_name(name) {
         eprintln!("seiva: {err}");
         return ExitCode::FAILURE;
     }
+    let shape = match scaffold::ModuleShape::parse(shape) {
+        Ok(shape) => shape,
+        Err(err) => {
+            eprintln!("seiva: {err}");
+            return ExitCode::from(64);
+        }
+    };
     let root = Path::new(".");
     if !root.join("seiva.toml").is_file() {
         eprintln!(
@@ -962,10 +1006,15 @@ fn module_new(name: &str, data: &str, data_explicit: bool, admin: bool, dry_run:
     // An explicit `--data dorm` also paves the typed DORM repository behind the
     // module's `dorm` feature; the default stays on the in-memory adapter alone.
     let dorm_adapter = data_explicit && data == scaffold::DataLayer::Dorm;
-    let generated = if dorm_adapter {
-        scaffold::module_files_with_dorm_adapter(name, admin)
-    } else {
-        scaffold::module_files(name, admin)
+    let generated = match (shape, dorm_adapter) {
+        (scaffold::ModuleShape::Lite, true) => {
+            scaffold::lite_module_files_with_dorm_adapter(name, admin)
+        }
+        (scaffold::ModuleShape::Lite, false) => scaffold::lite_module_files(name, admin),
+        (scaffold::ModuleShape::Layered, true) => {
+            scaffold::module_files_with_dorm_adapter(name, admin)
+        }
+        (scaffold::ModuleShape::Layered, false) => scaffold::module_files(name, admin),
     };
     let files = match generated {
         Ok(files) => files,
@@ -999,7 +1048,7 @@ fn module_new(name: &str, data: &str, data_explicit: bool, admin: bool, dry_run:
 
     // Registration edits: workspace members, seiva.toml, project schema. Each
     // is a pure transform; read, transform, write back.
-    if let Err(err) = register_module(root, name, data) {
+    if let Err(err) = register_module(root, name, data, shape) {
         eprintln!("seiva: module files written, but registration failed: {err}");
         return ExitCode::FAILURE;
     }
@@ -1022,11 +1071,23 @@ fn module_new(name: &str, data: &str, data_explicit: bool, admin: bool, dry_run:
     // Non-DORM adapters need no `data/` DORM project; point at the native tool.
     let data_note = match data {
         scaffold::DataLayer::Dorm if dorm_adapter => {
-            " Data layer: DORM (run `seiva db init` to scaffold migrations). Paved a typed \
-             DORM repository behind the `dorm` feature: enable it and swap \
-             `InMemoryRecordRepository` for `dorm_adapter::DormRecordRepository` in the \
-             composition root."
-                .to_owned()
+            // Where the adapter lives depends on the shape: the `infrastructure`
+            // crate's feature, or the lite crate's (ADR 0058).
+            let (feature_of, path) = match shape {
+                scaffold::ModuleShape::Layered => (
+                    format!("`{name}-infrastructure`"),
+                    "dorm_adapter::DormRecordRepository".to_owned(),
+                ),
+                scaffold::ModuleShape::Lite => (
+                    format!("the `{name}` crate"),
+                    format!("{name}::infrastructure::dorm_adapter::DormRecordRepository"),
+                ),
+            };
+            format!(
+                " Data layer: DORM (run `seiva db init` to scaffold migrations). Paved a typed \
+                 DORM repository behind the `dorm` feature of {feature_of}: enable it and swap \
+                 `InMemoryRecordRepository` for `{path}` in the composition root."
+            )
         }
         scaffold::DataLayer::Dorm => {
             " Data layer: DORM, experimental (run `seiva db init` to scaffold migrations)."
@@ -1043,14 +1104,119 @@ fn module_new(name: &str, data: &str, data_explicit: bool, admin: bool, dry_run:
             other.as_str()
         ),
     };
-    println!("Created module `{name}` (facade v1, 5 layers). Registered in the workspace, seiva.toml and schema, and wired into the composition root.{admin_note}{data_note}");
+    let layout = match shape {
+        scaffold::ModuleShape::Layered => "5 layer crates",
+        scaffold::ModuleShape::Lite => {
+            "lite: 1 crate, 5 layer modules — `seiva lint` checks the layer rule"
+        }
+    };
+    println!("Created module `{name}` (facade v1, {layout}). Registered in the workspace, seiva.toml and schema, and wired into the composition root.{admin_note}{data_note}");
+    ExitCode::SUCCESS
+}
+
+/// `seiva module reshape <m> --to lite|layered` (ADR 0058): see `reshape`.
+fn module_reshape(name: &str, to: &str, dry_run: bool, allow_dirty: bool) -> ExitCode {
+    let root = Path::new(".");
+    if !root.join("seiva.toml").is_file() {
+        eprintln!(
+            "seiva: no seiva.toml here — run this inside a project (see `seiva project new`)."
+        );
+        return ExitCode::FAILURE;
+    }
+    if let Err(err) = scaffold::validate_name(name) {
+        eprintln!("seiva: {err}");
+        return ExitCode::from(64);
+    }
+    let shape = match scaffold::ModuleShape::parse(to) {
+        Ok(shape) => shape,
+        Err(err) => {
+            eprintln!("seiva: {err}");
+            return ExitCode::from(64);
+        }
+    };
+    let plan = match reshape::plan(root, name, shape) {
+        Ok(plan) => plan,
+        Err(err) => {
+            eprintln!("seiva: cannot reshape `{name}`: {err}");
+            return ExitCode::from(64);
+        }
+    };
+    let touched: Vec<String> = plan
+        .writes
+        .iter()
+        .map(|(p, _)| p)
+        .chain(plan.removes.iter())
+        .map(|p| p.display().to_string())
+        .collect();
+    if dry_run {
+        println!("Dry run — nothing written.");
+        for (path, _) in &plan.writes {
+            println!("  write   {}", path.display());
+        }
+        for path in &plan.removes {
+            if !plan.writes.iter().any(|(p, _)| p == path) {
+                println!("  remove  {}", path.display());
+            }
+        }
+        for note in &plan.notes {
+            println!("note: {note}");
+        }
+        return ExitCode::SUCCESS;
+    }
+    // A reshape rewrites many files at once: insist they are committed, so `git`
+    // can undo it. Outside a git repository there is nothing to ask.
+    if !allow_dirty {
+        let existing: Vec<&String> = touched.iter().filter(|p| root.join(p).exists()).collect();
+        let status = std::process::Command::new("git")
+            .args(["status", "--porcelain", "--"])
+            .args(&existing)
+            .current_dir(root)
+            .output();
+        if let Ok(out) = status {
+            if out.status.success() && !out.stdout.is_empty() {
+                eprintln!(
+                    "seiva: these files have uncommitted changes, and a reshape rewrites them                      all — commit or stash first, so it can be undone with git (or pass                      --allow-dirty):\n{}",
+                    String::from_utf8_lossy(&out.stdout)
+                );
+                return ExitCode::from(64);
+            }
+        }
+    }
+    if let Err(err) = reshape::apply(root, &plan) {
+        eprintln!("seiva: {err}");
+        return ExitCode::FAILURE;
+    }
+    format_rust(
+        root,
+        plan.writes.iter().map(|(p, _)| p.display().to_string()),
+    );
+    for (path, _) in &plan.writes {
+        println!("  write   {}", path.display());
+    }
+    for path in &plan.removes {
+        if !plan.writes.iter().any(|(p, _)| p == path) {
+            println!("  remove  {}", path.display());
+        }
+    }
+    for note in &plan.notes {
+        println!("note: {note}");
+    }
+    println!(
+        "\nReshaped `{name}` to {}. Next: `cargo check` and `seiva lint`.",
+        shape.as_str()
+    );
     ExitCode::SUCCESS
 }
 
 /// Applies the registration edits for a new module, recording its data layer
 /// (ADR 0030) both on the module's `[modules.<name>]` section and, so `seiva db`
 /// follows it, on the project-level `[data] layer`.
-fn register_module(root: &Path, name: &str, data: scaffold::DataLayer) -> Result<(), String> {
+fn register_module(
+    root: &Path,
+    name: &str,
+    data: scaffold::DataLayer,
+    shape: scaffold::ModuleShape,
+) -> Result<(), String> {
     let edit = |path: PathBuf,
                 transform: &dyn Fn(&str) -> Result<String, scaffold::ScaffoldError>|
      -> Result<(), String> {
@@ -1061,7 +1227,7 @@ fn register_module(root: &Path, name: &str, data: scaffold::DataLayer) -> Result
     };
 
     edit(root.join("Cargo.toml"), &|s| {
-        scaffold::add_members_to_workspace(s, name)
+        scaffold::add_module_to_workspace(s, name, shape)
     })?;
     edit(root.join("seiva.toml"), &|s| {
         let s = scaffold::register_module_in_seiva_toml(s, name, data)?;
@@ -1087,10 +1253,10 @@ fn register_module(root: &Path, name: &str, data: scaffold::DataLayer) -> Result
     // registers once the binary links it), and saves the hand-wiring step.
     let app_dir = root.join(format!("apps/{project}-api"));
     edit(app_dir.join("Cargo.toml"), &|s| {
-        scaffold::add_module_to_app_manifest(s, name)
+        scaffold::add_shaped_module_to_app_manifest(s, name, shape)
     })?;
     edit(app_dir.join("src/main.rs"), &|s| {
-        scaffold::wire_module_in_main(s, name)
+        scaffold::wire_shaped_module_in_main(s, name, shape)
     })?;
     Ok(())
 }
@@ -1240,7 +1406,14 @@ fn module_split(name: &str, dry_run: bool) -> ExitCode {
         return ExitCode::FAILURE;
     }
     let module_dir = root.join(format!("modules/{name}"));
-    if !module_dir.join("interface").is_dir() {
+    let shape = std::fs::read_to_string(module_dir.join("module.toml"))
+        .map(|toml| scaffold::module_shape(&toml))
+        .unwrap_or_default();
+    let has_interface = match shape {
+        scaffold::ModuleShape::Layered => module_dir.join("interface").is_dir(),
+        scaffold::ModuleShape::Lite => module_dir.join("src/interface.rs").is_file(),
+    };
+    if !has_interface {
         // The advice depends on the project: see `missing_module_refusal`.
         let manifest = std::fs::read_to_string(root.join("seiva.toml")).unwrap_or_default();
         eprintln!("{}", missing_module_refusal(&manifest, name));
@@ -1268,7 +1441,7 @@ fn module_split(name: &str, dry_run: bool) -> ExitCode {
         }
     };
     let layer = project_layer();
-    let files = match scaffold::service_files_for_layer(name, port, layer) {
+    let files = match scaffold::service_files_for_shape(name, port, layer, shape) {
         Ok(files) => files,
         Err(err) => {
             eprintln!("seiva: {err}");
@@ -2328,7 +2501,12 @@ fn generate_operation(module: &str, op: &str, dry_run: bool) -> ExitCode {
         );
         return ExitCode::from(64);
     }
-    let paths = scaffold::operation_paths(module);
+    let shape = std::fs::read_to_string(format!("modules/{module}/module.toml"))
+        .map(|toml| scaffold::module_shape(&toml))
+        .unwrap_or_default();
+    // Both shapes (ADR 0058): the same edit, in the three layer crates or in a
+    // lite module's three layer files.
+    let paths = scaffold::operation_paths_for_shape(module, shape);
     let mut texts = Vec::with_capacity(3);
     for path in &paths {
         match std::fs::read_to_string(path) {
@@ -2344,7 +2522,7 @@ fn generate_operation(module: &str, op: &str, dry_run: bool) -> ExitCode {
         application: texts.remove(0),
         interface: texts.remove(0),
     };
-    let out = match scaffold::add_operation(module, op, &files) {
+    let out = match scaffold::add_operation_for_shape(module, op, &files, shape) {
         Ok(out) => out,
         Err(err) => {
             eprintln!("seiva: {err}");
@@ -4283,14 +4461,22 @@ fn main() -> ExitCode {
                 name,
                 data,
                 admin,
+                shape,
                 dry_run,
             } => module_new(
                 &name,
                 data.as_deref().unwrap_or(""),
                 data.is_some(),
                 admin,
+                shape.as_deref().unwrap_or("layered"),
                 dry_run,
             ),
+            ModuleAction::Reshape {
+                name,
+                to,
+                dry_run,
+                allow_dirty,
+            } => module_reshape(&name, &to, dry_run, allow_dirty),
             ModuleAction::Split { name, dry_run } => {
                 deprecated_verb("module split", "service add");
                 module_split(&name, dry_run)
@@ -4315,12 +4501,14 @@ fn main() -> ExitCode {
                 name,
                 data,
                 admin,
+                shape,
                 dry_run,
             } => module_new(
                 &name,
                 data.as_deref().unwrap_or(""),
                 data.is_some(),
                 admin,
+                shape.as_deref().unwrap_or("layered"),
                 dry_run,
             ),
             GenerateWhat::Service { name, dry_run } => module_split(&name, dry_run),

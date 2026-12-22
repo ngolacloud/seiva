@@ -15,23 +15,41 @@
 //! strings and character literals, so a `{id}` in a doc comment cannot misplace
 //! them. Pure: the three files in, the three files out.
 
-use super::{to_pascal_case, validate_name, ScaffoldError};
+use super::{to_pascal_case, validate_name, ModuleShape, ScaffoldError};
 
 /// The three layer files an operation touches, as text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OperationFiles {
-    /// `modules/<module>/facade/src/lib.rs`.
+    /// `modules/<module>/facade/src/lib.rs` (lite: `modules/<module>/src/facade.rs`).
     pub facade: String,
-    /// `modules/<module>/application/src/lib.rs`.
+    /// `modules/<module>/application/src/lib.rs` (lite: `src/application.rs`).
     pub application: String,
-    /// `modules/<module>/interface/src/lib.rs`.
+    /// `modules/<module>/interface/src/lib.rs` (lite: `src/interface.rs`).
     pub interface: String,
 }
 
-/// The layer files an operation edits, relative to the project root.
+/// The layer files an operation edits in a layered module, relative to the
+/// project root.
 pub fn operation_paths(module: &str) -> [String; 3] {
-    ["facade", "application", "interface"]
-        .map(|layer| format!("modules/{module}/{layer}/src/lib.rs"))
+    operation_paths_for_shape(module, ModuleShape::Layered)
+}
+
+/// The layer files an operation edits in a module of `shape`: the three layer
+/// crates' `src/lib.rs`, or a lite module's three layer files (ADR 0058).
+pub fn operation_paths_for_shape(module: &str, shape: ModuleShape) -> [String; 3] {
+    ["facade", "application", "interface"].map(|layer| match shape {
+        ModuleShape::Layered => format!("modules/{module}/{layer}/src/lib.rs"),
+        ModuleShape::Lite => format!("modules/{module}/src/{layer}.rs"),
+    })
+}
+
+/// The path the application and interface import the facade's items through:
+/// the facade crate in a layered module, the sibling module in a lite one.
+fn facade_path_of(module: &str, shape: ModuleShape) -> String {
+    match shape {
+        ModuleShape::Layered => format!("{module}_facade"),
+        ModuleShape::Lite => "crate::facade".to_owned(),
+    }
 }
 
 /// The method names the controller routes specially; an operation is a plain
@@ -52,6 +70,24 @@ pub fn add_operation(
     op: &str,
     files: &OperationFiles,
 ) -> Result<OperationFiles, ScaffoldError> {
+    add_operation_for_shape(module, op, files, ModuleShape::Layered)
+}
+
+/// [`add_operation`] for a module of `shape`. The edit is the same in both
+/// shapes — the method on the facade trait, the stub use case, the controller's
+/// delegation, a test — and only two things differ: which files hold the three
+/// layers, and the path the facade's types are imported through
+/// (`use <m>_facade::{..}` or `use crate::facade::{..}`, ADR 0058).
+///
+/// # Errors
+///
+/// As [`add_operation`].
+pub fn add_operation_for_shape(
+    module: &str,
+    op: &str,
+    files: &OperationFiles,
+    shape: ModuleShape,
+) -> Result<OperationFiles, ScaffoldError> {
     validate_name(module)?;
     validate_name(op)?;
     if ROUTED_NAMES.contains(&op) {
@@ -61,9 +97,8 @@ pub fn add_operation(
     let op_pascal = to_pascal_case(op);
     let request = format!("{op_pascal}Request");
     let response = format!("{op_pascal}Response");
-    let facade_path = format!("modules/{module}/facade/src/lib.rs");
-    let application_path = format!("modules/{module}/application/src/lib.rs");
-    let interface_path = format!("modules/{module}/interface/src/lib.rs");
+    let [facade_path, application_path, interface_path] = operation_paths_for_shape(module, shape);
+    let import = facade_path_of(module, shape);
 
     // --- facade --------------------------------------------------------------
     let (open, close) =
@@ -133,12 +168,10 @@ pub fn add_operation(
              }}\n"
         ),
     );
-    let application =
-        add_facade_imports(&application, module, &[&request, &response]).ok_or_else(|| {
-            ScaffoldError::MissingAnchor {
-                anchor: format!("use {module}_facade::{{..}};"),
-                what: application_path.clone(),
-            }
+    let application = add_facade_imports(&application, &import, &[&request, &response])
+        .ok_or_else(|| ScaffoldError::MissingAnchor {
+            anchor: format!("use {import}::{{..}};"),
+            what: application_path.clone(),
         })?;
     let application = add_test(&application, op, &request);
 
@@ -160,9 +193,9 @@ pub fn add_operation(
         &format!("\n    {signature} {{\n        {receiver}.{op}(cmd).await\n    }}\n"),
     );
     let interface =
-        add_facade_imports(&interface, module, &[&request, &response]).ok_or_else(|| {
+        add_facade_imports(&interface, &import, &[&request, &response]).ok_or_else(|| {
             ScaffoldError::MissingAnchor {
-                anchor: format!("use {module}_facade::{{..}};"),
+                anchor: format!("use {import}::{{..}};"),
                 what: interface_path.clone(),
             }
         })?;
@@ -379,9 +412,10 @@ fn facade_version(src: &str) -> Option<String> {
     Some(rest[open..close].to_owned())
 }
 
-/// Adds `names` to `use <module>_facade::{..};`, keeping the list's existing order.
-fn add_facade_imports(src: &str, module: &str, names: &[&str]) -> Option<String> {
-    let at = code_matches(src, &format!("use {module}_facade::{{"))
+/// Adds `names` to `use <import>::{..};` (`<module>_facade` or `crate::facade`),
+/// keeping the list's existing order.
+fn add_facade_imports(src: &str, import: &str, names: &[&str]) -> Option<String> {
+    let at = code_matches(src, &format!("use {import}::{{"))
         .into_iter()
         .next()?;
     let open = next_open_brace(src, at)?;
@@ -591,6 +625,58 @@ pub fn openapi() -> serde_json::Value {
                 "the test is added"
             );
             assert!(out.interface.contains(".archive(cmd).await"));
+        }
+    }
+
+    /// A lite module (ADR 0058) gets the same edit in its three layer files: the
+    /// generator's own output for the shape, imported through `crate::facade`.
+    #[test]
+    fn a_lite_module_gets_the_same_operation_in_its_layer_files() {
+        let generated = crate::scaffold::lite_module_files("catalog", false).unwrap();
+        let paths = operation_paths_for_shape("catalog", ModuleShape::Lite);
+        assert_eq!(
+            paths,
+            [
+                "modules/catalog/src/facade.rs",
+                "modules/catalog/src/application.rs",
+                "modules/catalog/src/interface.rs",
+            ]
+        );
+        let text = |path: &str| {
+            generated
+                .iter()
+                .find(|f| f.path == path)
+                .map(|f| f.contents.clone())
+                .unwrap()
+        };
+        let files = OperationFiles {
+            facade: text(&paths[0]),
+            application: text(&paths[1]),
+            interface: text(&paths[2]),
+        };
+        let out = add_operation_for_shape("catalog", "archive", &files, ModuleShape::Lite).unwrap();
+        assert!(out.facade.contains("pub struct ArchiveRequest {}"));
+        for layer in [&out.application, &out.interface] {
+            let import = &layer[layer.find("use crate::facade::{").expect("the lite import")..];
+            let import = &import[..import.find('}').unwrap()];
+            assert!(
+                import.contains("ArchiveRequest") && import.contains("ArchiveResponse"),
+                "{import}"
+            );
+            assert!(
+                !layer.contains("catalog_facade"),
+                "no layer-crate path in a lite file"
+            );
+        }
+        assert!(out.interface.contains(".archive(cmd).await"));
+        assert!(out.application.contains("async fn archive_answers"));
+
+        // The layered entry point does not find the lite import, and says where.
+        match add_operation("catalog", "archive", &files) {
+            Err(ScaffoldError::MissingAnchor { anchor, .. }) => {
+                assert_eq!(anchor, "use catalog_facade::{..};");
+            }
+            other => panic!("expected a missing anchor, got {other:?}"),
         }
     }
 

@@ -946,6 +946,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "bookmarks"
+version = "0.4.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "seiva",
+ "seiva-contract",
+ "seiva-http",
+ "seiva-openapi",
+ "seiva-ports",
+ "seiva-testing",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3839,6 +3857,7 @@ dependencies = [
  "seiva-auth",
  "seiva-openapi",
  "serde_json",
+ "toml",
 ]
 
 [[package]]
