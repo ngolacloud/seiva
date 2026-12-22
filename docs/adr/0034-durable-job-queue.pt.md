@@ -131,8 +131,8 @@ features opcionais, pelo que o build default não liga nenhum backend de fila.
 
 **O porto, o lease com o seu token de vedação, a função de uma passagem e um
 backend de Postgres estão construídos.** O crate `crates/seiva-jobs` é membro do
-workspace a depender do `seiva-ports`, do `async-trait` e do `tracing` e de mais
-nada, com quarenta e seis testes; o `crates/seiva-jobs-sqlx` implementa os dois
+workspace a depender do `seiva-ports`, do `async-trait` e do `tracing` (e, desde
+2026-12-22, do relógio do tokio) e de mais nada, com quarenta e seis testes; o `crates/seiva-jobs-sqlx` implementa os dois
 portos dele sobre uma tabela de Postgres, com vinte e cinco testes que só correm
 contra um servidor a sério. A entrada de 2026-12-16 dizia que nenhum backend
 estava construído, e estava certa na altura.
@@ -149,6 +149,21 @@ inteira e ignorar o `exclude` do workspace.
 
 ### Construído
 
+- **Acrescentado a 2026-12-22: a lease é renovada enquanto o handler corre.** Até aqui um
+  só número respondia a duas perguntas: quanto pode demorar um job, e durante quanto
+  tempo o segura um worker *morto*. Um vídeo que demora uma hora a transcodificar
+  precisava de uma lease de mais de uma hora, e um worker reiniciado a meio deixava-o
+  parado todo esse tempo. O `JobQueue::renew` prolonga um claim vivo, e o `job_pass`
+  chama-o a cada terço da lease, para o job em curso e para os do lote que esperam atrás
+  dele.
+  - **Uma renovação recusada pára o handler.** O job é de outro worker, por isso acabá-lo
+    só faria o trabalho duas vezes. O handler é largado no ponto em que espera e o job
+    conta em `lost`. Uma renovação que *falha* fica no registo e o trabalho continua, já
+    que cabem mais duas na lease.
+  - **O `renew` não tem implementação por omissão**, logo um backend que não o escreveu
+    não compila. Uma que respondesse «renovada» deixá-lo-ia com o defeito antigo e sem
+    qualquer sinal disso.
+  - Um handler que bloqueia a sua thread bloqueia também a renovação.
 - **Corrigido a 2026-12-21: gastar a tentativa no claim não acaba sozinho com um
   ciclo de crashes, e o ciclo não acabava.** A entrada de 2026-12-19 abaixo diz
   que a colocação no claim «é a única colocação que acaba com um ciclo de

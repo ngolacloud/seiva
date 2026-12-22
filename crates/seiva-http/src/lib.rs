@@ -374,7 +374,7 @@ fn apply_transport_layers(
     let inner = (
         tower_http::timeout::TimeoutLayer::with_status_code(
             axum::http::StatusCode::REQUEST_TIMEOUT,
-            DEFAULT_REQUEST_TIMEOUT,
+            security.request_timeout,
         ),
         DefaultBodyLimit::max(DEFAULT_BODY_LIMIT_BYTES),
     );

@@ -523,6 +523,23 @@ impl JobQueue for PgJobQueue {
         Ok(leased)
     }
 
+    async fn renew(&self, job: &LeasedJob, lease: Duration) -> JobResult<bool> {
+        let sql = format!(
+            "UPDATE {} SET lease_expires_at = $3 \
+              WHERE id = $1 AND claim_token = $2 AND status = 'in_flight'",
+            self.table()
+        );
+        let affected = sqlx::query(AssertSqlSafe(sql))
+            .bind(job.id().0.as_slice())
+            .bind(token_to_sql(job.claim()))
+            .bind(at(SystemTime::now() + lease))
+            .execute(&self.pool)
+            .await
+            .map_err(backend)?
+            .rows_affected();
+        Ok(affected == 1)
+    }
+
     async fn ack(&self, job: &LeasedJob) -> JobResult<bool> {
         let sql = format!(
             "UPDATE {} SET status = 'done', lease_expires_at = NULL \

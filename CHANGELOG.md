@@ -10,6 +10,10 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Upgrading
 
+- **The request timeout is configurable.** `SEIVA_REQUEST_TIMEOUT_SECS`, or
+  `HttpSecurity::request_timeout`, replaces the fixed 30 seconds, which cut off uploads
+  over slow links. Code that builds `HttpSecurity` without `..Default::default()` adds
+  the field.
 - **`seiva_http::Ctx` is no longer an axum extractor; take `RequestCtx` instead.**
   `Ctx` moved to the transport-neutral `seiva-contract`, and the orphan rule only
   lets `seiva-http` give a foreign type a `FromRequestParts` through a newtype. A
@@ -18,10 +22,17 @@ While the project is pre-1.0, the public API may change in a minor release.
   needs no change, and every path to the types still resolves: `seiva_http::Ctx`,
   `seiva_identity::Principal` and `seiva_http::IdempotencyKey` are re-exports of
   the same types. This is a breaking change to `seiva-http`.
+- **`JobQueue` gains `renew(job, lease) -> bool`.** A queue of your own must extend the
+  lease of a job that still holds its claim, and answer `false` when it does not. This is
+  a breaking change to `seiva-jobs`.
 - **`seiva lint` now refuses a transport crate in a `facade`** (`seiva-http`,
   `seiva-grpc`, `seiva-server`, `seiva-mcp-server`, `axum`, `hyper`, `tonic`,
   `tower`). A facade that named `seiva-http` only for `Ctx`, `Problem` or `Validate`
   switches that dependency to `seiva-contract`.
+- **`RefreshTokenStore::mark_rotated` is replaced by `rotate(id, &successor) -> bool`.**
+  A store of your own must spend the token and insert its successor in one atomic
+  step, and answer `false` when the token was already spent or revoked. This is a
+  breaking change to `seiva-ports`.
 - **`seiva::worker` is now behind the `worker` feature of `seiva`** (on by
   default). A crate that declares `seiva` with `default-features = false` and uses
   `seiva::worker` — every project generated as `--kind worker` or `--kind event`
@@ -48,6 +59,9 @@ While the project is pre-1.0, the public API may change in a minor release.
   transaction happens exactly once, and an event out of attempts is kept with its error
   and can be replayed. Run `outbox_migrations()` again: it adds the columns the relay
   needs.
+- **A job may take longer than its lease (ADR 0034).** `job_pass` renews the lease while
+  the handler runs and stops a handler whose job another worker took. A short lease now
+  only decides how soon the jobs of a worker that died are taken up again.
 - **A module can be one crate: `seiva module new <m> --shape lite` (ADR 0058).**
   The same five layers, as Rust modules of one crate (`src/facade.rs` …
   `src/interface.rs`), generated from the same layer templates. `seiva lint` reads
@@ -70,6 +84,9 @@ While the project is pre-1.0, the public API may change in a minor release.
   `type` URI travels in the `seiva-problem-type` metadata entry. The keyword-based
   `facade_error_code` / `status_from_facade_error` remain, as the fallback for an
   untyped `String` error.
+- **Durable login sessions (ADR 0035).** `SqlxRefreshTokenStore` in `seiva-data-sqlx`
+  keeps refresh tokens in Postgres, and `AccessTokenIssuer` in `seiva-identity` signs
+  the access token that goes with each one and publishes its JWKS.
 
 ### Changed
 
@@ -92,6 +109,9 @@ While the project is pre-1.0, the public API may change in a minor release.
   `migrate`, `rollback` and `reset` all failed: the `migration/` crate was neither a
   workspace member nor excluded, and its database driver was commented out. `init`
   now wires both, and the other commands repair a project set up before this.
+- **`seiva-identity`: one refresh token presented twice at the same moment could yield
+  two sessions, without the theft being detected.** Spending a token is now atomic, and
+  the request that loses the race ends the session, as any reuse does.
 - **`seiva proto` produces valid `.proto` files for a project with several modules.**
   It printed every facade's document in one stream, which `protoc` refuses
   («Multiple package definitions»). `--out` writes one file per facade.

@@ -130,7 +130,8 @@ are optional features, so the default build links no queue backend.
 
 **The port, the lease with its fencing token, the one-pass function and a
 Postgres backend are built.** The crate `crates/seiva-jobs` is a workspace member
-depending on `seiva-ports`, `async-trait` and `tracing` and nothing else, with
+depending on `seiva-ports`, `async-trait` and `tracing` (and, since 2026-12-22, on
+tokio's clock) and nothing else, with
 forty-six tests; `crates/seiva-jobs-sqlx` implements both of its ports over one
 Postgres table, with twenty-five tests that only run against a real server. The
 2026-12-16 entry said no backend was built, and it was right at the time.
@@ -146,6 +147,19 @@ pull request, since it scans the whole root and ignores the workspace `exclude`.
 
 ### Built
 
+- **Added 2026-12-22: a lease is renewed while its handler runs.** Until now one number
+  answered two questions: how long a job may take, and how long a *dead* worker keeps
+  it. A video that takes an hour to transcode needed a lease of over an hour, and a
+  worker restarted in the middle left it untouched for all of that. `JobQueue::renew`
+  extends a live claim, and `job_pass` calls it every third of the lease for the job
+  being worked on and for those of the batch behind it.
+  - **A refused renewal stops the handler.** The job belongs to another worker, so
+    finishing it would only do the work twice. The handler is dropped where it awaits
+    and the job is counted in `lost`. A renewal that *fails* is logged and the work goes
+    on, since two more fit in the lease.
+  - **`renew` has no default**, so a backend that has not written it does not compile. A
+    default that answered "renewed" would leave it with the old defect and no sign of it.
+  - A handler that blocks its thread blocks the renewal too.
 - **Corrected 2026-12-21: spending the attempt at claim time does not end a crash
   loop on its own, and the loop did not end.** The 2026-12-19 entry below says the
   claim-time placement "is the only placement that ends a crash loop". The first

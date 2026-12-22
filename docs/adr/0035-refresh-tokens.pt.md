@@ -166,11 +166,11 @@ outra vez» não é.
 
 ### Por construir
 
-- **O token de acesso não é cunhado aqui.** Este crate verifica JWTs e não guarda
+- **O token de acesso não é cunhado aqui** *(construído em 2026-12-22, ver abaixo)*. Este crate verifica JWTs e não guarda
   chave de assinatura, por isso o `IssuedPair` leva o `access_expires_at` e o
   chamador cunha o token com o seu próprio assinador. O «pairs it with a
   short-lived access JWT» da Decisão fica, portanto, cumprido pela metade.
-- **Sem adaptador persistente.** O duplo em memória é a única implementação; o
+- **Sem adaptador persistente** *(construído em 2026-12-22, ver abaixo)*. O duplo em memória é a única implementação; o
   armazém sobre DORM atrás de uma feature `dorm` que a Decisão nomeia não existe,
   pelo que nada sobrevive ainda a um reinício.
 - **Sem transporte.** Sem rota HTTP, sem ligação no `seiva-http`, sem superfície
@@ -187,3 +187,28 @@ outra vez» não é.
 
 O estado é **Aceite (2026-12-16; construído em parte — ver «Estado da
 implementação»)**.
+
+### Acrescentado em 2026-12-22
+
+- **`AccessTokenIssuer`** (`crates/seiva-identity/src/issuer.rs`) assina com ES256 o
+  token de acesso de um `IssuedPair` e publica o JWKS correspondente, que o
+  `JwtAuthenticator` verifica. O id da chave é a sua impressão digital RFC 7638. Guarda
+  uma só chave: publicar a antiga e a nova em conjunto durante uma rotação não está
+  construído.
+- **`SqlxRefreshTokenStore`** (`seiva-data-sqlx`) guarda as sessões em Postgres. É sqlx
+  e não o armazenamento DORM que a Decisão nomeia, pelas razões registadas no ADR 0034.
+  Trabalha fora da transacção ambiente, para que uma reutilização detectada seja
+  revogada mesmo que o pedido que a revelou falhe.
+- **Correcção: o uso único não resistia à concorrência.** O `rotate` lia o token como
+  vivo e só depois o marcava como gasto, e o `mark_rotated` não devolvia nada, por isso
+  dois pedidos a apresentar o mesmo token no mesmo instante podiam ambos receber um
+  sucessor e o sinal de roubo ficava calado. O método do port passa a ser `rotate(id,
+  successor) -> bool`: gasta o token e guarda o sucessor num só passo, e quem não ganhou
+  é tratado como reutilização. O mesmo passo fecha uma segunda falha, um logout que
+  corria a par de uma rotação e não via o sucessor. Ambas são testadas em Postgres.
+- **Consequência para os clientes.** Dois separadores que renovem com o mesmo token no
+  mesmo instante parecem um roubo e terminam a sessão. O cliente tem de partilhar uma só
+  renovação entre os seus separadores.
+
+Continuam por construir: as rotas HTTP, uma superfície na CLI, e o `client_id` e os
+scopes de que a concessão do ADR 0038 precisa.
