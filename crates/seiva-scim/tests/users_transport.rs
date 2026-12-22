@@ -300,7 +300,7 @@ async fn a_router_mounted_without_the_authn_middleware_serves_nobody() {
         .expect("the router answers");
     assert_eq!(
         response.status(),
-        StatusCode::FORBIDDEN,
+        StatusCode::UNAUTHORIZED,
         "forgetting the middleware must fail closed, not open"
     );
     assert_eq!(sink.user_count(), 0);

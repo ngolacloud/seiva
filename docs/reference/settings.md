@@ -25,9 +25,14 @@ boot (fail-closed).
 | `SEIVA_OIDC_ISSUER` | Expected `iss`. |
 | `SEIVA_OIDC_AUDIENCE` | Expected `aud`. |
 | `SEIVA_OIDC_TENANT_CLAIM` | Claim holding the tenant (optional; default `tenant`). |
-| `SEIVA_OIDC_PERMISSIONS_CLAIM` | Claim holding permissions (optional; default `permissions`, with space-delimited `scope` supported). |
+| `SEIVA_OIDC_PERMISSION_CLAIM` | Claim holding permissions (optional; default `permissions`, with space-delimited `scope` supported). |
 
 See [Authentication](../topics/authentication.md).
+
+`SEIVA_TLS_CERT_FILE`, `_KEY_FILE`, `_CLIENT_CA_FILE`, `_CLIENT_AUTH` and `_CRL_FILE`
+configure mutual TLS in a service that serves with `serve_router_mtls_with_drain`
+(feature `mtls`, ADR 0047). A service that would serve plain HTTP while one of them
+is set, without having read it, refuses to boot.
 
 ## Data layer
 

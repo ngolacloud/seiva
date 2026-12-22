@@ -228,9 +228,9 @@ pub fn router_with_security(health: Health, security: &HttpSecurity) -> Router {
 /// Authenticator>>` which converts into a bearer-only one). When it carries any
 /// authenticator, every request is authenticated (ADR 0006) ahead of any route's
 /// [`permission_guard`] — a missing credential becomes [`Principal::anonymous`]
-/// (public routes still serve, guarded routes `403`), a present-but-invalid one
+/// (public routes still serve, guarded routes `401`), a present-but-invalid one
 /// is a `401`. [`AuthConfig::none`] mounts no authn layer (no caller is ever
-/// authenticated, so guarded routes answer `403`): the composition root supplies
+/// authenticated, so guarded routes answer `401`): the composition root supplies
 /// an [`Authenticator`] to actually admit callers. Pass
 /// [`AuthConfig::with_api_key`] to also admit opaque `X-API-Key` callers.
 ///

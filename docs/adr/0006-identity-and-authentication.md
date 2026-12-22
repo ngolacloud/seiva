@@ -106,3 +106,13 @@ ahead of `permission_guard`, denying by default.**
   expired / `alg:none` all yielding no `Principal`; the guard stays
   deny-by-default; and a fitness check that no example injects `Principal::new`
   outside `#[cfg(test)]`.
+
+## Amendment (2026-12-22) — a guarded route with no credential is a `401`
+
+The split above stands: a missing credential still becomes the anonymous principal
+in the middleware, and public routes still serve. What changes is the guard's
+answer. It said `403` to an anonymous caller, while the OpenAPI document published
+`401` for «missing or invalid bearer credential» on the same operation. The guard
+now answers `401` with `WWW-Authenticate` and the type
+`urn:seiva:authentication-required` when nobody is authenticated, and keeps `403`
+for an authenticated caller that lacks the permission.

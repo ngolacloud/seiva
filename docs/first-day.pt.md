@@ -39,7 +39,7 @@ seiva start                        # ✅ serve em 127.0.0.1:8080 (hot-reload qua
 Com o servidor de pé, o `GET /health/live` e o `GET /health/ready` respondem
 `200`, o `GET /openapi.json` responde `200` com `openapi: 3.1.0`, e o `/docs`, o
 `/redoc` e o `/scalar` são as referências interactivas. O `GET /v1/notes`
-responde `403` `problem+json`: a guarda nega por omissão, e ainda ninguém se
+responde `401` `problem+json`: a guarda nega por omissão, e ainda ninguém se
 autenticou.
 
 O `seiva openapi`, o `seiva routes` e o `seiva proto` constroem o projecto e
@@ -68,7 +68,7 @@ Um *módulo* é um módulo de **negócio**, e só um projecto `api` aloja um
   cliente verificado. O autenticador é a única autoridade sobre a identidade;
   nenhum cabeçalho ou campo do corpo define o sujeito, o tenant ou as permissões.
 - **Uma guarda de permissões que nega por omissão** (`permission_guard`): uma
-  rota guardada sem principal responde `403`, nunca admite.
+  rota guardada sem principal responde `401`, nunca admite.
 - **Posse por tenant** (`Principal::require_owns`) para autorização ao nível do
   objecto (BOLA).
 - **Cabeçalhos de segurança** por omissão (CSP, HSTS, `nosniff`,

@@ -102,11 +102,16 @@ impl MtlsFiles {
     /// Read `SEIVA_TLS_*` from the process environment: `Ok(None)` when none is
     /// set (serve plain HTTP, e.g. behind a TLS-terminating proxy).
     ///
+    /// Reading them hands the decision to the application: until this is called,
+    /// [`serve_router`](crate::serve_router) refuses to serve plain HTTP while any
+    /// `SEIVA_TLS_*` is set. Call it before starting a second, plain listener.
+    ///
     /// # Errors
     ///
     /// A [`ConfigError`] listing every problem when the set is partial or
     /// `SEIVA_TLS_CLIENT_AUTH` is not `required`/`optional`.
     pub fn from_process_env() -> Result<Option<Self>, ConfigError> {
+        crate::TLS_ENV_READ.store(true, std::sync::atomic::Ordering::Relaxed);
         seiva_config::load::<MaybeMtlsFiles>().map(|m| m.0)
     }
 
@@ -215,6 +220,20 @@ mod tests {
             .iter()
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
             .collect()
+    }
+
+    #[test]
+    fn the_plain_listener_guard_knows_every_tls_variable() {
+        assert_eq!(
+            crate::TLS_VARS,
+            [
+                TLS_CERT_FILE_VAR,
+                TLS_KEY_FILE_VAR,
+                TLS_CLIENT_CA_FILE_VAR,
+                TLS_CLIENT_AUTH_VAR,
+                TLS_CRL_FILE_VAR,
+            ]
+        );
     }
 
     #[test]

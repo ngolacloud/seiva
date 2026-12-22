@@ -35,6 +35,14 @@ impl Principal {
         Self::default()
     }
 
+    /// Whether this is the [`anonymous`](Self::anonymous) principal: no credential
+    /// authenticated. An authenticated caller that holds no permission is not
+    /// anonymous — it has a subject.
+    #[must_use]
+    pub fn is_anonymous(&self) -> bool {
+        self.subject.is_empty() && self.tenant.is_none() && self.permissions.is_empty()
+    }
+
     /// A principal with the given subject holding `permissions`, belonging to no
     /// particular tenant. Use [`in_tenant`](Self::in_tenant) to scope it.
     pub fn new<I, P>(subject: impl Into<String>, permissions: I) -> Self

@@ -69,7 +69,9 @@ mod client_ts;
 mod complete;
 mod help;
 mod manual;
+mod proto;
 mod reshape;
+mod seaorm;
 
 /// The facades this `seiva` binary can render, discovered through the link-time
 /// inventory ([`seiva::contract::registered_facades`]) rather than a
@@ -272,12 +274,21 @@ enum Command {
         #[command(subcommand)]
         action: ClientAction,
     },
-    /// Print the proto3 service document.
+    /// Print or write the proto3 service documents.
     ///
-    /// Inside a project (a `seiva.toml` is present) this documents THAT project's
-    /// facades via `SEIVA_EMIT=proto` on the composition root; outside a project it
-    /// falls back to the framework's built-in demonstration facade.
-    Proto,
+    /// Documents this project's facades via `SEIVA_EMIT=proto` on the composition
+    /// root. A .proto file holds one package, and each facade has its own: with one
+    /// facade the document goes to standard output; with several, write one file
+    /// each with `--out <DIR>` (`<DIR>/seiva/<facade>/<version>/<facade>.proto`) or
+    /// print one with `--facade <NAME>`.
+    Proto {
+        /// Write one file per facade under this directory instead of printing.
+        #[arg(long, short = 'o', value_name = "DIR")]
+        out: Option<PathBuf>,
+        /// Only this facade (e.g. `Notes`; case does not matter).
+        #[arg(long, value_name = "NAME")]
+        facade: Option<String>,
+    },
     /// Show what the Seiva macros expand to, through `cargo expand`.
     ///
     /// The arguments pass through to `cargo expand`, e.g.
@@ -3730,6 +3741,23 @@ fn database_url_is_set() -> bool {
     false
 }
 
+/// Makes the project's `migration/` crate buildable where it stands, reporting each
+/// edit ([`seaorm::wire_migration_crate`]).
+fn wire_seaorm_migration() -> Result<(), ExitCode> {
+    match seaorm::wire_migration_crate(Path::new(".")) {
+        Ok(changes) => {
+            for change in changes {
+                eprintln!("seiva: {change}.");
+            }
+            Ok(())
+        }
+        Err(error) => {
+            eprintln!("seiva: could not wire the `migration` crate into the project — {error}.");
+            Err(ExitCode::FAILURE)
+        }
+    }
+}
+
 fn run_db_plan(plan: DbPlan, action: &str) -> ExitCode {
     match plan {
         DbPlan::Spawn { program, args } => {
@@ -3751,13 +3779,32 @@ fn run_db_plan(plan: DbPlan, action: &str) -> ExitCode {
                 eprintln!("{refusal}");
                 return ExitCode::from(64);
             }
+            // Before the tool runs, for a project set up by an earlier CLI; after
+            // `init`, for the crate it has just written.
+            let seaorm = program == "sea-orm-cli";
+            if seaorm && action != "init" {
+                if let Err(code) = wire_seaorm_migration() {
+                    return code;
+                }
+            }
             note!("seiva: {action} via `{program} {}` ...", args.join(" "));
             match std::process::Command::new(&program)
                 .args(&args)
                 .traced()
                 .status()
             {
-                Ok(status) if status.success() => ExitCode::SUCCESS,
+                Ok(status) if status.success() => {
+                    if seaorm && action == "init" {
+                        if let Err(code) = wire_seaorm_migration() {
+                            return code;
+                        }
+                        eprintln!(
+                            "seiva: the sample migration in migration/src is a stub that \
+                             panics (`todo!()`); write it before `seiva db migrate`."
+                        );
+                    }
+                    ExitCode::SUCCESS
+                }
                 Ok(status) => ExitCode::from(u8::try_from(status.code().unwrap_or(1)).unwrap_or(1)),
                 Err(error) => {
                     eprintln!(
@@ -3842,16 +3889,16 @@ fn db_migrate() -> ExitCode {
     }
 }
 
-/// `seiva proto`: prints the proto3 service document. Inside a project it
+/// `seiva proto`: prints or writes the proto3 service documents. Inside a project it
 /// documents THAT project's facades by building and running the composition root
 /// with `SEIVA_EMIT=proto` (from the modules linked into the binary). Outside a
 /// project there is nothing to document: the proto renderer (`seiva-grpc`) is not
 /// linked into the standalone CLI, so it points the user at a project. Mirrors
 /// [`openapi`].
-fn proto() -> ExitCode {
+fn proto(out: Option<&Path>, facade: Option<&str>) -> ExitCode {
     match std::fs::read_to_string("seiva.toml") {
         Ok(manifest) => match scaffold::project_name(&manifest) {
-            Some(name) => emit_project_proto(&name),
+            Some(name) => emit_project_proto(&name, out, facade),
             None => {
                 eprintln!("seiva: seiva.toml has no `[project] name`.");
                 ExitCode::FAILURE
@@ -3867,10 +3914,10 @@ fn proto() -> ExitCode {
     }
 }
 
-/// Builds and runs `apps/<name>-api` with `SEIVA_EMIT=proto` to print the
-/// project's own proto3 document (from its linked modules). Build output goes to
-/// stderr (inherited); only the document reaches stdout.
-fn emit_project_proto(name: &str) -> ExitCode {
+/// Builds and runs `apps/<name>-api` with `SEIVA_EMIT=proto` and hands each facade's
+/// proto3 document over as a file of its own (see [`proto`](mod@proto)). Build output
+/// goes to stderr (inherited); only a document reaches stdout.
+fn emit_project_proto(name: &str, out: Option<&Path>, facade: Option<&str>) -> ExitCode {
     let app = format!("{name}-api");
     // The same question as `seiva openapi`: `seiva proto` ran this binary with
     // `SEIVA_EMIT=proto` and hung for ever on a worker too (measured: killed at
@@ -3896,8 +3943,48 @@ fn emit_project_proto(name: &str) -> ExitCode {
         eprintln!("seiva: `{app}` exited with {}", output.status);
         return ExitCode::from(1);
     }
-    print!("{}", String::from_utf8_lossy(&output.stdout));
-    ExitCode::SUCCESS
+    let files = match proto::split(&String::from_utf8_lossy(&output.stdout)) {
+        Ok(files) => files,
+        Err(error) => {
+            eprintln!("seiva: `{app}` printed an unexpected document: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let Some(dir) = out else {
+        return match proto::select(&files, facade) {
+            Ok(file) => {
+                print!("{}", file.text);
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("seiva: {error}");
+                ExitCode::from(64)
+            }
+        };
+    };
+    let chosen: Vec<&proto::ProtoFile> = if facade.is_some() || files.is_empty() {
+        match proto::select(&files, facade) {
+            Ok(file) => vec![file],
+            Err(error) => {
+                eprintln!("seiva: {error}");
+                return ExitCode::from(64);
+            }
+        }
+    } else {
+        files.iter().collect()
+    };
+    match proto::write(dir, chosen) {
+        Ok(paths) => {
+            for path in paths {
+                eprintln!("seiva: wrote {}", path.display());
+            }
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("seiva: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// `seiva user create`: reads a stdin password and creates a user through the
@@ -4549,7 +4636,7 @@ fn main() -> ExitCode {
         Command::Client {
             action: ClientAction::Generate { out, service, .. },
         } => client_generate(&out, service.as_deref()),
-        Command::Proto => proto(),
+        Command::Proto { out, facade } => proto(out.as_deref(), facade.as_deref()),
         Command::User { action } => match action {
             UserAction::Create { username } => user_create(&username),
         },

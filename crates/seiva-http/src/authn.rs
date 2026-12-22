@@ -6,7 +6,7 @@
 //!
 //! - **No credential header** → [`Principal::anonymous`] is inserted, so
 //!   public routes (`/health`, `/docs`, `/openapi.json`) still serve and a
-//!   guarded route's `permission_guard` answers `403`.
+//!   guarded route's `permission_guard` answers `401`.
 //! - **A present-but-invalid credential** (bad signature, wrong `aud`/`iss`,
 //!   expired, unknown/revoked key, disallowed algorithm, or an empty/garbled
 //!   header) → `401` RFC 9457 [`Problem`] with a `WWW-Authenticate` header. The
@@ -32,6 +32,7 @@ use axum::response::{IntoResponse, Response};
 
 use seiva_identity::{Authenticator, Principal};
 
+use crate::guard::ChallengeScheme;
 #[cfg(feature = "mtls")]
 use crate::mtls::{CertificateAuthenticator, PeerCertificate};
 use crate::problem::{problem_type, Problem, ProblemResponse};
@@ -228,6 +229,13 @@ pub async fn authn(State(authn): State<Authn>, mut request: Request, next: Next)
         request
             .extensions_mut()
             .insert(Arc::new(Principal::anonymous()));
+        // An API-key-only deployment must not tell the caller to send a bearer.
+        let scheme = if authn.bearer.is_none() && authn.api_key.is_some() {
+            "ApiKey"
+        } else {
+            "Bearer"
+        };
+        request.extensions_mut().insert(ChallengeScheme(scheme));
         return next.run(request).await;
     };
 

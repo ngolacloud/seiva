@@ -171,6 +171,46 @@ pub const OIDC_TENANT_CLAIM_VAR: &str = "SEIVA_OIDC_TENANT_CLAIM";
 /// The claim carrying the caller's permissions (default `permissions`, `scope`
 /// fallback). Optional.
 pub const OIDC_PERMISSION_CLAIM_VAR: &str = "SEIVA_OIDC_PERMISSION_CLAIM";
+/// Accepted spelling of [`OIDC_PERMISSION_CLAIM_VAR`]: the documentation named the
+/// variable this way up to 0.4, and a deployment that followed it had its setting
+/// silently ignored. Setting both to different values fails the boot.
+pub const OIDC_PERMISSIONS_CLAIM_ALIAS_VAR: &str = "SEIVA_OIDC_PERMISSIONS_CLAIM";
+
+/// The `SEIVA_TLS_*` variables `mtls::MtlsFiles` reads (feature `mtls`, ADR 0047).
+/// Listed here because a build *without* the feature must still notice them: see
+/// [`ServeError::Tls`].
+const TLS_VARS: [&str; 5] = [
+    "SEIVA_TLS_CERT_FILE",
+    "SEIVA_TLS_KEY_FILE",
+    "SEIVA_TLS_CLIENT_CA_FILE",
+    "SEIVA_TLS_CLIENT_AUTH",
+    "SEIVA_TLS_CRL_FILE",
+];
+
+/// Set once the application has read `SEIVA_TLS_*` through
+/// `MtlsFiles::from_process_env`: from then on it owns the decision, and a plain
+/// listener next to the mutual-TLS one is deliberate.
+static TLS_ENV_READ: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Refuses to serve plain HTTP when `SEIVA_TLS_*` is set and nothing read it: the
+/// operator asked for TLS, and a cleartext listener is the one answer that must
+/// not be silent. Pure over its inputs, so the rule is tested without touching the
+/// process environment.
+fn refuse_ignored_tls(tls_env_read: bool, is_set: impl Fn(&str) -> bool) -> Result<(), ServeError> {
+    if tls_env_read {
+        return Ok(());
+    }
+    let ignored: Vec<&str> = TLS_VARS.into_iter().filter(|name| is_set(name)).collect();
+    if ignored.is_empty() {
+        return Ok(());
+    }
+    Err(ServeError::Tls(format!(
+        "{} is set, but this service is about to serve plain HTTP and nothing read it; \
+         enable the `mtls` feature of `seiva-server`, load `MtlsFiles::from_process_env()` \
+         and serve with `serve_router_mtls_with_drain`, or unset it if a proxy terminates TLS",
+        ignored.join(", ")
+    )))
+}
 
 /// The runtime configuration of a Seiva service, read from the environment.
 ///
@@ -256,7 +296,19 @@ fn resolve_oidc(reader: &mut EnvReader) -> Option<Option<OidcConfig>> {
     let issuer = reader.require_var(OIDC_ISSUER_VAR);
     let audience = reader.require_var(OIDC_AUDIENCE_VAR);
     let tenant_claim = reader.optional_var(OIDC_TENANT_CLAIM_VAR);
-    let permission_claim = reader.optional_var(OIDC_PERMISSION_CLAIM_VAR);
+    let permission_claim = match (
+        reader.optional_var(OIDC_PERMISSION_CLAIM_VAR),
+        reader.optional_var(OIDC_PERMISSIONS_CLAIM_ALIAS_VAR),
+    ) {
+        (Some(claim), Some(alias)) if claim != alias => {
+            reader.guard(Err(ConfigError::single(format!(
+                "{OIDC_PERMISSION_CLAIM_VAR} and {OIDC_PERMISSIONS_CLAIM_ALIAS_VAR} name \
+                 different claims; set only {OIDC_PERMISSION_CLAIM_VAR}"
+            ))));
+            None
+        }
+        (claim, alias) => claim.or(alias),
+    };
     Some(Some(OidcConfig {
         jwks_file: jwks_file?,
         issuer: issuer?,
@@ -414,10 +466,10 @@ pub enum ServeError {
     /// `tracing-otlp` features.
     Observability(String),
     /// The mutual-TLS configuration could not be loaded (a `SEIVA_TLS_*` file is
-    /// unreadable, or rustls refused the certificate, key, CA or CRL). A startup
-    /// error: the service refuses to boot with a half-configured listener. Only
-    /// under the `mtls` feature (ADR 0047).
-    #[cfg(feature = "mtls")]
+    /// unreadable, or rustls refused the certificate, key, CA or CRL), or it is set
+    /// and the service was about to serve plain HTTP without anything having read
+    /// it. A startup error: the service refuses to boot with a half-configured
+    /// listener, or a cleartext one the operator did not ask for (ADR 0047).
     Tls(String),
 }
 
@@ -436,8 +488,7 @@ impl fmt::Display for ServeError {
             ServeError::Observability(m) => {
                 write!(f, "failed to install an observability exporter: {m}")
             }
-            #[cfg(feature = "mtls")]
-            ServeError::Tls(m) => write!(f, "failed to load the mutual-TLS configuration: {m}"),
+            ServeError::Tls(m) => write!(f, "invalid mutual-TLS configuration: {m}"),
         }
     }
 }
@@ -448,9 +499,8 @@ impl std::error::Error for ServeError {
             ServeError::Bind(e) | ServeError::Serve(e) => Some(e),
             ServeError::Identity(_)
             | ServeError::RouteCollision(_)
-            | ServeError::Observability(_) => None,
-            #[cfg(feature = "mtls")]
-            ServeError::Tls(_) => None,
+            | ServeError::Observability(_)
+            | ServeError::Tls(_) => None,
         }
     }
 }
@@ -605,6 +655,10 @@ pub async fn serve_router_with_drain(
     drain: Duration,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> Result<(), ServeError> {
+    refuse_ignored_tls(
+        TLS_ENV_READ.load(std::sync::atomic::Ordering::Relaxed),
+        |name| std::env::var_os(name).is_some_and(|value| !value.is_empty()),
+    )?;
     // Last line of defence on a route-prefix collision (two facades pluralising to
     // the same `(version, resource)`). It is only ever reached for a router built
     // WITHOUT merging the colliding facades' routers — `Router::merge` panics
@@ -1053,6 +1107,45 @@ mod tests {
     }
 
     #[test]
+    fn the_permission_claim_is_read_under_both_spellings() {
+        let load = |extra: &[(&str, &str)]| {
+            let mut vars = HashMap::from([
+                (OIDC_JWKS_FILE_VAR.to_owned(), "/jwks.json".to_owned()),
+                (OIDC_ISSUER_VAR.to_owned(), "https://id/".to_owned()),
+                (OIDC_AUDIENCE_VAR.to_owned(), "api".to_owned()),
+            ]);
+            vars.extend(
+                extra
+                    .iter()
+                    .map(|(k, v)| ((*k).to_owned(), (*v).to_owned())),
+            );
+            load_from::<ServerConfig>(vars).map(|c| c.oidc.expect("present").permission_claim)
+        };
+        let claim = Some("roles".to_owned());
+        assert_eq!(
+            load(&[(OIDC_PERMISSION_CLAIM_VAR, "roles")]).unwrap(),
+            claim
+        );
+        // The spelling the documentation carried up to 0.4.
+        let alias = OIDC_PERMISSIONS_CLAIM_ALIAS_VAR;
+        assert_eq!(load(&[(alias, "roles")]).unwrap(), claim);
+        let both = [(OIDC_PERMISSION_CLAIM_VAR, "roles"), (alias, "perms")];
+        assert!(load(&both).unwrap_err().to_string().contains(alias));
+    }
+
+    #[test]
+    fn tls_variables_nobody_read_refuse_a_plain_listener() {
+        let cert_only = |name: &str| name == "SEIVA_TLS_CERT_FILE";
+        let refused = refuse_ignored_tls(false, cert_only)
+            .unwrap_err()
+            .to_string();
+        assert!(refused.contains("SEIVA_TLS_CERT_FILE") && refused.contains("plain HTTP"));
+        assert!(refuse_ignored_tls(false, |_| false).is_ok());
+        // Read by the application: a plain listener beside the TLS one is its call.
+        assert!(refuse_ignored_tls(true, cert_only).is_ok());
+    }
+
+    #[test]
     fn a_partial_oidc_config_fails_the_boot() {
         // Only the issuer set: the service must not boot half-authenticated.
         let err = load_from::<ServerConfig>(map(&[(OIDC_ISSUER_VAR, "https://id.example.com/")]))
@@ -1160,7 +1253,7 @@ mod tests {
     // --- accounts module: the merged app serves the real use case ----------
 
     /// The merged application serves the `accounts` create route: an anonymous
-    /// caller is denied with an RFC 9457 `403`, and a tenanted caller holding
+    /// caller is denied with an RFC 9457 `401`, and a tenanted caller holding
     /// `accounts.create` with a valid body succeeds (`200`, the generic write
     /// branch) with a secret-free user. The caller carries a tenant so the
     /// use case can derive its `Scope` (SG1 fail-closed). This proves `serve`
@@ -1169,7 +1262,7 @@ mod tests {
     async fn merged_app_serves_the_accounts_create_route() {
         let app = application(Health::starting());
 
-        // Without the permission: 403 problem.
+        // No credential: 401 problem.
         let denied = app
             .clone()
             .oneshot(
@@ -1182,7 +1275,7 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+        assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
 
         // With the permission and a valid body: 200 and a secret-free user.
         let ok = app

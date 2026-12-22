@@ -22,7 +22,7 @@ under a service identity that holds exactly that, nothing else.
 
 ## Deny by default
 
-With no authenticator wired, every guarded route answers `403` — no caller is ever
+With no authenticator wired, every guarded route answers `401` — no caller is ever
 authenticated, so nothing is permitted. Point the server at your OIDC provider's
 JWKS and it verifies bearer tokens (RS256/ES256, `iss`/`aud`/`exp` checked) and
 reads the permissions from a configurable claim:
@@ -36,7 +36,7 @@ $ seiva start
 
 | Request | Result |
 | --- | --- |
-| no bearer | `anonymous` — guarded routes `403` |
+| no bearer | `anonymous` — guarded routes `401` |
 | invalid bearer | `401` + `WWW-Authenticate` |
 | valid bearer | the route's `<module>.<action>` permission is checked |
 

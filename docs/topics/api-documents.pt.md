@@ -96,11 +96,14 @@ Conduz as *operações* do contrato; para navegar/editar linhas de dados usa
 ## proto3 (`seiva proto`)
 
 ```console
-$ seiva proto              # the project's proto3 service document
+$ seiva proto --out proto       # proto/seiva/notes/v1/notes.proto, one file per facade
+$ seiva proto --facade Notes    # one document, to standard output
 ```
 
 Espelha o `seiva openapi`: dentro de um projecto emite as fachadas do projecto como
-serviços proto (`SEIVA_EMIT=proto`); fora, a demonstração integrada. Servir o
+serviços proto (`SEIVA_EMIT=proto`). Um ficheiro `.proto` contém um só package e cada
+fachada tem o seu, por isso `seiva proto` sem opções só imprime quando o projecto tem
+uma única fachada; com várias, sai com 64 e indica-lhes os nomes. Servir o
 transporte gRPC é uma fase posterior; o documento proto é gerado a partir do mesmo
 descritor hoje.
 

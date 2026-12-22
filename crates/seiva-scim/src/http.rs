@@ -103,6 +103,12 @@ impl IntoResponse for ScimError {
         response
             .headers_mut()
             .insert(header::CONTENT_TYPE, HeaderValue::from_static(SCIM_JSON));
+        if code == StatusCode::UNAUTHORIZED {
+            // RFC 9110 §15.5.2; RFC 7644 §2 provisions with a bearer token.
+            response
+                .headers_mut()
+                .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+        }
         response
     }
 }
@@ -185,8 +191,8 @@ where
 
 /// The caller's tenant, or the refusal that stands in for it.
 ///
-/// Fail-closed twice over: no `scim.user` permission is a `403`, and so is a
-/// principal that holds the permission but names no tenant. The second is the one
+/// Fail-closed twice over: no `scim.user` permission is a `403` (`401` when no
+/// caller is authenticated), and so is a principal that holds the permission but names no tenant. The second is the one
 /// worth stating — a tenant-less principal is what `Ctx` yields for an anonymous
 /// caller *and* for a token a deployment forgot to scope, and treating either as
 /// "every tenant" is how a provisioning surface writes into somebody else's

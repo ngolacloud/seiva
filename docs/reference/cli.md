@@ -268,7 +268,7 @@ The task's exit code is seiva's; an unknown task exits 64 and lists the known on
 $ seiva openapi               # the PROJECT's OpenAPI 3.1 (build+run, emit, exit); --compact for one line
 $ seiva openapi | grep -o '"/v1/polls"'
 "/v1/polls"
-$ seiva proto                 # the project's proto3 service document
+$ seiva proto --out proto     # one proto3 file per facade; --facade <NAME> prints one
 $ seiva routes                # every route, with the permission it requires
 METHOD  PATH           ACCESS          OPERATION
 GET     /v1/polls      polls.read      polls_list
@@ -339,6 +339,10 @@ The verbs are the same whatever the layer:
 | `reset --yes` | `sqlx database reset -y` | `sea-orm-cli migrate fresh` | `dorm migrate down 0`, then `dorm migrate` |
 | `pull` | advice: no introspection | `sea-orm-cli generate entity` | `dorm db pull` |
 | `studio` | advice: use your DB client | advice: use your DB client | `dorm studio` |
+
+With SeaORM, `init` also makes the `migration/` crate usable where it stands: it
+excludes it from the workspace and enables the Postgres driver the template leaves
+commented out. A choice you already made (a member, another driver) is kept.
 
 ```console
 $ export DATABASE_URL=postgres://me@localhost/polls

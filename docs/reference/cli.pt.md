@@ -272,7 +272,7 @@ as conhecidas.
 $ seiva openapi               # the PROJECT's OpenAPI 3.1 (build+run, emit, exit); --compact for one line
 $ seiva openapi | grep -o '"/v1/polls"'
 "/v1/polls"
-$ seiva proto                 # the project's proto3 service document
+$ seiva proto --out proto     # one proto3 file per facade; --facade <NAME> prints one
 $ seiva routes                # cada rota, com a permissão que exige
 METHOD  PATH           ACCESS          OPERATION
 GET     /v1/polls      polls.read      polls_list
@@ -344,6 +344,10 @@ camada. Os verbos são os mesmos qualquer que seja a camada:
 | `reset --yes` | `sqlx database reset -y` | `sea-orm-cli migrate fresh` | `dorm migrate down 0`, depois `dorm migrate` |
 | `pull` | conselho: sem introspecção | `sea-orm-cli generate entity` | `dorm db pull` |
 | `studio` | conselho: usa o cliente da BD | conselho: usa o cliente da BD | `dorm studio` |
+
+Com SeaORM, o `init` também torna a crate `migration/` utilizável onde está:
+exclui-a do workspace e activa o driver de Postgres que o modelo deixa comentado.
+Uma escolha já feita (membro do workspace, outro driver) é mantida.
 
 ```console
 $ export DATABASE_URL=postgres://me@localhost/polls

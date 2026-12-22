@@ -38,7 +38,7 @@ seiva start                        # ✅ serves on 127.0.0.1:8080 (hot-reload wh
 
 With the server up, `GET /health/live` and `GET /health/ready` answer `200`,
 `GET /openapi.json` answers `200` with `openapi: 3.1.0`, and `/docs`, `/redoc` and
-`/scalar` are the interactive references. `GET /v1/notes` answers `403`
+`/scalar` are the interactive references. `GET /v1/notes` answers `401`
 `problem+json`: the guard denies by default, and nothing has authenticated yet.
 
 `seiva openapi`, `seiva routes` and `seiva proto` build the project and run its
@@ -65,7 +65,7 @@ A *module* is a **business** module, and only an `api` project hosts one
   a verified client certificate. The authenticator is the only authority on
   identity; no header or body field ever sets the subject, tenant or permissions.
 - **A permission guard that denies by default** (`permission_guard`): a guarded
-  route with no principal answers `403`, never admits.
+  route with no principal answers `401`, never admits.
 - **Per-tenant ownership** (`Principal::require_owns`) for object-level
   authorization (BOLA).
 - **Security headers** by default (CSP, HSTS, `nosniff`, `X-Frame-Options`) and

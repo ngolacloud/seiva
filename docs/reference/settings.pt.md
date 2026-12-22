@@ -26,9 +26,14 @@ conjunto parcial faz o arranque falhar (fail-closed).
 | `SEIVA_OIDC_ISSUER` | `iss` esperado. |
 | `SEIVA_OIDC_AUDIENCE` | `aud` esperado. |
 | `SEIVA_OIDC_TENANT_CLAIM` | Claim que guarda o inquilino (opcional; por omissão `tenant`). |
-| `SEIVA_OIDC_PERMISSIONS_CLAIM` | Claim que guarda as permissões (opcional; por omissão `permissions`, com `scope` delimitado por espaços suportado). |
+| `SEIVA_OIDC_PERMISSION_CLAIM` | Claim que guarda as permissões (opcional; por omissão `permissions`, com `scope` delimitado por espaços suportado). |
 
 Ver [Autenticação](../topics/authentication.md).
+
+O `SEIVA_TLS_CERT_FILE`, `_KEY_FILE`, `_CLIENT_CA_FILE`, `_CLIENT_AUTH` e `_CRL_FILE`
+configuram o TLS mútuo num serviço que serve com `serve_router_mtls_with_drain`
+(feature `mtls`, ADR 0047). Um serviço que fosse servir HTTP simples com um deles
+definido, sem o ter lido, recusa-se a arrancar.
 
 ## Camada de dados
 

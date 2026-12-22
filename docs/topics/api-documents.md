@@ -95,11 +95,14 @@ It drives the contract's *operations*; for browsing/editing data rows use
 ## proto3 (`seiva proto`)
 
 ```console
-$ seiva proto              # the project's proto3 service document
+$ seiva proto --out proto       # proto/seiva/notes/v1/notes.proto, one file per facade
+$ seiva proto --facade Notes    # one document, to standard output
 ```
 
 Mirrors `seiva openapi`: inside a project it emits the project's facades as proto
-services (`SEIVA_EMIT=proto`); outside, the built-in demo. gRPC transport serving
+services (`SEIVA_EMIT=proto`). A `.proto` file holds one package and each facade
+has its own, so `seiva proto` with no option prints only when the project has a
+single facade; with several it exits 64 and names them. gRPC transport serving
 is a later phase; the proto document is generated from the same descriptor today.
 
 ## Why it never drifts

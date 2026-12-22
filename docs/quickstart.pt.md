@@ -145,9 +145,9 @@ Noutro terminal:
 | `… /health/ready` | `200` com o serviço pronto, `503` enquanto arranca ou drena |
 | `… /openapi.json` | `200` — o documento OpenAPI 3.1 gerado |
 | `… /docs` | `200` — Swagger UI (também `/redoc` e `/scalar`) |
-| `… /v1/catalogs` | `403` — rota guardada, e ainda não há chamador autenticado |
+| `… /v1/catalogs` | `401` — rota guardada, e ainda não há chamador autenticado |
 
-Esse `403` é o ponto: uma rota de fachada é negada por omissão. A rota exige
+Esse `401` é o ponto: uma rota de fachada é negada por omissão. A rota exige
 `catalog.read`, não há autenticação configurada, e por isso a resposta é um
 documento de problema RFC 9457 em vez de dados. Define `SEIVA_OIDC_JWKS_FILE`,
 `_ISSUER` e `_AUDIENCE` para verificar Bearer JWTs; um conjunto de chaves em falta

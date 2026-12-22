@@ -13,7 +13,7 @@ autenticador OIDC/JWT.
    export SEIVA_OIDC_JWKS_FILE=/etc/seiva/jwks.json
    export SEIVA_OIDC_ISSUER=https://id.example.com/
    export SEIVA_OIDC_AUDIENCE=my-api
-   # optional: SEIVA_OIDC_TENANT_CLAIM, SEIVA_OIDC_PERMISSIONS_CLAIM
+   # optional: SEIVA_OIDC_TENANT_CLAIM, SEIVA_OIDC_PERMISSION_CLAIM
    ```
 
    O `seiva-server` constrói um `JwtAuthenticator` a partir do JWKS e monta-o
@@ -28,7 +28,7 @@ autenticador OIDC/JWT.
    ```
 
 Comportamento: sem bearer → anónimo (as rotas públicas servem, as protegidas
-`403`); bearer inválido → `401`; bearer válido → `Principal` verificado,
+`401`); bearer inválido → `401`; bearer válido → `Principal` verificado,
 permissão verificada. Os tokens são apenas RS256/ES256, com `iss`/`aud`/`exp`
 validados.
 

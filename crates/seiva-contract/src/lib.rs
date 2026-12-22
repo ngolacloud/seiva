@@ -206,6 +206,8 @@ pub mod problem_type {
     pub const RESOURCE_NOT_OWNED: &str = "urn:seiva:resource-not-owned";
     /// `403` — a named permission is required and the caller does not hold it.
     pub const PERMISSION_REQUIRED: &str = "urn:seiva:permission-required";
+    /// `401` — the operation is guarded and no credential was presented.
+    pub const AUTHENTICATION_REQUIRED: &str = "urn:seiva:authentication-required";
     /// `401` — authentication ran and rejected the credential.
     pub const CREDENTIAL_REJECTED: &str = "urn:seiva:credential-rejected";
     /// `500` — authentication could not run at all, so nothing was decided
@@ -241,7 +243,7 @@ pub mod problem_type {
 
     /// Every published type, for a client that wants the whole list and for the
     /// tests that keep it well-formed.
-    pub const ALL: [&str; 22] = [
+    pub const ALL: [&str; 23] = [
         UNAUTHORIZED,
         FORBIDDEN,
         NOT_FOUND,
@@ -251,6 +253,7 @@ pub mod problem_type {
         INTERNAL,
         RESOURCE_NOT_OWNED,
         PERMISSION_REQUIRED,
+        AUTHENTICATION_REQUIRED,
         CREDENTIAL_REJECTED,
         AUTHENTICATION_UNAVAILABLE,
         REQUEST_BODY_REJECTED,

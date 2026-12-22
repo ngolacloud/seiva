@@ -661,6 +661,6 @@ async fn a_router_mounted_without_the_authn_middleware_serves_no_groups() {
         ))
         .await
         .expect("the router answers");
-    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(sink.group_count(), 0);
 }

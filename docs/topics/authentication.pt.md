@@ -45,7 +45,7 @@ Montado à frente da guarda de permissão por `router_with_auth` /
 
 | Pedido | Resultado |
 | --- | --- |
-| **Sem** bearer | tratado como `anonymous()` — rotas públicas servem, rotas guardadas `403` |
+| **Sem** bearer | tratado como `anonymous()` — rotas públicas servem, rotas guardadas `401` com `WWW-Authenticate` |
 | Bearer **inválido** | `401` com `WWW-Authenticate` |
 | Bearer **válido** | `Principal` a partir das claims verificadas; o `#[requires(..)]` da rota é verificado |
 
@@ -58,7 +58,7 @@ partir do ficheiro JWKS, montando `authn` por ti:
 SEIVA_OIDC_JWKS_FILE=/etc/seiva/jwks.json
 SEIVA_OIDC_ISSUER=https://id.example.com/
 SEIVA_OIDC_AUDIENCE=my-api
-# optional: SEIVA_OIDC_TENANT_CLAIM, SEIVA_OIDC_PERMISSIONS_CLAIM
+# optional: SEIVA_OIDC_TENANT_CLAIM, SEIVA_OIDC_PERMISSION_CLAIM
 ```
 
 Um trio parcial falha o arranque (fail-closed). Provado ao vivo: sem token → `200`
