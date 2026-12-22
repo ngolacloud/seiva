@@ -73,14 +73,25 @@ facade"** — a sua própria crate `facade`.
   `application/problem+json`; outro transporte mapeia o mesmo `Problem` à sua
   maneira. O macro `#[controller]` exige que o erro da facade seja
   `Into<seiva_contract::Problem>`.
-- **O único tipo de transporte que uma facade ainda pode nomear é o
-  `seiva_http::Ctx`**, quando um caso de uso recebe o contexto do pedido (`&Ctx`:
-  principal, inquilino, chave de idempotência). O `Ctx` é um conceito de
-  transporte/pedido (lê cabeçalhos e partes do pedido via um extractor axum), logo
-  fica no `seiva-http`; uma facade opta por ele só quando o caso de uso precisa do
-  contexto. O módulo *gerado* não usa `&Ctx` e não nomeia transporte nenhum. (Mover
-  os dados do `Ctx` para um crate neutro é um refinamento possível mais tarde, mais
-  estreito que o contrato erro/validação que este ADR resolve.)
+- **O contexto do pedido também é neutro em relação ao transporte (emenda de
+  2026-12-22).** Quando um caso de uso recebe o contexto do pedido (`&Ctx`:
+  principal, inquilino, chave de idempotência), a facade nomeia
+  `seiva_contract::Ctx`. O `Ctx`, o `Principal` que ele leva e a `IdempotencyKey`
+  validada são dados simples e vivem no `seiva-contract`; o `seiva-identity` e o
+  `seiva-http` reexportam-nos nos caminhos antigos, por isso `seiva_http::Ctx` é o
+  mesmo tipo. O que lê um pedido fica no `seiva-http`: o extractor axum
+  `RequestCtx`, um newtype porque a regra de órfãos proíbe implementar o
+  `FromRequestParts` do axum para um tipo de outro crate, e o `seiva-contract` não
+  pode depender do axum, nem de forma opcional (`core_layer_stays_pure`). O
+  `#[seiva::controller]` extrai através dele; um handler escrito à mão recebe
+  `RequestCtx(ctx): RequestCtx`. O `seiva lint` passa a recusar um crate de
+  transporte (`seiva-http`, `seiva-grpc`, `seiva-server`, `seiva-mcp-server`,
+  `axum`, `hyper`, `tonic`, `tower`) numa `facade`, e as facades de `examples/`
+  dependem só do `seiva-contract`, de modo que a sua árvore de dependências já não
+  chega ao axum nem ao hyper. *Antes* (de 2026-11-03 a 2026-12-22) este ponto dizia:
+  «O único tipo de transporte que uma facade ainda pode nomear é o
+  `seiva_http::Ctx` … (Mover os dados do `Ctx` para um crate neutro é um
+  refinamento possível mais tarde.)» Esse refinamento é esta emenda.
 - Um caso de uso é testado construindo o serviço de aplicação com os duplos de
   `seiva-testing` mais um repositório falso — sem servidor, broker ou base de
   dados (ADR 0002), provado por `examples/notes`.

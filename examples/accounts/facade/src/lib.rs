@@ -18,8 +18,8 @@
 #![allow(async_fn_in_trait)]
 
 use seiva::{facade, WireSchema};
+use seiva_contract::Ctx;
 use seiva_contract::{Problem, Validate, ValidationError};
-use seiva_http::Ctx;
 use serde::{Deserialize, Serialize};
 
 /// Command DTO: the input to [`Accounts::create_user`] and the JSON body of the
@@ -133,7 +133,7 @@ impl From<UserError> for Problem {
 /// Each method takes the framework request context `&Ctx` (the authenticated
 /// caller: tenant + permissions). The `#[seiva::controller]` macro **skips it from
 /// the wire** (ADR 0006) and injects it from the request, so it never appears in a
-/// DTO; the interface derives the tenant [`Scope`](seiva_http) from it **server-side**
+/// DTO; the interface derives the tenant [`Scope`](seiva_contract::Ctx::scope) from it **server-side**
 /// — the tenant is never read from the request body (OWASP API1). The application
 /// stays HTTP-free: it receives a `Scope`, not a `Ctx`.
 #[facade(version = "v1")]

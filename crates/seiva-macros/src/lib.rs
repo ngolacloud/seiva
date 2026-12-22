@@ -1003,7 +1003,7 @@ pub fn controller(attr: TokenStream, item: TokenStream) -> TokenStream {
         // Call arguments in the method's DECLARED order: a `&Ctx`/`Ctx` parameter
         // gets the injected request context (the authenticated `Principal`, so a
         // handler can scope by tenant server-side); the single wire parameter gets
-        // the extracted value. The `Ctx` extractor is `FromRequestParts`, so it is
+        // the extracted value. The `RequestCtx` extractor is `FromRequestParts`, so it is
         // pushed BEFORE the (body) wire extractor, which axum requires last.
         let mut ordered_call: Vec<proc_macro2::TokenStream> = Vec::new();
         let mut uses_ctx = false;
@@ -1022,7 +1022,10 @@ pub fn controller(attr: TokenStream, item: TokenStream) -> TokenStream {
             }
         }
         if uses_ctx {
-            extractor.push(quote!(__ctx: ::seiva_http::Ctx));
+            // `Ctx` is transport-neutral data (`seiva-contract`); its axum
+            // extractor is the `RequestCtx` newtype, destructured here so the
+            // call below still receives a plain `Ctx`.
+            extractor.push(quote!(::seiva_http::RequestCtx(__ctx): ::seiva_http::RequestCtx));
         }
 
         match method_name.as_str() {

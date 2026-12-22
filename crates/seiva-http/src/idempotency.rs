@@ -36,47 +36,10 @@ use sha2::{Digest, Sha256};
 
 use crate::problem::{problem_type, Problem, ProblemResponse};
 
-/// The header carrying the client's idempotency key.
-pub const IDEMPOTENCY_HEADER: &str = "idempotency-key";
-
-/// The maximum accepted key length (bytes). Longer keys are rejected `400`, so a
-/// client cannot store unbounded data under a key.
-pub const MAX_KEY_LEN: usize = 255;
-
-/// A validated `Idempotency-Key`: non-empty, at most [`MAX_KEY_LEN`] bytes, and
-/// visible ASCII only (`0x21..=0x7E`) so it cannot smuggle control characters or
-/// whitespace into a header or a storage key.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct IdempotencyKey(String);
-
-impl IdempotencyKey {
-    /// Validates `raw` into a key, or a `400` [`Problem`] explaining why not.
-    ///
-    /// # Errors
-    ///
-    /// Returns a `400` problem when the key is empty, too long, or contains a
-    /// byte outside visible ASCII.
-    pub fn parse(raw: &str) -> Result<Self, Problem> {
-        if raw.is_empty() {
-            return Err(bad_key("the Idempotency-Key must not be empty"));
-        }
-        if raw.len() > MAX_KEY_LEN {
-            return Err(bad_key("the Idempotency-Key is too long (max 255 bytes)"));
-        }
-        if !raw.bytes().all(|b| (0x21..=0x7e).contains(&b)) {
-            return Err(bad_key(
-                "the Idempotency-Key must be visible ASCII with no spaces or control characters",
-            ));
-        }
-        Ok(Self(raw.to_owned()))
-    }
-
-    /// The validated key as a string slice.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
+// The key type, the header name and the length bound are transport-neutral data
+// carried on `Ctx`, so they live in the core (`seiva-contract`) beside it and are
+// re-exported here at their old paths.
+pub use seiva_contract::{IdempotencyKey, IDEMPOTENCY_HEADER, MAX_KEY_LEN};
 
 fn bad_key(detail: &str) -> Problem {
     Problem::new(StatusCode::BAD_REQUEST, "Bad Idempotency-Key")
