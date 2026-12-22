@@ -41,6 +41,14 @@ While the project is pre-1.0, the public API may change in a minor release.
   dependency tree. The `examples/` facades depend on `seiva-contract` alone
   (ADR 0003, amended 2026-12-22).
 
+### Fixed
+
+- **`seiva-grpc`: an authorization failure is no longer reported as `NotFound`.**
+  `status::facade_error_code` checked the `missing`/`not found` keywords before
+  `permission`, so a facade error such as "missing permission notes.create" became
+  `Code::NotFound` instead of `Code::PermissionDenied`. Authorization keywords are now
+  classified first.
+
 ## [0.4.0] - 2026-12-15
 
 ### Upgrading
