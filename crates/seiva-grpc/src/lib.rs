@@ -360,27 +360,31 @@ pub mod status {
 
     /// Classifies a facade error message into a gRPC [`Code`].
     ///
-    /// The match is a conservative, case-insensitive keyword scan; anything it
-    /// does not recognise is [`Code::Internal`], the safe default for an opaque
-    /// server-side failure:
+    /// The match is a conservative, case-insensitive keyword scan, checked top to
+    /// bottom; anything it does not recognise is [`Code::Internal`], the safe
+    /// default for an opaque server-side failure:
     ///
     /// | message contains (any case)            | [`Code`]                  |
     /// |----------------------------------------|---------------------------|
-    /// | `not found`, `missing`                 | [`Code::NotFound`]        |
     /// | `unauthorized`, `forbidden`, `permission` | [`Code::PermissionDenied`] |
+    /// | `not found`, `missing`                 | [`Code::NotFound`]        |
     /// | `invalid`, `validation`, `bad request` | [`Code::InvalidArgument`] |
     /// | `conflict`, `already exists`           | [`Code::AlreadyExists`]   |
     /// | `timeout`, `timed out`                 | [`Code::DeadlineExceeded`]|
     /// | anything else                          | [`Code::Internal`]        |
     pub fn facade_error_code(message: &str) -> Code {
         let lower = message.to_ascii_lowercase();
-        if lower.contains("not found") || lower.contains("missing") {
-            Code::NotFound
-        } else if lower.contains("unauthorized")
+        // Authorization is classified FIRST: an authorization failure must never
+        // be reported as another code. "missing permission" or "permission not
+        // found" would otherwise hit the `missing`/`not found` arm and become
+        // NotFound, hiding a denial from clients, retries and alerting.
+        if lower.contains("unauthorized")
             || lower.contains("forbidden")
             || lower.contains("permission")
         {
             Code::PermissionDenied
+        } else if lower.contains("not found") || lower.contains("missing") {
+            Code::NotFound
         } else if lower.contains("invalid")
             || lower.contains("validation")
             || lower.contains("bad request")
@@ -545,6 +549,22 @@ mod tests {
         );
         assert_eq!(facade_error_code("invalid title"), Code::InvalidArgument);
         assert_eq!(facade_error_code("boom"), Code::Internal);
+
+        // Regression: an authorization failure whose message also carries a
+        // not-found keyword stays PermissionDenied, never NotFound.
+        assert_eq!(
+            facade_error_code("missing permission notes.create"),
+            Code::PermissionDenied
+        );
+        assert_eq!(
+            facade_error_code("Permission not found for caller"),
+            Code::PermissionDenied
+        );
+        assert_eq!(
+            facade_error_code("forbidden: tenant missing"),
+            Code::PermissionDenied
+        );
+        assert_eq!(facade_error_code("note missing"), Code::NotFound);
 
         let status = status_from_facade_error("note not found");
         assert_eq!(status.code(), Code::NotFound);
