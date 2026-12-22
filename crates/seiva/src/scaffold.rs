@@ -902,7 +902,10 @@ fn lite_module_files_with(
 }
 
 /// A lite module's `src/lib.rs`: the five layer modules, in dependency order.
-fn lite_lib_rs(module: &str) -> String {
+/// Public so `seiva module reshape --to lite` writes the very file `seiva module
+/// new --shape lite` does.
+#[must_use]
+pub fn lite_lib_rs(module: &str) -> String {
     let pascal = to_pascal_case(module);
     format!(
         "//! The `{module}` module, in the **lite** shape (ADR 0058): one crate, the\n\

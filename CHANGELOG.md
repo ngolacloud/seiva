@@ -18,7 +18,9 @@ While the project is pre-1.0, the public API may change in a minor release.
   layers (`lite-unlayered-source`). `seiva service add` splits a lite module like a
   layered one, `seiva generate operation` edits its three layer files, and
   `--data dorm` paves the typed DORM adapter behind the lite crate's own `dorm`
-  feature. Reference: `examples/bookmarks`. The five-crate shape stays
+  feature. `seiva module reshape <m> --to layered|lite` converts a module
+  between the two shapes, with every crate that depends on it. It refuses what it
+  cannot carry over, and uncommitted changes in the files it touches. Reference: `examples/bookmarks`. The five-crate shape stays
   the default.
 
 ### Upgrading

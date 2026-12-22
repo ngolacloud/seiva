@@ -1,6 +1,6 @@
 # ADR 0058 — The lite module shape: one crate whose five layers are Rust modules, the layer rule checked by `seiva lint` from the source
 
-- Status: Accepted (2026-12-22; built in part — see "Implementation status")
+- Status: Accepted (2026-12-22; built — see "Implementation status")
 - Date: 2026-12-22
 - Deciders: NgolaCloud
 - Follows: ADR 0003 (module layering and where the facade is implemented)
@@ -80,6 +80,42 @@ crate graph. The five-crate shape, now called `layered`, stays the default.**
    the workspace. It is compiled, clippy'd and tested by the default CI gate, and
    `cargo-seiva`'s `examples_layering` gate asserts the lint *read* it layer by
    layer. It does not just assert that the lint found nothing.
+8. **A module can change shape: `seiva module reshape <m> --to lite|layered`.**
+   The conversion is computed whole, in memory, before anything is written, and it
+   rewrites everything the shape touches. It is refused before any write if the
+   files it touches have uncommitted git changes, so a reshape can always be undone
+   with git (`--allow-dirty` overrides; `--dry-run` writes nothing). It rewrites:
+   - **paths**, in code and comments but never inside string or char literals.
+     `crate::domain` ↔ `<m>_domain`; inside a layer, its own `crate::` ↔
+     `crate::<layer>::`; `$crate`; and the `super::` chain that climbs to the
+     crate root, by the file's depth;
+   - **include paths:** a layer's top file moves one directory deeper or
+     shallower, so its `include_str!`/`include_bytes!`/`include!` paths gain or
+     lose one `../`;
+   - **manifests:**
+     - layered → lite is the union of the five; a dependency or feature that two
+       layers declare differently is refused;
+     - lite → layered gives each layer the crates its source names (the scan of
+       Decision 3) and its siblings by path;
+     - a crate no layer names goes to `interface`, the transport shell, and the
+       command says so. That is the crate only a macro expansion reaches, like
+       `seiva-http` behind `#[seiva::controller]`;
+     - a feature goes to the one layer that holds its dependencies and names it
+       in `cfg(feature = ..)`;
+   - **consumers:** the app, a split service, another module. Their dependency
+     lines, their `"<m>/<feature>"` references and their `<m>::<layer>::` ↔
+     `<m>_<layer>::` paths follow, and so do the workspace members and
+     `module.toml`.
+
+   It refuses, naming the file, what it cannot carry over faithfully:
+   - a `crate::{..}` group spanning layers;
+   - `#[path]` and `#[macro_export]`;
+   - a crate-level inner attribute other than a lint level;
+   - an include path pointing inside `src/`;
+   - `tests/`, `benches/`, `examples/` or a build script;
+   - a feature that spans two layers;
+   - a dependency on the module that carries more than a `path`;
+   - a glob workspace member.
 
 ## Alternatives considered
 
@@ -126,9 +162,13 @@ crate graph. The five-crate shape, now called `layered`, stays the default.**
   
   Each of these is a way to walk around the lint on purpose. None is an honest
   mistake, and a lite module is small enough for review to see it.
-- **Not built in this slice:** `seiva module reshape`, which would convert lite ↔
-  layered. Today moving a lite module to five crates is a manual move of five
-  files into five crates. It is absent, not half-done.
+- **Growing out of lite is a command, not a rewrite.** A module that outgrows one
+  crate runs `seiva module reshape <m> --to layered` and gets the compiler's
+  enforcement back. Its manifests are tighter than the scaffold's: each layer
+  declares only what its code names. Measured: the reshaped `infrastructure` drops
+  the `application` dependency that the layered scaffold declares and never uses.
+  Going back is the same command. What a reshape refuses is refused whole, never
+  half-converted.
 - **Enforced by:**
   - `cargo-seiva`'s unit tests for the scanner (`src/lite.rs`);
   - the `examples_layering` gate (it reads `examples/bookmarks` layer by layer and
@@ -146,8 +186,7 @@ crate graph. The five-crate shape, now called `layered`, stays the default.**
 
 ## Implementation status (2026-12-22)
 
-**Built in part.** Decisions 1–7 are built and tested. The items under "Not built
-in this slice" above are not built.
+**Built.** Decisions 1–8 are built and tested.
 
 ### Built
 
@@ -170,7 +209,20 @@ in this slice" above are not built.
   pull DORM into the DORM-free `check` job. The tests assert the generated text,
   and through the binary they assert the hint and the lint.
 - `examples/bookmarks`, a default workspace member.
+- `seiva module reshape` (Decision 8), in `crates/seiva-cli/src/reshape.rs`. Its
+  unit tests cover the literal-aware rewrite, the exact round trip of a layer
+  file, the depth of `super::`, the refusals and the feature reading.
+  `crates/seiva-cli/tests/reshape.rs` exercises it through the binary:
+  - a lite module with an operation and a split service goes to five crates
+    and back with its five layer files byte-identical;
+  - the app and the service follow;
+  - the project **builds with its tests** in both shapes and passes `seiva lint`;
+  - a `crate::{..}` group is refused before any write;
+  - uncommitted git changes stop it.
 
-### Not built
-
-- A lite ↔ layered conversion command.
+  Each of these was probed: the build fails when the include shift is skipped
+  (`couldn't read …/src/../seed/record.csv`), and the other two tests fail when
+  their check is removed. Measured by hand on a layered `--data dorm` module
+  (2026-12-22): layered → lite → layered leaves the five `lib.rs` identical, and
+  the `dorm` feature returns to `infrastructure`. Clippy `-D warnings` with
+  `--features dorm` is clean in both shapes.

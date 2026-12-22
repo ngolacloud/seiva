@@ -1,6 +1,6 @@
 # ADR 0058 — O formato lite de módulo: um só crate cujas cinco camadas são módulos Rust, com a regra de camadas verificada pelo `seiva lint` a partir do código-fonte
 
-- Estado: Aceite (2026-12-22; construído em parte — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-22; construído — ver «Estado da implementação»)
 - Data: 2026-12-22
 - Decisores: NgolaCloud
 - Segue: ADR 0003 (as camadas do módulo e onde a fachada é implementada)
@@ -85,6 +85,43 @@ camada, não pelo grafo de crates. O formato de cinco crates, agora chamado
    workspace. É compilado, passado pelo clippy e testado pelo gate de CI por
    omissão, e o gate `examples_layering` do `cargo-seiva` afirma que o lint o
    *leu* camada a camada. Não se fica por afirmar que o lint não encontrou nada.
+8. **Um módulo pode mudar de formato: `seiva module reshape <m> --to
+   lite|layered`.** A conversão é calculada por inteiro, em memória, antes de se
+   escrever o que quer que seja, e reescreve tudo o que o formato toca. É recusada
+   antes de qualquer escrita se os ficheiros que toca tiverem alterações git por
+   fazer commit, para que um reshape se possa sempre desfazer com o git
+   (`--allow-dirty` passa por cima; `--dry-run` não escreve nada). Reescreve:
+   - **os caminhos**, no código e nos comentários mas nunca dentro de literais de
+     string ou de carácter. `crate::domain` ↔ `<m>_domain`; dentro de uma camada,
+     o seu próprio `crate::` ↔ `crate::<layer>::`; o `$crate`; e a cadeia de
+     `super::` que sobe até à raiz do crate, conforme a profundidade do ficheiro;
+   - **os caminhos de include:** o ficheiro de topo de uma camada desce ou sobe
+     um directório, por isso os caminhos do seu `include_str!`/`include_bytes!`/
+     `include!` ganham ou perdem um `../`;
+   - **os manifestos:**
+     - layered → lite é a união dos cinco; uma dependência ou feature que duas
+       camadas declarem de forma diferente é recusada;
+     - lite → layered dá a cada camada os crates que o seu código nomeia (a
+       leitura da decisão 3) e as camadas irmãs por caminho;
+     - um crate que nenhuma camada nomeia vai para o `interface`, a casca de
+       transporte, e o comando di-lo. É o crate que só a expansão de uma macro
+       alcança, como o `seiva-http` por trás do `#[seiva::controller]`;
+     - uma feature vai para a única camada que tem as suas dependências e a
+       nomeia em `cfg(feature = ..)`;
+   - **os consumidores:** a aplicação, um serviço separado, outro módulo. As suas
+     linhas de dependência, as suas referências `"<m>/<feature>"` e os seus
+     caminhos `<m>::<layer>::` ↔ `<m>_<layer>::` acompanham, e o mesmo vale para
+     os membros do workspace e o `module.toml`.
+
+   Recusa, nomeando o ficheiro, o que não consegue transportar fielmente:
+   - um grupo `crate::{..}` que atravesse camadas;
+   - `#[path]` e `#[macro_export]`;
+   - um atributo interno ao nível do crate que não seja um nível de lint;
+   - um caminho de include que aponte para dentro de `src/`;
+   - `tests/`, `benches/`, `examples/` ou um build script;
+   - uma feature que atravesse duas camadas;
+   - uma dependência do módulo que leve mais do que um `path`;
+   - um membro do workspace em glob.
 
 ## Alternativas consideradas
 
@@ -135,9 +172,13 @@ camada, não pelo grafo de crates. O formato de cinco crates, agora chamado
   
   Cada um destes é uma maneira de contornar o lint de propósito. Nenhum é um
   erro honesto, e um módulo lite é pequeno o bastante para a revisão o ver.
-- **Não construído nesta fatia:** um `seiva module reshape`, que converteria lite
-  ↔ layered. Hoje, passar um módulo lite a cinco crates é mover à mão cinco
-  ficheiros para cinco crates. Está ausente, não feito a meio.
+- **Sair do lite é um comando, não uma reescrita.** Um módulo que cresça além de
+  um crate corre `seiva module reshape <m> --to layered` e recupera a garantia do
+  compilador. Os seus manifestos ficam mais estritos do que os do scaffold: cada
+  camada declara só o que o seu código nomeia. Medido: o `infrastructure`
+  convertido deixa cair a dependência de `application` que o scaffold layered
+  declara e nunca usa. Voltar é o mesmo comando. O que um reshape recusa é
+  recusado por inteiro, nunca convertido a meio.
 - **Imposto por:**
   - os testes unitários do leitor no `cargo-seiva` (`src/lite.rs`);
   - o gate `examples_layering`, que lê o `examples/bookmarks` camada a camada e
@@ -155,8 +196,7 @@ camada, não pelo grafo de crates. O formato de cinco crates, agora chamado
 
 ## Estado da implementação (2026-12-22)
 
-**Construído em parte.** As decisões 1–7 estão construídas e testadas. Os itens
-de «Não construído nesta fatia», acima, não estão construídos.
+**Construído.** As decisões 1–8 estão construídas e testadas.
 
 ### Construído
 
@@ -179,7 +219,22 @@ de «Não construído nesta fatia», acima, não estão construídos.
   porque isso traria o DORM para o job `check`, que não depende do DORM. Os
   testes afirmam o texto gerado e, pelo binário, a indicação e o lint.
 - O `examples/bookmarks`, membro do workspace por omissão.
+- O `seiva module reshape` (decisão 8), em `crates/seiva-cli/src/reshape.rs`. Os
+  seus testes unitários cobrem a reescrita que respeita os literais, a ida e
+  volta exacta de um ficheiro de camada, a profundidade do `super::`, as recusas
+  e a leitura das features. O `crates/seiva-cli/tests/reshape.rs` exercita-o pelo
+  binário:
+  - um módulo lite com uma operação e um serviço separado passa a cinco crates
+    e volta com os seus cinco ficheiros de camada idênticos byte a byte;
+  - a aplicação e o serviço acompanham;
+  - o projecto **compila com os seus testes** nos dois formatos e passa o
+    `seiva lint`;
+  - um grupo `crate::{..}` é recusado antes de qualquer escrita;
+  - alterações git por fazer commit param-no.
 
-### Não construído
-
-- Um comando de conversão lite ↔ layered.
+  Cada um foi sondado: a compilação falha quando se salta o ajuste dos includes
+  (`couldn't read …/src/../seed/record.csv`), e os outros dois testes falham
+  quando se retira a sua verificação. Medido à mão num módulo layered com
+  `--data dorm` (2026-12-22): layered → lite → layered deixa os cinco `lib.rs`
+  idênticos, e a feature `dorm` volta ao `infrastructure`. O clippy
+  `-D warnings` com `--features dorm` passa limpo nos dois formatos.

@@ -53,7 +53,8 @@ five layers and the same rule in **one** crate: `src/facade.rs` …
 forbidden edge; `seiva lint` does, by reading which sibling layers and which
 crates each layer's code names, so a lite project must run `seiva lint` in CI.
 It is the lighter start for a small module; `examples/bookmarks` is the
-reference. `seiva service add` splits a lite module the same way.
+reference. `seiva service add` splits a lite module the same way, and `seiva
+module reshape <m> --to layered` moves it to five crates when it outgrows one.
 
 ## The facade contract
 

@@ -3857,6 +3857,7 @@ dependencies = [
  "seiva-auth",
  "seiva-openapi",
  "serde_json",
+ "toml",
 ]
 
 [[package]]

@@ -69,6 +69,7 @@ mod client_ts;
 mod complete;
 mod help;
 mod manual;
+mod reshape;
 
 /// The facades this `seiva` binary can render, discovered through the link-time
 /// inventory ([`seiva::contract::registered_facades`]) rather than a
@@ -500,6 +501,23 @@ enum ModuleAction {
         /// Print the files it would create and edit, and write nothing.
         #[arg(long)]
         dry_run: bool,
+    },
+    /// Convert a module between its two shapes (ADR 0058): `layered` (five crates)
+    /// and `lite` (one crate, the layers as modules). Rewrites the module's paths
+    /// and manifests and every workspace member that depends on it, computed whole
+    /// before anything is written; refuses what it cannot carry over.
+    Reshape {
+        /// The module to convert.
+        name: String,
+        /// The shape to convert to.
+        #[arg(long, value_parser = ["layered", "lite"])]
+        to: String,
+        /// Print the files it would write and remove, and change nothing.
+        #[arg(long)]
+        dry_run: bool,
+        /// Convert even when git reports uncommitted changes in the files it touches.
+        #[arg(long)]
+        allow_dirty: bool,
     },
     /// Deprecated: use `seiva service add` (ADR 0056 D4).
     ///
@@ -1093,6 +1111,100 @@ fn module_new(
         }
     };
     println!("Created module `{name}` (facade v1, {layout}). Registered in the workspace, seiva.toml and schema, and wired into the composition root.{admin_note}{data_note}");
+    ExitCode::SUCCESS
+}
+
+/// `seiva module reshape <m> --to lite|layered` (ADR 0058): see `reshape`.
+fn module_reshape(name: &str, to: &str, dry_run: bool, allow_dirty: bool) -> ExitCode {
+    let root = Path::new(".");
+    if !root.join("seiva.toml").is_file() {
+        eprintln!(
+            "seiva: no seiva.toml here — run this inside a project (see `seiva project new`)."
+        );
+        return ExitCode::FAILURE;
+    }
+    if let Err(err) = scaffold::validate_name(name) {
+        eprintln!("seiva: {err}");
+        return ExitCode::from(64);
+    }
+    let shape = match scaffold::ModuleShape::parse(to) {
+        Ok(shape) => shape,
+        Err(err) => {
+            eprintln!("seiva: {err}");
+            return ExitCode::from(64);
+        }
+    };
+    let plan = match reshape::plan(root, name, shape) {
+        Ok(plan) => plan,
+        Err(err) => {
+            eprintln!("seiva: cannot reshape `{name}`: {err}");
+            return ExitCode::from(64);
+        }
+    };
+    let touched: Vec<String> = plan
+        .writes
+        .iter()
+        .map(|(p, _)| p)
+        .chain(plan.removes.iter())
+        .map(|p| p.display().to_string())
+        .collect();
+    if dry_run {
+        println!("Dry run — nothing written.");
+        for (path, _) in &plan.writes {
+            println!("  write   {}", path.display());
+        }
+        for path in &plan.removes {
+            if !plan.writes.iter().any(|(p, _)| p == path) {
+                println!("  remove  {}", path.display());
+            }
+        }
+        for note in &plan.notes {
+            println!("note: {note}");
+        }
+        return ExitCode::SUCCESS;
+    }
+    // A reshape rewrites many files at once: insist they are committed, so `git`
+    // can undo it. Outside a git repository there is nothing to ask.
+    if !allow_dirty {
+        let existing: Vec<&String> = touched.iter().filter(|p| root.join(p).exists()).collect();
+        let status = std::process::Command::new("git")
+            .args(["status", "--porcelain", "--"])
+            .args(&existing)
+            .current_dir(root)
+            .output();
+        if let Ok(out) = status {
+            if out.status.success() && !out.stdout.is_empty() {
+                eprintln!(
+                    "seiva: these files have uncommitted changes, and a reshape rewrites them                      all — commit or stash first, so it can be undone with git (or pass                      --allow-dirty):\n{}",
+                    String::from_utf8_lossy(&out.stdout)
+                );
+                return ExitCode::from(64);
+            }
+        }
+    }
+    if let Err(err) = reshape::apply(root, &plan) {
+        eprintln!("seiva: {err}");
+        return ExitCode::FAILURE;
+    }
+    format_rust(
+        root,
+        plan.writes.iter().map(|(p, _)| p.display().to_string()),
+    );
+    for (path, _) in &plan.writes {
+        println!("  write   {}", path.display());
+    }
+    for path in &plan.removes {
+        if !plan.writes.iter().any(|(p, _)| p == path) {
+            println!("  remove  {}", path.display());
+        }
+    }
+    for note in &plan.notes {
+        println!("note: {note}");
+    }
+    println!(
+        "\nReshaped `{name}` to {}. Next: `cargo check` and `seiva lint`.",
+        shape.as_str()
+    );
     ExitCode::SUCCESS
 }
 
@@ -4359,6 +4471,12 @@ fn main() -> ExitCode {
                 shape.as_deref().unwrap_or("layered"),
                 dry_run,
             ),
+            ModuleAction::Reshape {
+                name,
+                to,
+                dry_run,
+                allow_dirty,
+            } => module_reshape(&name, &to, dry_run, allow_dirty),
             ModuleAction::Split { name, dry_run } => {
                 deprecated_verb("module split", "service add");
                 module_split(&name, dry_run)
