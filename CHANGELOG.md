@@ -43,6 +43,11 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Added
 
+- **`SqlxOutboxRelay` in `seiva-data-sqlx` delivers the events of `seiva_outbox`.**
+  Several replicas can run it, an effect a subscriber writes through the ambient
+  transaction happens exactly once, and an event out of attempts is kept with its error
+  and can be replayed. Run `outbox_migrations()` again: it adds the columns the relay
+  needs.
 - **A module can be one crate: `seiva module new <m> --shape lite` (ADR 0058).**
   The same five layers, as Rust modules of one crate (`src/facade.rs` …
   `src/interface.rs`), generated from the same layer templates. `seiva lint` reads
@@ -80,6 +85,9 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Fixed
 
+- **`seiva-data-sqlx`: events were written to the outbox and nothing delivered them.** The
+  only relay read DORM's table, so on sqlx, the default data layer, no subscriber ever
+  ran. See `SqlxOutboxRelay` above. `seiva-data-seaorm` still has no relay.
 - **`seiva db` works on a SeaORM project.** After `seiva db init`, `status`,
   `migrate`, `rollback` and `reset` all failed: the `migration/` crate was neither a
   workspace member nor excluded, and its database driver was commented out. `init`

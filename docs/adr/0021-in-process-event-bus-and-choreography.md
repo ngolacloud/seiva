@@ -125,3 +125,23 @@ guarantees.** The outbox stays the single point of publication in both modes.
 ---
 
 *Part of the [Seiva documentation](../index.md).*
+
+## Implementation note (2026-12-22): the sqlx outbox
+
+This ADR's in-process dispatcher existed only over the DORM outbox, so a project on
+sqlx, the scaffold's default since 2026-12-08, wrote events that nothing delivered.
+`SqlxOutboxRelay` in `seiva-data-sqlx` closes that. It reuses `dispatch`, the
+subscriber registry, the inbox and `RelayPolicy`, and differs from the DORM path in two
+ways:
+
+- **It marks rows and keeps no cursor.** Postgres hands out sequence values before their
+  transactions commit, so a cursor steps over an event that commits late. For the same
+  reason it does not implement `OutboxReader`, whose `advance` is a cursor.
+- **One event is one transaction**, taken with `FOR UPDATE SKIP LOCKED`. The inbox
+  claim, the subscriber's writes and the delivered mark commit together, and a failing
+  event waits for its retry while later ones go on. Delivery is therefore not strictly
+  ordered.
+
+`seiva-data-seaorm` writes the same table and still has no relay. The trace context is
+not stored in `seiva_outbox`, so a subscriber's span does not continue the publisher's
+trace on this path.

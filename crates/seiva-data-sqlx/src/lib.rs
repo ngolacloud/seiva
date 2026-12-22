@@ -44,6 +44,8 @@ mod adapter;
 #[cfg(feature = "sqlx")]
 mod audit_chain;
 #[cfg(feature = "sqlx")]
+mod outbox;
+#[cfg(feature = "sqlx")]
 pub mod rls;
 
 #[cfg(feature = "sqlx")]
@@ -54,6 +56,8 @@ pub use adapter::{
 };
 #[cfg(feature = "sqlx")]
 pub use audit_chain::{chained_audit_migrations, SqlxAuditChain, SqlxChainedAuditSink};
+#[cfg(feature = "sqlx")]
+pub use outbox::{DeadEvent, SqlxOutboxRelay};
 #[cfg(feature = "sqlx")]
 pub use rls::{
     ensure_role, refuse_rls_bypassing_login, tenant_policy_sql, unprotected_tables, verify_tables,

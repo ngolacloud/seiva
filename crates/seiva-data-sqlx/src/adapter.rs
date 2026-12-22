@@ -145,21 +145,33 @@ impl UnitOfWork for SqlxUnitOfWork {
 /// so running it twice is a no-op.
 #[must_use]
 pub fn outbox_migrations() -> Vec<String> {
-    vec!["CREATE TABLE IF NOT EXISTS seiva_outbox (\
+    [
+        "CREATE TABLE IF NOT EXISTS seiva_outbox (\
            id bigserial PRIMARY KEY, \
            topic text NOT NULL, \
            payload bytea NOT NULL, \
            occurred_at timestamptz NOT NULL DEFAULT now(), \
-           forwarded_at timestamptz)"
-        .to_owned()]
+           forwarded_at timestamptz)",
+        // Added with the relay: a table created before it gets them here.
+        "ALTER TABLE seiva_outbox \
+           ADD COLUMN IF NOT EXISTS attempts integer NOT NULL DEFAULT 0, \
+           ADD COLUMN IF NOT EXISTS next_attempt_at timestamptz, \
+           ADD COLUMN IF NOT EXISTS last_error text, \
+           ADD COLUMN IF NOT EXISTS dead_at timestamptz",
+        "CREATE INDEX IF NOT EXISTS seiva_outbox_due ON seiva_outbox (id) \
+           WHERE forwarded_at IS NULL AND dead_at IS NULL",
+    ]
+    .map(str::to_owned)
+    .to_vec()
 }
 
 /// The sqlx-backed [`EventPublisher`]: writes the event to the `seiva_outbox` table
 /// **in the current transaction** (the transactional-outbox pattern). Paired with
 /// [`SqlxUnitOfWork`], the event and the business change commit together or not at
 /// all. It must be called inside a [`UnitOfWork::transaction`] (it reaches the
-/// ambient transaction via [`with_current_tx`]); a relay worker forwards the rows
-/// to the broker afterwards. The payload is the opaque bytes the application
+/// ambient transaction via [`with_current_tx`]);
+/// [`SqlxOutboxRelay`](crate::SqlxOutboxRelay) delivers the rows afterwards, and
+/// without one running they stay in the table. The payload is the opaque bytes the application
 /// emitted (the interface owns the envelope format).
 pub struct SqlxOutboxPublisher;
 
