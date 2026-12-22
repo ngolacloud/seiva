@@ -20,14 +20,18 @@
 //! - [`LocalFsObjectStore`] — the default adapter: a directory tree confined to
 //!   its tenant prefix (rejecting `..`, absolute paths and symlink escape), so it
 //!   runs offline in dev and test with no vendor SDK.
+//! - `S3ObjectStore` (feature `s3`) — AWS S3 and the services that speak its API,
+//!   with uploads cut into parts so an object never sits whole in memory.
+//! - [`ObjectStore::get_range`] reads part of an object, and `serve_object` (feature
+//!   `http`) answers a `Range` request with it: what seeking in a video needs.
 //! - [`ResilientStore`] — decorates any store with `seiva-resilience` retry,
 //!   timeout and an optional circuit breaker, reused rather than reinvented.
 //!
 //! # Zero-cost when unused, DORM-free
 //!
 //! The library links **no runtime** (`tokio` enters with no executor feature,
-//! only `io-util` + `fs` for the local adapter) and **no data layer**. A vendor
-//! S3 adapter belongs behind a feature so the core links no AWS SDK; a service
+//! only `io-util` + `fs` for the local adapter) and **no data layer**. The S3
+//! adapter is behind the `s3` feature so the core links no AWS SDK; a service
 //! that stores nothing pays nothing.
 //!
 //! # Safety model (non-negotiable, ADR 0032)
@@ -46,15 +50,25 @@
 #![forbid(unsafe_code)]
 
 mod error;
+#[cfg(feature = "http")]
+mod http;
 mod key;
 mod local;
 mod meta;
+mod range;
 mod resilient;
+#[cfg(feature = "s3")]
+mod s3;
 mod store;
 
 pub use error::{StorageError, StorageResult};
+#[cfg(feature = "http")]
+pub use http::serve_object;
 pub use key::{resolve_key, validate_key, PresignVerb};
 pub use local::{LocalFsObjectStore, SystemClock};
 pub use meta::{ObjectMeta, ObjectRef, PresignedUrl, StoreLimits};
+pub use range::{ByteRange, ResolvedRange};
 pub use resilient::ResilientStore;
+#[cfg(feature = "s3")]
+pub use s3::{S3Config, S3ObjectStore};
 pub use store::{byte_reader, ByteReader, MultipartUpload, ObjectStore, PartTag};

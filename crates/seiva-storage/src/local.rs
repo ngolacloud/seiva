@@ -17,11 +17,12 @@ use async_trait::async_trait;
 use seiva_ports::{Clock, Scope};
 use sha2::{Digest, Sha256};
 use tokio::fs::{self, File};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
 use crate::error::{StorageError, StorageResult};
-use crate::key::{resolve_key, PresignVerb, META_SUFFIX};
+use crate::key::{resolve_key, scope_prefix, PresignVerb, META_SUFFIX};
 use crate::meta::{ObjectMeta, ObjectRef, PresignedUrl, StoreLimits};
+use crate::range::{ByteRange, ResolvedRange};
 use crate::store::{ByteReader, MultipartUpload, ObjectStore, PartTag};
 
 /// The default signing key used for presigned URLs when none is configured — a
@@ -103,19 +104,6 @@ impl LocalFsObjectStore {
     pub fn with_store_id(mut self, store_id: impl Into<String>) -> Self {
         self.store_id = store_id.into();
         self
-    }
-
-    /// The tenant/global prefix a scope resolves to, independent of any key.
-    fn scope_prefix(scope: Option<&Scope>) -> StorageResult<String> {
-        match scope {
-            Some(Scope::Tenant(t)) => {
-                crate::key::validate_tenant_segment(t.as_str())?;
-                Ok(format!("tenant/{}", t.as_str()))
-            }
-            Some(Scope::Global) => Ok("shared".to_string()),
-            // `None` and any future, unresolvable scope kind: fail closed.
-            _ => Err(StorageError::MissingScope),
-        }
     }
 
     /// Join `resolved_key` onto the root and re-confine it: the parent directory
@@ -226,8 +214,18 @@ impl LocalFsObjectStore {
         self.root.join(UPLOADS_DIR)
     }
 
-    fn staging_of(&self, upload_id: &str) -> PathBuf {
-        self.uploads_dir().join(upload_id)
+    /// The staging directory of an upload. The id is one this store minted
+    /// ([`mint_upload_id`]) or it names nothing: a product that round-trips the id
+    /// through its client must not turn it into a path.
+    fn staging_of(&self, upload_id: &str) -> StorageResult<PathBuf> {
+        let minted = upload_id.len() == UPLOAD_ID_BYTES * 2
+            && upload_id
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+        if !minted {
+            return Err(StorageError::NoSuchUpload);
+        }
+        Ok(self.uploads_dir().join(upload_id))
     }
 
     /// Verify a presigned URL this store minted: the signature matches and the
@@ -334,6 +332,27 @@ impl ObjectStore for LocalFsObjectStore {
         Ok((meta, Box::pin(file)))
     }
 
+    async fn get_range(
+        &self,
+        scope: Option<&Scope>,
+        key: &str,
+        range: ByteRange,
+    ) -> StorageResult<(ObjectMeta, ResolvedRange, ByteReader)> {
+        let resolved = resolve_key(scope, key)?;
+        let full = self.confine(&resolved, false).await?;
+        let mut file = File::open(&full).await?;
+        let content_length = file.metadata().await?.len();
+        let part = range.resolve(content_length)?;
+        file.seek(std::io::SeekFrom::Start(part.start)).await?;
+        let (content_type, user_metadata) = Self::read_sidecar(&full).await;
+        let meta = ObjectMeta {
+            content_type,
+            content_length,
+            user_metadata,
+        };
+        Ok((meta, part, Box::pin(file.take(part.len()))))
+    }
+
     async fn head(&self, scope: Option<&Scope>, key: &str) -> StorageResult<ObjectMeta> {
         let resolved = resolve_key(scope, key)?;
         let full = self.confine(&resolved, false).await?;
@@ -368,7 +387,7 @@ impl ObjectStore for LocalFsObjectStore {
                 }
             }
         }
-        let scope_prefix = Self::scope_prefix(scope)?;
+        let scope_prefix = scope_prefix(scope)?;
         let base = self.root.join(&scope_prefix);
         let mut out = Vec::new();
         let mut stack = vec![base.clone()];
@@ -441,9 +460,8 @@ impl ObjectStore for LocalFsObjectStore {
     ) -> StorageResult<MultipartUpload> {
         self.limits.validate_meta(&meta)?;
         let resolved = resolve_key(scope, key)?;
-        let seq = self.seq.fetch_add(1, Ordering::Relaxed);
-        let upload_id = format!("{seq}");
-        fs::create_dir_all(self.staging_of(&upload_id)).await?;
+        let upload_id = mint_upload_id()?;
+        fs::create_dir_all(self.staging_of(&upload_id)?).await?;
         Ok(MultipartUpload {
             upload_id,
             resolved_key: resolved,
@@ -457,7 +475,7 @@ impl ObjectStore for LocalFsObjectStore {
         part_number: u32,
         body: ByteReader,
     ) -> StorageResult<PartTag> {
-        let staging = self.staging_of(&upload.upload_id);
+        let staging = self.staging_of(&upload.upload_id)?;
         if !fs::try_exists(&staging).await? {
             return Err(StorageError::NoSuchUpload);
         }
@@ -473,7 +491,7 @@ impl ObjectStore for LocalFsObjectStore {
         upload: MultipartUpload,
         parts: Vec<PartTag>,
     ) -> StorageResult<ObjectMeta> {
-        let staging = self.staging_of(&upload.upload_id);
+        let staging = self.staging_of(&upload.upload_id)?;
         if !fs::try_exists(&staging).await? {
             return Err(StorageError::NoSuchUpload);
         }
@@ -511,9 +529,25 @@ impl ObjectStore for LocalFsObjectStore {
     }
 
     async fn abort_multipart(&self, upload: MultipartUpload) -> StorageResult<()> {
-        ignore_missing(fs::remove_dir_all(self.staging_of(&upload.upload_id)).await)?;
-        Ok(())
+        match self.staging_of(&upload.upload_id) {
+            Ok(staging) => ignore_missing(fs::remove_dir_all(staging).await),
+            // Idempotent: an id this store never minted has nothing to discard.
+            Err(_) => Ok(()),
+        }
     }
+}
+
+/// How much entropy an upload id carries.
+const UPLOAD_ID_BYTES: usize = 16;
+
+/// A random upload id. It used to be a per-process counter, which started again at
+/// zero on every restart (and in every replica on a shared volume), so a new upload
+/// could open the staging directory of an unfinished one and inherit its parts.
+fn mint_upload_id() -> StorageResult<String> {
+    let mut bytes = [0u8; UPLOAD_ID_BYTES];
+    getrandom::fill(&mut bytes)
+        .map_err(|e| StorageError::Backend(format!("no OS entropy: {e}").into()))?;
+    Ok(hex(&bytes))
 }
 
 /// Map a "not found" I/O result to `Ok(())` so delete/abort are idempotent.

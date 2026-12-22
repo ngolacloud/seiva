@@ -6,9 +6,9 @@
 # ambient `Scope` — fail-closed on a missing scope (ADR 0019), so a blob keyed
 # only by a product-chosen name can never cross tenants. The default adapter
 # `LocalFsObjectStore` is a directory tree confined to its tenant prefix
-# (rejecting `..`, absolute paths and symlink escape); a vendor S3 adapter
-# BELONGS behind a feature so the core links no AWS SDK, and is not built yet
-# (ADR 0032, "Implementation status").
+# (rejecting `..`, absolute paths and symlink escape); the S3 adapter
+# (AWS, MinIO, Ceph RGW) is behind the `s3` feature so the core links no AWS SDK,
+# and serving an object with byte ranges is behind `http`.
 #
 # DORM-FREE and zero-cost when unused: `tokio` enters with NO runtime feature
 # (only `io-util` + `fs` for the streaming local adapter), so the default build
@@ -45,10 +45,38 @@ seiva-resilience = { version = "0.4.0", path = "../seiva-resilience" }
 # hash `seiva-realtime` and `seiva-identity` use for tokens at rest.
 sha2 = "0.10"
 tracing = "0.1"
+# The id of a local multipart upload: unguessable, and unique across restarts.
+getrandom = "0.3"
+# Feature `http`: `serve_object` answers with an axum body.
+axum = { version = "0.8", default-features = false, optional = true }
+tokio-util = { version = "0.7", default-features = false, features = ["io"], optional = true }
+# Feature `s3`: the same SDK shape as `seiva-kms` — no default features (no aws-lc,
+# no native-tls), the tokio runtime, and rustls + ring.
+aws-config = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest"], optional = true }
+aws-sdk-s3 = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest"], optional = true }
+aws-smithy-http-client = { version = "1", default-features = false, features = ["rustls-ring"], optional = true }
+
+[features]
+default = []
+# `serve_object`: a `GET`/`HEAD` answer with byte ranges, for a video player.
+http = ["dep:axum", "dep:tokio-util"]
+# `S3ObjectStore`: AWS S3, MinIO, Ceph RGW.
+s3 = ["dep:aws-config", "dep:aws-sdk-s3", "dep:aws-smithy-http-client"]
 
 [dev-dependencies]
 # The tests DO need a runtime to drive the async streaming/multipart proofs —
 # a dev-dependency only, so it never reaches a downstream build. `time` +
 # `test-util` drive the paused-clock timeout proof of the resilience decorator.
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "fs", "time", "test-util"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "fs", "time", "test-util", "net"] }
 async-trait = { workspace = true }
+# `serve_object` is proved through the store it serves (tests/serve.rs).
+axum = { version = "0.8", default-features = false }
+
+[[test]]
+name = "serve"
+required-features = ["http"]
+
+# Against a real S3 API: skipped without SEIVA_S3_TEST_ENDPOINT, see the file.
+[[test]]
+name = "s3_live"
+required-features = ["s3"]

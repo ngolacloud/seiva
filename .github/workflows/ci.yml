@@ -73,7 +73,7 @@ jobs:
           set -euo pipefail
           for crate in seiva-auth-mfa seiva-cli seiva-grpc seiva-messaging \
                        seiva-notifications seiva-observability seiva-realtime \
-                       seiva-scim; do
+                       seiva-scim seiva-storage; do
             echo "::group::$crate --all-features"
             cargo test -p "$crate" --all-features
             echo "::endgroup::"
@@ -140,6 +140,41 @@ jobs:
       # (the GCP test makes its service-account key with openssl).
       - name: Test seiva-kms (all adapters, live Vault)
         run: cargo test -p seiva-kms --all-features
+
+  # The S3 adapter of seiva-storage (ADR 0032) against a REAL S3 API: signatures,
+  # multipart, ranges and presigned URLs, none of which a mock would check. The
+  # server is Versity's S3 gateway over a directory, pinned by digest; MinIO no
+  # longer publishes public images. It is started by hand because a `services:`
+  # container takes no arguments. `REQUIRED=1` turns "no server" into a failure.
+  storage-s3:
+    runs-on: ubuntu-latest
+    env:
+      AWS_ACCESS_KEY_ID: seiva-test
+      AWS_SECRET_ACCESS_KEY: seiva-test-secret
+      SEIVA_S3_TEST_ENDPOINT: http://127.0.0.1:7070
+      REQUIRED: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the toolchain
+        run: rustup toolchain install stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Start the S3 server
+        run: |
+          set -euo pipefail
+          docker run -d --name s3 -p 127.0.0.1:7070:7070 --tmpfs /data \
+            -e ROOT_ACCESS_KEY="$AWS_ACCESS_KEY_ID" -e ROOT_SECRET_KEY="$AWS_SECRET_ACCESS_KEY" \
+            versity/versitygw@sha256:f5af0fe1bff01f02a5b0f9868e5dcc0b469c1a2bab5cd3e58e7ccb7856707a70 \
+            --port :7070 posix /data
+          # An unsigned request is refused with a 403, which means it is up.
+          for _ in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$SEIVA_S3_TEST_ENDPOINT/" || true)
+            [ "$code" = 403 ] && exit 0
+            sleep 1
+          done
+          docker logs s3
+          exit 1
+      - name: Test seiva-storage (every feature, live S3)
+        run: cargo test -p seiva-storage --all-features
 
   # The CVE/KEV and supply-chain gate: cargo-deny's `advisories` check IS the
   # RUSTSEC scan (a superset of cargo-audit) and is feature-aware, so it gates on

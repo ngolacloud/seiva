@@ -43,6 +43,11 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Added
 
+- **`seiva-storage`: S3, and reading part of an object (ADR 0032).** `S3ObjectStore`
+  (feature `s3`) works with AWS S3 and with services that speak its API, streaming an
+  upload in parts so it never sits whole in memory. `ObjectStore::get_range` reads a
+  byte range, and `serve_object` (feature `http`) answers a `Range` request with `206`
+  or `416`, which is what a browser needs to seek in a video.
 - **A module can be one crate: `seiva module new <m> --shape lite` (ADR 0058).**
   The same five layers, as Rust modules of one crate (`src/facade.rs` …
   `src/interface.rs`), generated from the same layer templates. `seiva lint` reads
@@ -80,6 +85,9 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Fixed
 
+- **`seiva-storage`: a local multipart upload started after a restart could inherit the
+  parts of an unfinished one.** Upload ids were a per-process counter; they are now
+  random, and an id the store did not mint is refused.
 - **`seiva db` works on a SeaORM project.** After `seiva db init`, `status`,
   `migrate`, `rollback` and `reset` all failed: the `migration/` crate was neither a
   workspace member nor excluded, and its database driver was commented out. `init`
