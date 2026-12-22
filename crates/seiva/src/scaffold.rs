@@ -44,9 +44,6 @@ pub struct GeneratedFile {
 /// could not find its anchor.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum ScaffoldError {
-    /// `--shape` was neither `layered` nor `lite`.
-    #[error("unknown module shape `{0}`: expected `layered` (five crates) or `lite` (one crate)")]
-    InvalidShape(String),
     #[error("`{0}` is not a valid name: use lowercase ASCII snake_case (e.g. `order_items`)")]
     InvalidName(String),
     #[error("already present: {0}")]
@@ -152,12 +149,12 @@ impl ModuleShape {
     ///
     /// # Errors
     ///
-    /// [`ScaffoldError::InvalidShape`] for anything else.
-    pub fn parse(raw: &str) -> Result<Self, ScaffoldError> {
+    /// [`UnknownShape`] for anything else.
+    pub fn parse(raw: &str) -> Result<Self, UnknownShape> {
         match raw {
             "layered" => Ok(Self::Layered),
             "lite" => Ok(Self::Lite),
-            other => Err(ScaffoldError::InvalidShape(other.to_owned())),
+            other => Err(UnknownShape(other.to_owned())),
         }
     }
 
@@ -170,6 +167,13 @@ impl ModuleShape {
         }
     }
 }
+
+/// A `--shape` that is neither `layered` nor `lite`. Its own type, not a
+/// [`ScaffoldError`] variant: that enum is exhaustive, so a new variant would be a
+/// breaking change for every `match` on it.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("unknown module shape `{0}`: expected `layered` (five crates) or `lite` (one crate)")]
+pub struct UnknownShape(pub String);
 
 /// The shape a `module.toml` records (`shape = "lite"`), [`ModuleShape::Layered`]
 /// when the key is absent — every module generated before ADR 0058. Pure.
