@@ -3,9 +3,9 @@
 //!
 //! Proved here: the lite module is generated and registered as ONE crate; `seiva
 //! lint` reads its layers from the source and refuses a forbidden edge the
-//! compiler would accept; `service add` splits it like a layered one; and the two
-//! commands that cannot handle it yet (`--data dorm`, `generate operation`) refuse
-//! before writing, instead of writing a half-wired module.
+//! compiler would accept; `service add` splits it like a layered one; `generate
+//! operation` edits its three layer files; and `--data dorm`, which cannot handle
+//! it yet, refuses before writing instead of writing a half-wired module.
 //!
 //! Whether the generated crate COMPILES is proved by `seiva`'s
 //! `generated_lite_project_compiles_standalone` (a generated project, built
@@ -164,16 +164,35 @@ fn a_lite_module_splits_into_a_service_through_its_one_crate() {
     assert!(main.contains("notes::interface::notes_router("), "{main}");
 }
 
-/// What the lite shape does not do yet refuses up front and writes nothing.
+/// `seiva generate operation` edits a lite module's three layer files, and the
+/// result still satisfies the layer rule.
+#[test]
+fn an_operation_is_generated_into_a_lite_modules_layer_files() {
+    let root = project_with_lite_notes("operation");
+    let out = seiva(&root, &["generate", "operation", "notes", "archive"]);
+    for layer in ["facade", "application", "interface"] {
+        assert!(
+            text(&out).contains(&format!("edit    modules/notes/src/{layer}.rs")),
+            "{}",
+            text(&out)
+        );
+    }
+    let facade = read(root.join("modules/notes/src/facade.rs"));
+    assert!(facade.contains("ArchiveRequest"), "{facade}");
+    let interface = read(root.join("modules/notes/src/interface.rs"));
+    assert!(interface.contains(".archive(cmd).await"), "{interface}");
+    seiva(&root, &["lint"]);
+
+    // Twice is refused, and leaves the files as they were.
+    let again = run(&root, &["generate", "operation", "notes", "archive"]);
+    assert_eq!(again.status.code(), Some(64), "{}", text(&again));
+    assert_eq!(read(root.join("modules/notes/src/facade.rs")), facade);
+}
+
+/// What the lite shape does not do yet is refused up front and writes nothing.
 #[test]
 fn what_a_lite_module_cannot_do_yet_is_refused_before_any_write() {
     let root = project_with_lite_notes("refusals");
-
-    let before = read(root.join("modules/notes/src/facade.rs"));
-    let op = run(&root, &["generate", "operation", "notes", "archive"]);
-    assert_eq!(op.status.code(), Some(64), "{}", text(&op));
-    assert!(text(&op).contains("lite module"), "{}", text(&op));
-    assert_eq!(read(root.join("modules/notes/src/facade.rs")), before);
 
     let dorm = run(
         &root,

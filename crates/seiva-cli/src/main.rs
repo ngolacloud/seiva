@@ -2385,16 +2385,9 @@ fn generate_operation(module: &str, op: &str, dry_run: bool) -> ExitCode {
     let shape = std::fs::read_to_string(format!("modules/{module}/module.toml"))
         .map(|toml| scaffold::module_shape(&toml))
         .unwrap_or_default();
-    if shape == scaffold::ModuleShape::Lite {
-        eprintln!(
-            "seiva: `{module}` is a lite module (ADR 0058); `generate operation` edits the \
-             layered shape's crates and does not yet edit `src/facade.rs`, \
-             `src/application.rs` and `src/interface.rs`. Add the method to those three by \
-             hand, following the `create` method the scaffold wrote."
-        );
-        return ExitCode::from(64);
-    }
-    let paths = scaffold::operation_paths(module);
+    // Both shapes (ADR 0058): the same edit, in the three layer crates or in a
+    // lite module's three layer files.
+    let paths = scaffold::operation_paths_for_shape(module, shape);
     let mut texts = Vec::with_capacity(3);
     for path in &paths {
         match std::fs::read_to_string(path) {
@@ -2410,7 +2403,7 @@ fn generate_operation(module: &str, op: &str, dry_run: bool) -> ExitCode {
         application: texts.remove(0),
         interface: texts.remove(0),
     };
-    let out = match scaffold::add_operation(module, op, &files) {
+    let out = match scaffold::add_operation_for_shape(module, op, &files, shape) {
         Ok(out) => out,
         Err(err) => {
             eprintln!("seiva: {err}");

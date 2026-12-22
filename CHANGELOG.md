@@ -16,8 +16,8 @@ While the project is pre-1.0, the public API may change in a minor release.
   each layer's source and holds it to the unchanged layer rule — the compiler no
   longer does, so run `seiva lint` in CI — and reports any source outside the five
   layers (`lite-unlayered-source`). `seiva service add` splits a lite module like a
-  layered one. `--data dorm` and `seiva generate operation` refuse a lite module
-  for now (exit 64). Reference: `examples/bookmarks`. The five-crate shape stays
+  layered one, and `seiva generate operation` edits its three layer files.
+  `--data dorm` refuses a lite module for now (exit 64). Reference: `examples/bookmarks`. The five-crate shape stays
   the default.
 
 ### Upgrading

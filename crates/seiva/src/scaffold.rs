@@ -56,7 +56,10 @@ pub enum ScaffoldError {
 }
 
 pub mod operation;
-pub use operation::{add_operation, operation_paths, OperationFiles};
+pub use operation::{
+    add_operation, add_operation_for_shape, operation_paths, operation_paths_for_shape,
+    OperationFiles,
+};
 
 /// The marker line in the workspace `Cargo.toml` members array before which new
 /// module crate members are inserted.
@@ -3765,11 +3768,42 @@ mod tests {
         // Project skeleton, then a module, then the workspace registration edit
         // the CLI performs so the module crates are built too.
         let mut project = project_files("demo", ProjectKind::Api).expect("project files");
-        let modules = match shape {
+        let mut modules = match shape {
             ModuleShape::Layered => module_files("notes", false),
             ModuleShape::Lite => lite_module_files("notes", false),
         }
         .expect("module files");
+        // `seiva generate operation notes archive` on top, so the operation the
+        // generator inserts — facade method, stub use case, controller
+        // delegation, its unit test — is compiled in this shape too, not only
+        // asserted as text.
+        {
+            let paths = operation_paths_for_shape("notes", shape);
+            let text = |path: &str| {
+                modules
+                    .iter()
+                    .find(|f| f.path == path)
+                    .map(|f| f.contents.clone())
+                    .unwrap_or_else(|| panic!("missing {path}"))
+            };
+            let files = OperationFiles {
+                facade: text(&paths[0]),
+                application: text(&paths[1]),
+                interface: text(&paths[2]),
+            };
+            let out = add_operation_for_shape("notes", "archive", &files, shape)
+                .expect("add the operation");
+            for (path, contents) in paths
+                .iter()
+                .zip([out.facade, out.application, out.interface])
+            {
+                modules
+                    .iter_mut()
+                    .find(|f| &f.path == path)
+                    .expect("layer file")
+                    .contents = contents;
+            }
+        }
         let cargo = project
             .iter()
             .find(|f| f.path == "Cargo.toml")

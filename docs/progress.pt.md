@@ -9,8 +9,8 @@
 Branch `feat/lite-module-shape`. `seiva module new <m> --shape lite` gera um módulo num só
 crate, com as cinco camadas como módulos Rust, a partir dos mesmos modelos de camada do formato
 de cinco crates (que continua a ser o padrão). O `seiva lint` lê o código-fonte de cada camada
-e aplica-lhe a regra de camadas inalterada; o `service add` separa-o como a um layered; o
-`--data dorm` e o `generate operation` recusam-no por agora. Referência: `examples/bookmarks`.
+e aplica-lhe a regra de camadas inalterada; o `service add` separa-o como a um layered e o
+`generate operation` edita os seus três ficheiros de camada; o `--data dorm` recusa-o por agora. Referência: `examples/bookmarks`.
 Testes: `crates/cargo-seiva/src/lite.rs`, `examples_layering`, `crates/seiva-cli/tests/lite_shape.rs`.
 
 ## Estado (2026-12-14) — o esquema do projecto deixa de depender do ORM (ADR 0055)
