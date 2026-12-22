@@ -69,13 +69,23 @@ depend on **"DTOs da própria facade"** — its own facade crate.
   `IntoResponse` edge) to render `application/problem+json`; another transport maps
   the same `Problem` its own way. The `#[controller]` macro requires the facade
   error to be `Into<seiva_contract::Problem>`.
-- **The one transport type a facade may still name is `seiva_http::Ctx`**, when a
-  use case takes the request context (`&Ctx`: principal, tenant, idempotency key).
-  `Ctx` is a transport/request concept (it reads HTTP headers and request parts via
-  an axum extractor), so it stays in `seiva-http`; a facade opts into it only when
-  the use case needs the context. The *generated* module uses no `&Ctx` and names
-  no transport crate at all. (Moving `Ctx`'s data to a neutral crate is a possible
-  later refinement, narrower than the error/validation contract this ADR settles.)
+- **The request context is transport-neutral too (amended 2026-12-22).** When a use
+  case takes the request context (`&Ctx`: principal, tenant, idempotency key), the
+  facade names `seiva_contract::Ctx`. `Ctx`, the `Principal` it carries and the
+  validated `IdempotencyKey` are plain data and live in `seiva-contract`;
+  `seiva-identity` and `seiva-http` re-export them at their old paths, so
+  `seiva_http::Ctx` is the same type. What reads a request stays in `seiva-http`:
+  the `RequestCtx` axum extractor, a newtype because the orphan rule forbids
+  implementing axum's `FromRequestParts` for a type in another crate, and
+  `seiva-contract` may not depend on axum even optionally (`core_layer_stays_pure`).
+  `#[seiva::controller]` extracts through it; a hand-written handler takes
+  `RequestCtx(ctx): RequestCtx`. `seiva lint` now refuses a transport crate
+  (`seiva-http`, `seiva-grpc`, `seiva-server`, `seiva-mcp-server`, `axum`, `hyper`,
+  `tonic`, `tower`) in a `facade`, and the `examples/` facades depend on
+  `seiva-contract` alone, so their dependency tree no longer reaches axum or hyper.
+  *Previously* (2026-11-03 to 2026-12-22) this bullet read: "The one transport type
+  a facade may still name is `seiva_http::Ctx` … (Moving `Ctx`'s data to a neutral
+  crate is a possible later refinement.)" That refinement is this amendment.
 - A use case is tested by constructing the application service with the
   `seiva-testing` doubles plus a fake repository — no server, broker or
   database (ADR 0002), proven by `examples/notes`.

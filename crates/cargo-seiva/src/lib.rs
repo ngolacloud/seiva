@@ -209,6 +209,23 @@ fn is_data_layer_dep(dep: &str) -> bool {
     is_dorm(dep) || is_data_adapter(dep) || is_orm_crate(dep)
 }
 
+/// Whether a dependency is a transport: a Seiva transport crate or the server
+/// stack under one. A `facade` may name none of them.
+fn is_transport_dep(dep: &str) -> bool {
+    matches!(
+        dep,
+        "seiva-http"
+            | "seiva-grpc"
+            | "seiva-server"
+            | "seiva-mcp-server"
+            | "axum"
+            | "axum-core"
+            | "hyper"
+            | "tonic"
+            | "tower"
+    )
+}
+
 /// The reason, if any, that `layer` of `module` may not depend on `dep`
 /// (Clean-Architecture dependency rule; ADR 0003 of the Seiva repo).
 fn forbidden_layer_dep(module: &str, layer: &str, dep: &str) -> Option<String> {
@@ -217,13 +234,26 @@ fn forbidden_layer_dep(module: &str, layer: &str, dep: &str) -> Option<String> {
         // Depends only on shared kernel types.
         "domain" => (dep == "seiva" || dep == "seiva-ports" || is_dorm(dep) || suffix.is_some())
             .then(|| format!("`domain` depends only on shared kernel types, not `{dep}`")),
-        // The public contract: shared kernel + the Seiva macros only.
-        "facade" => (is_dorm(dep)
-            || matches!(
-                suffix,
-                Some("domain" | "application" | "infrastructure" | "interface")
-            ))
-        .then(|| format!("`facade` is the public contract and must not depend on `{dep}`")),
+        // The public contract: shared kernel + the Seiva macros only, and no
+        // transport — the same contract drives HTTP, gRPC and MCP, so naming one
+        // of them would drag it into every caller. The request context `Ctx`,
+        // `Problem` and `Validate` live in `seiva-contract` (ADR 0003, amended
+        // 2026-12-22), so a facade never needs the HTTP crate to name them.
+        "facade" => {
+            if is_transport_dep(dep) {
+                Some(format!(
+                    "`facade` is the public contract and must name no transport, not `{dep}`: \
+                     take `Ctx`, `Problem` and `Validate` from `seiva-contract`"
+                ))
+            } else {
+                (is_dorm(dep)
+                    || matches!(
+                        suffix,
+                        Some("domain" | "application" | "infrastructure" | "interface")
+                    ))
+                .then(|| format!("`facade` is the public contract and must not depend on `{dep}`"))
+            }
+        }
         // Use cases + ports: its own domain/facade and `seiva-ports`; never the
         // framework runtime, the data layer, lower layers, or another module.
         "application" => {
@@ -744,6 +774,31 @@ mod tests {
             ],
         );
         assert!(check_layers(&[m]).is_empty());
+    }
+
+    #[test]
+    fn a_facade_naming_a_transport_is_flagged_and_the_contract_crate_is_not() {
+        let m = layers(
+            "notes",
+            &[(
+                "facade",
+                &["seiva", "seiva-contract", "seiva-http", "axum", "http"],
+            )],
+        );
+        let violations = check_layers(&[m]);
+        let flagged: Vec<&str> = violations
+            .iter()
+            .map(|v| {
+                v.message
+                    .split('`')
+                    .nth(3)
+                    .expect("the message names the dependency")
+            })
+            .collect();
+        assert_eq!(flagged, ["seiva-http", "axum"], "{violations:?}");
+        assert!(violations
+            .iter()
+            .all(|v| v.message.contains("seiva-contract")));
     }
 
     #[test]

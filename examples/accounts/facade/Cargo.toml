@@ -12,14 +12,12 @@ publish = false
 # DORM data layer, matching examples/notes/facade.
 seiva = { workspace = true }
 # The generated controller uses the facade's own DTOs as the wire types, so the
-# write DTOs implement `seiva_http::Validate` and the error maps to
-# `seiva_http::Problem` here (matching the scaffold-generated facade).
+# write DTOs implement `seiva_contract::Validate` and the error maps to
+# `seiva_contract::Problem` here (matching the scaffold-generated facade). The
+# request context `&Ctx` on the write methods (the macro skips it from the wire,
+# ADR 0006) comes from here too: transport-neutral data, so the contract names no
+# transport — `seiva lint` refuses `seiva-http` (and axum) in a facade.
 seiva-contract = { path = "../../../crates/seiva-contract" }
-# The contract carries the framework request context `&Ctx` on its write methods
-# (the macro skips it from the wire, ADR 0006): the controller derives the tenant
-# `Scope` from it server-side. The layer rule (`seiva lint`) allows this — it
-# forbids only DORM and the lower layers, never the HTTP kernel.
-seiva-http = { path = "../../../crates/seiva-http" }
 serde = { workspace = true }
 # The error enum derives its `Display` with `thiserror` (one variant per failure).
 thiserror = { workspace = true }

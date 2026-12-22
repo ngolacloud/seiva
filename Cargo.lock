@@ -27,7 +27,6 @@ version = "0.1.0"
 dependencies = [
  "seiva",
  "seiva-contract",
- "seiva-http",
  "serde",
  "thiserror 2.0.21",
 ]
@@ -2613,7 +2612,7 @@ name = "notes-facade"
 version = "0.4.0"
 dependencies = [
  "seiva",
- "seiva-http",
+ "seiva-contract",
 ]
 
 [[package]]
@@ -4009,6 +4008,7 @@ version = "0.4.0"
 dependencies = [
  "getrandom 0.3.4",
  "jsonwebtoken",
+ "seiva-contract",
  "seiva-ports",
  "seiva-testing",
  "serde",
@@ -4750,10 +4750,9 @@ version = "0.4.0"
 name = "shop-orders-facade"
 version = "0.4.0"
 dependencies = [
- "axum",
+ "http",
  "seiva",
  "seiva-contract",
- "seiva-http",
  "serde",
 ]
 
