@@ -43,11 +43,6 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Added
 
-- **`seiva-storage`: S3, and reading part of an object (ADR 0032).** `S3ObjectStore`
-  (feature `s3`) works with AWS S3 and with services that speak its API, streaming an
-  upload in parts so it never sits whole in memory. `ObjectStore::get_range` reads a
-  byte range, and `serve_object` (feature `http`) answers a `Range` request with `206`
-  or `416`, which is what a browser needs to seek in a video.
 - **A module can be one crate: `seiva module new <m> --shape lite` (ADR 0058).**
   The same five layers, as Rust modules of one crate (`src/facade.rs` …
   `src/interface.rs`), generated from the same layer templates. `seiva lint` reads
@@ -60,6 +55,11 @@ While the project is pre-1.0, the public API may change in a minor release.
   between the two shapes, with every crate that depends on it. It refuses what it
   cannot carry over, and uncommitted changes in the files it touches. Reference: `examples/bookmarks`. The five-crate shape stays
   the default.
+- **`seiva-storage`: S3, and reading part of an object (ADR 0032).** `S3ObjectStore`
+  (feature `s3`) works with AWS S3 and with services that speak its API, streaming an
+  upload in parts so it never sits whole in memory. `ObjectStore::get_range` reads a
+  byte range, and `serve_object` (feature `http`) answers a `Range` request with `206`
+  or `416`, which is what a browser needs to seek in a video.
 - **`seiva-grpc`: facade errors map to gRPC by their typed variant.** With the
   `tonic` feature, `status::status_from_error` takes any `E: Into<Problem>` — the
   same `From<E> for Problem` the HTTP transport uses — and `status_from_problem` /
