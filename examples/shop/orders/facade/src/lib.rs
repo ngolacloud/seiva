@@ -13,13 +13,13 @@
 
 #![allow(async_fn_in_trait)]
 
-use axum::http::StatusCode;
+use http::StatusCode;
 use seiva::{facade, WireId, WireSchema};
 use seiva_contract::{Problem, Validate, ValidationError};
 // `Ctx` (the request context: principal, tenant, idempotency key) is a transport
 // concept and stays in `seiva-http`; a facade opts into it only when the use case
 // needs the request context. The error/validation contract is neutral (F1).
-use seiva_http::Ctx;
+use seiva_contract::Ctx;
 use serde::{Deserialize, Serialize};
 
 /// A single line of an order: a quantity of one product.

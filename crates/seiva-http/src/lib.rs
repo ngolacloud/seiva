@@ -61,7 +61,7 @@ pub use audit::audit;
 pub use authn::{authn, AuthConfig, Authn};
 pub use backpressure::{with_route_controls, RouteControls, RouteLimit};
 pub use bus::{Authorize, Idempotent, DEFAULT_IDEMPOTENCY_TTL};
-pub use ctx::Ctx;
+pub use ctx::{Ctx, RequestCtx};
 pub use docs::{docs_handler, redoc_handler, scalar_handler, DOCS_HTML};
 pub use guard::{permission_guard, require_permission, PrincipalExt, RequiredPermission, Scoped};
 pub use health::{

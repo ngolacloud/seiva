@@ -24,7 +24,6 @@ version = "0.1.0"
 dependencies = [
  "seiva",
  "seiva-contract",
- "seiva-http",
  "serde",
  "thiserror",
 ]
@@ -1710,6 +1709,7 @@ version = "0.4.0"
 dependencies = [
  "getrandom 0.3.4",
  "jsonwebtoken",
+ "seiva-contract",
  "seiva-ports",
  "serde",
  "serde_json",

@@ -38,7 +38,7 @@ use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use seiva_http::{require_permission, Ctx, Scoped};
+use seiva_http::{require_permission, Ctx, RequestCtx, Scoped};
 use serde::{Deserialize, Serialize};
 
 use crate::patch::PatchOp;
@@ -280,7 +280,7 @@ fn resource_response(status: StatusCode, user: ScimUser) -> Response {
 /// again.
 async fn create_user<S>(
     State(sink): State<Arc<S>>,
-    ctx: Ctx,
+    RequestCtx(ctx): RequestCtx,
     body: Result<Json<ScimUser>, axum::extract::rejection::JsonRejection>,
 ) -> Response
 where
@@ -313,7 +313,11 @@ where
 }
 
 /// `GET /Users/{id}`.
-async fn read_user<S>(State(sink): State<Arc<S>>, ctx: Ctx, Path(id): Path<String>) -> Response
+async fn read_user<S>(
+    State(sink): State<Arc<S>>,
+    RequestCtx(ctx): RequestCtx,
+    Path(id): Path<String>,
+) -> Response
 where
     S: DirectorySink + 'static,
 {
@@ -339,7 +343,7 @@ where
 /// resource under the old URL's name and leave the first orphaned.
 async fn replace_user<S>(
     State(sink): State<Arc<S>>,
-    ctx: Ctx,
+    RequestCtx(ctx): RequestCtx,
     Path(id): Path<String>,
     body: Result<Json<ScimUser>, axum::extract::rejection::JsonRejection>,
 ) -> Response
@@ -383,7 +387,7 @@ where
 /// `PATCH /Users/{id}` (RFC 7644 §3.5.2).
 async fn patch_user<S>(
     State(sink): State<Arc<S>>,
-    ctx: Ctx,
+    RequestCtx(ctx): RequestCtx,
     Path(id): Path<String>,
     body: Result<Json<PatchOp>, axum::extract::rejection::JsonRejection>,
 ) -> Response
@@ -438,7 +442,7 @@ where
 /// hard delete.
 async fn deactivate_user<S>(
     State(sink): State<Arc<S>>,
-    ctx: Ctx,
+    RequestCtx(ctx): RequestCtx,
     Path(id): Path<String>,
 ) -> Response
 where
@@ -487,7 +491,7 @@ where
 /// user I know is gone" and can follow it with a deprovisioning sweep.
 async fn list_users<S>(
     State(_sink): State<Arc<S>>,
-    ctx: Ctx,
+    RequestCtx(ctx): RequestCtx,
     Query(params): Query<ListParams>,
 ) -> Response
 where
@@ -752,7 +756,7 @@ fn group_response(status: StatusCode, group: ScimGroup) -> Response {
 /// `POST /Groups`.
 async fn create_group<S>(
     State(sink): State<Arc<S>>,
-    ctx: Ctx,
+    RequestCtx(ctx): RequestCtx,
     body: Result<Json<WireGroup>, axum::extract::rejection::JsonRejection>,
 ) -> Response
 where
@@ -789,7 +793,11 @@ where
 }
 
 /// `GET /Groups/{id}`.
-async fn read_group<S>(State(sink): State<Arc<S>>, ctx: Ctx, Path(id): Path<String>) -> Response
+async fn read_group<S>(
+    State(sink): State<Arc<S>>,
+    RequestCtx(ctx): RequestCtx,
+    Path(id): Path<String>,
+) -> Response
 where
     S: DirectorySink + 'static,
 {
@@ -807,7 +815,7 @@ where
 /// `PUT /Groups/{id}` — replace, with the same immutable key as `/Users`.
 async fn replace_group<S>(
     State(sink): State<Arc<S>>,
-    ctx: Ctx,
+    RequestCtx(ctx): RequestCtx,
     Path(id): Path<String>,
     body: Result<Json<WireGroup>, axum::extract::rejection::JsonRejection>,
 ) -> Response
@@ -856,7 +864,7 @@ where
 /// sends.
 async fn patch_group<S>(
     State(sink): State<Arc<S>>,
-    ctx: Ctx,
+    RequestCtx(ctx): RequestCtx,
     Path(id): Path<String>,
     body: Result<Json<PatchOp>, axum::extract::rejection::JsonRejection>,
 ) -> Response
@@ -912,7 +920,11 @@ where
 /// Users are different on purpose: ADR 0039's third obligation is "deactivate,
 /// never delete", and a *user* has an `active` flag to clear. A group has none,
 /// which is why this is the owner's call and not a missing line of code.
-async fn delete_group<S>(State(_sink): State<Arc<S>>, ctx: Ctx, Path(_id): Path<String>) -> Response
+async fn delete_group<S>(
+    State(_sink): State<Arc<S>>,
+    RequestCtx(ctx): RequestCtx,
+    Path(_id): Path<String>,
+) -> Response
 where
     S: DirectorySink + 'static,
 {
@@ -933,7 +945,7 @@ where
 /// `GET /Groups` — refused for the same reason as `GET /Users`.
 async fn list_groups<S>(
     State(_sink): State<Arc<S>>,
-    ctx: Ctx,
+    RequestCtx(ctx): RequestCtx,
     Query(params): Query<ListParams>,
 ) -> Response
 where
