@@ -61,6 +61,7 @@ getrandom = "0.3"
 # in-memory double.
 tokio = { workspace = true, features = ["rt", "macros"] }
 seiva-testing = { workspace = true }
+async-trait = { workspace = true }
 # Tests sign tokens with a locally generated RSA key (fixture) and verify them
 # against the matching JWKS — real crypto, no network.
 serde_json = "1"

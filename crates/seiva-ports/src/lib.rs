@@ -697,12 +697,17 @@ pub trait RefreshTokenStore: Send + Sync {
     /// ordinary "unknown token" answer, not an error.
     async fn find_by_hash(&self, token_hash: &str) -> PortResult<Option<RefreshTokenRecord>>;
 
-    /// Mark `id` as spent by the rotation that minted `successor`.
+    /// Spend `id` and store the `successor` its rotation minted, as **one atomic
+    /// step**. `true` when this call spent it; `false`, changing nothing, when the
+    /// token was already spent or revoked.
     ///
-    /// This is the step that makes reuse detectable, so an implementation must
-    /// apply it atomically with respect to a concurrent `find_by_hash` — two
-    /// requests presenting the same live token must not both see it live.
-    async fn mark_rotated(&self, id: Id, successor: Id) -> PortResult<()>;
+    /// Both halves of the atomicity are security properties. Two requests presenting
+    /// the same live token must not both win, or a stolen token goes unnoticed. And a
+    /// concurrent [`revoke_family`](Self::revoke_family) or
+    /// [`revoke_all_for_subject`](Self::revoke_all_for_subject) must see the token
+    /// either before the rotation or with its successor, or the successor outlives
+    /// the logout.
+    async fn rotate(&self, id: Id, successor: &RefreshTokenRecord) -> PortResult<bool>;
 
     /// Revoke every token in `family_id`. Returns how many records changed, so a
     /// caller can tell a real logout from a no-op.

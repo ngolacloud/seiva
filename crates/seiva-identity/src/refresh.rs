@@ -22,12 +22,9 @@
 //!
 //! # What this module does not do
 //!
-//! It mints the **refresh** half only. `seiva-identity` verifies access tokens
-//! (see [`JwtAuthenticator`](crate::JwtAuthenticator)) and holds no signing key,
-//! so [`IssuedPair`] carries the moment the access token should expire rather
-//! than a signed access token. The caller mints that with its own signer. ADR
-//! 0035's "pairs it with a short-lived access JWT" is therefore only half kept
-//! here, and the ADR's implementation status says so.
+//! It mints the **refresh** half only: [`IssuedPair`] carries the moment the access
+//! token should expire. [`AccessTokenIssuer`](crate::AccessTokenIssuer) signs that
+//! token, for a product that is its own identity provider.
 
 use std::time::{Duration, SystemTime};
 
@@ -188,16 +185,19 @@ impl<S: RefreshTokenStore, C: Clock> RefreshTokens<S, C> {
         device: Option<&str>,
     ) -> Result<IssuedPair, RefreshError> {
         let now = self.clock.now();
-        let family_id = random_id()?;
-        self.mint(
-            family_id,
+        let (pair, record) = self.mint(
+            random_id()?,
             now + self.policy.session_lifetime,
             subject,
             tenant,
             device,
             now,
-        )
-        .await
+        )?;
+        self.store
+            .insert(&record)
+            .await
+            .map_err(RefreshError::Store)?;
+        Ok(pair)
     }
 
     /// Spend `presented` and mint its successor in the same family.
@@ -241,35 +241,40 @@ impl<S: RefreshTokenStore, C: Clock> RefreshTokens<S, C> {
         if now >= record.expires_at {
             return Err(RefreshError::Expired);
         }
-        if let Some(_successor) = record.rotated_to {
-            if !self.policy.rotation_mandatory {
-                return Err(RefreshError::Revoked);
-            }
-            let revoked = self
-                .store
-                .revoke_family(record.family_id)
-                .await
-                .map_err(RefreshError::Store)?;
-            return Err(RefreshError::ReuseDetected {
-                family_id: record.family_id,
-                revoked,
-            });
+        if record.rotated_to.is_some() {
+            return Err(self.reused(record.family_id).await);
         }
-        let successor = random_id()?;
-        self.store
-            .mark_rotated(record.id, successor)
-            .await
-            .map_err(RefreshError::Store)?;
-        self.mint_with_id(
-            successor,
+        let (pair, successor) = self.mint(
             record.family_id,
             record.family_expires_at,
             &record.subject,
             record.tenant.as_deref(),
             record.device.as_deref(),
             now,
-        )
-        .await
+        )?;
+        let spent = self
+            .store
+            .rotate(record.id, &successor)
+            .await
+            .map_err(RefreshError::Store)?;
+        if !spent {
+            // Live when read, spent or revoked by the time it was written: another
+            // request presented the same token at the same moment.
+            return Err(self.reused(record.family_id).await);
+        }
+        Ok(pair)
+    }
+
+    /// A token presented after it was spent: the theft signal, answered by ending the
+    /// session unless the policy turned that off.
+    async fn reused(&self, family_id: Id) -> RefreshError {
+        if !self.policy.rotation_mandatory {
+            return RefreshError::Revoked;
+        }
+        match self.store.revoke_family(family_id).await {
+            Ok(revoked) => RefreshError::ReuseDetected { family_id, revoked },
+            Err(error) => RefreshError::Store(error),
+        }
     }
 
     /// Log one session out. Idempotent: revoking an already-revoked family is a
@@ -297,7 +302,8 @@ impl<S: RefreshTokenStore, C: Clock> RefreshTokens<S, C> {
             .map_err(RefreshError::Store)
     }
 
-    async fn mint(
+    /// A new secret and the record that recognises it. Nothing is stored here.
+    fn mint(
         &self,
         family_id: Id,
         family_expires_at: SystemTime,
@@ -305,31 +311,8 @@ impl<S: RefreshTokenStore, C: Clock> RefreshTokens<S, C> {
         tenant: Option<&str>,
         device: Option<&str>,
         now: SystemTime,
-    ) -> Result<IssuedPair, RefreshError> {
+    ) -> Result<(IssuedPair, RefreshTokenRecord), RefreshError> {
         let id = random_id()?;
-        self.mint_with_id(
-            id,
-            family_id,
-            family_expires_at,
-            subject,
-            tenant,
-            device,
-            now,
-        )
-        .await
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    async fn mint_with_id(
-        &self,
-        id: Id,
-        family_id: Id,
-        family_expires_at: SystemTime,
-        subject: &str,
-        tenant: Option<&str>,
-        device: Option<&str>,
-        now: SystemTime,
-    ) -> Result<IssuedPair, RefreshError> {
         let secret = random_secret()?;
         let expires_at = (now + self.policy.refresh_ttl).min(family_expires_at);
         let record = RefreshTokenRecord {
@@ -345,19 +328,16 @@ impl<S: RefreshTokenStore, C: Clock> RefreshTokens<S, C> {
             rotated_to: None,
             revoked: false,
         };
-        self.store
-            .insert(&record)
-            .await
-            .map_err(RefreshError::Store)?;
-        Ok(IssuedPair {
+        let pair = IssuedPair {
             refresh_token: secret,
             refresh_id: id,
             family_id,
             refresh_expires_at: expires_at,
             access_expires_at: now + self.policy.access_ttl,
-            subject: record.subject,
-            tenant: record.tenant,
-        })
+            subject: record.subject.clone(),
+            tenant: record.tenant.clone(),
+        };
+        Ok((pair, record))
     }
 }
 
@@ -620,5 +600,52 @@ mod tests {
 
         let err = svc.rotate(&pair.refresh_token).await.unwrap_err();
         assert!(matches!(err, RefreshError::Revoked), "got {err:?}");
+    }
+
+    /// A store in which every reader has already seen the token live: what two
+    /// requests presenting it at the same moment look like from the inside.
+    struct Racing(InMemoryRefreshTokenStore, RefreshTokenRecord);
+
+    #[async_trait::async_trait]
+    impl RefreshTokenStore for Racing {
+        async fn insert(&self, record: &RefreshTokenRecord) -> seiva_ports::PortResult<()> {
+            self.0.insert(record).await
+        }
+        async fn find_by_hash(
+            &self,
+            _: &str,
+        ) -> seiva_ports::PortResult<Option<RefreshTokenRecord>> {
+            Ok(Some(self.1.clone()))
+        }
+        async fn rotate(
+            &self,
+            id: Id,
+            successor: &RefreshTokenRecord,
+        ) -> seiva_ports::PortResult<bool> {
+            self.0.rotate(id, successor).await
+        }
+        async fn revoke_family(&self, family_id: Id) -> seiva_ports::PortResult<u64> {
+            self.0.revoke_family(family_id).await
+        }
+        async fn revoke_all_for_subject(&self, subject: &str) -> seiva_ports::PortResult<u64> {
+            self.0.revoke_all_for_subject(subject).await
+        }
+    }
+
+    #[tokio::test]
+    async fn the_same_live_token_presented_twice_at_once_is_theft_too() {
+        let (svc, store, clock) = service(RefreshPolicy::default());
+        let first = svc.issue("alice", None, None).await.unwrap();
+        let seen = store.records().pop().unwrap();
+        let racing =
+            RefreshTokens::new(Racing(store.clone(), seen), clock, RefreshPolicy::default());
+        racing.rotate(&first.refresh_token).await.unwrap();
+        let second = racing.rotate(&first.refresh_token).await.unwrap_err();
+        assert!(
+            matches!(second, RefreshError::ReuseDetected { revoked: 2, .. }),
+            "got {second:?}"
+        );
+        assert_eq!(store.len(), 2, "the loser stored no successor");
+        assert!(store.records().iter().all(|r| r.revoked));
     }
 }
