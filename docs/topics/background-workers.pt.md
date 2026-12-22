@@ -17,6 +17,12 @@ run_worker(WorkerConfig { interval, .. }, shutdown_signal(), || async {
 }).await
 ```
 
+O `seiva::worker` está atrás da feature `worker` do crate `seiva`, ligada por
+omissão. Um crate que declara o `seiva` com `default-features = false` (como todos
+os projectos gerados) nomeia-a: `seiva = { version = "0.4", default-features =
+false, features = ["worker"] }`. A `facade` de um módulo deixa-a desligada, de modo
+que o contrato não puxa nenhum runtime assíncrono.
+
 ## O consumidor de destaque: o relay da outbox
 
 O relay da outbox transaccional (`seiva-outbox-relay`) é um worker: cada passagem

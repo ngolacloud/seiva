@@ -17,6 +17,12 @@ run_worker(WorkerConfig { interval, .. }, shutdown_signal(), || async {
 }).await
 ```
 
+`seiva::worker` sits behind the `worker` feature of the `seiva` crate, on by
+default. A crate that declares `seiva` with `default-features = false` (as every
+generated project does) names it: `seiva = { version = "0.4", default-features =
+false, features = ["worker"] }`. A module's `facade` leaves it off, so the contract
+pulls no async runtime.
+
 ## The headline consumer: the outbox relay
 
 The transactional-outbox relay (`seiva-outbox-relay`) is a worker: each pass drains

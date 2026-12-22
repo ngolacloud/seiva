@@ -31,9 +31,11 @@ thiserror = { workspace = true }
 # inventory the runtime collects, so `/openapi.json` lists every mounted facade
 # with no central registry to keep in sync (closes OWASP API9).
 inventory = "0.3"
-# The worker runtime now lives in its own crate; the umbrella re-exports it as
-# `seiva::worker`. Pulled in unconditionally so the entrypoint keeps exposing it.
-seiva-worker = { workspace = true }
+# The worker runtime lives in its own crate; the umbrella re-exports it as
+# `seiva::worker` behind the `worker` feature. It links tokio, so a crate that
+# needs only the contract macros (a module's `facade`) turns it off and its
+# dependency tree reaches no runtime.
+seiva-worker = { workspace = true, optional = true }
 
 [features]
 # The DORM boundary, as a feature, so a project whose every module uses another
@@ -42,8 +44,12 @@ seiva-worker = { workspace = true }
 # wants DORM depends on it directly, not through this crate (ADR 0001, decision
 # 5). The flag makes the boundary visible and gates code written against it; it
 # is not, and must not be reported as, a linked data layer.
-default = ["dorm"]
+default = ["dorm", "worker"]
 dorm = []
+# `seiva::worker` (the shared worker loop, `run_worker` / `WorkerConfig`). On by
+# default; a crate declaring `seiva` with `default-features = false` that uses
+# `seiva::worker` names it: `features = ["worker"]`.
+worker = ["dep:seiva-worker"]
 
 [dev-dependencies]
 # The typed-event test (`event::tests`) publishes through the in-memory
