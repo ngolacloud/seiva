@@ -85,7 +85,11 @@ Um contrato, três transportes — nenhum mantido à mão:
   um serviço proto3 via um mapa documentado e auditável de tipo-Rust → tipo-proto;
   os parâmetros de contexto da framework não são campos de fio; `Result<T, E>` é
   desembrulhado para `T`. A feature opcional `tonic` mapeia um erro de fachada para
-  `tonic::Status`.
+  `tonic::Status` pela sua variante tipada: `status_from_error` aceita qualquer
+  `E: Into<Problem>` (a mesma conversão que o HTTP usa), e o status do problema
+  escolhe o código gRPC, de modo que uma variante se apresenta da mesma forma nos
+  dois transportes. Um erro `String` sem tipo recorre a uma pesquisa de
+  palavras-chave na sua mensagem.
 - **OpenAPI** (`seiva-openapi`): `openapi_document(ApiInfo, &[FacadeDescriptor])`
   constrói um documento OpenAPI 3.1 válido — operações sob os seus caminhos
   versionados, `x-seiva-requires` e segurança bearer para métodos guardados,

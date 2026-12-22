@@ -82,7 +82,11 @@ One contract, three transports — none hand-maintained:
 - **gRPC** (`seiva-grpc`): `proto_document(&FacadeDescriptor) -> String` renders
   a proto3 service via a documented, auditable Rust-type → proto-type map;
   framework context parameters are not wire fields; `Result<T, E>` is unwrapped
-  to `T`. The optional `tonic` feature maps a facade error to `tonic::Status`.
+  to `T`. The optional `tonic` feature maps a facade error to `tonic::Status` by
+  its typed variant: `status_from_error` takes any `E: Into<Problem>` (the same
+  conversion HTTP uses), and the problem's status picks the gRPC code, so a
+  variant renders the same over both transports. An untyped `String` error falls
+  back to a keyword scan of its message.
 - **OpenAPI** (`seiva-openapi`): `openapi_document(ApiInfo, &[FacadeDescriptor])`
   builds a valid OpenAPI 3.1 document — operations under their versioned paths,
   `x-seiva-requires` and bearer security for guarded methods, honest placeholder

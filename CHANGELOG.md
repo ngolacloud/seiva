@@ -8,6 +8,19 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ## [Unreleased]
 
+### Added
+
+- **`seiva-grpc`: facade errors map to gRPC by their typed variant.** With the
+  `tonic` feature, `status::status_from_error` takes any `E: Into<Problem>` — the
+  same `From<E> for Problem` the HTTP transport uses — and `status_from_problem` /
+  `code_from_problem` pick the `Code` from the problem's HTTP status through one
+  fixed table (`401` → `Unauthenticated`, `403` → `PermissionDenied`, `404` →
+  `NotFound`, `409` → `AlreadyExists`, `429` → `ResourceExhausted`, …). No message
+  is inspected, so a variant renders the same over HTTP and gRPC. The problem's
+  `type` URI travels in the `seiva-problem-type` metadata entry. The keyword-based
+  `facade_error_code` / `status_from_facade_error` remain, as the fallback for an
+  untyped `String` error.
+
 ### Fixed
 
 - **`seiva-grpc`: an authorization failure is no longer reported as `NotFound`.**

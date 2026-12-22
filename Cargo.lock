@@ -3955,9 +3955,11 @@ dependencies = [
 name = "seiva-grpc"
 version = "0.4.0"
 dependencies = [
+ "http",
  "notes-facade",
  "seiva",
  "seiva-contract",
+ "seiva-ports",
  "tonic 0.12.3",
  "tracing",
 ]
