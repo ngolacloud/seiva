@@ -8,21 +8,6 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ## [Unreleased]
 
-### Added
-
-- **A module can be one crate: `seiva module new <m> --shape lite` (ADR 0058).**
-  The same five layers, as Rust modules of one crate (`src/facade.rs` …
-  `src/interface.rs`), generated from the same layer templates. `seiva lint` reads
-  each layer's source and holds it to the unchanged layer rule — the compiler no
-  longer does, so run `seiva lint` in CI — and reports any source outside the five
-  layers (`lite-unlayered-source`). `seiva service add` splits a lite module like a
-  layered one, `seiva generate operation` edits its three layer files, and
-  `--data dorm` paves the typed DORM adapter behind the lite crate's own `dorm`
-  feature. `seiva module reshape <m> --to layered|lite` converts a module
-  between the two shapes, with every crate that depends on it. It refuses what it
-  cannot carry over, and uncommitted changes in the files it touches. Reference: `examples/bookmarks`. The five-crate shape stays
-  the default.
-
 ### Upgrading
 
 - **`seiva_http::Ctx` is no longer an axum extractor; take `RequestCtx` instead.**
@@ -43,6 +28,31 @@ While the project is pre-1.0, the public API may change in a minor release.
   does — adds `features = ["worker"]`; new projects are generated with it. Without
   the feature, `seiva` no longer links `seiva-worker` and with it tokio. This is a
   breaking change to `seiva`.
+
+### Added
+
+- **A module can be one crate: `seiva module new <m> --shape lite` (ADR 0058).**
+  The same five layers, as Rust modules of one crate (`src/facade.rs` …
+  `src/interface.rs`), generated from the same layer templates. `seiva lint` reads
+  each layer's source and holds it to the unchanged layer rule — the compiler no
+  longer does, so run `seiva lint` in CI — and reports any source outside the five
+  layers (`lite-unlayered-source`). `seiva service add` splits a lite module like a
+  layered one, `seiva generate operation` edits its three layer files, and
+  `--data dorm` paves the typed DORM adapter behind the lite crate's own `dorm`
+  feature. `seiva module reshape <m> --to layered|lite` converts a module
+  between the two shapes, with every crate that depends on it. It refuses what it
+  cannot carry over, and uncommitted changes in the files it touches. Reference: `examples/bookmarks`. The five-crate shape stays
+  the default.
+- **`seiva-grpc`: facade errors map to gRPC by their typed variant.** With the
+  `tonic` feature, `status::status_from_error` takes any `E: Into<Problem>` — the
+  same `From<E> for Problem` the HTTP transport uses — and `status_from_problem` /
+  `code_from_problem` pick the `Code` from the problem's HTTP status through one
+  fixed table (`401` → `Unauthenticated`, `403` → `PermissionDenied`, `404` →
+  `NotFound`, `409` → `AlreadyExists`, `429` → `ResourceExhausted`, …). No message
+  is inspected, so a variant renders the same over HTTP and gRPC. The problem's
+  `type` URI travels in the `seiva-problem-type` metadata entry. The keyword-based
+  `facade_error_code` / `status_from_facade_error` remain, as the fallback for an
+  untyped `String` error.
 
 ### Changed
 

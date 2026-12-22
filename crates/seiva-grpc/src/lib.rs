@@ -40,7 +40,7 @@
 //! ```ignore
 //! // In a project that ran `tonic_build::compile_protos(..)` on the document
 //! // `seiva_grpc::proto_document(&NotesFacade::DESCRIPTOR)` produced.
-//! use seiva_grpc::status::status_from_facade_error;
+//! use seiva_grpc::status::status_from_error;
 //!
 //! #[tonic::async_trait]
 //! impl notes_proto::notes_server::Notes for MyNotesService {
@@ -54,7 +54,9 @@
 //!             .facade
 //!             .create(notes_facade::CreateNote { title: wire.cmd })
 //!             .await
-//!             .map_err(|e| status_from_facade_error(&e))?; // facade error -> Status
+//!             // A typed facade error (`impl From<NoteError> for Problem`): the
+//!             // variant picks the Problem, the Problem's status picks the Code.
+//!             .map_err(status_from_error)?;
 //!         Ok(tonic::Response::new(notes_proto::CreateResponse { value: dto.title }))
 //!     }
 //! }
@@ -349,16 +351,113 @@ pub mod status {
     //! A facade error mapped onto a gRPC [`Status`], behind the optional `tonic`
     //! feature.
     //!
-    //! A facade's error type is opaque to the contract (the descriptor renders it
-    //! as a type string, e.g. the `String` in `Result<NoteDto, String>`), so the
-    //! mapping works from the error's rendered message. [`facade_error_code`]
-    //! classifies that message into a [`Code`] with a small, documented keyword
-    //! table, and [`status_from_facade_error`] builds the [`Status`] a generated
-    //! service returns. The reverse, [`facade_error_from_status`], recovers the
-    //! message a facade would have produced.
+    //! **The typed path is the default.** A facade error type that converts into
+    //! a [`Problem`] (`impl From<UserError> for Problem`, the same conversion the
+    //! HTTP transport uses) is mapped by [`status_from_error`]: the **variant**
+    //! picks the [`Problem`], and the problem's HTTP status picks the [`Code`]
+    //! through one fixed table ([`code_from_problem`]). No message is inspected, so
+    //! a variant renders the same way over HTTP and gRPC, and rewording an error's
+    //! text can never change its code. [`status_from_problem`] does the same for a
+    //! [`Problem`] already in hand.
+    //!
+    //! **The message path is a fallback** for a facade whose error is an untyped
+    //! `String` (e.g. `Result<NoteDto, String>`), which carries nothing but text:
+    //! [`facade_error_code`] classifies the message with a small keyword table and
+    //! [`status_from_facade_error`] builds the [`Status`]. Prefer a typed error; the
+    //! keyword table is a heuristic. The reverse, [`facade_error_from_status`],
+    //! recovers the message a facade would have produced.
+    use seiva_contract::Problem;
+    use tonic::metadata::{MetadataMap, MetadataValue};
     use tonic::{Code, Status};
 
-    /// Classifies a facade error message into a gRPC [`Code`].
+    /// The metadata key carrying the problem's RFC 9457 `type` URI (e.g.
+    /// `urn:seiva:not-found`), so a gRPC client can tell two errors with the same
+    /// [`Code`] apart, as an HTTP client does with the problem `type`.
+    pub const PROBLEM_TYPE_METADATA_KEY: &str = "seiva-problem-type";
+
+    /// The gRPC [`Code`] for a [`Problem`], chosen by its HTTP status alone:
+    ///
+    /// | problem status        | [`Code`]                     |
+    /// |-----------------------|------------------------------|
+    /// | `400`, `422`          | [`Code::InvalidArgument`]    |
+    /// | `401`                 | [`Code::Unauthenticated`]    |
+    /// | `403`                 | [`Code::PermissionDenied`]   |
+    /// | `404`                 | [`Code::NotFound`]           |
+    /// | `408`, `504`          | [`Code::DeadlineExceeded`]   |
+    /// | `409`                 | [`Code::AlreadyExists`]      |
+    /// | `412`                 | [`Code::FailedPrecondition`] |
+    /// | `429`                 | [`Code::ResourceExhausted`]  |
+    /// | `501`                 | [`Code::Unimplemented`]      |
+    /// | `503`                 | [`Code::Unavailable`]        |
+    /// | any other `4xx`       | [`Code::FailedPrecondition`] |
+    /// | any other `5xx`       | [`Code::Internal`]           |
+    /// | anything else         | [`Code::Unknown`]            |
+    ///
+    /// `401` is [`Code::Unauthenticated`], not [`Code::PermissionDenied`]: the
+    /// caller is unknown, which a client must handle differently (re-authenticate)
+    /// from a known caller that lacks a permission. The message-based fallback
+    /// cannot make that distinction; this table can.
+    #[must_use]
+    pub fn code_from_problem(problem: &Problem) -> Code {
+        match problem.status.as_u16() {
+            400 | 422 => Code::InvalidArgument,
+            401 => Code::Unauthenticated,
+            403 => Code::PermissionDenied,
+            404 => Code::NotFound,
+            408 | 504 => Code::DeadlineExceeded,
+            409 => Code::AlreadyExists,
+            412 => Code::FailedPrecondition,
+            429 => Code::ResourceExhausted,
+            501 => Code::Unimplemented,
+            503 => Code::Unavailable,
+            400..=499 => Code::FailedPrecondition,
+            500..=599 => Code::Internal,
+            _ => Code::Unknown,
+        }
+    }
+
+    /// Builds the [`Status`] for a [`Problem`]: the [`Code`] from
+    /// [`code_from_problem`], the problem's `detail` as the message (its `title`
+    /// when it has none), and its `type` URI under [`PROBLEM_TYPE_METADATA_KEY`].
+    ///
+    /// The message is rendered as-is, exactly as the HTTP transport renders the
+    /// problem's `detail`: a typed error chose that text, and an untyped internal
+    /// failure was already made opaque when it became a [`Problem`] (`From<BoxError>
+    /// for Problem` logs the cause and keeps only a generic detail, fail-closed —
+    /// V2 / ADR 0019). So a `500` carries over gRPC exactly what it carries over
+    /// HTTP, no more.
+    #[must_use]
+    pub fn status_from_problem(problem: Problem) -> Status {
+        let code = code_from_problem(&problem);
+        let message = problem
+            .detail
+            .as_deref()
+            .unwrap_or(&problem.title)
+            .to_string();
+        let mut metadata = MetadataMap::new();
+        // A type URI is ASCII by construction (`urn:seiva:…`); one that is not a
+        // valid header value is dropped rather than failing the whole response.
+        if let Ok(value) = MetadataValue::try_from(&*problem.type_uri) {
+            metadata.insert(PROBLEM_TYPE_METADATA_KEY, value);
+        }
+        Status::with_metadata(code, message, metadata)
+    }
+
+    /// Builds the [`Status`] for a typed facade error: the error becomes a
+    /// [`Problem`] through its own `From<E> for Problem` (the variant picks it),
+    /// then [`status_from_problem`] maps it. This is the mapping to use from a
+    /// generated service: `.map_err(status_from_error)?`.
+    #[must_use]
+    pub fn status_from_error<E>(error: E) -> Status
+    where
+        E: Into<Problem>,
+    {
+        status_from_problem(error.into())
+    }
+
+    /// Classifies a facade error message into a gRPC [`Code`] — the **fallback**
+    /// for an untyped `String` facade error. A typed error goes through
+    /// [`status_from_error`] instead, which never reads the message.
     ///
     /// The match is a conservative, case-insensitive keyword scan, checked top to
     /// bottom; anything it does not recognise is [`Code::Internal`], the safe
@@ -569,6 +668,139 @@ mod tests {
         let status = status_from_facade_error("note not found");
         assert_eq!(status.code(), Code::NotFound);
         assert_eq!(status.message(), "note not found");
+    }
+
+    /// A typed facade error, shaped like the README's `UserError`: the variant,
+    /// through `From<_> for Problem`, is all that picks the status.
+    #[cfg(feature = "tonic")]
+    #[derive(Debug)]
+    enum UserError {
+        UsernameTaken,
+        NotYours,
+        Unknown,
+        // Deliberately worded to fool the keyword fallback ("missing", "invalid").
+        Missing,
+        Internal,
+    }
+
+    #[cfg(feature = "tonic")]
+    impl From<UserError> for seiva_contract::Problem {
+        fn from(error: UserError) -> Self {
+            use seiva_contract::Problem;
+            match error {
+                UserError::UsernameTaken => Problem::conflict("username already taken"),
+                UserError::NotYours => Problem::forbidden("missing permission accounts.read"),
+                UserError::Unknown => Problem::unauthorized("invalid credentials"),
+                UserError::Missing => Problem::unprocessable_entity("permission field missing"),
+                UserError::Internal => Problem::internal("an internal error occurred"),
+            }
+        }
+    }
+
+    #[cfg(feature = "tonic")]
+    #[test]
+    fn a_typed_error_maps_by_variant_not_by_message() {
+        use super::status::{status_from_error, PROBLEM_TYPE_METADATA_KEY};
+        use seiva_contract::problem_type;
+        use tonic::Code;
+
+        let cases = [
+            (
+                UserError::UsernameTaken,
+                Code::AlreadyExists,
+                problem_type::CONFLICT,
+            ),
+            (
+                UserError::NotYours,
+                Code::PermissionDenied,
+                problem_type::FORBIDDEN,
+            ),
+            // 401 is Unauthenticated, which the message path cannot express: its
+            // text says "invalid", which the keyword table calls InvalidArgument.
+            (
+                UserError::Unknown,
+                Code::Unauthenticated,
+                problem_type::UNAUTHORIZED,
+            ),
+            // The text says "permission" and "missing"; the variant says 422.
+            (
+                UserError::Missing,
+                Code::InvalidArgument,
+                problem_type::UNPROCESSABLE_ENTITY,
+            ),
+            (UserError::Internal, Code::Internal, problem_type::INTERNAL),
+        ];
+        for (error, code, type_uri) in cases {
+            let label = format!("{error:?}");
+            let status = status_from_error(error);
+            assert_eq!(status.code(), code, "{label}");
+            assert_eq!(
+                status.metadata().get(PROBLEM_TYPE_METADATA_KEY).unwrap(),
+                type_uri,
+                "{label}"
+            );
+        }
+
+        let status = status_from_error(UserError::UsernameTaken);
+        assert_eq!(status.message(), "username already taken");
+    }
+
+    #[cfg(feature = "tonic")]
+    #[test]
+    fn every_problem_status_has_a_deliberate_code() {
+        use super::status::code_from_problem;
+        use seiva_contract::Problem;
+        use tonic::Code;
+
+        let code = |status: u16| {
+            code_from_problem(&Problem::new(
+                http::StatusCode::from_u16(status).unwrap(),
+                "t",
+            ))
+        };
+        assert_eq!(code(400), Code::InvalidArgument);
+        assert_eq!(code(401), Code::Unauthenticated);
+        assert_eq!(code(403), Code::PermissionDenied);
+        assert_eq!(code(404), Code::NotFound);
+        assert_eq!(code(408), Code::DeadlineExceeded);
+        assert_eq!(code(409), Code::AlreadyExists);
+        assert_eq!(code(412), Code::FailedPrecondition);
+        assert_eq!(code(418), Code::FailedPrecondition);
+        assert_eq!(code(422), Code::InvalidArgument);
+        assert_eq!(code(429), Code::ResourceExhausted);
+        assert_eq!(code(500), Code::Internal);
+        assert_eq!(code(501), Code::Unimplemented);
+        assert_eq!(code(502), Code::Internal);
+        assert_eq!(code(503), Code::Unavailable);
+        assert_eq!(code(504), Code::DeadlineExceeded);
+        assert_eq!(code(302), Code::Unknown);
+    }
+
+    #[cfg(feature = "tonic")]
+    #[test]
+    fn a_problem_without_detail_uses_its_title() {
+        use super::status::status_from_problem;
+        use seiva_contract::Problem;
+
+        let problem = Problem::new(http::StatusCode::NOT_FOUND, "Not Found");
+        assert!(problem.detail.is_none());
+        assert_eq!(status_from_problem(problem).message(), "Not Found");
+    }
+
+    #[cfg(feature = "tonic")]
+    #[test]
+    fn an_untyped_internal_failure_stays_opaque_on_the_typed_path() {
+        use super::status::status_from_error;
+        use seiva_contract::Problem;
+        use tonic::Code;
+
+        // An adapter error reaching the boundary as a BoxError is made opaque when
+        // it becomes a Problem (fail-closed, V2 / ADR 0019); the gRPC mapping must
+        // not undo that.
+        let cause: seiva_ports::BoxError = "relation \"secret\" does not exist".into();
+        let status = status_from_error(Problem::from(cause));
+        assert_eq!(status.code(), Code::Internal);
+        assert!(!status.message().contains("secret"), "{}", status.message());
     }
 
     #[cfg(feature = "tonic")]

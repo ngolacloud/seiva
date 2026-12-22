@@ -38,6 +38,10 @@ tracing = { version = "0.1", optional = true }
 [dev-dependencies]
 # The real facade descriptor the tests render a `.proto` from.
 notes-facade = { path = "../../examples/notes/facade" }
+# The typed-error tests build a `Problem` from an `http::StatusCode` and from a
+# `seiva_ports::BoxError`, as a facade's `From<E> for Problem` would.
+http = "1"
+seiva-ports = { workspace = true }
 
 [features]
 # Compile the `status` module (facade-error -> tonic `Status` mapping). Off by
