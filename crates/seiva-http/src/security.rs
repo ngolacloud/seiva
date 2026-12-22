@@ -73,6 +73,12 @@ pub struct HttpSecurity {
     /// improper inventory management) sets it `false`, and those four routes answer
     /// `404` while every module route keeps working.
     pub expose_docs: bool,
+    /// How long a request may take until its response starts;
+    /// [`DEFAULT_REQUEST_TIMEOUT`](crate::DEFAULT_REQUEST_TIMEOUT) by default. A breach
+    /// answers `408`. The body counts, so a service that takes uploads over slow links
+    /// raises it, or has the client send smaller parts. A response already streaming is
+    /// not cut.
+    pub request_timeout: std::time::Duration,
 }
 
 impl Default for HttpSecurity {
@@ -82,6 +88,7 @@ impl Default for HttpSecurity {
             rate_limit: Some(RateLimit::default()),
             trust_forwarded_for: false,
             expose_docs: true,
+            request_timeout: crate::DEFAULT_REQUEST_TIMEOUT,
         }
     }
 }

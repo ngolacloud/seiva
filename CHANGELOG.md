@@ -43,6 +43,10 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Added
 
+- **The request timeout is configurable.** `SEIVA_REQUEST_TIMEOUT_SECS`, or
+  `HttpSecurity::request_timeout`, replaces the fixed 30 seconds, which cut off uploads
+  over slow links. Code that builds `HttpSecurity` without `..Default::default()` adds
+  the field.
 - **A module can be one crate: `seiva module new <m> --shape lite` (ADR 0058).**
   The same five layers, as Rust modules of one crate (`src/facade.rs` …
   `src/interface.rs`), generated from the same layer templates. `seiva lint` reads
