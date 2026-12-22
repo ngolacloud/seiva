@@ -44,6 +44,9 @@ pub struct GeneratedFile {
 /// could not find its anchor.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum ScaffoldError {
+    /// `--shape` was neither `layered` nor `lite`.
+    #[error("unknown module shape `{0}`: expected `layered` (five crates) or `lite` (one crate)")]
+    InvalidShape(String),
     #[error("`{0}` is not a valid name: use lowercase ASCII snake_case (e.g. `order_items`)")]
     InvalidName(String),
     #[error("already present: {0}")]
@@ -121,6 +124,103 @@ pub fn module_member_paths(module: &str) -> Vec<String> {
     .iter()
     .map(|layer| format!("modules/{module}/{layer}"))
     .collect()
+}
+
+/// How a module's five layers are laid out on disk (ADR 0058).
+///
+/// - [`ModuleShape::Layered`] — the default: five crates, one per layer, so the
+///   dependency rule is enforced by the **crate graph** (the compiler refuses a
+///   forbidden edge) and `seiva lint` checks the manifests.
+/// - [`ModuleShape::Lite`] — one crate, `modules/<m>/`, whose five layers are
+///   Rust modules (`src/facade.rs`, `src/domain.rs`, …). The same layers and the
+///   same rule, enforced only by `seiva lint` reading each layer file's paths: a
+///   lighter start for a small module, with a weaker guarantee.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ModuleShape {
+    /// Five crates, one per layer (the crate graph enforces the rule).
+    #[default]
+    Layered,
+    /// One crate with the five layers as modules (`seiva lint` enforces the rule).
+    Lite,
+}
+
+impl ModuleShape {
+    /// Parses `layered` or `lite`.
+    ///
+    /// # Errors
+    ///
+    /// [`ScaffoldError::InvalidShape`] for anything else.
+    pub fn parse(raw: &str) -> Result<Self, ScaffoldError> {
+        match raw {
+            "layered" => Ok(Self::Layered),
+            "lite" => Ok(Self::Lite),
+            other => Err(ScaffoldError::InvalidShape(other.to_owned())),
+        }
+    }
+
+    /// The spelling `module.toml` records and `--shape` accepts.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Layered => "layered",
+            Self::Lite => "lite",
+        }
+    }
+}
+
+/// The shape a `module.toml` records (`shape = "lite"`), [`ModuleShape::Layered`]
+/// when the key is absent — every module generated before ADR 0058. Pure.
+#[must_use]
+pub fn module_shape(module_toml: &str) -> ModuleShape {
+    module_toml
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("shape"))
+        .and_then(|rest| rest.trim_start().strip_prefix('='))
+        .map(|value| value.trim().trim_matches('"'))
+        .and_then(|value| ModuleShape::parse(value).ok())
+        .unwrap_or_default()
+}
+
+/// Rewrites composition-root text written for a layered module so it names a
+/// lite one: the two layer crates a root links become paths into the single
+/// crate (`notes_interface::` → `notes::interface::`), and the two path
+/// dependencies become one. Pure; a no-op for a layered module.
+fn for_shape(text: &str, module: &str, shape: ModuleShape) -> String {
+    if shape == ModuleShape::Layered {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut deps_done = false;
+    for line in text.split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        let indent = &line[..line.len() - trimmed.len()];
+        if trimmed.starts_with(&format!("{module}-interface = {{ path"))
+            || trimmed.starts_with(&format!("{module}-infrastructure = {{ path"))
+        {
+            if !deps_done {
+                let base = trimmed
+                    .split('"')
+                    .nth(1)
+                    .and_then(|path| path.rsplit_once('/'))
+                    .map_or_else(
+                        || format!("../../modules/{module}"),
+                        |(base, _)| base.to_owned(),
+                    );
+                out.push_str(&format!("{indent}{module} = {{ path = \"{base}\" }}\n"));
+                deps_done = true;
+            }
+            continue;
+        }
+        out.push_str(line);
+    }
+    out.replace(
+        &format!("{module}_interface::"),
+        &format!("{module}::interface::"),
+    )
+    .replace(
+        &format!("{module}_infrastructure::"),
+        &format!("{module}::infrastructure::"),
+    )
 }
 
 /// The project name read from a `seiva.toml` manifest's `[project].name`, or
@@ -681,6 +781,227 @@ fn module_files_with(
     ])
 }
 
+/// The five layers, in the order a lite module's `lib.rs` declares them.
+const LITE_LAYERS: [&str; 5] = [
+    "facade",
+    "domain",
+    "application",
+    "infrastructure",
+    "interface",
+];
+
+/// Files for a new **lite** module (ADR 0058): one crate, `modules/<m>/`, whose
+/// five layers are the Rust modules `src/facade.rs` … `src/interface.rs`.
+///
+/// The layer sources are exactly the ones [`module_files`] generates, with each
+/// cross-layer crate path (`notes_facade::`) rewritten to the sibling module
+/// (`crate::facade::`), so the two shapes cannot drift apart: a fix to a layer
+/// generator reaches both. The manifest is the union of the five layer manifests'
+/// dependencies minus the module's own layer crates. `module.toml` records
+/// `shape = "lite"`, which is how `seiva lint`, `service add` and the
+/// composition root tell the shapes apart.
+///
+/// # Errors
+///
+/// [`ScaffoldError::InvalidName`] for a name that is not snake_case.
+pub fn lite_module_files(module: &str, admin: bool) -> Result<Vec<GeneratedFile>, ScaffoldError> {
+    let layered = module_files_with(module, admin, false)?;
+    let snake = module.replace('-', "_");
+    let base = format!("modules/{module}");
+    let find = |path: String| {
+        layered
+            .iter()
+            .find(|f| f.path == path)
+            .map(|f| f.contents.clone())
+            .unwrap_or_default()
+    };
+    let mut out = Vec::new();
+    let mut manifests = Vec::new();
+    for layer in LITE_LAYERS {
+        manifests.push(find(format!("{base}/{layer}/Cargo.toml")));
+        let mut source = find(format!("{base}/{layer}/src/lib.rs"));
+        for target in LITE_LAYERS {
+            source = source.replace(&format!("{snake}_{target}"), &format!("crate::{target}"));
+        }
+        // A layer file sits one directory higher than a layer crate's `src/lib.rs`.
+        source = source
+            .replace("\"../../seed/", "\"../seed/")
+            .replace("\"../../demo/", "\"../demo/");
+        out.push(GeneratedFile {
+            path: format!("{base}/src/{layer}.rs"),
+            contents: source,
+        });
+    }
+    out.insert(
+        0,
+        GeneratedFile {
+            path: format!("{base}/src/lib.rs"),
+            contents: lite_lib_rs(module),
+        },
+    );
+    out.insert(
+        0,
+        GeneratedFile {
+            path: format!("{base}/Cargo.toml"),
+            contents: lite_cargo_toml(module, &manifests),
+        },
+    );
+    for file in layered {
+        if file.path.ends_with("/module.toml") {
+            out.insert(
+                0,
+                GeneratedFile {
+                    path: file.path,
+                    contents: file.contents.replacen(
+                        "facade = \"v1\"\n",
+                        "facade = \"v1\"\n\
+                         # Layout (ADR 0058): \"lite\" = one crate, the five layers as modules,\n\
+                         # the dependency rule checked by `seiva lint`; \"layered\" = five crates.\n\
+                         shape = \"lite\"\n",
+                        1,
+                    ),
+                },
+            );
+        } else if file.path.contains("/seed/") || file.path.contains("/demo/") {
+            out.push(file);
+        }
+    }
+    Ok(out)
+}
+
+/// A lite module's `src/lib.rs`: the five layer modules, in dependency order.
+fn lite_lib_rs(module: &str) -> String {
+    let pascal = to_pascal_case(module);
+    format!(
+        "//! The `{module}` module, in the **lite** shape (ADR 0058): one crate, the\n\
+         //! five layers as modules. The layers and their dependency rule are the same\n\
+         //! as a layered module's — `facade` is the contract (`{pascal}`), `domain` the\n\
+         //! rules, `application` the use cases over ports, `infrastructure` the\n\
+         //! adapters, `interface` the transport — but here the compiler does not refuse\n\
+         //! a forbidden edge: `seiva lint` does, by reading the paths each layer names.\n\
+         //! Run it in CI. When the module outgrows one crate, move to the layered shape.\n\n\
+         pub mod facade;\n\
+         pub mod domain;\n\
+         pub mod application;\n\
+         pub mod infrastructure;\n\
+         pub mod interface;\n"
+    )
+}
+
+/// A lite module's `Cargo.toml`: the union of the five layer manifests'
+/// `[dependencies]` and `[dev-dependencies]`, first spelling wins, without the
+/// module's own layer crates (they are modules of this crate now).
+fn lite_cargo_toml(module: &str, manifests: &[String]) -> String {
+    let mut sections: Vec<(&str, Vec<String>)> = vec![
+        ("dependencies", Vec::new()),
+        ("dev-dependencies", Vec::new()),
+    ];
+    for manifest in manifests {
+        let mut current: Option<usize> = None;
+        for line in manifest.lines() {
+            let trimmed = line.trim();
+            if let Some(name) = trimmed.strip_prefix('[').and_then(|t| t.strip_suffix(']')) {
+                current = sections.iter().position(|(section, _)| *section == name);
+                continue;
+            }
+            let Some(index) = current else { continue };
+            let Some((name, _)) = trimmed.split_once(" = ") else {
+                continue;
+            };
+            if trimmed.starts_with('#') || name.starts_with(&format!("{module}-")) {
+                continue;
+            }
+            let lines = &mut sections[index].1;
+            if !lines
+                .iter()
+                .any(|l| l.split_once(" = ").map(|(n, _)| n) == Some(name))
+            {
+                lines.push(trimmed.to_owned());
+            }
+        }
+    }
+    let mut out = format!(
+        "[package]\nname = \"{module}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
+         # A lite module (ADR 0058): one crate, so its dependencies are the union of\n\
+         # what its five layers need. Which layer may name which crate is checked by\n\
+         # `seiva lint` from the source, not by this manifest.\n"
+    );
+    for (section, lines) in sections {
+        if lines.is_empty() {
+            continue;
+        }
+        out.push_str(&format!("\n[{section}]\n"));
+        for line in lines {
+            out.push_str(&line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// Inserts a module into the workspace `Cargo.toml` members, in its shape: five
+/// layer crates, or the one lite crate. Pure.
+pub fn add_module_to_workspace(
+    cargo: &str,
+    module: &str,
+    shape: ModuleShape,
+) -> Result<String, ScaffoldError> {
+    match shape {
+        ModuleShape::Layered => add_members_to_workspace(cargo, module),
+        ModuleShape::Lite => {
+            if cargo.contains(&format!("\"modules/{module}\""))
+                || cargo.contains(&format!("\"modules/{module}/facade\""))
+            {
+                return Err(ScaffoldError::AlreadyPresent(format!("module `{module}`")));
+            }
+            let anchor_line = cargo
+                .lines()
+                .find(|line| line.trim() == MEMBERS_ANCHOR)
+                .ok_or_else(|| ScaffoldError::MissingAnchor {
+                    anchor: MEMBERS_ANCHOR.to_owned(),
+                    what: "Cargo.toml".to_owned(),
+                })?;
+            let indent: String = anchor_line
+                .chars()
+                .take_while(|c| c.is_whitespace())
+                .collect();
+            Ok(cargo.replacen(
+                anchor_line,
+                &format!("{indent}\"modules/{module}\",\n{anchor_line}"),
+                1,
+            ))
+        }
+    }
+}
+
+/// [`add_module_to_app_manifest`] for a module in `shape`: a lite module is one
+/// path dependency instead of two. Pure.
+pub fn add_shaped_module_to_app_manifest(
+    cargo: &str,
+    module: &str,
+    shape: ModuleShape,
+) -> Result<String, ScaffoldError> {
+    if shape == ModuleShape::Lite && cargo.contains(&format!("{module} = {{ path")) {
+        return Err(ScaffoldError::AlreadyPresent(format!("module `{module}`")));
+    }
+    add_module_to_app_manifest(cargo, module).map(|out| for_shape(&out, module, shape))
+}
+
+/// [`wire_module_in_main`] for a module in `shape`: a lite module's controller and
+/// adapters are reached as `<m>::interface::…` / `<m>::infrastructure::…`. Pure.
+pub fn wire_shaped_module_in_main(
+    main_rs: &str,
+    module: &str,
+    shape: ModuleShape,
+) -> Result<String, ScaffoldError> {
+    if shape == ModuleShape::Lite
+        && main_rs.contains(&format!("{module}::interface::{module}_router("))
+    {
+        return Err(ScaffoldError::AlreadyPresent(format!("module `{module}`")));
+    }
+    wire_module_in_main(main_rs, module).map(|out| for_shape(&out, module, shape))
+}
+
 /// Inserts a module's layer crates into the workspace `Cargo.toml` members,
 /// before the managed anchor. Pure.
 pub fn add_members_to_workspace(cargo: &str, module: &str) -> Result<String, ScaffoldError> {
@@ -840,13 +1161,31 @@ pub fn service_files_for_layer(
     port: u16,
     layer: DataLayer,
 ) -> Result<Vec<GeneratedFile>, ScaffoldError> {
+    service_files_for_shape(module, port, layer, ModuleShape::Layered)
+}
+
+/// [`service_files_for_layer`] for a module in `shape`: a lite module's service
+/// links its one crate and names `<m>::interface::…` (ADR 0058), so a lite module
+/// runs as a microservice exactly as a layered one does.
+pub fn service_files_for_shape(
+    module: &str,
+    port: u16,
+    layer: DataLayer,
+    shape: ModuleShape,
+) -> Result<Vec<GeneratedFile>, ScaffoldError> {
     validate_name(module)?;
     let app = format!("{module}-service");
     let base = format!("apps/{app}");
     let file = |path: String, contents: String| GeneratedFile { path, contents };
     Ok(vec![
-        file(format!("{base}/Cargo.toml"), service_cargo_toml(module)),
-        file(format!("{base}/src/main.rs"), service_main_rs(module)),
+        file(
+            format!("{base}/Cargo.toml"),
+            for_shape(&service_cargo_toml(module), module, shape),
+        ),
+        file(
+            format!("{base}/src/main.rs"),
+            for_shape(&service_main_rs(module), module, shape),
+        ),
         // A split service is an HTTP server (it serves the module's router).
         file(
             format!("{base}/Delonixfile"),
@@ -3074,6 +3413,159 @@ fn demo_csv() -> String {
 mod tests {
     use super::*;
 
+    /// The lite shape (ADR 0058) is the layered shape's own sources in one crate:
+    /// every cross-layer crate path became a `crate::` path, the seed/demo paths
+    /// moved one level, and `module.toml` records the shape.
+    #[test]
+    fn a_lite_module_is_the_layered_sources_in_one_crate() {
+        let files = lite_module_files("notes", false).unwrap();
+        let paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
+        for expected in [
+            "modules/notes/module.toml",
+            "modules/notes/Cargo.toml",
+            "modules/notes/src/lib.rs",
+            "modules/notes/src/facade.rs",
+            "modules/notes/src/domain.rs",
+            "modules/notes/src/application.rs",
+            "modules/notes/src/infrastructure.rs",
+            "modules/notes/src/interface.rs",
+            "modules/notes/seed/record.csv",
+            "modules/notes/demo/record.csv",
+        ] {
+            assert!(paths.contains(&expected), "missing {expected}: {paths:?}");
+        }
+        assert!(
+            !paths.iter().any(|p| p.contains("/facade/")
+                || p.ends_with("/lib.rs") && *p != "modules/notes/src/lib.rs"),
+            "no layer crate may be generated: {paths:?}"
+        );
+        let get = |path: &str| {
+            files
+                .iter()
+                .find(|f| f.path == path)
+                .map(|f| f.contents.as_str())
+                .unwrap()
+        };
+        for file in &files {
+            for layer in LITE_LAYERS {
+                assert!(
+                    !file.contents.contains(&format!("notes_{layer}")),
+                    "{} still names the layer crate `notes_{layer}`",
+                    file.path
+                );
+            }
+        }
+        assert!(get("modules/notes/src/application.rs").contains("use crate::domain::"));
+        assert!(get("modules/notes/src/infrastructure.rs")
+            .contains("include_str!(\"../seed/record.csv\")"));
+        assert!(
+            get("modules/notes/src/interface.rs").contains("include_str!(\"../demo/record.csv\")")
+        );
+        assert_eq!(
+            module_shape(get("modules/notes/module.toml")),
+            ModuleShape::Lite
+        );
+
+        let cargo = get("modules/notes/Cargo.toml");
+        assert!(cargo.contains("name = \"notes\""));
+        assert!(
+            !cargo.contains("notes-"),
+            "the crate depends on none of its own layers:\n{cargo}"
+        );
+        // Each dependency once, even though several layers declared it.
+        assert_eq!(cargo.matches("\nseiva-ports = ").count(), 1, "{cargo}");
+        assert!(cargo.contains("[dev-dependencies]\ntokio"));
+    }
+
+    #[test]
+    fn a_module_without_a_shape_key_is_layered() {
+        assert_eq!(
+            module_shape("[module]\nname = \"notes\"\n"),
+            ModuleShape::Layered
+        );
+        assert_eq!(module_shape("shape = \"lite\""), ModuleShape::Lite);
+        assert_eq!(module_shape("shape = \"layered\""), ModuleShape::Layered);
+        assert!(ModuleShape::parse("thin").is_err());
+    }
+
+    /// The composition root names a lite module's one crate: one path dependency,
+    /// `notes::interface::…` / `notes::infrastructure::…` in `main.rs`, and the
+    /// workspace lists `modules/notes`, not five layer paths.
+    #[test]
+    fn a_lite_module_is_wired_through_its_one_crate() {
+        let files = project_files("shop", ProjectKind::Api).unwrap();
+        let get = |path: &str| {
+            files
+                .iter()
+                .find(|f| f.path == path)
+                .map(|f| f.contents.clone())
+                .unwrap()
+        };
+        let workspace =
+            add_module_to_workspace(&get("Cargo.toml"), "notes", ModuleShape::Lite).unwrap();
+        assert!(workspace.contains("\"modules/notes\","));
+        assert!(!workspace.contains("modules/notes/facade"));
+        assert!(add_module_to_workspace(&workspace, "notes", ModuleShape::Lite).is_err());
+
+        let app = add_shaped_module_to_app_manifest(
+            &get("apps/shop-api/Cargo.toml"),
+            "notes",
+            ModuleShape::Lite,
+        )
+        .unwrap();
+        assert!(
+            app.contains("notes = { path = \"../../modules/notes\" }"),
+            "{app}"
+        );
+        assert!(
+            !app.contains("notes-interface") && !app.contains("notes-infrastructure"),
+            "{app}"
+        );
+
+        let main = wire_shaped_module_in_main(
+            &get("apps/shop-api/src/main.rs"),
+            "notes",
+            ModuleShape::Lite,
+        )
+        .unwrap();
+        assert!(main.contains("notes::interface::notes_router("), "{main}");
+        assert!(main.contains("notes::infrastructure::InMemoryRecordRepository::new()"));
+        assert!(!main.contains("notes_interface::") && !main.contains("notes_infrastructure::"));
+        assert!(wire_shaped_module_in_main(&main, "notes", ModuleShape::Lite).is_err());
+
+        // The layered spelling is untouched by the shaped entry points.
+        assert_eq!(
+            wire_shaped_module_in_main(
+                &get("apps/shop-api/src/main.rs"),
+                "notes",
+                ModuleShape::Layered
+            ),
+            wire_module_in_main(&get("apps/shop-api/src/main.rs"), "notes")
+        );
+    }
+
+    #[test]
+    fn a_lite_service_links_the_one_crate() {
+        let files =
+            service_files_for_shape("notes", 8081, DataLayer::Sqlx, ModuleShape::Lite).unwrap();
+        let get = |suffix: &str| {
+            files
+                .iter()
+                .find(|f| f.path.ends_with(suffix))
+                .map(|f| f.contents.as_str())
+                .unwrap()
+        };
+        let cargo = get("notes-service/Cargo.toml");
+        assert!(
+            cargo.contains("notes = { path = \"../../modules/notes\" }"),
+            "{cargo}"
+        );
+        assert!(!cargo.contains("notes-interface"), "{cargo}");
+        let main = get("notes-service/src/main.rs");
+        assert!(main.contains("notes::interface::notes_router("));
+        assert!(!main.contains("notes_interface"));
+    }
+
     #[test]
     fn name_validation() {
         assert!(validate_name("notes").is_ok());
@@ -3248,23 +3740,43 @@ mod tests {
     /// is a fresh temp dir removed on the way in and out.
     #[test]
     fn generated_project_compiles_standalone() {
+        compile_generated_project(ModuleShape::Layered);
+    }
+
+    /// The same proof for the lite shape (ADR 0058): one crate whose layers are
+    /// modules, wired through `notes::interface::…`, builds standalone with its
+    /// unit test — so a `crate::` rewrite that misses a path, a seed path one level
+    /// off or a dependency the union dropped fails here, not in a user's project.
+    #[test]
+    fn generated_lite_project_compiles_standalone() {
+        compile_generated_project(ModuleShape::Lite);
+    }
+
+    fn compile_generated_project(shape: ModuleShape) {
         let root = framework_root();
-        let work =
-            std::env::temp_dir().join(format!("seiva-scaffold-fitness-{}", std::process::id()));
+        let work = std::env::temp_dir().join(format!(
+            "seiva-scaffold-fitness-{}-{}",
+            shape.as_str(),
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&work);
         std::fs::create_dir_all(&work).expect("create work dir");
 
         // Project skeleton, then a module, then the workspace registration edit
         // the CLI performs so the module crates are built too.
         let mut project = project_files("demo", ProjectKind::Api).expect("project files");
-        let modules = module_files("notes", false).expect("module files");
+        let modules = match shape {
+            ModuleShape::Layered => module_files("notes", false),
+            ModuleShape::Lite => lite_module_files("notes", false),
+        }
+        .expect("module files");
         let cargo = project
             .iter()
             .find(|f| f.path == "Cargo.toml")
             .expect("workspace manifest")
             .contents
             .clone();
-        let registered = add_members_to_workspace(&cargo, "notes").expect("register module");
+        let registered = add_module_to_workspace(&cargo, "notes", shape).expect("register module");
         // The interim patch redirecting `= "0.3"` to this checkout — exactly what
         // `seiva project new` appends.
         let with_patch = format!(
@@ -3287,7 +3799,8 @@ mod tests {
                 .find(|f| f.path == "apps/demo-api/Cargo.toml")
                 .expect("app manifest");
             app_cargo.contents =
-                add_module_to_app_manifest(&app_cargo.contents, "notes").expect("app dep wire");
+                add_shaped_module_to_app_manifest(&app_cargo.contents, "notes", shape)
+                    .expect("app dep wire");
         }
         {
             let app_main = project
@@ -3295,7 +3808,7 @@ mod tests {
                 .find(|f| f.path == "apps/demo-api/src/main.rs")
                 .expect("app main");
             app_main.contents =
-                wire_module_in_main(&app_main.contents, "notes").expect("main wire");
+                wire_shaped_module_in_main(&app_main.contents, "notes", shape).expect("main wire");
         }
 
         write_all(&work, &project);

@@ -48,6 +48,15 @@ do crate só-de-traits `seiva-ports`:
 Os módulos `examples/notes` e `examples/accounts` são a forma canónica e
 exactamente o que `seiva module new` esqueletiza.
 
+**O formato lite (ADR 0058).** `seiva module new <m> --shape lite` mantém as mesmas
+cinco camadas e a mesma regra num **só** crate: `src/facade.rs` …
+`src/interface.rs`, ligado como `<m>::interface::…`. O compilador deixa de recusar
+uma dependência proibida; quem a recusa é o `seiva lint`, que lê que camadas irmãs
+e que crates o código de cada camada nomeia, por isso um projecto lite tem de
+correr o `seiva lint` no CI. É o começo mais leve para um módulo pequeno; o
+`examples/bookmarks` é a referência. O `seiva service add` separa um módulo lite
+da mesma maneira.
+
 ## O contrato de fachada
 
 `#[seiva::facade(version = "v1")]` mantém o teu trait tal como escrito e gera um

@@ -47,6 +47,14 @@ dependencies — you cannot violate the architecture and still build. An arrow
 The `examples/notes` and `examples/accounts` modules are the canonical shape and
 exactly what `seiva module new` scaffolds.
 
+**The lite shape (ADR 0058).** `seiva module new <m> --shape lite` keeps the same
+five layers and the same rule in **one** crate: `src/facade.rs` …
+`src/interface.rs`, wired as `<m>::interface::…`. The compiler no longer refuses a
+forbidden edge; `seiva lint` does, by reading which sibling layers and which
+crates each layer's code names, so a lite project must run `seiva lint` in CI.
+It is the lighter start for a small module; `examples/bookmarks` is the
+reference. `seiva service add` splits a lite module the same way.
+
 ## The facade contract
 
 `#[seiva::facade(version = "v1")]` keeps your trait as written and generates a
