@@ -5,13 +5,13 @@
 //! duplicating it would fork the loop's semantics. So the unit here is a single
 //! *pass* — claim, dispatch, record — and the loop is somebody else's.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use seiva_ports::BoxError;
+use seiva_ports::{BoxError, Id};
 
 use crate::{Backoff, JobQueue, JobResult, LeasedJob};
 
@@ -192,11 +192,12 @@ impl JobPolicy {
         self.batch
     }
 
-    /// The visibility timeout each claim stamps.
+    /// The visibility timeout each claim stamps, and how long a dead worker's jobs wait
+    /// before another takes them.
     ///
-    /// It must comfortably exceed the slowest handler: a lease that lapses
-    /// mid-handle lets a second worker claim the job, and the first worker's write
-    /// is then refused by the fencing token — correct, but wasted work.
+    /// It need not exceed the slowest handler: [`job_pass`] renews it every third of its
+    /// length. It must exceed the longest a handler goes without yielding, because a
+    /// handler that blocks its thread blocks the renewal too.
     #[must_use]
     pub fn lease(self) -> Duration {
         self.lease
@@ -229,9 +230,10 @@ pub struct PassReport {
     pub retried: u64,
     /// Jobs moved to the dead-letter state.
     pub dead: u64,
-    /// Jobs whose write was refused because the claim had gone stale — this
-    /// worker lost the race. A non-zero count means the lease is too short for
-    /// the handler, and is worth an alert rather than a debug line.
+    /// Jobs whose claim had gone stale: another worker has them, so this one
+    /// stopped, or its write was refused. A non-zero count means renewals are not
+    /// arriving in time — a handler that blocks its thread, or a queue that cannot be
+    /// reached — and is worth an alert rather than a debug line.
     pub lost: u64,
 }
 
@@ -255,6 +257,11 @@ impl PassReport {
 /// .await;
 /// ```
 ///
+/// While a handler runs, the leases of its job and of those still waiting behind it are
+/// renewed every third of [`JobPolicy::lease`]. A job whose renewal is refused belongs to
+/// another worker: its handler is **dropped where it awaits**, so whatever it holds must
+/// be released on drop, and it is counted in [`PassReport::lost`].
+///
 /// Jobs run **in sequence** within a pass. Concurrency across jobs comes from
 /// running more worker replicas — which `SKIP LOCKED` makes safe by construction
 /// (ADR 0028) — rather than from fanning out inside one pass, where a slow job
@@ -268,7 +275,7 @@ impl PassReport {
 /// # Errors
 ///
 /// Propagates a [`JobError`](crate::JobError) from `claim`, `ack`, `retry` or
-/// `fail`.
+/// `fail`. A renewal that fails is only logged: two more fit in the lease.
 pub async fn job_pass<Q>(
     queue: &Q,
     handlers: &JobHandlers,
@@ -286,7 +293,8 @@ where
     let jobs = queue.claim(&kinds, policy.batch(), policy.lease()).await?;
     report.claimed = jobs.len() as u64;
 
-    for job in &jobs {
+    let mut taken = HashSet::new();
+    for (position, job) in jobs.iter().enumerate() {
         // Unreachable while the registry is the claim filter, but a backend that
         // ignores `kinds` would otherwise reach a `None` unwrap here. Leaving the
         // job leased lets its lease lapse and another worker — one that does have
@@ -295,7 +303,14 @@ where
             continue;
         };
 
-        let applied = match handler.handle(job).await {
+        let held = &jobs[position..];
+        let Some(outcome) = handle(queue, &**handler, held, policy.lease(), &mut taken).await
+        else {
+            report.lost += 1;
+            warn_lost(job);
+            continue;
+        };
+        let applied = match outcome {
             Ok(()) => {
                 let applied = queue.ack(job).await?;
                 if applied {
@@ -329,10 +344,48 @@ where
     Ok(report)
 }
 
+/// Runs the first job of `held`, renewing the lease of all of them meanwhile. `None` if
+/// another worker took it; every job found taken is added to `taken`.
+async fn handle<Q>(
+    queue: &Q,
+    handler: &dyn JobHandler,
+    held: &[LeasedJob],
+    lease: Duration,
+    taken: &mut HashSet<Id>,
+) -> Option<Result<(), HandlerError>>
+where
+    Q: JobQueue + ?Sized,
+{
+    let job = held.first()?;
+    if taken.contains(&job.id()) {
+        return None;
+    }
+    let mut work = handler.handle(job);
+    loop {
+        if let Ok(outcome) = tokio::time::timeout(lease / 3, &mut work).await {
+            return Some(outcome);
+        }
+        for other in held {
+            match queue.renew(other, lease).await {
+                Ok(true) => {}
+                Ok(false) => {
+                    taken.insert(other.id());
+                }
+                Err(error) => {
+                    tracing::warn!(job = ?other.id(), %error, "a lease could not be renewed");
+                }
+            }
+        }
+        if taken.contains(&job.id()) {
+            return None;
+        }
+    }
+}
+
 /// Records a lost race.
 ///
-/// A non-zero `lost` count is the signal that a lease is shorter than its
-/// handler: the work ran, the write was refused, and the job will run again. It
+/// A non-zero `lost` count is the signal that renewals do not arrive in time: another
+/// worker has the job and it runs twice. It
 /// is a `warn` and not a `debug` because the cost is duplicated work, and an
 /// idempotent handler hides that cost from every other signal.
 fn warn_lost(job: &LeasedJob) {
@@ -341,6 +394,6 @@ fn warn_lost(job: &LeasedJob) {
         kind = job.kind(),
         attempt = job.attempt(),
         claim = %job.claim(),
-        "a job write was refused as stale: this worker lost the race, so the lease is shorter than the handler"
+        "another worker took this job: its lease lapsed before it was renewed"
     );
 }

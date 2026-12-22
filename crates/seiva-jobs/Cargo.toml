@@ -39,6 +39,9 @@ async-trait = { workspace = true }
 # is duplicated work an idempotent handler hides from every other signal, so it
 # has to be visible somewhere, and a counter nobody reads is not somewhere.
 tracing = "0.1"
+# The clock `job_pass` renews leases by while a handler runs. No runtime feature: the
+# loop, and the runtime with it, still belong to `seiva-worker`.
+tokio = { workspace = true, features = ["time"] }
 
 [features]
 # The in-memory queue and handler doubles. Off by default: a product links the

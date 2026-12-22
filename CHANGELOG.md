@@ -22,6 +22,9 @@ While the project is pre-1.0, the public API may change in a minor release.
   needs no change, and every path to the types still resolves: `seiva_http::Ctx`,
   `seiva_identity::Principal` and `seiva_http::IdempotencyKey` are re-exports of
   the same types. This is a breaking change to `seiva-http`.
+- **`JobQueue` gains `renew(job, lease) -> bool`.** A queue of your own must extend the
+  lease of a job that still holds its claim, and answer `false` when it does not. This is
+  a breaking change to `seiva-jobs`.
 - **`seiva lint` now refuses a transport crate in a `facade`** (`seiva-http`,
   `seiva-grpc`, `seiva-server`, `seiva-mcp-server`, `axum`, `hyper`, `tonic`,
   `tower`). A facade that named `seiva-http` only for `Ctx`, `Problem` or `Validate`
@@ -47,6 +50,9 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Added
 
+- **A job may take longer than its lease (ADR 0034).** `job_pass` renews the lease while
+  the handler runs and stops a handler whose job another worker took. A short lease now
+  only decides how soon the jobs of a worker that died are taken up again.
 - **A module can be one crate: `seiva module new <m> --shape lite` (ADR 0058).**
   The same five layers, as Rust modules of one crate (`src/facade.rs` …
   `src/interface.rs`), generated from the same layer templates. `seiva lint` reads
