@@ -54,7 +54,7 @@ seiva-observability = { version = "0.4.0", path = "../seiva-observability", defa
 seiva-config = { version = "0.4.0", path = "../seiva-config" }
 # The framework crate: its worker runtime (`worker::run_worker`) drives the host.
 # default-features = false keeps the `dorm` toggle off (the data layer stays out).
-seiva = { version = "0.4.0", path = "../seiva", default-features = false }
+seiva = { version = "0.4.0", path = "../seiva", default-features = false, features = ["worker"] }
 
 axum = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "signal", "macros", "sync", "time"] }
