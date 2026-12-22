@@ -28,6 +28,8 @@ seiva = { workspace = true }
 cargo-seiva = { workspace = true }
 clap = { workspace = true, features = ["string", "wrap_help"] }
 clap_complete = { workspace = true }
+# `seiva module reshape` reads and writes the module's manifests (ADR 0058).
+toml = { workspace = true }
 serde_json = "1"
 # Demonstration-only, behind the `demo` feature (default off). Both are published
 # to crates.io, so their `version` lets `cargo publish` resolve them even though

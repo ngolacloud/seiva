@@ -288,6 +288,8 @@ members = [
     "examples/notes/application",
     "examples/notes/infrastructure",
     "examples/notes/interface",
+    # The lite shape (ADR 0058): one crate, five layer modules.
+    "examples/bookmarks",
     # The `polls` module (five layers): the Django "first app" tutorial (questions,
     # choices, voting, results) ported to Seiva. In-memory repository, DORM-free.
     "examples/polls/facade",
