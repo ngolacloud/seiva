@@ -36,6 +36,11 @@ pub enum StorageError {
         /// The configured maximum in bytes.
         max: u64,
     },
+    /// The requested byte range holds no byte of the object (maps to `416`).
+    RangeNotSatisfiable {
+        /// The object's size, which the `416` answer reports.
+        size: u64,
+    },
     /// The object's content-type is empty or not in the configured allowlist
     /// (maps to `400`).
     UnsupportedContentType {
@@ -65,6 +70,9 @@ impl std::fmt::Display for StorageError {
             StorageError::NotFound => f.write_str("object not found"),
             StorageError::TooLarge { size, max } => {
                 write!(f, "object too large: {size} bytes exceeds max {max}")
+            }
+            StorageError::RangeNotSatisfiable { size } => {
+                write!(f, "byte range outside the object ({size} bytes)")
             }
             StorageError::UnsupportedContentType { content_type } => {
                 write!(f, "unsupported content-type: {content_type:?}")

@@ -74,6 +74,11 @@ While the project is pre-1.0, the public API may change in a minor release.
   between the two shapes, with every crate that depends on it. It refuses what it
   cannot carry over, and uncommitted changes in the files it touches. Reference: `examples/bookmarks`. The five-crate shape stays
   the default.
+- **`seiva-storage`: S3, and reading part of an object (ADR 0032).** `S3ObjectStore`
+  (feature `s3`) works with AWS S3 and with services that speak its API, streaming an
+  upload in parts so it never sits whole in memory. `ObjectStore::get_range` reads a
+  byte range, and `serve_object` (feature `http`) answers a `Range` request with `206`
+  or `416`, which is what a browser needs to seek in a video.
 - **`seiva-grpc`: facade errors map to gRPC by their typed variant.** With the
   `tonic` feature, `status::status_from_error` takes any `E: Into<Problem>` — the
   same `From<E> for Problem` the HTTP transport uses — and `status_from_problem` /
@@ -105,6 +110,9 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **`seiva-data-sqlx`: events were written to the outbox and nothing delivered them.** The
   only relay read DORM's table, so on sqlx, the default data layer, no subscriber ever
   ran. See `SqlxOutboxRelay` above. `seiva-data-seaorm` still has no relay.
+- **`seiva-storage`: a local multipart upload started after a restart could inherit the
+  parts of an unfinished one.** Upload ids were a per-process counter; they are now
+  random, and an id the store did not mint is refused.
 - **`seiva db` works on a SeaORM project.** After `seiva db init`, `status`,
   `migrate`, `rollback` and `reset` all failed: the `migration/` crate was neither a
   workspace member nor excluded, and its database driver was commented out. `init`

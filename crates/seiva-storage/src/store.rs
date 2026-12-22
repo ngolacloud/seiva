@@ -11,11 +11,12 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use seiva_ports::Scope;
-use tokio::io::AsyncRead;
+use tokio::io::{AsyncRead, AsyncReadExt};
 
 use crate::error::StorageResult;
 use crate::key::PresignVerb;
 use crate::meta::{ObjectMeta, ObjectRef, PresignedUrl};
+use crate::range::{ByteRange, ResolvedRange};
 
 /// A streaming byte source/sink: boxed so the port is object-safe, `Unpin` so an
 /// adapter can `tokio::io::copy` it without pinning gymnastics.
@@ -87,6 +88,29 @@ pub trait ObjectStore: Send + Sync {
         scope: Option<&Scope>,
         key: &str,
     ) -> StorageResult<(ObjectMeta, ByteReader)>;
+
+    /// Open part of `key`: the metadata (of the **whole** object), the range that is
+    /// actually served, and a reader over exactly those bytes. This is what a player
+    /// seeking in a video asks for.
+    ///
+    /// The default reads and discards everything before the range, which is correct
+    /// and slow; an adapter that can seek overrides it.
+    ///
+    /// # Errors
+    ///
+    /// [`StorageError::RangeNotSatisfiable`](crate::StorageError::RangeNotSatisfiable)
+    /// if no byte of the object is in `range`; otherwise as [`get`](Self::get).
+    async fn get_range(
+        &self,
+        scope: Option<&Scope>,
+        key: &str,
+        range: ByteRange,
+    ) -> StorageResult<(ObjectMeta, ResolvedRange, ByteReader)> {
+        let (meta, mut reader) = self.get(scope, key).await?;
+        let part = range.resolve(meta.content_length)?;
+        tokio::io::copy(&mut (&mut reader).take(part.start), &mut tokio::io::sink()).await?;
+        Ok((meta, part, Box::pin(reader.take(part.len()))))
+    }
 
     /// The metadata for `key` without transferring its bytes.
     ///

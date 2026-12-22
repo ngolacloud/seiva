@@ -22,6 +22,7 @@ use seiva_resilience::{BreakerError, CircuitBreaker, RetryPolicy};
 use crate::error::{StorageError, StorageResult};
 use crate::key::PresignVerb;
 use crate::meta::{ObjectMeta, ObjectRef, PresignedUrl};
+use crate::range::{ByteRange, ResolvedRange};
 use crate::store::{ByteReader, MultipartUpload, ObjectStore, PartTag};
 
 /// A resilience-wrapping [`ObjectStore`] decorator: retry + timeout (+ an optional
@@ -118,6 +119,16 @@ impl<S: ObjectStore> ObjectStore for ResilientStore<S> {
         key: &str,
     ) -> StorageResult<(ObjectMeta, ByteReader)> {
         self.guarded(|| self.inner.get(scope, key)).await
+    }
+
+    async fn get_range(
+        &self,
+        scope: Option<&Scope>,
+        key: &str,
+        range: ByteRange,
+    ) -> StorageResult<(ObjectMeta, ResolvedRange, ByteReader)> {
+        self.guarded(|| self.inner.get_range(scope, key, range))
+            .await
     }
 
     async fn head(&self, scope: Option<&Scope>, key: &str) -> StorageResult<ObjectMeta> {
