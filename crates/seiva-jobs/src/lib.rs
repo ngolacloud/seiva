@@ -510,6 +510,14 @@ pub trait JobQueue: Send + Sync {
         lease: Duration,
     ) -> JobResult<Vec<LeasedJob>>;
 
+    /// Extends the lease of a job still being worked on to `lease` from now. Returns
+    /// `false` if the job no longer holds this claim's token, or is no longer in
+    /// flight: the caller must stop, because the job is, or may soon be, someone else's.
+    ///
+    /// [`job_pass`] calls this while a handler runs, so a lease bounds how long a *dead*
+    /// worker keeps a job, not how long a live one may take.
+    async fn renew(&self, job: &LeasedJob, lease: Duration) -> JobResult<bool>;
+
     /// Marks `job` [`Done`](JobStatus::Done). Returns `false` if the job no longer
     /// holds this claim's token — the caller lost the race and must not treat the
     /// work as recorded.
@@ -614,6 +622,10 @@ impl<T: JobQueue + ?Sized> JobQueue for std::sync::Arc<T> {
         lease: std::time::Duration,
     ) -> JobResult<Vec<LeasedJob>> {
         (**self).claim(kinds, limit, lease).await
+    }
+
+    async fn renew(&self, job: &LeasedJob, lease: Duration) -> JobResult<bool> {
+        (**self).renew(job, lease).await
     }
 
     async fn ack(&self, job: &LeasedJob) -> JobResult<bool> {

@@ -197,6 +197,14 @@ impl<C: Clock> InMemoryJobQueue<C> {
         }
     }
 
+    /// Lets every lease lapse at once, as if each worker holding one had died.
+    pub fn expire_leases(&self) {
+        let now = self.clock.now();
+        for row in &mut self.lock().rows {
+            row.lease_expires_at = row.lease_expires_at.map(|_| now);
+        }
+    }
+
     /// Finds the row `job` claims, **only if** it still holds that claim's token.
     /// A stale claim resolves to `None`, which every write reports as `false`.
     fn fenced<'a>(state: &'a mut State, job: &LeasedJob) -> Option<&'a mut Row> {
@@ -293,6 +301,18 @@ impl<C: Clock> JobQueue for InMemoryJobQueue<C> {
         }
 
         Ok(leased)
+    }
+
+    async fn renew(&self, job: &LeasedJob, lease: Duration) -> JobResult<bool> {
+        let expires = self.clock.now() + lease;
+        let mut state = self.lock();
+        match Self::fenced(&mut state, job) {
+            Some(row) if row.status == JobStatus::InFlight => {
+                row.lease_expires_at = Some(expires);
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
     }
 
     async fn ack(&self, job: &LeasedJob) -> JobResult<bool> {

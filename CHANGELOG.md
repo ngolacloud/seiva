@@ -10,6 +10,9 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Upgrading
 
+- **`JobQueue` gains `renew(job, lease) -> bool`.** A queue of your own must extend the
+  lease of a job that still holds its claim, and answer `false` when it does not. This is
+  a breaking change to `seiva-jobs`.
 - **`seiva_http::Ctx` is no longer an axum extractor; take `RequestCtx` instead.**
   `Ctx` moved to the transport-neutral `seiva-contract`, and the orphan rule only
   lets `seiva-http` give a foreign type a `FromRequestParts` through a newtype. A
@@ -43,6 +46,9 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Added
 
+- **A job may take longer than its lease (ADR 0034).** `job_pass` renews the lease while
+  the handler runs and stops a handler whose job another worker took. A short lease now
+  only decides how soon the jobs of a worker that died are taken up again.
 - **A module can be one crate: `seiva module new <m> --shape lite` (ADR 0058).**
   The same five layers, as Rust modules of one crate (`src/facade.rs` …
   `src/interface.rs`), generated from the same layer templates. `seiva lint` reads

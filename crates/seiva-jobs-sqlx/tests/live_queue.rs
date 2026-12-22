@@ -1143,3 +1143,28 @@ async fn replaying_twice_does_not_produce_two_runs() {
     assert_eq!(due[0].id(), id);
     assert_eq!(due[0].attempt(), 1, "the replay reset the budget, once");
 }
+
+#[tokio::test]
+async fn a_renewed_lease_keeps_the_job_and_a_stale_or_finished_one_cannot_be_renewed() {
+    let queue = live!("jobs_renew");
+    queue
+        .enqueue(NewJob::new("slow", b"x".to_vec(), acme()))
+        .await
+        .expect("enqueue");
+    let claim = |lease| {
+        let queue = &queue;
+        async move { queue.claim(&["slow"], 1, lease).await.expect("claim") }
+    };
+    let first = claim(SHORT_LEASE).await.remove(0);
+    assert!(queue.renew(&first, SHORT_LEASE * 4).await.expect("renew"));
+    tokio::time::sleep(SHORT_LEASE * 2).await;
+    assert!(claim(LONG_LEASE).await.is_empty(), "the lease was extended");
+
+    tokio::time::sleep(SHORT_LEASE * 3).await;
+    let second = claim(LONG_LEASE).await.remove(0);
+    let stale = queue.renew(&first, LONG_LEASE).await.expect("renew");
+    assert!(!stale, "another worker holds it");
+    assert!(queue.ack(&second).await.expect("ack"));
+    let finished = queue.renew(&second, LONG_LEASE).await.expect("renew");
+    assert!(!finished, "a finished job is nobody's");
+}
