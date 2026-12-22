@@ -44,6 +44,7 @@ a lista inteira, para um cliente que queira conferir o seu catálogo contra ela.
 | `type` | Estado | Quer dizer |
 | --- | --- | --- |
 | `urn:seiva:unauthorized` | 401 | A credencial apresentada não autenticou |
+| `urn:seiva:authentication-required` | 401 | A operação é guardada e não foi apresentada credencial |
 | `urn:seiva:credential-rejected` | 401 | A autenticação correu e recusou a credencial |
 | `urn:seiva:forbidden` | 403 | A guarda de permissões recusou quem chamou |
 | `urn:seiva:resource-not-owned` | 403 | O recurso é de outro inquilino — não há permissão que o conceda |

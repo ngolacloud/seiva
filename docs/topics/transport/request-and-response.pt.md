@@ -35,7 +35,7 @@ antes de o handler correr.
   [`Problem`](../../reference/crates/index.md) (`application/problem+json`): um erro
   legível por máquina com um `type`, `title`, `status` e `detail`. As falhas de
   validação tornam-se `422 Unprocessable Entity`; um `#[requires]` não satisfeito é
-  `403` (ou `401` quando foi fornecido um bearer mas inválido).
+  `403` (ou `401` quando não foi fornecida credencial, ou foi uma inválida).
 
   Uma fachada que precise de dizer ao cliente mais do que o texto pode acrescentar
   membros de extensão RFC 9457 (§3.2) com `Problem::with_extension(name, value)`;

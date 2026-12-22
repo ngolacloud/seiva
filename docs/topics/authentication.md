@@ -44,7 +44,7 @@ Mounted ahead of the permission guard by `router_with_auth` /
 
 | Request | Result |
 | --- | --- |
-| **No** bearer | treated as `anonymous()` — public routes serve, guarded routes `403` |
+| **No** bearer | treated as `anonymous()` — public routes serve, guarded routes `401` with `WWW-Authenticate` |
 | **Invalid** bearer | `401` with `WWW-Authenticate` |
 | **Valid** bearer | `Principal` from verified claims; the route's `#[requires(..)]` is checked |
 
@@ -57,7 +57,7 @@ Mounted ahead of the permission guard by `router_with_auth` /
 SEIVA_OIDC_JWKS_FILE=/etc/seiva/jwks.json
 SEIVA_OIDC_ISSUER=https://id.example.com/
 SEIVA_OIDC_AUDIENCE=my-api
-# optional: SEIVA_OIDC_TENANT_CLAIM, SEIVA_OIDC_PERMISSIONS_CLAIM
+# optional: SEIVA_OIDC_TENANT_CLAIM, SEIVA_OIDC_PERMISSION_CLAIM
 ```
 
 A partial trio fails the boot (fail-closed). Proven live: no token → `200`

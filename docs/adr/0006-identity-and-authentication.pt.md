@@ -115,3 +115,13 @@ monta-o à frente do `permission_guard`, negando por omissão.**
   `aud`-errado / expirado / `alg:none` todos a não produzir `Principal`; o guard
   mantém-se de negação por omissão; e uma fitness check de que nenhum exemplo
   injecta `Principal::new` fora de `#[cfg(test)]`.
+
+## Emenda (2026-12-22) — uma rota guardada sem credencial é um `401`
+
+A divisão acima mantém-se: uma credencial em falta continua a tornar-se o principal
+anónimo no middleware, e as rotas públicas continuam a servir. O que muda é a
+resposta da guarda. Respondia `403` a um chamador anónimo, enquanto o documento
+OpenAPI publicava `401` para «missing or invalid bearer credential» na mesma
+operação. A guarda passa a responder `401` com `WWW-Authenticate` e o tipo
+`urn:seiva:authentication-required` quando ninguém está autenticado, e mantém o
+`403` para um chamador autenticado sem a permissão.

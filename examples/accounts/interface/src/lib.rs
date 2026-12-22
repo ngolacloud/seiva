@@ -336,7 +336,7 @@ mod tests {
     // --- The generated controller router, driven via `oneshot` (no live port) --
 
     #[tokio::test]
-    async fn create_route_is_forbidden_without_permission() {
+    async fn create_route_is_refused_without_a_credential() {
         let request = Request::builder()
             .method("POST")
             .uri("/v1/accounts/create_user")
@@ -346,10 +346,10 @@ mod tests {
 
         let response = demo_router().oneshot(request).await.unwrap();
 
-        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
         assert_eq!(response.headers()["content-type"], PROBLEM_JSON);
         let body = json_body(response.into_body()).await;
-        assert_eq!(body["status"], 403);
+        assert_eq!(body["status"], 401);
         assert!(body["detail"].as_str().unwrap().contains("accounts.create"));
     }
 

@@ -601,10 +601,16 @@ pub static ENTRIES: &[Entry] = &[
     Entry {
         path: "proto",
         group: "Contract",
-        examples: &[(
-            "the proto3 service document, from the same facade contract",
-            "seiva proto > api.proto",
-        )],
+        examples: &[
+            (
+                "one proto3 file per facade, from the same contract",
+                "seiva proto --out proto",
+            ),
+            (
+                "one facade's document, to standard output",
+                "seiva proto --facade Notes > notes.proto",
+            ),
+        ],
         see_also: &["openapi"],
     },
     Entry {

@@ -12,7 +12,7 @@ authenticator.
    export SEIVA_OIDC_JWKS_FILE=/etc/seiva/jwks.json
    export SEIVA_OIDC_ISSUER=https://id.example.com/
    export SEIVA_OIDC_AUDIENCE=my-api
-   # optional: SEIVA_OIDC_TENANT_CLAIM, SEIVA_OIDC_PERMISSIONS_CLAIM
+   # optional: SEIVA_OIDC_TENANT_CLAIM, SEIVA_OIDC_PERMISSION_CLAIM
    ```
 
    `seiva-server` builds a `JwtAuthenticator` from the JWKS and mounts it ahead of
@@ -25,7 +25,7 @@ authenticator.
    async fn charge(&self, cmd: Charge) -> Result<ReceiptDto, BillingError>;
    ```
 
-Behaviour: no bearer → anonymous (public routes serve, guarded `403`); invalid
+Behaviour: no bearer → anonymous (public routes serve, guarded `401`); invalid
 bearer → `401`; valid bearer → verified `Principal`, permission checked. Tokens
 are RS256/ES256 only, `iss`/`aud`/`exp` validated.
 

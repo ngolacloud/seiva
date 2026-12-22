@@ -23,7 +23,7 @@ mais.
 
 ## Negação por omissão
 
-Sem autenticador ligado, cada rota guardada responde `403` — nenhum chamador é
+Sem autenticador ligado, cada rota guardada responde `401` — nenhum chamador é
 alguma vez autenticado, por isso nada é permitido. Aponta o servidor para o JWKS do
 teu fornecedor OIDC e ele verifica os tokens bearer (RS256/ES256, `iss`/`aud`/`exp`
 verificados) e lê as permissões de um claim configurável:
@@ -37,7 +37,7 @@ $ seiva start
 
 | Pedido | Resultado |
 | --- | --- |
-| sem bearer | `anonymous` — rotas guardadas `403` |
+| sem bearer | `anonymous` — rotas guardadas `401` |
 | bearer inválido | `401` + `WWW-Authenticate` |
 | bearer válido | a permissão `<module>.<action>` da rota é verificada |
 

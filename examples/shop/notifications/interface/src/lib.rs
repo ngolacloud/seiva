@@ -154,7 +154,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn send_is_forbidden_without_permission() {
+    async fn send_is_refused_without_a_credential() {
         let request = Request::builder()
             .method("POST")
             .uri("/v1/notifications/send")
@@ -165,7 +165,7 @@ mod tests {
             .unwrap();
 
         let response = demo_router().oneshot(request).await.unwrap();
-        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
         let body = json_body(response.into_body()).await;
         assert!(body["detail"]
             .as_str()

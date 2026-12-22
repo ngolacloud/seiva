@@ -432,7 +432,7 @@ async fn optional_mode_serves_people_by_bearer_and_machines_by_certificate() {
     let (status, body) = people.get(server.addr, "/v1/whoami", "").await.unwrap();
     assert_eq!((status, body.as_str()), (200, "|127.0.0.1"));
     let (status, _) = people.get(server.addr, "/v1/report", "").await.unwrap();
-    assert_eq!(status, 403);
+    assert_eq!(status, 401);
 
     // No certificate, bearer: the bearer path, as before.
     let (status, body) = people

@@ -117,7 +117,11 @@ async fn guarded_route_anonymous_is_denied() {
         .body(Body::from(r#"{"title":"anon"}"#))
         .unwrap();
     let response = guarded_app().oneshot(request).await.unwrap();
-    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    // RFC 9110: a `401` says how to authenticate, even with no authn layer.
+    assert_eq!(response.headers()["www-authenticate"], "Bearer");
+    let body = json_body(response.into_body()).await;
+    assert_eq!(body["type"], "urn:seiva:authentication-required");
 }
 
 #[tokio::test]
@@ -362,10 +366,10 @@ fn demo_authenticator() -> TokenAuthenticator {
 }
 
 #[tokio::test]
-async fn no_token_is_anonymous_and_a_guarded_route_is_403() {
+async fn no_token_is_anonymous_and_a_guarded_route_is_401() {
     // Deny by default: a missing bearer is the anonymous principal, which holds
-    // no permission, so the guard refuses — but the layer itself does not 401
-    // (public routes must still serve).
+    // no permission, so the guard answers 401 — not the layer, which lets it
+    // through (public routes must still serve).
     let request = Request::builder()
         .method("POST")
         .uri("/demo")
@@ -376,7 +380,7 @@ async fn no_token_is_anonymous_and_a_guarded_route_is_403() {
         .oneshot(request)
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(
         response.headers()[axum::http::header::CONTENT_TYPE],
         PROBLEM_JSON
@@ -504,6 +508,32 @@ async fn an_unknown_api_key_is_401_with_www_authenticate_apikey() {
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(response.headers()["www-authenticate"], "ApiKey");
     assert!(response.headers().contains_key(REQUEST_ID_HEADER));
+}
+
+#[tokio::test]
+async fn an_api_key_only_service_asks_for_an_api_key_and_not_a_bearer() {
+    let modules = Router::new().route(
+        "/guarded",
+        axum::routing::get(|| async { "ok" }).layer(axum::middleware::from_fn_with_state(
+            RequiredPermission("demo.read"),
+            permission_guard,
+        )),
+    );
+    let auth = seiva_http::AuthConfig::none()
+        .with_api_key(Arc::new(demo_api_keys()) as Arc<dyn Authenticator>);
+    let app = router_with_modules(
+        Health::starting(),
+        &seiva_http::HttpSecurity::default(),
+        auth,
+        modules,
+    );
+    let request = Request::builder()
+        .uri("/guarded")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(response.headers()["www-authenticate"], "ApiKey");
 }
 
 #[tokio::test]

@@ -28,6 +28,18 @@ While the project is pre-1.0, the public API may change in a minor release.
   does — adds `features = ["worker"]`; new projects are generated with it. Without
   the feature, `seiva` no longer links `seiva-worker` and with it tokio. This is a
   breaking change to `seiva`.
+- **A guarded route called with no credential answers `401`, not `403`.** The
+  OpenAPI document already said so. The response carries `WWW-Authenticate` and the
+  new type `urn:seiva:authentication-required`; an authenticated caller without the
+  permission still gets `403`. Applies to `permission_guard`, `require_permission`,
+  the `Authorize` bus behavior and the SCIM routes. A test or client that expected
+  `403` from an anonymous call must change (ADR 0006, amended 2026-12-22).
+- **A service with `SEIVA_TLS_*` set that nothing reads refuses to boot.** It used to
+  serve plain HTTP without a word. Serve with `serve_router_mtls_with_drain`, or
+  unset the variables if a proxy terminates TLS. `ServeError::Tls` now exists
+  without the `mtls` feature.
+- **`seiva proto` prints only a single facade.** With several, pass `--out <DIR>` or
+  `--facade <NAME>`; without either it exits 64.
 
 ### Added
 
@@ -68,6 +80,17 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Fixed
 
+- **`seiva db` works on a SeaORM project.** After `seiva db init`, `status`,
+  `migrate`, `rollback` and `reset` all failed: the `migration/` crate was neither a
+  workspace member nor excluded, and its database driver was commented out. `init`
+  now wires both, and the other commands repair a project set up before this.
+- **`seiva proto` produces valid `.proto` files for a project with several modules.**
+  It printed every facade's document in one stream, which `protoc` refuses
+  («Multiple package definitions»). `--out` writes one file per facade.
+- **The permission-claim setting works as documented.** The documentation named
+  `SEIVA_OIDC_PERMISSIONS_CLAIM` and the code read `SEIVA_OIDC_PERMISSION_CLAIM`, so
+  the setting was ignored. The documentation now has the right name, and the old
+  spelling is accepted; setting both to different values fails the boot.
 - **`seiva-grpc`: an authorization failure is no longer reported as `NotFound`.**
   `status::facade_error_code` checked the `missing`/`not found` keywords before
   `permission`, so a facade error such as "missing permission notes.create" became

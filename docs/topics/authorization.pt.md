@@ -14,7 +14,8 @@ async fn create(&self, cmd: CreateRecord) -> Result<RecordDto, String>;
 ```
 
 O `seiva_http::permission_guard` lê isso do descritor em tempo de execução e
-impõe-no antes de o handler correr: quem chama sem `notes.create` recebe `403`. Isto
+impõe-no antes de o handler correr: quem se autenticou mas não
+tem `notes.create` recebe `403`, e quem não apresentou credencial recebe `401`. Isto
 é OWASP API5 (autorização quebrada ao nível da função), fechada por construção — a
 permissão viaja com o contrato, não uma lista de middleware escrita à mão.
 

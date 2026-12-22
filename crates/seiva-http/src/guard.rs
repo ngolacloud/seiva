@@ -3,8 +3,8 @@
 //! A facade's [`MethodDescriptor.requires`](seiva::contract::MethodDescriptor)
 //! names the permission a caller must hold. [`permission_guard`] is a tower
 //! middleware, parameterised by that string via [`RequiredPermission`], that
-//! reads the [`Principal`] a request carries and returns a `403`
-//! [`Problem`] when the permission is absent. An empty
+//! reads the [`Principal`] a request carries and returns a `403` [`Problem`] when
+//! the permission is absent (`401` when no caller is authenticated). An empty
 //! requirement (`""`, an unguarded method) always passes.
 //!
 //! The principal reaches a request through its extensions (an authentication
@@ -15,6 +15,8 @@
 use std::sync::Arc;
 
 use axum::extract::{Request, State};
+use axum::http::header::WWW_AUTHENTICATE;
+use axum::http::{HeaderValue, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
@@ -140,18 +142,29 @@ pub struct RequiredPermission(pub &'static str);
 /// responsibility to default to [`Principal::anonymous`] (which holds nothing), so
 /// an unauthenticated caller is denied, not admitted.
 ///
-/// It returns a *bare* `403` [`Problem`] on denial — no `instance`, no
+/// The denial says which of the two things went wrong: an
+/// [anonymous](Principal::is_anonymous) caller gets a `401` (it must authenticate),
+/// an authenticated one that lacks the permission a `403` (authenticating again
+/// changes nothing) — the pair the OpenAPI document publishes for every guarded
+/// operation.
+///
+/// It returns a *bare* [`Problem`] on denial — no `instance`, no
 /// `request_id`. The caller enriches it with the request coordinates it has
 /// (`permission_guard` adds the URI path and correlation id; the behavior adds the
 /// `Ctx` path), so this function stays free of any transport detail.
 ///
 /// # Errors
 ///
-/// Returns a `403` [`Problem`] when `required` is non-empty and `principal` does
-/// not hold it.
+/// Returns a [`Problem`] when `required` is non-empty and `principal` does not hold
+/// it: `401` for the anonymous principal, `403` for any other.
 pub fn require_permission(principal: &Principal, required: &str) -> Result<(), Problem> {
     if required.is_empty() || principal.has(required) {
         Ok(())
+    } else if principal.is_anonymous() {
+        Err(Problem::unauthorized(format!(
+            "no credential was presented and permission `{required}` is required"
+        ))
+        .with_type(problem_type::AUTHENTICATION_REQUIRED))
     } else {
         Err(
             Problem::forbidden(format!("permission `{required}` is required"))
@@ -192,18 +205,46 @@ pub async fn permission_guard(
     };
 
     let request_id = request.extensions().request_id();
-    ProblemResponse(
+    let unauthenticated = problem.status == StatusCode::UNAUTHORIZED;
+    let mut response = ProblemResponse(
         problem
             .with_instance(request.uri().path().to_owned())
             .with_request_id_opt(request_id),
     )
-    .into_response()
+    .into_response();
+    if unauthenticated {
+        // RFC 9110 §15.5.2: a `401` names how to authenticate. `authn` leaves the
+        // scheme it accepts; without that layer, the contract's `bearerAuth`.
+        let scheme = request
+            .extensions()
+            .get::<ChallengeScheme>()
+            .map_or("Bearer", |challenge| challenge.0);
+        response
+            .headers_mut()
+            .insert(WWW_AUTHENTICATE, HeaderValue::from_static(scheme));
+    }
+    response
 }
+
+/// The `WWW-Authenticate` scheme a caller without a credential should use, left in
+/// the request extensions by [`authn`](crate::authn::authn) for [`permission_guard`].
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ChallengeScheme(pub(crate) &'static str);
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::http::StatusCode;
+
+    #[test]
+    fn a_denial_tells_no_credential_from_no_permission() {
+        let nobody = require_permission(&Principal::anonymous(), "notes.read").unwrap_err();
+        assert_eq!(nobody.status, StatusCode::UNAUTHORIZED);
+        // Authenticated, even with no permission and no tenant at all: a `403`.
+        let nothing: [&str; 0] = [];
+        let known = require_permission(&Principal::new("alice", nothing), "notes.read");
+        assert_eq!(known.unwrap_err().status, StatusCode::FORBIDDEN);
+        assert!(require_permission(&Principal::anonymous(), "").is_ok());
+    }
 
     #[test]
     fn tenant_scoped_principal_owns_only_its_own_tenant() {

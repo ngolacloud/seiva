@@ -142,9 +142,9 @@ In another shell:
 | `… /health/ready` | `200` once Ready, `503` while Starting or Draining |
 | `… /openapi.json` | `200` — the generated OpenAPI 3.1 document |
 | `… /docs` | `200` — Swagger UI (also `/redoc`, `/scalar`) |
-| `… /v1/catalogs` | `403` — guarded, and no caller is authenticated yet |
+| `… /v1/catalogs` | `401` — guarded, and no caller is authenticated yet |
 
-That `403` is the point: a facade route is denied by default. The route requires
+That `401` is the point: a facade route is denied by default. The route requires
 `catalog.read`, no authentication is configured, so the answer is an RFC 9457
 problem document rather than data. Set `SEIVA_OIDC_JWKS_FILE`, `_ISSUER` and
 `_AUDIENCE` to verify Bearer JWTs; a missing or malformed key set fails the boot

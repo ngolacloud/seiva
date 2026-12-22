@@ -34,7 +34,7 @@ An oversized body (over the 1 MiB default) is rejected before the handler runs.
   [`Problem`](../../reference/crates/index.md) (`application/problem+json`): a
   machine-readable error with a `type`, `title`, `status` and `detail`. Validation
   failures become `422 Unprocessable Entity`; an unmet `#[requires]` is `403`
-  (or `401` when a bearer was supplied but invalid).
+  (or `401` when no credential was supplied, or an invalid one).
 
   A facade that needs to tell the client more than the text can add RFC 9457
   extension members (§3.2) with `Problem::with_extension(name, value)`; they render

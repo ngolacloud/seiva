@@ -43,6 +43,7 @@ is the whole list for a client that wants to check its catalogue against it.
 | `type` | Status | Means |
 | --- | --- | --- |
 | `urn:seiva:unauthorized` | 401 | The credential presented did not authenticate |
+| `urn:seiva:authentication-required` | 401 | The operation is guarded and no credential was presented |
 | `urn:seiva:credential-rejected` | 401 | Authentication ran and rejected the credential |
 | `urn:seiva:forbidden` | 403 | The permission guard denied the caller |
 | `urn:seiva:resource-not-owned` | 403 | The resource belongs to another tenant — no permission grants it |
