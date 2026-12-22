@@ -130,10 +130,23 @@ content-type and size (`meta.rs`); tenant-prefixed, fail-closed key resolution
 `seiva-resilience` decorator (`resilient.rs`); the presigned URL, on the port as
 `presign` rather than the `presign_get`/`presign_put` pair named above.
 
-**Not built.** `S3ObjectStore`, and with it the `s3` feature: there is no
-`aws-sdk-s3` anywhere in the repository and `crates/seiva-storage/Cargo.toml`
-declares no `[features]` section at all. A service that needs S3 or MinIO today
-must implement `ObjectStore` itself. The published crate's `description` is
-accurate — it claims the local adapter, multipart and presigned URLs, not S3 —
-but the manifest's header comment said the vendor adapter "lives behind a
-feature"; it is corrected to "belongs behind" in the same change as this note.
+**Built 2026-12-22.** `S3ObjectStore`, behind the `s3` feature (`s3.rs`), tested in CI
+against a real S3 server. An upload is cut into parts and one part is held in memory
+at a time; the size limit is checked on the bytes that arrive, never on the declared
+length. Credentials come from the AWS SDK's chain and are not in `S3Config`.
+
+Two additions the Decision did not name. `ObjectStore::get_range` reads part of an
+object, because seeking in a video is a range request; it has a default
+implementation, so an adapter written outside this repository still compiles. And
+`serve_object`, behind the `http` feature, answers a `GET`/`HEAD` with `206` or `416`,
+for a store or a deployment that cannot hand the client a presigned URL.
+
+**Limits.** A presigned `PUT` goes straight to the bucket, so the store's limits do not
+apply to it: check the object with `head` before using it. A `put` is retried by the
+SDK request by request, not as a whole, and the client token in the Decision is not
+built.
+
+**Correction, 2026-12-22.** The local adapter numbered its multipart uploads with a
+per-process counter, so after a restart a new upload could reuse the directory of an
+unfinished one and inherit its parts. The id is now random, and an id the store did
+not mint is refused instead of being joined to a path.

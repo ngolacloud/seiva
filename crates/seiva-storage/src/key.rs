@@ -158,6 +158,20 @@ pub fn resolve_key(scope: Option<&Scope>, key: &str) -> StorageResult<String> {
     }
 }
 
+/// The tenant/global prefix a scope resolves to, independent of any key — what a
+/// listing starts from. Fails closed on `None`, as [`resolve_key`] does.
+pub(crate) fn scope_prefix(scope: Option<&Scope>) -> StorageResult<String> {
+    match scope {
+        Some(Scope::Tenant(tenant)) => {
+            validate_tenant_segment(tenant.as_str())?;
+            Ok(format!("tenant/{}", tenant.as_str()))
+        }
+        Some(Scope::Global) => Ok("shared".to_owned()),
+        // `None` and any future, unresolvable scope kind: fail closed.
+        _ => Err(StorageError::MissingScope),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

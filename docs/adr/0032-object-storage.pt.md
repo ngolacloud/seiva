@@ -134,11 +134,25 @@ fail-closed (`key.rs`); o `LocalFsObjectStore` confinado ao caminho (`local.rs`)
 o decorador de `seiva-resilience` (`resilient.rs`); o URL pré-assinado, que na
 porta se chama `presign` e não o par `presign_get`/`presign_put` nomeado acima.
 
-**Por construir.** O `S3ObjectStore`, e com ele a feature `s3`: não há
-`aws-sdk-s3` em lado nenhum do repositório e o
-`crates/seiva-storage/Cargo.toml` não declara sequer uma secção `[features]`.
-Um serviço que precise hoje de S3 ou MinIO tem de implementar o `ObjectStore` por
-sua conta. A `description` do crate publicado está correcta — reivindica o
-adaptador local, o multipart e os URLs pré-assinados, não o S3 —, mas o
-comentário de cabeçalho do manifesto dizia que o adaptador de fornecedor «lives
-behind a feature»; passa a «belongs behind» na mesma mudança desta nota.
+**Construído em 2026-12-22.** O `S3ObjectStore`, atrás da feature `s3` (`s3.rs`),
+testado no CI contra um servidor S3 real. Um envio é cortado em partes e só uma parte
+está em memória de cada vez; o limite de tamanho é verificado nos bytes que chegam,
+nunca no tamanho declarado. As credenciais vêm da cadeia do AWS SDK e não estão no
+`S3Config`.
+
+Duas adições que a Decisão não nomeava. O `ObjectStore::get_range` lê parte de um
+objecto, porque avançar num vídeo é um pedido de intervalo; tem implementação por
+omissão, logo um adaptador escrito fora deste repositório continua a compilar. E o
+`serve_object`, atrás da feature `http`, responde a um `GET`/`HEAD` com `206` ou `416`,
+para um armazenamento ou uma instalação que não possa dar ao cliente um URL
+pré-assinado.
+
+**Limites.** Um `PUT` pré-assinado vai directo para o bucket, por isso os limites do
+armazenamento não se lhe aplicam: verifique o objecto com `head` antes de o usar. Um
+`put` é repetido pelo SDK pedido a pedido, não como um todo, e o token de cliente da
+Decisão não está construído.
+
+**Correcção, 2026-12-22.** O adaptador local numerava os envios multipart com um
+contador por processo, por isso, depois de um reinício, um envio novo podia reutilizar
+o directório de um inacabado e herdar as suas partes. O id passa a ser aleatório, e um
+id que o armazenamento não criou é recusado em vez de ser juntado a um caminho.

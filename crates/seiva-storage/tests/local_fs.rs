@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime};
 
 use seiva_ports::{Clock, Scope};
 use seiva_storage::{
-    byte_reader, LocalFsObjectStore, ObjectMeta, ObjectStore, PresignVerb, StorageError,
+    byte_reader, ByteRange, LocalFsObjectStore, ObjectMeta, ObjectStore, PresignVerb, StorageError,
     StoreLimits,
 };
 use tokio::io::AsyncReadExt;
@@ -369,4 +369,97 @@ async fn a_tenant_id_cannot_reach_another_tenants_objects() {
     ));
     let listed = store.list(Some(&tenant("victim")), "").await.unwrap();
     assert_eq!(listed.len(), 1, "{listed:?}");
+}
+
+#[tokio::test]
+async fn a_range_reads_exactly_the_bytes_asked_for() {
+    let store = LocalFsObjectStore::new(temp_root()).await.unwrap();
+    let t = tenant("acme");
+    let meta = ObjectMeta::new("video/mp4", 10);
+    store
+        .put(Some(&t), "v.mp4", reader(b"0123456789"), meta)
+        .await
+        .unwrap();
+    for (header, expected) in [
+        ("bytes=0-3", "0123"),
+        ("bytes=7-", "789"),
+        ("bytes=-2", "89"),
+        ("bytes=8-99", "89"),
+    ] {
+        let range = ByteRange::parse(header).unwrap();
+        let (meta, part, body) = store.get_range(Some(&t), "v.mp4", range).await.unwrap();
+        assert_eq!(read_all(body).await, expected.as_bytes(), "{header}");
+        assert_eq!((meta.content_length, part.total), (10, 10));
+        assert_eq!(part.len(), expected.len() as u64);
+    }
+    let past = ByteRange::parse("bytes=10-").unwrap();
+    assert!(matches!(
+        store.get_range(Some(&t), "v.mp4", past).await,
+        Err(StorageError::RangeNotSatisfiable { size: 10 })
+    ));
+    let first = ByteRange::parse("bytes=0-0").unwrap();
+    assert!(matches!(
+        store
+            .get_range(Some(&tenant("globex")), "v.mp4", first)
+            .await,
+        Err(StorageError::NotFound)
+    ));
+}
+
+#[tokio::test]
+async fn an_upload_left_by_a_previous_process_never_leaks_into_a_new_one() {
+    let root = temp_root();
+    let t = tenant("acme");
+    let meta = || ObjectMeta::new("video/mp4", 0);
+    let before = LocalFsObjectStore::new(&root).await.unwrap();
+    let left = before
+        .create_multipart(Some(&t), "a.mp4", meta())
+        .await
+        .unwrap();
+    before.upload_part(&left, 2, reader(b"OLD")).await.unwrap();
+
+    // The process restarts over the same directory.
+    let after = LocalFsObjectStore::new(&root).await.unwrap();
+    let new = after
+        .create_multipart(Some(&t), "b.mp4", meta())
+        .await
+        .unwrap();
+    assert_ne!(new.upload_id, left.upload_id);
+    let one = after.upload_part(&new, 1, reader(b"new")).await.unwrap();
+    let mut never_sent = one.clone();
+    never_sent.part_number = 2;
+    assert!(matches!(
+        after.complete_multipart(new, vec![one, never_sent]).await,
+        Err(StorageError::NoSuchUpload)
+    ));
+}
+
+#[tokio::test]
+async fn an_upload_id_from_a_client_is_never_a_path() {
+    let root = temp_root();
+    let store = LocalFsObjectStore::new(&root).await.unwrap();
+    let t = tenant("acme");
+    store
+        .put(
+            Some(&t),
+            "kept.txt",
+            reader(b"x"),
+            ObjectMeta::new("text/plain", 1),
+        )
+        .await
+        .unwrap();
+    let mut upload = store
+        .create_multipart(Some(&t), "a.txt", ObjectMeta::new("text/plain", 1))
+        .await
+        .unwrap();
+    upload.upload_id = "../tenant".to_owned();
+    assert!(matches!(
+        store.upload_part(&upload, 1, reader(b"x")).await,
+        Err(StorageError::NoSuchUpload)
+    ));
+    store.abort_multipart(upload).await.unwrap();
+    assert!(
+        store.head(Some(&t), "kept.txt").await.is_ok(),
+        "abort must not delete outside the staging area"
+    );
 }
