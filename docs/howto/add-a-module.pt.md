@@ -36,8 +36,8 @@ Os seus ficheiros são `modules/billing/src/facade.rs`, `domain.rs` e assim por 
   $ seiva generate operation billing archive
   ```
 
-- O repositório começa em memória. Para guardar os dados, escreve uma migração com
-  `seiva db dev <name>`, aplica-a com `seiva db migrate`, e escreve o adaptador:
+- O repositório começa em memória. Para guardar os dados em PostgreSQL, cria o
+  módulo com `--persist`, ou acrescenta o adaptador a um que já tens:
   [persistir um módulo em Postgres](persist-a-module.md).
 
 ## Relacionado

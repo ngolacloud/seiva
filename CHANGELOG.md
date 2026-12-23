@@ -72,6 +72,16 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Added
 
+- **`seiva module new <name> --persist` keeps the module's records in PostgreSQL.** It
+  writes the migration, the sqlx repository and the wiring, with the outbox and its relay
+  (ADR 0060). `seiva service add` gives such a module's service its own database.
+- **`seiva module new <name> --field price:u64` generates your fields.** They take the
+  place of the sample `title` in the DTOs, the domain, the event, the tests, the seed data
+  and the project schema. `note:string:optional` is a field that may be absent.
+- **`seiva token` calls a guarded route on the first day (ADR 0059).** A new project
+  answered `401` to everything until it had an identity provider. A server run by `seiva
+  start` now accepts `curl -H "Authorization: Bearer $(seiva token)" ...`; no other server
+  does, and a configured provider takes its place.
 - **A time limit for request headers.** `SEIVA_HTTP_HEADER_TIMEOUT_SECS` (default 75)
   closes a connection that does not finish its request head, or stays idle. Keep it above
   the idle timeout of your load balancer.

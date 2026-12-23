@@ -26,6 +26,8 @@ $ seiva check                         # before a pull request
 | `seiva new <name> --data seaorm` | Another data layer: `sqlx` (default), `seaorm`, `dorm`, `external` |
 | `seiva module new <name>` | Add a module, one crate per layer |
 | `seiva module new <name> --shape lite` | The same five layers in one crate |
+| `seiva module new <name> --field price:u64` | Your own fields; `name:type:optional` may be absent |
+| `seiva module new <name> --persist` | Keep the records in PostgreSQL |
 | `seiva module new <name> --admin` | Also list the module in the admin console |
 | `seiva module reshape <name> --to layered` | Convert a module between `lite` and `layered` |
 | `seiva generate operation <module> <name>` | Add an operation, through every layer |

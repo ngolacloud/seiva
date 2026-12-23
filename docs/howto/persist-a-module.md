@@ -1,257 +1,117 @@
 # How to persist a module in PostgreSQL
 
-A new module keeps its data in memory. This recipe moves one to PostgreSQL with sqlx,
-the default data layer. It uses a project `shop` with a module `tags`, created with
-`seiva module new tags --shape lite`; in a five-crate module the same code goes to the
-`infrastructure` crate.
+A new module keeps its data in memory. With `--persist` it keeps it in PostgreSQL from the
+start: `seiva` writes the migrations, the sqlx repository and the wiring, and the code is
+yours to change (ADR 0060). For a module you already have, see
+[A module that already exists](#a-module-that-already-exists).
 
-The facade, the domain and the use case do not change.
+The facade, the domain and the use case are the same in both cases.
 
 !!! note "Needs the version on `main`"
-    `SqlxOutboxRelay` and `--shape lite` are not in the published 0.4.0. Until the next
-    release, install the CLI from a checkout. The project it creates then uses the
-    crates of that checkout, except `seiva-data-sqlx`, which you add yourself:
+    `--persist` is not in the published 0.4.0. Until the next release, install the CLI from
+    a checkout. The projects it creates then use the crates of that checkout.
 
-    ```toml
-    # Cargo.toml, in the existing [patch.crates-io] table
-    seiva-data-sqlx = { path = "<checkout>/crates/seiva-data-sqlx" }
-    ```
+## 1. Create the module
 
-## 1. Create the database and a migration
+In a project `shop`:
+
+```console
+$ seiva module new tags --persist --field title:string --field color:string:optional
+```
+
+Leave `--field` out to get one sample field, `title`. Add `--shape lite` for one crate
+instead of five. The command writes:
+
+| Where | What |
+|---|---|
+| `migrations/` | The table `tags_records` and, the first time, the framework's `seiva_outbox` and `seiva_idempotency` |
+| `modules/tags/infrastructure/src/lib.rs` | `SqlxRecordRepository` and `UuidGenerator` |
+| `apps/shop-api/src/main.rs` | The connection pool, the seed, the unit of work and the relay that delivers events |
+
+## 2. Create the database and run it
 
 ```console
 $ docker run --rm -d -p 5432:5432 -e POSTGRES_USER=seiva -e POSTGRES_PASSWORD=seiva -e POSTGRES_DB=shop postgres:17
 $ export DATABASE_URL=postgres://seiva:seiva@127.0.0.1:5432/shop
-$ seiva db init
-$ seiva db dev create_tags
-```
-
-`db init` and `db dev` use the `sqlx` command
-(`cargo install sqlx-cli --no-default-features --features rustls,postgres`). Fill in the
-two files that `db dev` created:
-
-```sql
--- migrations/<timestamp>_create_tags.up.sql
-CREATE TABLE tags_records (
-    id    text PRIMARY KEY,
-    title text NOT NULL
-);
-
--- events waiting to be delivered
-CREATE TABLE seiva_outbox (
-    id              bigserial PRIMARY KEY,
-    topic           text NOT NULL,
-    payload         bytea NOT NULL,
-    occurred_at     timestamptz NOT NULL DEFAULT now(),
-    forwarded_at    timestamptz,
-    attempts        integer NOT NULL DEFAULT 0,
-    next_attempt_at timestamptz,
-    last_error      text,
-    dead_at         timestamptz
-);
-CREATE INDEX seiva_outbox_due ON seiva_outbox (id)
-    WHERE forwarded_at IS NULL AND dead_at IS NULL;
-
--- which subscriber already handled which event
-CREATE TABLE seiva_idempotency (
-    key         text PRIMARY KEY,
-    fingerprint text NOT NULL,
-    response    bytea,
-    created_at  timestamptz NOT NULL DEFAULT now(),
-    expires_at  timestamptz NOT NULL
-);
-```
-
-```sql
--- migrations/<timestamp>_create_tags.down.sql
-DROP TABLE seiva_idempotency;
-DROP TABLE seiva_outbox;
-DROP TABLE tags_records;
-```
-
-The last two tables are the framework's. Their current definition comes from
-`seiva_data_sqlx::outbox_migrations()` and `idempotency_migrations()`.
-
-## 2. Add the dependencies
-
-```toml
-# modules/tags/Cargo.toml
-seiva-data-sqlx = "0.4"
-sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres"] }
-uuid = { version = "1", features = ["v7"] }
-```
-
-```toml
-# apps/shop-api/Cargo.toml
-seiva = { version = "0.4", default-features = false, features = ["worker"] }
-seiva-data-sqlx = "0.4"
-seiva-events = "0.4"
-seiva-ports = "0.4"
-```
-
-## 3. Write the adapter
-
-At the end of `modules/tags/src/infrastructure.rs`:
-
-```rust
-/// The Postgres [`RecordRepository`].
-#[derive(Clone)]
-pub struct SqlxRecordRepository {
-    pool: sqlx::PgPool,
-}
-
-impl SqlxRecordRepository {
-    /// Reads go through `pool`; writes join the use case's transaction.
-    pub fn new(pool: sqlx::PgPool) -> Self {
-        Self { pool }
-    }
-}
-
-fn failed(error: impl std::fmt::Display) -> RepositoryError {
-    RepositoryError(error.to_string())
-}
-
-impl RecordRepository for SqlxRecordRepository {
-    async fn save(&self, record: &Record) -> Result<(), RepositoryError> {
-        // A u128 does not fit a bigint, so the id is stored as text.
-        let (id, title) = (record.id.to_string(), record.title.clone());
-        seiva_data_sqlx::with_current_tx(move |tx| {
-            Box::pin(async move {
-                sqlx::query(
-                    "INSERT INTO tags_records (id, title) VALUES ($1, $2) \
-                     ON CONFLICT (id) DO UPDATE SET title = excluded.title",
-                )
-                .bind(id)
-                .bind(title)
-                .execute(&mut **tx)
-                .await?;
-                Ok(())
-            })
-        })
-        .await
-        .map_err(failed)
-    }
-
-    async fn list(&self) -> Result<Vec<Record>, RepositoryError> {
-        let rows: Vec<(String, String)> =
-            sqlx::query_as("SELECT id, title FROM tags_records ORDER BY id")
-                .fetch_all(&self.pool)
-                .await
-                .map_err(failed)?;
-        rows.into_iter()
-            .map(|(id, title)| Record::new(id.parse().map_err(failed)?, title).map_err(failed))
-            .collect()
-    }
-}
-
-/// Random 128-bit ids: unlike the counter, they survive a restart.
-#[derive(Clone, Default)]
-pub struct UuidGenerator;
-
-impl IdGenerator for UuidGenerator {
-    fn new_id(&self) -> Id {
-        Id(uuid::Uuid::now_v7().into_bytes())
-    }
-}
-```
-
-Writes go through `with_current_tx`, which joins the transaction of the use case. The
-scaffold's id generator is a counter that starts again on every boot, so with a real
-database it must be replaced too.
-
-The seed loader is written for the in-memory type. Let it take any repository, by
-changing its signature:
-
-```rust
-pub async fn load_seed<R: RecordRepository>(repo: &R) -> usize {
-```
-
-## 4. Connect it in the composition root
-
-In `apps/shop-api/src/main.rs`, add the imports:
-
-```rust
-use seiva::worker::{run_worker, WorkerConfig};
-use seiva_data_sqlx::{SqlxConfig, SqlxOutboxPublisher, SqlxOutboxRelay, SqlxUnitOfWork};
-use seiva_events::{RelayPolicy, SubscriberRegistry};
-use seiva_ports::{Scope, UnitOfWork};
-use std::time::Duration;
-```
-
-Then replace the lines that build the `tags` repository and controller:
-
-```rust
-let dsn = match std::env::var("DATABASE_URL") {
-    Ok(dsn) => dsn,
-    Err(_) => {
-        tracing::error!("DATABASE_URL is not set");
-        return ExitCode::FAILURE;
-    }
-};
-let pool = match seiva_data_sqlx::connect(&SqlxConfig { dsn, pool_max: 10 }).await {
-    Ok(pool) => pool,
-    Err(error) => {
-        tracing::error!(%error, "cannot reach the database");
-        return ExitCode::FAILURE;
-    }
-};
-let tags_repo = tags::infrastructure::SqlxRecordRepository::new(pool.clone());
-let seeded = SqlxUnitOfWork::new(pool.clone())
-    .transaction(Scope::Global, || async {
-        Ok(tags::infrastructure::load_seed(&tags_repo).await)
-    })
-    .await;
-if let Err(error) = seeded {
-    tracing::error!(%error, "seeding `tags` failed");
-    return ExitCode::FAILURE;
-}
-let tags_controller = tags::interface::TagsController::new(
-    tags_repo,
-    tags::infrastructure::UuidGenerator,
-    SqlxUnitOfWork::new(pool.clone()),
-    SqlxOutboxPublisher,
-);
-```
-
-The seed runs inside a transaction because the repository refuses to write outside one.
-
-## 5. Deliver the events
-
-The use case publishes an event in its transaction. Start the relay that delivers it,
-just before `let app = router_with_modules(..)`:
-
-```rust
-let registry = SubscriberRegistry::new(); // registry.register("tags.record.created", ..)
-let relay = SqlxOutboxRelay::new(pool, "shop-api", registry, RelayPolicy::default());
-let outbox = WorkerConfig::new("outbox", Duration::from_millis(500)).drain_fast_at(1);
-tokio::spawn(run_worker(outbox, shutdown_signal(), move || {
-    let relay = relay.clone();
-    async move { relay.pass().await }
-}));
-```
-
-`registry` is empty, so events are marked as delivered and nobody reacts. Add
-subscribers as in [Messaging and events](../topics/messaging-and-events.md).
-
-## 6. Run it
-
-```console
 $ seiva db migrate
 $ seiva start
+```
+
+`db migrate` uses the `sqlx` command
+(`cargo install sqlx-cli --no-default-features --features rustls,postgres`). On a server
+where the database does not exist yet, run `seiva db init` first.
+
+The service does not start without `DATABASE_URL` or without its tables, and the log says
+which is missing. In another terminal, with the same `DATABASE_URL`, create a record and
+look at the tables:
+
+```console
+$ curl -X POST http://127.0.0.1:8080/v1/tags -H "Authorization: Bearer $(seiva token)" -H 'content-type: application/json' -d '{"title":"urgent"}'
 $ psql "$DATABASE_URL" -c 'SELECT * FROM tags_records' -c 'SELECT topic, forwarded_at FROM seiva_outbox'
 ```
 
-You see the seed and, in development, the demo records, the latter each with an
-event and its delivery time. Restart the service: the data is still there. In development each start
-also adds the demo records again, because they are created through the use case and get
-new ids.
+You see the seed, in development the demo records, and yours. Each record created through
+the use case has an event with its delivery time. Restart the service: the data is still
+there.
+
+## 3. React to an event
+
+The use case publishes `tags.record.created` in the transaction that saves the record, and
+the relay delivers it afterwards. No one listens yet, so events are only marked as
+delivered. Register subscribers in `apps/shop-api/src/main.rs`, on the `subscribers` that
+the command created, as in [Messaging and events](../topics/messaging-and-events.md).
+
+## 4. Change the table
+
+A new column is a new migration and an edit of the code:
+
+```console
+$ seiva db dev add_tags_note
+```
+
+Fill in the two files, then add the field to the DTOs, to `Record`, and to the `INSERT`, the
+`SELECT` and `record_from` in the repository. Apply it with `seiva db migrate`.
+
+Keep two rules when you write your own queries. Writes go through
+`seiva_data_sqlx::with_current_tx`, which joins the transaction of the use case and refuses
+to run outside one. Reads use the pool.
+
+## A module that already exists
+
+`--persist` only creates modules. To persist one you have, generate its twin in a temporary
+project with the same names, and copy the parts that are missing:
+
+```console
+$ cd "$(mktemp -d)"
+$ seiva project new shop
+$ cd shop
+$ seiva module new tags --persist --field title:string
+```
+
+Pass the fields your record has now, and `--shape lite` if your module is lite. Then bring
+over to your project:
+
+1. **The migrations,** all the files in `migrations/`. If your project already has a
+   `seiva_outbox`, leave out the pair that creates it.
+2. **The dependencies:** the lines for `seiva-data-sqlx`, `sqlx` and `uuid` in the module's
+   manifest; in `apps/shop-api/Cargo.toml`, `seiva-data-sqlx`, `seiva-events`,
+   `seiva-ports` and the `worker` feature of `seiva`. If your workspace `Cargo.toml` has a
+   `[patch.crates-io]` table, also its `seiva-data-sqlx` line.
+3. **The adapter:** in the infrastructure layer, `load_seed` and everything from
+   `SqlxRecordRepository` to the end of the file.
+4. **The wiring:** in `apps/shop-api/src/main.rs`, the lines from the opening of the pool to
+   the end of the `tags` block, in place of your own `tags` block.
+
+If you added methods to `RecordRepository`, write their queries too.
 
 ## Before production
 
 - Filter by tenant in every query, and turn on
-  [row-level security](../topics/data-layer/transactions.md#row-level-security).
+  [row-level security](../topics/data-layer/transactions.md#row-level-security). The
+  generated queries return the records of everyone.
+- If the database requires TLS, add one of sqlx's `tls-*` features to the module's manifest.
 - Run `seiva db migrate` as a step of the deploy, before the new version starts.
-- Delete delivered events now and then, with `relay.purge_delivered(age)`.
+- Delete delivered events now and then, with `SqlxOutboxRelay::purge_delivered`.
 
 ## Related
 

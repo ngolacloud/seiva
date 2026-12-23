@@ -196,6 +196,14 @@ pub static ENTRIES: &[Entry] = &[
         group: "Scaffold",
         examples: &[
             (
+                "stored in PostgreSQL: the migration, the repository and the wiring (ADR 0060)",
+                "seiva module new products --persist --field name:string",
+            ),
+            (
+                "with your own fields instead of the sample `title`",
+                "seiva module new products --field name:string --field price:u64",
+            ),
+            (
                 "a five-layer module on the project's data layer (sqlx by default)",
                 "seiva module new orders",
             ),
@@ -355,6 +363,25 @@ pub static ENTRIES: &[Entry] = &[
             ),
         ],
         see_also: &["service add", "db seed", "openapi", "doctor"],
+    },
+    Entry {
+        path: "token",
+        group: "Development",
+        examples: &[
+            (
+                "call a guarded route of the server `seiva start` runs",
+                "curl -H \"Authorization: Bearer $(seiva token)\" http://127.0.0.1:8080/v1/orders",
+            ),
+            (
+                "a caller who may only read, to see the 403",
+                "seiva token --permission orders.read",
+            ),
+            (
+                "a caller of one tenant",
+                "seiva token --tenant acme --subject ana",
+            ),
+        ],
+        see_also: &["start", "routes"],
     },
     Entry {
         path: "task",

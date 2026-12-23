@@ -20,7 +20,8 @@ Escreve também um `compose.yaml` que arranca um `orders-db` e define
 `ORDERS_DATABASE_URL`. Nenhum outro serviço se liga a ela. O `seiva service remove
 orders` retira o bloco.
 
-O serviço gerado continua a arrancar em memória. Para persistir, abre uma pool em
+O serviço de um módulo criado com `--persist` já usa `ORDERS_DATABASE_URL`. Qualquer outro
+continua a arrancar em memória. Para o persistir, abre uma pool em
 `ORDERS_DATABASE_URL` na raiz de composição do serviço e troca o adaptador, como em
 [como persistir um módulo](../../howto/persist-a-module.md).
 

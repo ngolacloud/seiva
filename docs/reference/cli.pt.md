@@ -43,6 +43,7 @@ Project Commands:
 
 Development Commands:
   start       Run the project locally, with hot-reload [alias: run]
+  token       Print a token to call the routes of a server run by `seiva start`
   task        Run one of the project's own tasks (`[tasks]` in seiva.toml), or list them
   db          The data layer: setup, migrations, seed data, studio
   user        Manage user credential records
@@ -215,8 +216,8 @@ Created module `polls` (facade v1, 5 layer crates). Registered in the workspace,
 de migrações.
 
 O módulo corre logo sobre adaptadores em memória, seja qual for a camada de dados.
-Persisti-lo é escrever o repositório: ver
-[a camada de dados](../topics/data-layer/index.md).
+Em sqlx, o `--persist` escreve os de PostgreSQL (abaixo); noutra camada, o repositório
+escreve-lo tu: ver [a camada de dados](../topics/data-layer/index.md).
 
 ### Um crate em vez de cinco — `--shape lite`
 
@@ -261,6 +262,41 @@ Num módulo lite, as mesmas três edições vão para `facade.rs`, `application.
 porque o controller encaminha-os ele próprio. O `--dry-run` lista os três
 ficheiros sem os escrever.
 
+### Campos teus — `--field name:type`
+
+O registo gerado tem um campo de exemplo, `title`. O `--field`, repetido, põe os teus no
+lugar dele em todas as camadas, nos testes, nos dados de seed e no esquema do projecto:
+
+```console
+$ seiva module new products --field name:string --field price:u64 --field note:string:optional
+```
+
+Os tipos são `string`, `bool`, `i32`, `i64`, `u32` e `u64`; o `:optional` marca um campo que
+pode faltar. Um `string` obrigatório não pode ser vazio. Qualquer outro tipo, e qualquer
+outra regra, escreve-los tu no código gerado. O registo continua a chamar-se `Record`.
+
+### Registos em PostgreSQL — `--persist`
+
+Por omissão, um módulo novo guarda os registos em memória. O `--persist` escreve também o
+repositório sqlx, as migrações e a ligação na raiz de composição (ADR 0060):
+
+```console
+$ seiva module new products --persist --field name:string --field price:u64
+$ export DATABASE_URL=postgres://seiva:seiva@127.0.0.1:5432/shop
+$ seiva db init
+$ seiva db migrate
+$ seiva start
+```
+
+O serviço passa a precisar de `DATABASE_URL`, e não arranca sem a base de dados e as suas
+tabelas. Os eventos vão para um outbox na mesma transacção, e um relay entrega-os; regista o
+que reage a um deles em `apps/shop-api/src/main.rs`. O `seiva service add products` dá ao
+serviço a sua própria base de dados, lida de `PRODUCTS_DATABASE_URL`.
+
+O código é teu para mudar. Antes de produção, acrescenta o filtro de tenant se o serviço tiver
+vários tenants, e uma feature `tls-*` do sqlx se a base de dados exigir TLS. O `--persist` só
+funciona com a camada sqlx.
+
 ## 4. Corrê-lo — `seiva start`
 
 Corre o servidor `apps/<name>-api` do projecto em desenvolvimento — o comando de
@@ -304,6 +340,23 @@ $ seiva task seed -- --count 100     # os argumentos depois de -- são acrescent
 
 O código de saída da tarefa é o do seiva; uma tarefa desconhecida sai com 64 e lista
 as conhecidas.
+
+### Chamar uma rota guardada — `seiva token`
+
+Um módulo gerado guarda todas as rotas, e um projecto novo não tem fornecedor de
+identidade. Um servidor corrido pelo `seiva start` aceita os tokens que o `seiva token`
+imprime, durante 8 horas:
+
+```console
+$ curl -H "Authorization: Bearer $(seiva token)" http://127.0.0.1:8080/v1/orders
+$ seiva token --permission orders.read        # a caller who may only read, to see the 403
+$ seiva token --tenant acme --subject ana     # a caller of one tenant
+```
+
+O token é assinado com uma chave no `target/` deste projecto, e nenhum servidor arrancado de
+outra forma confia nele ([ADR 0059](../adr/0059-development-token.md)). Assim que houver uma
+variável `SEIVA_OIDC_*` definida, o `seiva start` usa o
+[teu fornecedor](../howto/add-authentication.md) e o `seiva token` recusa.
 
 ## 5. Inspeccionar o contrato — `seiva openapi` / `seiva proto` / `seiva routes`
 
@@ -441,7 +494,8 @@ seja qual for a camada de dados (ADR 0055): o `add` escreve o
 `datasource polls`, lido de `POLLS_DATABASE_URL`, e o `compose.yaml` do serviço
 define essa variável apontada ao seu próprio `polls-db` (o serviço de um projecto
 DORM recebe também `DELONIX_ORM_DSN`). O `remove` retira o bloco. O serviço
-gerado arranca sobre os adaptadores em memória, como um módulo novo. O `--dry-run` lista
+gerado arranca sobre os adaptadores em memória, como um módulo novo, ou sobre a sua
+própria base de dados quando o módulo foi criado com `--persist`. O `--dry-run` lista
 a edição do esquema com os ficheiros.
 
 Cada serviço recebe a sua própria porta: a primeira livre acima da do
