@@ -130,7 +130,7 @@ fn the_generated_framework_tables_are_those_of_the_adapter() {
     let adapter = body("pub fn outbox_migrations()") + &body("pub fn idempotency_migrations()");
     let expected = columns(&adapter);
     assert_eq!(expected.len(), 14, "{expected:?}");
-    assert_eq!(columns(seiva::scaffold::FRAMEWORK_TABLES), expected);
+    assert_eq!(columns(seiva_cli::scaffold::FRAMEWORK_TABLES), expected);
 }
 
 /// The column definitions in `sql`, sorted: whatever starts with a name and a type.

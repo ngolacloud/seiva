@@ -16,7 +16,7 @@
 //!
 //! A Decision is **ready** when none of the ADRs it follows is itself unbuilt. The
 //! layers below fall out of that rule; this test asserts the rule holds (no cycle,
-//! no edge to a missing ADR) and prints the order, so `cargo test -p cargo-seiva
+//! no edge to a missing ADR) and prints the order, so `cargo test -p seiva-cli
 //! --test adr_implementation_order -- --nocapture` is the answer to "what next".
 
 use std::collections::{BTreeMap, BTreeSet};

@@ -1054,16 +1054,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cargo-seiva"
-version = "0.5.1"
-dependencies = [
- "seiva",
- "serde_json",
- "thiserror 2.0.21",
- "toml",
-]
-
-[[package]]
 name = "cbc"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3862,9 +3852,7 @@ dependencies = [
  "seiva-worker",
  "serde",
  "serde_json",
- "thiserror 2.0.21",
  "tokio",
- "toml",
 ]
 
 [[package]]
@@ -3942,7 +3930,6 @@ version = "0.5.1"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
- "cargo-seiva",
  "clap",
  "clap_complete",
  "seiva",
@@ -3951,7 +3938,9 @@ dependencies = [
  "seiva-core",
  "seiva-identity",
  "seiva-openapi",
+ "serde",
  "serde_json",
+ "thiserror 2.0.21",
  "toml",
 ]
 
@@ -3978,6 +3967,7 @@ dependencies = [
  "base64 0.22.1",
  "http-body-util",
  "seiva",
+ "seiva-cli",
  "seiva-core",
  "seiva-http",
  "seiva-identity",

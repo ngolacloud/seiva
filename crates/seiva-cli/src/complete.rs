@@ -48,7 +48,7 @@ pub fn backends() -> Vec<CompletionCandidate> {
 
 /// The extensions `seiva ext add` knows, from the scaffold's own list.
 pub fn extensions() -> Vec<CompletionCandidate> {
-    seiva::scaffold::EXTENSIONS
+    seiva_cli::scaffold::EXTENSIONS
         .iter()
         .map(|e| cand(e.crate_name, e.summary))
         .collect()
@@ -79,7 +79,7 @@ fn project_modules(root: &Path) -> Vec<String> {
 fn project_root() -> PathBuf {
     std::env::current_dir()
         .ok()
-        .and_then(|here| seiva::scaffold::find_project_root(&here))
+        .and_then(|here| seiva_cli::scaffold::find_project_root(&here))
         .unwrap_or_else(|| PathBuf::from("."))
 }
 

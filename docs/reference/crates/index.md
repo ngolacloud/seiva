@@ -102,7 +102,6 @@ sqlx is the default. The adapters marked *not published* are built from this rep
 | Crate | Owns |
 | --- | --- |
 | `seiva-cli` | The `seiva` command: `cargo install seiva-cli`. |
-| `cargo-seiva` | The architecture rules behind `seiva lint`, also as `cargo seiva lint`. |
 | `seiva-controller-test` | This repository's own proof of the controller macro. *Not published.* |
 
 ## Related

@@ -31,7 +31,7 @@ builds it.
 
 ## Not on crates.io
 
-Twenty-two of the 54 crates in the tree are not on crates.io (measured 2026-12-23), and
+Twenty-two of the 53 crates in the tree are not on crates.io (measured 2026-12-23), and
 [ADR 0061](adr/0061-four-published-crates.md) keeps it that way: Seiva publishes four
 crates, and no new name is added. Seventeen carry `publish = false`, so cargo refuses to
 upload them:
@@ -85,7 +85,7 @@ A bump is not only the `version` field:
   requirement (`"0.4"`) under a local `[patch.crates-io]`. A minor bump that
   leaves the requirement behind makes the patch stop matching, and cargo silently
   resolves the old version from crates.io.
-- **`FRAMEWORK_VERSION`** in `crates/seiva/src/scaffold.rs`, the requirement the
+- **`FRAMEWORK_VERSION`** in `crates/seiva-cli/src/scaffold.rs`, the requirement the
   scaffold emits, and the console extension manifest
   (`crates/seiva-console-admin/seiva-extension.toml`). The scaffold tests derive
   from `FRAMEWORK_VERSION`, so a bump that forgets one of these fails the suite.

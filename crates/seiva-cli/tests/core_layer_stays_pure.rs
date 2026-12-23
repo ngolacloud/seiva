@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 
 use std::collections::BTreeMap;
 
-use cargo_seiva::{
+use seiva_cli::lint::{
     check_core_dependencies_are_vetted, check_core_layer, check_core_performs_no_io, lock_graph,
     CrateLayer, CrateLayering, CORE_ALLOWED, CORE_FORBIDDEN, CORE_FORBIDDEN_IN_SOURCE,
 };

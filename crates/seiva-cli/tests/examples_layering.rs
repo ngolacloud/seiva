@@ -10,7 +10,7 @@
 
 use std::path::Path;
 
-use cargo_seiva::{
+use seiva_cli::lint::{
     check_data_layer_neutrality, check_layers, check_scope_policy, scan_module_layers,
     scan_scope_sources,
 };
@@ -187,10 +187,10 @@ fn the_lite_example_is_read_layer_by_layer_from_its_source() {
         ]
     );
 
-    let read = cargo_seiva::lite::read_lite_module(&examples.join("bookmarks"))
+    let read = seiva_cli::lint::lite::read_lite_module(&examples.join("bookmarks"))
         .expect("read examples/bookmarks")
         .expect("examples/bookmarks is a lite module");
-    let unlayered = cargo_seiva::lite::check_lite_unlayered(&read);
+    let unlayered = seiva_cli::lint::lite::check_lite_unlayered(&read);
     assert!(
         unlayered.is_empty(),
         "source outside the five layers:\n{unlayered:#?}"

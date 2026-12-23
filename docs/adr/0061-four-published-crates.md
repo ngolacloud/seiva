@@ -210,15 +210,17 @@ library adapter serves the CLI, so it is a feature of `seiva-cli`. The rest of A
   `seiva-notifications`. Published crates depend on them, and ADR 0056's publication rule
   refuses that on a `publish = false` crate; they wait for slices 3 and 4.
 
-- **Slice 2, first half: `seiva-core`.** It holds `ports`, `wire`, `git`, `testing` and the
+- **Slice 2: `seiva-core`.** It holds `ports`, `wire`, `git`, `testing` and the
   descriptors `contract`, `schema`, `event` and `id`, which left `seiva`. `seiva-ports`,
-  `seiva-contract`, `seiva-testing` and `seiva-git` are gone, so the tree has 54 crates and
-  the retiring list 33. The LLM double is `seiva_llm::testing`. The reference facades and
+  `seiva-contract`, `seiva-testing` and `seiva-git` are gone, which took the tree
+  from 57 crates to 54. The LLM double is `seiva_llm::testing`. The reference facades and
   the generated ones depend on `seiva-core` and not on `seiva`.
+- **Slice 2: the scaffold and the lint in `seiva-cli`.** `cargo-seiva` is gone and its
+  binary is the second one of `seiva-cli`. `seiva` no longer holds the generators. The tree
+  has 53 crates and the retiring list 32.
 
 ### Not built
 
-- Slice 2, second half: the scaffold and the lint are still in `seiva` and `cargo-seiva`.
 - Slices 3 to 5: the other merges and the lint of decision 5, so a facade that names `seiva`
   is not refused yet.
 - `seiva upgrade` does not rewrite a project's old crate names. The CHANGELOG gives the

@@ -18,7 +18,7 @@ Architectural rules are tests, not conventions. Run them locally:
 ```console
 $ seiva lint        # the architecture fitness functions + anti-pattern catalogue
 $ cargo test        # unit + integration tests
-$ cargo test -p cargo-seiva   # the documentation gates, among others
+$ cargo test -p seiva-cli   # the documentation gates, among others
 ```
 
 When you add an invariant, add a fitness function for it — one that *exercises*

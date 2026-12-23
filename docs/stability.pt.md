@@ -78,7 +78,7 @@ esquema e as migrações como sujeitas a mudar sem as garantias acima.
 O `seiva project new` gera **sqlx** a não ser que peça outra coisa, que é o
 caminho provado em produção.
 
-**Vinte e dois dos cinquenta e quatro crates da árvore nunca foram publicados** (árvore e
+**Vinte e dois dos cinquenta e três crates da árvore nunca foram publicados** (árvore e
 registo medidos a 2026-12-23), e não carregam promessa nenhuma de compatibilidade. A
 [ADR 0061](adr/0061-four-published-crates.md) não acrescenta nomes ao crates.io, por isso
 nenhum deles será publicado com o seu:

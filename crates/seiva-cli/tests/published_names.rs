@@ -10,7 +10,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use cargo_seiva::CratePublication;
+use seiva_cli::lint::CratePublication;
 
 /// The crates Seiva publishes (ADR 0061, decision 1).
 const PUBLISHED: [&str; 4] = ["seiva", "seiva-core", "seiva-macros", "seiva-cli"];
@@ -18,8 +18,7 @@ const PUBLISHED: [&str; 4] = ["seiva", "seiva-core", "seiva-macros", "seiva-cli"
 /// Publishable today, and to become modules of the four. **This list only shrinks**:
 /// an entry leaves when its crate is folded in or marked `publish = false`, and
 /// `every_retiring_name_is_still_publishable` fails until it does.
-const RETIRING: [&str; 33] = [
-    "cargo-seiva",
+const RETIRING: [&str; 32] = [
     "seiva-agent",
     "seiva-ai-gateway",
     "seiva-auth",

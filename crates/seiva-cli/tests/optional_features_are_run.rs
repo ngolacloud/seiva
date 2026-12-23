@@ -21,7 +21,7 @@
 
 use std::path::Path;
 
-use cargo_seiva::{check_optional_features_are_tested, feature_closure, non_default_features};
+use seiva_cli::lint::{check_optional_features_are_tested, feature_closure, non_default_features};
 
 /// (crate name, manifest text) for every member of the default workspace.
 fn members() -> Vec<(String, String)> {

@@ -6,14 +6,14 @@
 //! manifest says nothing about which layer uses what. This scanner reads the
 //! layer's SOURCE instead and reports the same thing a manifest would: the crates
 //! and sibling layers the layer's code names by path. It then hands those names to
-//! the unchanged rule ([`crate::check_layers`], the neutrality gate), spelled the
-//! way a layered module would declare them — `crate::domain` reads as
+//! the unchanged rule ([`crate::lint::check_layers`], the neutrality gate), spelled the
+//! way a layered module would declare them — `super::domain` reads as
 //! `<module>-domain`, `seiva_http::` as `seiva-http` — so the two shapes are held
 //! to one rule, not two that can drift.
 //!
 //! **What this does not see**, recorded in ADR 0058 so nobody reads more into a
 //! green lint than it proves: names that reach a layer only through a macro
-//! expansion, a glob import (`use crate::*;` then `domain::X`) re-exported under
+//! expansion, a glob import (`use super::*;` then `domain::X`) re-exported under
 //! another name, or a crate imported under an alias in one file and used in
 //! another. A layered module's compiler refuses those; a lite module's lint can be
 //! walked around by someone trying. It catches the honest mistake — the reason a
@@ -22,7 +22,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use crate::{LintError, Violation, LAYERS};
+use super::{LintError, Violation, LAYERS};
 
 /// One token of Rust source, as much as the path scan needs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,7 +34,7 @@ enum Token {
 }
 
 /// Tokenises Rust source, dropping comments, string/char literals and lifetimes.
-/// Not a full lexer: enough that `"http://x"` or `// crate::domain` is not read as
+/// Not a full lexer: enough that `"http://x"` or `// super::domain` is not read as
 /// a path, which is the false positive a line-oriented grep would give.
 fn tokens(text: &str) -> Vec<Token> {
     let chars: Vec<char> = text.chars().collect();
@@ -148,12 +148,12 @@ fn is_ident_char(c: char) -> bool {
 }
 
 /// The dependency names the code of `layer` (one file's `text`) names, spelled the
-/// way a layered module's manifest would declare them, so [`crate::check_layers`]
+/// way a layered module's manifest would declare them, so [`crate::lint::check_layers`]
 /// reads them unchanged:
 ///
-/// - a sibling layer, as `crate::<l>`, `super::<l>` (from the layer's own file,
+/// - a sibling layer, as `super::<l>`, `super::<l>` (from the layer's own file,
 ///   `top_level`), a bare `<l>::` brought into scope by `use`, or a member of a
-///   `crate::{…}` group → `<module>-<l>`;
+///   `super::{…}` group → `<module>-<l>`;
 /// - a crate the module's manifest declares (`declared`, dash-spelled), as the
 ///   root of a path (`seiva_http::…`, `::axum::…`) or a `use` → its name; when that
 ///   crate is another lite module and the path goes on into one of its layers
@@ -176,7 +176,7 @@ pub fn source_layer_deps(
     let is_sep = |k: usize| matches!(toks.get(k), Some(Token::PathSep));
     let sibling = |name: &str| LAYERS.contains(&name) && name != layer;
     let mut out = BTreeSet::new();
-    // Brace groups opened right after `crate::`/`super::`: their direct members
+    // Brace groups opened right after `super::`/`super::`: their direct members
     // are crate-relative. A stack of "is this group crate-relative" flags.
     let mut groups: Vec<bool> = Vec::new();
 
@@ -203,7 +203,7 @@ pub fn source_layer_deps(
                 let is_root = !after_sep || leading_sep;
                 let followed_by_sep = is_sep(k + 1);
 
-                // `crate::<l>` / `super::<l>`
+                // `super::<l>` / `super::<l>`
                 if after_sep && sibling(name) {
                     if let Some(prev) = k.checked_sub(2).and_then(ident) {
                         let root_of_prev = k < 3 || !is_sep(k - 3);
@@ -212,14 +212,14 @@ pub fn source_layer_deps(
                         }
                     }
                 }
-                // A member of a `crate::{…}` group.
+                // A member of a `super::{…}` group.
                 if !after_sep && sibling(name) && groups.last() == Some(&true) {
                     out.insert(format!("{module}-{name}"));
                 }
                 if !is_root {
                     continue;
                 }
-                // A bare sibling-layer root (`domain::Record` after `use crate::domain`).
+                // A bare sibling-layer root (`domain::Record` after `use super::domain`).
                 if followed_by_sep && sibling(name) && groups.last() != Some(&true) {
                     out.insert(format!("{module}-{name}"));
                 }
@@ -360,9 +360,9 @@ fn rust_files(dir: &Path) -> Result<Vec<PathBuf>, LintError> {
 }
 
 impl LiteModule {
-    /// The module as [`crate::ModuleLayers`]: each layer's source-derived names.
+    /// The module as [`super::ModuleLayers`]: each layer's source-derived names.
     #[must_use]
-    pub fn layers(&self) -> crate::ModuleLayers {
+    pub fn layers(&self) -> super::ModuleLayers {
         let mut layers = std::collections::BTreeMap::<String, Vec<String>>::new();
         for (layer, _, top, text) in &self.sources {
             let entry = layers.entry(layer.clone()).or_default();
@@ -376,7 +376,7 @@ impl LiteModule {
             entry.sort();
             entry.dedup();
         }
-        crate::ModuleLayers {
+        super::ModuleLayers {
             module: self.module.clone(),
             layers,
         }
@@ -418,9 +418,9 @@ mod tests {
 
     #[test]
     fn a_sibling_layer_is_read_however_the_path_reaches_it() {
-        let text = "use crate::domain::Record;\n\
+        let text = "use super::domain::Record;\n\
                     use super::facade::NotesFacade;\n\
-                    use crate::{infrastructure::Repo, interface};\n\
+                    use super::{infrastructure::Repo, interface};\n\
                     fn f() { let _ = application::x(); }\n";
         assert_eq!(
             deps("domain", text, &[]),
@@ -447,20 +447,20 @@ mod tests {
 
     #[test]
     fn comments_strings_and_lifetimes_are_not_paths() {
-        let text = "// use crate::infrastructure::X;\n\
-                    /* crate::interface /* nested */ crate::interface */\n\
-                    /// [`crate::infrastructure`]\n\
-                    const URL: &str = \"seiva_http::nope crate::interface\";\n\
-                    const RAW: &str = r#\"crate::infrastructure \"quoted\"\"#;\n\
+        let text = "// use super::infrastructure::X;\n\
+                    /* super::interface /* nested */ super::interface */\n\
+                    /// [`super::infrastructure`]\n\
+                    const URL: &str = \"seiva_http::nope super::interface\";\n\
+                    const RAW: &str = r#\"super::infrastructure \"quoted\"\"#;\n\
                     fn f<'a>(x: &'a str) -> char { 'c' }\n";
         assert!(deps("domain", text, &["seiva-http"]).is_empty());
     }
 
     #[test]
     fn its_own_layer_and_a_nested_super_are_not_siblings() {
-        // `crate::domain` from `domain` is itself; `super::domain` in a nested
+        // `super::domain` from `domain` is itself; `super::domain` in a nested
         // file is that file's parent's child, not the crate's layer.
-        assert!(deps("domain", "use crate::domain::Record;", &[]).is_empty());
+        assert!(deps("domain", "use super::domain::Record;", &[]).is_empty());
         let nested = source_layer_deps(
             "notes",
             "application",
@@ -492,13 +492,13 @@ mod tests {
                     "domain".into(),
                     "d.rs".into(),
                     true,
-                    "use crate::infrastructure::X;".into(),
+                    "use super::infrastructure::X;".into(),
                 ),
                 (
                     "interface".into(),
                     "i.rs".into(),
                     true,
-                    "use crate::domain::Y;".into(),
+                    "use super::domain::Y;".into(),
                 ),
                 (
                     "facade".into(),
@@ -510,12 +510,12 @@ mod tests {
                     "application".into(),
                     "a.rs".into(),
                     true,
-                    "use crate::domain::Y;".into(),
+                    "use super::domain::Y;".into(),
                 ),
             ],
             unlayered: Vec::new(),
         };
-        let found: Vec<String> = crate::check_layers(&[module.layers()])
+        let found: Vec<String> = crate::lint::check_layers(&[module.layers()])
             .into_iter()
             .map(|v| v.module)
             .collect();

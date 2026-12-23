@@ -181,8 +181,8 @@ mod tests {
 
     #[test]
     fn a_generated_project_excludes_the_migration_crate_once() {
-        let kind = seiva::scaffold::ProjectKind::Api;
-        let files = seiva::scaffold::project_files("loja", kind).expect("a project");
+        let kind = seiva_cli::scaffold::ProjectKind::Api;
+        let files = seiva_cli::scaffold::project_files("loja", kind).expect("a project");
         let root = files
             .iter()
             .find(|file| file.contents.contains("\n[workspace]\n"))

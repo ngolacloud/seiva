@@ -8,13 +8,9 @@
 //! file scanning lives in [`lint_project`].
 //!
 //! This is the library behind the `cargo-seiva` cargo subcommand (`cargo seiva
-//! lint`) and the `seiva lint` CLI command. It depends on the `seiva` umbrella
-//! only for the module-manifest types (`seiva::manifest`); the rules themselves
-//! are pure.
+//! lint`) and the `seiva lint` CLI command.
 
-#![forbid(unsafe_code)]
-
-use seiva::manifest::{ManifestError, ModuleManifest};
+use crate::manifest::{ManifestError, ModuleManifest};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -500,7 +496,7 @@ pub fn lint_project(root: &Path) -> Result<Report, LintError> {
     // A module on disk that seiva.toml does not register is served by nothing: it is
     // what a generator that stopped half-way leaves behind.
     if let Ok(project) = std::fs::read_to_string(root.join("seiva.toml")) {
-        let registered = seiva::scaffold::registered_modules(&project);
+        let registered = crate::scaffold::registered_modules(&project);
         for dir in &module_dirs {
             let name = dir.file_name().unwrap_or_default().to_string_lossy();
             if !registered.iter().any(|m| *m == name) {
@@ -779,7 +775,7 @@ fn collect_rust_sources(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use seiva::manifest::{Allow, ModuleSection, Uses};
+    use crate::manifest::{Allow, ModuleSection, Uses};
 
     fn module(name: &str, facade: &str) -> ModuleManifest {
         ModuleManifest {

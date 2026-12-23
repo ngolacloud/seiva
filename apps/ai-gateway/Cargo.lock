@@ -1178,8 +1178,6 @@ dependencies = [
  "seiva-worker",
  "serde",
  "serde_json",
- "thiserror",
- "toml",
 ]
 
 [[package]]

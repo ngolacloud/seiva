@@ -16,6 +16,18 @@ repository.workspace = true
 homepage.workspace = true
 rust-version.workspace = true
 description = "The Delonix Seiva CLI (binary `seiva`): scaffold projects and modules, run the dev loop, lint the architecture."
+keywords = ["cli", "scaffold", "cargo-subcommand", "lint", "clean-architecture"]
+categories = ["command-line-utilities", "development-tools::cargo-plugins"]
+default-run = "seiva"
+
+[lib]
+name = "seiva_cli"
+path = "src/lib.rs"
+
+# `cargo seiva lint`: the same rules as `seiva lint`, as a cargo subcommand.
+[[bin]]
+name = "cargo-seiva"
+path = "src/cargo_seiva.rs"
 
 [[bin]]
 name = "seiva"
@@ -27,9 +39,7 @@ doc = false
 
 [dependencies]
 seiva = { workspace = true }
-# The architecture lint, extracted into its own crate (also the `cargo seiva`
-# subcommand). `seiva lint` delegates to it.
-cargo-seiva = { workspace = true }
+thiserror = { workspace = true }
 # What `APP_ENV` means, read by the server's own rule: `db reset` must refuse every
 # spelling of production the server accepts. std only.
 seiva-config = { workspace = true }
@@ -44,6 +54,7 @@ clap = { workspace = true, features = ["string", "wrap_help"] }
 clap_complete = { workspace = true }
 # `seiva module reshape` reads and writes the module's manifests (ADR 0058).
 toml = { workspace = true }
+serde = { workspace = true }
 serde_json = "1"
 # Demonstration-only, behind the `demo` feature (default off). Both are published
 # to crates.io, so their `version` lets `cargo publish` resolve them even though

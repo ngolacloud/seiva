@@ -31,7 +31,7 @@ um projecto, afirma que o manifesto não traz secção de patch, e compila-o.
 
 ## Fora do crates.io
 
-Vinte e dois dos 54 crates da árvore não estão no crates.io (medido a 2026-12-23), e a
+Vinte e dois dos 53 crates da árvore não estão no crates.io (medido a 2026-12-23), e a
 [ADR 0061](adr/0061-four-published-crates.md) mantém-nos assim: o Seiva publica quatro
 crates, e não se acrescenta nenhum nome. Dezassete levam `publish = false`, por isso o cargo
 recusa enviá-los:
@@ -85,7 +85,7 @@ Um bump não é só o campo `version`:
   (`"0.4"`) com um `[patch.crates-io]` local. Um bump de minor que deixe o
   requisito para trás faz o patch deixar de casar, e o cargo vai buscar a versão
   antiga ao crates.io sem dizer nada.
-- **O `FRAMEWORK_VERSION`** em `crates/seiva/src/scaffold.rs`, o requisito que o
+- **O `FRAMEWORK_VERSION`** em `crates/seiva-cli/src/scaffold.rs`, o requisito que o
   scaffold emite, e o manifesto da extensão da consola
   (`crates/seiva-console-admin/seiva-extension.toml`). Os testes do scaffold
   derivam do `FRAMEWORK_VERSION`, por isso um bump que se esqueça de um destes

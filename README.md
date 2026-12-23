@@ -149,7 +149,7 @@ separate build (see the architecture guide). DORM itself is public
 
 | Area | Crates |
 |------|--------|
-| Contract and core | `seiva` (entrypoint, scaffold), `seiva-core` (what a facade and a use case are written against), `seiva-macros`, `seiva-cqrs`, `seiva-config` |
+| Contract and core | `seiva` (entrypoint), `seiva-core` (what a facade and a use case are written against), `seiva-macros`, `seiva-cqrs`, `seiva-config` |
 | Transports | `seiva-http`, `seiva-grpc`, `seiva-openapi`, `seiva-realtime`, `seiva-client` |
 | Runtime | `seiva-server`, `seiva-worker`, `seiva-observability`, `seiva-resilience`, `seiva-ratelimit-redis` |
 | Data | `seiva-data-sqlx`, `seiva-data-seaorm`, `seiva-sql-ambient-tx`, `seiva-duckdb`, `seiva-storage` |
@@ -157,7 +157,7 @@ separate build (see the architecture guide). DORM itself is public
 | Identity and security | `seiva-identity`, `seiva-auth`, `seiva-auth-mfa`, `seiva-auth-webauthn`, `seiva-oauth`, `seiva-scim`, `seiva-kms`, `seiva-egress` |
 | Mail, notifications, webhooks | `seiva-mail` and its `-smtp`, `-dns` and `-templates` companions, `seiva-notifications`, `seiva-webhooks`, `seiva-webhook-delivery` |
 | AI | `seiva-llm`, `seiva-llm-reqwest`, `seiva-ai-gateway`, `seiva-agent`, `seiva-mcp-server`, `seiva-rag`, `seiva-rag-pgvector` |
-| Tooling | `seiva-cli`, `cargo-seiva`, `seiva-console-admin` |
+| Tooling | `seiva-cli` (the CLI, the scaffold and the lint), `seiva-console-admin` |
 | Reference modules | `examples/notes`, `accounts`, `polls`, `shop/*` (one crate per layer) and `bookmarks` (lite) |
 
 [The crates](docs/reference/crates/index.md) describes each one.

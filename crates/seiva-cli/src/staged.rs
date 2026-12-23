@@ -5,7 +5,7 @@
 //! second run refused as "already exists". Here every text is computed first; only then
 //! is anything written, and a write that fails puts back what came before it.
 
-use seiva::scaffold::{GeneratedFile, ScaffoldError};
+use seiva_cli::scaffold::{GeneratedFile, ScaffoldError};
 use std::path::{Path, PathBuf};
 
 /// Changes computed and not yet written.
