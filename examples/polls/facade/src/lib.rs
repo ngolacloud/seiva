@@ -4,7 +4,7 @@
 //! first Django app" tutorial — a polls service with questions and choices you
 //! can vote on. In Django the tutorial is driven by models, views, templates
 //! and the admin; in Seiva the module exposes **one machine-readable contract**
-//! (`#[seiva::facade]`) and the HTTP routes, the OpenAPI document and the gRPC
+//! (`#[seiva_core::facade]`) and the HTTP routes, the OpenAPI document and the gRPC
 //! service are all derived from it.
 //!
 //! The Django analogues:
@@ -17,7 +17,7 @@
 
 #![allow(async_fn_in_trait)]
 
-use seiva::{facade, WireSchema};
+use seiva_core::{facade, WireSchema};
 
 /// Command DTO: create a question (Django: `Question(question_text=…)`).
 #[derive(Debug, Clone, WireSchema)]

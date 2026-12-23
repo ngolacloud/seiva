@@ -8,13 +8,13 @@
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use seiva_core::ports::Scope;
+use seiva_core::testing::FixedClock;
 use seiva_jobs::testing::{InMemoryJobQueue, RecordingHandler};
 use seiva_jobs::{
     job_pass, Backoff, Enqueued, HandlerError, JobError, JobHandlers, JobPolicy, JobQueue,
     JobStatus, LeasedJob, NewJob, LEASE_LAPSED_WITH_NO_ATTEMPTS_LEFT,
 };
-use seiva_ports::Scope;
-use seiva_testing::FixedClock;
 
 fn tenant() -> Scope {
     Scope::tenant("acme").expect("a non-empty tenant")
@@ -812,7 +812,7 @@ fn no_debug_rendering_carries_the_payload() {
     let secret = b"iban=AO06000600000100037131174".to_vec();
     let new = NewJob::new("payout", secret.clone(), tenant());
     let leased = LeasedJob::new(
-        seiva_ports::Id([7; 16]),
+        seiva_core::ports::Id([7; 16]),
         "payout",
         secret.clone(),
         tenant(),

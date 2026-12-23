@@ -7,16 +7,16 @@
 //!
 //! Like every Seiva module it exposes **one machine-readable contract**
 //! (`#[facade]`); the HTTP routes, the OpenAPI document and the gRPC service are
-//! all derived from it. The generated `#[seiva::controller]` (wired in
+//! all derived from it. The generated `#[seiva_core::controller]` (wired in
 //! `shop-catalog-interface`) uses these DTOs as the wire types, so the write DTOs
-//! derive `serde` and implement [`seiva_contract::Validate`], the response DTO
+//! derive `serde` and implement [`seiva_core::wire::Validate`], the response DTO
 //! derives [`serde::Serialize`], and the error maps to an RFC 9457 [`Problem`]
 //! here — hence this layer depends on `seiva`, `serde` and `seiva-http`.
 
 #![allow(async_fn_in_trait)]
 
-use seiva::{facade, WireId, WireSchema};
-use seiva_contract::{Problem, Validate, ValidationError};
+use seiva_core::wire::{Problem, Validate, ValidationError};
+use seiva_core::{facade, WireId, WireSchema};
 use serde::{Deserialize, Serialize};
 
 /// Command DTO: add a product to the catalog. Validated by the controller's

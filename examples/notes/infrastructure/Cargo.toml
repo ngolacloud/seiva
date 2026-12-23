@@ -1,5 +1,5 @@
 # Infrastructure layer of the `notes` example: the repository adapter.
-# Depends on application + domain + seiva-ports. Not on interface (ADR 0003).
+# Depends on application + domain + seiva-core. Not on interface (ADR 0003).
 [package]
 name = "notes-infrastructure"
 version.workspace = true
@@ -10,4 +10,4 @@ publish = false
 [dependencies]
 notes-application = { path = "../application" }
 notes-domain = { path = "../domain" }
-seiva-ports = { workspace = true }
+seiva-core = { workspace = true }

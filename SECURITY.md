@@ -18,7 +18,7 @@ A report is most useful when it carries:
 - the crate and version (`seiva-http 0.4.0`), or the commit;
 - what an attacker gains, in one sentence;
 - the smallest input or sequence that shows it — a failing test against
-  `seiva-testing`'s in-memory doubles is ideal;
+  `seiva-core`'s in-memory doubles is ideal;
 - whether it needs a particular feature, data layer or configuration.
 
 A report in any other form is still read. A report of something that is not a

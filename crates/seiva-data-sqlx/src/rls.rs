@@ -44,7 +44,7 @@
 //! [`refuse_rls_bypassing_login`] at start-up when a deployment must not even log
 //! in as one.
 
-use seiva_ports::{AuditEntry, AuditSink, BoxError, PortResult, Scope, UnitOfWork};
+use seiva_core::ports::{AuditEntry, AuditSink, BoxError, PortResult, Scope, UnitOfWork};
 use sqlx::postgres::PgPool;
 use sqlx::Row;
 use std::fmt;

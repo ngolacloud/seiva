@@ -118,7 +118,7 @@ fn the_core_is_declared_and_is_what_the_adr_describes() {
     // that is the likelier failure than a crate growing a `tokio`.
     assert_eq!(
         core,
-        vec!["seiva-contract", "seiva-git", "seiva-ports"],
+        vec!["seiva-core"],
         "the declared core changed. If a crate should join or leave the nucleus \
          that is an ADR 0056 D2 decision, not a manifest edit: change the ADR and \
          this list together."
@@ -513,12 +513,7 @@ fn the_declared_core_performs_no_io_in_its_own_source() {
     // And specifically over the core, which is what the rule is about.
     let core_files = sources
         .iter()
-        .filter(|(name, _, _)| {
-            matches!(
-                name.as_str(),
-                "seiva-contract" | "seiva-git" | "seiva-ports"
-            )
-        })
+        .filter(|(name, _, _)| name == "seiva-core")
         .count();
     assert!(
         core_files >= 3,

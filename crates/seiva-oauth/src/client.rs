@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use async_trait::async_trait;
-use seiva_ports::PortResult;
+use seiva_core::ports::PortResult;
 use sha2::{Digest, Sha256};
 
 /// How a client authenticates itself at the token endpoint.

@@ -13,9 +13,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Json;
 use seiva::contract::ToolEffect;
+use seiva_core::ports::{AuditEntry, AuditSink};
 use seiva_http::Ctx;
 use seiva_identity::{Authenticator, Principal};
-use seiva_ports::{AuditEntry, AuditSink};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 

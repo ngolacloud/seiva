@@ -1,6 +1,6 @@
 //! The one failure type every adapter maps into, HTTP- and vendor-neutral.
 
-use seiva_ports::BoxError;
+use seiva_core::ports::BoxError;
 
 /// Result returned by every [`ObjectStore`](crate::ObjectStore) method.
 pub type StorageResult<T> = Result<T, StorageError>;
@@ -14,7 +14,7 @@ pub type StorageResult<T> = Result<T, StorageError>;
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum StorageError {
-    /// No ambient [`Scope`](seiva_ports::Scope) was supplied: the call **fails
+    /// No ambient [`Scope`](seiva_core::ports::Scope) was supplied: the call **fails
     /// closed** (ADR 0019) rather than falling back to a shared root. The
     /// deny-by-default answer for a tenant-keyed store.
     MissingScope,

@@ -14,7 +14,7 @@
 use std::future::Future;
 use std::time::Duration;
 
-use seiva_ports::PortResult;
+use seiva_core::ports::PortResult;
 
 /// Passes run, by `worker` (ADR 0027). A counter: `rate()` is the pass frequency.
 pub const WORKER_PASSES_TOTAL: &str = "seiva_worker_passes_total";

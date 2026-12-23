@@ -51,7 +51,7 @@ matched set and never resolve to a pair that was not tested together.
 
 ## The surface that is held stable on purpose
 
-`seiva-ports` — the trait-only boundary a module's `application` layer codes
+`seiva-core` — the trait-only boundary a module's `application` layer codes
 against (`UnitOfWork`, `IdGenerator`, `EventPublisher`, `Clock`,
 `IdempotencyStore`, `AuditSink`, `RateLimitStore`) — is kept SemVer-stable by
 policy, more tightly than the rest. It is the crate your own use cases name, so
@@ -59,7 +59,7 @@ churn in it churns your whole codebase. Breaking it is a deliberate, documented
 decision, not a side effect of a change somewhere else.
 
 This is also what makes the data layer a choice rather than a coupling: your
-adapter implements traits from `seiva-ports`, so it survives changes to the
+adapter implements traits from `seiva-core`, so it survives changes to the
 transport, the CLI or the adapters shipped alongside it.
 
 ## Experimental surfaces
@@ -75,7 +75,7 @@ the guarantees above.
 `seiva project new` scaffolds **sqlx** unless you ask for something else, which
 is the production-proven path.
 
-**Twenty-two of the fifty-seven crates in the tree have never been published** (tree and
+**Twenty-two of the fifty-four crates in the tree have never been published** (tree and
 registry measured 2026-12-23), and they carry no compatibility promise at all.
 [ADR 0061](adr/0061-four-published-crates.md) adds no new name to crates.io, so none of
 them will be published under its own:

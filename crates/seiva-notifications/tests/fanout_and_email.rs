@@ -9,6 +9,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use seiva_core::ports::Scope;
+use seiva_core::testing::FixedClock;
 use seiva_jobs::testing::InMemoryJobQueue;
 use seiva_jobs::{
     into_port_result, job_pass, Backoff, JobHandler, JobHandlers, JobPolicy, JobQueue, JobStatus,
@@ -24,8 +26,6 @@ use seiva_notifications::{
     Notification, NotificationError, NotificationPreferences, NotificationStore, SupportedChannels,
     DELIVERY_JOB_KIND,
 };
-use seiva_ports::Scope;
-use seiva_testing::FixedClock;
 use seiva_worker::{run_worker, WorkerConfig};
 
 fn acme() -> Scope {
@@ -434,7 +434,7 @@ async fn a_dedupe_key_does_not_leak_across_tenants_or_recipients() {
 #[tokio::test]
 async fn the_delivery_payload_round_trips_the_id_as_hex() {
     let payload = DeliveryJob {
-        notification: seiva_ports::Id([0xab; 16]),
+        notification: seiva_core::ports::Id([0xab; 16]),
         channel: Channel::Email,
         recipient: "user-7".to_owned(),
     };

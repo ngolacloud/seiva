@@ -2,7 +2,7 @@
 
 Cinco módulos, e tudo continua a testar-se sem um servidor ou uma base de dados. Os
 módulos da loja programam contra portas, por isso os seus casos de uso correm
-contra fakes em memória do `seiva-testing` — os mesmos três níveis que o primeiro
+contra fakes em memória do `seiva-core` — os mesmos três níveis que o primeiro
 tutorial introduziu, agora através de um sistema.
 
 ## Testar unitariamente cada caso de uso

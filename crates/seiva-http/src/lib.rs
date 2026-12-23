@@ -81,8 +81,8 @@ pub use rate_limit::{
 };
 pub use request_id::{request_id, RequestId, RequestIdLayer, REQUEST_ID_HEADER};
 pub use security::{cors_layer, security_headers, HttpSecurity, SecurityHeadersLayer};
-pub use seiva_ports::{AuditEntry, AuditSink};
-pub use seiva_ports::{RateLimitDecision, RateLimitStore};
+pub use seiva_core::ports::{AuditEntry, AuditSink};
+pub use seiva_core::ports::{RateLimitDecision, RateLimitStore};
 pub use valid::{Valid, Validate, ValidationError};
 // The identity model is owned by `seiva-identity` (transport-free, shared with
 // MCP); re-exported here so a `seiva_http::Principal` import keeps working.

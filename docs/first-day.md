@@ -14,9 +14,9 @@ today, and is honest about what is still missing.
 
 | A habit you have | In Seiva | Why the difference |
 | --- | --- | --- |
-| A route decorator on a function (`@post("/notes")`) | A method on a *facade* (`#[seiva::facade]`); the route is generated from the descriptor | The contract is the source of truth; the transport is derived, not hand-written |
+| A route decorator on a function (`@post("/notes")`) | A method on a *facade* (`#[seiva_core::facade]`); the route is generated from the descriptor | The contract is the source of truth; the transport is derived, not hand-written |
 | A typed body model | `Valid<T>` + `impl Validate` | Strict validation at the edge; a refusal is a `422` RFC 9457 problem |
-| `Depends(get_db)` per route | Ports (`UnitOfWork`, `IdGenerator`, `EventPublisher`, `Clock`) injected into the constructor of the `application` service | Static injection, checked at compile time, swappable for test doubles (`seiva-testing`) |
+| `Depends(get_db)` per route | Ports (`UnitOfWork`, `IdGenerator`, `EventPublisher`, `Clock`) injected into the constructor of the `application` service | Static injection, checked at compile time, swappable for test doubles (`seiva-core`) |
 | Automatic `/docs` (Swagger UI) and `/redoc` | `GET /docs` (Swagger UI), `/redoc` (ReDoc) and `/scalar` (Scalar) over the service's `/openapi.json` | ✅ today |
 | An automatic `/openapi.json` | `GET /openapi.json`, generated from **every** mounted facade (discovered at link time) | ✅ today |
 | `HTTPException` | `Problem` (RFC 9457 `application/problem+json`) | One standard shape, carrying the correlating `request_id` |

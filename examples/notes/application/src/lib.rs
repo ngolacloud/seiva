@@ -1,10 +1,10 @@
 //! Application layer of the `notes` module: the `NotesService` (which
 //! implements the public facade) and the `NoteRepository` outbound port.
 //!
-//! Depends on `domain`, its own `facade` (DTOs + trait) and `seiva-ports`. It
+//! Depends on `domain`, its own `facade` (DTOs + trait) and `seiva-core`. It
 //! names no `seiva::` item — the framework coupling is the facade's
 //! concern (ADR 0003). The service consumes the framework's cross-cutting ports
-//! (`UnitOfWork`, `IdGenerator`, `EventPublisher`) through `seiva-ports`.
+//! (`UnitOfWork`, `IdGenerator`, `EventPublisher`) through `seiva-core`.
 
 #![allow(async_fn_in_trait)]
 
@@ -14,7 +14,7 @@ use notes_domain::Note;
 // the layer rule intact; the application maps its domain error to `PortResult`.
 pub use notes_domain::{NoteRepository, RepositoryError};
 use notes_facade::{CreateNote, NoteDto};
-use seiva_ports::{BoxError, EventPublisher, IdGenerator, PortResult, Scope, UnitOfWork};
+use seiva_core::ports::{BoxError, EventPublisher, IdGenerator, PortResult, Scope, UnitOfWork};
 
 /// The application service. It runs the use case **under the caller's tenant
 /// [`Scope`]** (SG1 / ADR 0029) and maps the domain entity to the DTO, exposing it
@@ -90,7 +90,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use seiva_testing::{
+    use seiva_core::testing::{
         InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator, TxOutcome,
     };
     use std::sync::Mutex;

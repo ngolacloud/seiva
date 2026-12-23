@@ -10,7 +10,7 @@ A [ADR 0061](adr/0061-four-published-crates.md) decide publicar só `seiva`, `se
 `seiva-macros` e `seiva-cli`, com as capacidades como features do `seiva`, e não levar
 a 0.5.0 ao crates.io: a consolidação sai como 0.6.0.
 Construída a fatia 1: o portão `published_names`, e `publish = false` em doze crates nunca
-publicados. Falta fundir os crates; a árvore continua com 57.
+publicados. Construído o `seiva-core` (metade da fatia 2), a partir de quatro crates; a árvore tem 54.
 
 ## Estado (2026-12-23) — o primeiro dia: token, campos e persistência (ADR 0059, ADR 0060)
 

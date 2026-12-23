@@ -11,9 +11,9 @@
 //! notification's attempt budget.
 
 use async_trait::async_trait;
+use seiva_core::ports::Scope;
 use seiva_jobs::{HandlerError, JobHandler, JobQueue, LeasedJob};
 use seiva_mail::{enqueue_mail, Mail, MailResult};
-use seiva_ports::Scope;
 
 use crate::{Channel, DeliveryJob, Notification, NotificationStore};
 

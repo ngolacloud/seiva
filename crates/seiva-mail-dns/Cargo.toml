@@ -75,5 +75,4 @@ seiva-mail = { version = "0.5.1", path = "../seiva-mail", features = ["testing"]
 # queue the refused message must never reach. Dev-only: a DNS adapter must not
 # pull a queue into a service that only checks a domain.
 seiva-jobs = { version = "0.5.1", path = "../seiva-jobs", features = ["testing"] }
-seiva-ports = { version = "0.5.1", path = "../seiva-ports" }
-seiva-testing = { version = "0.5.1", path = "../seiva-testing" }
+seiva-core = { version = "0.5.1", path = "../seiva-core", features = ["testing"] }

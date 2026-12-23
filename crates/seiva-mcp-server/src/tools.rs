@@ -7,7 +7,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use seiva::contract::{FacadeDescriptor, Param, ToolDescriptor, ToolEffect};
-use seiva_contract::Problem;
+use seiva_core::wire::Problem;
 use seiva_http::Ctx;
 use serde::de::DeserializeOwned;
 use serde::Serialize;

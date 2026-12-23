@@ -134,7 +134,7 @@ impl AccessTokenIssuer {
 mod tests {
     use super::*;
     use crate::{AuthError, Authenticator};
-    use seiva_ports::Id;
+    use seiva_core::ports::Id;
     use std::time::Duration;
 
     const EC_PEM: &[u8] = include_bytes!("../tests/fixtures/ec_private_key.pem");

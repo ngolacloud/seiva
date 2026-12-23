@@ -24,7 +24,7 @@
 //! # Fail **open**, and why that is the opposite of the MFA throttle
 //!
 //! When the limiter cannot be reached this sends the message anyway, by default.
-//! [`seiva_ports::RateLimitStore`]'s own documentation says a
+//! [`seiva_core::ports::RateLimitStore`]'s own documentation says a
 //! briefly unavailable store fails open *because rate limiting is
 //! abuse-dampening, not a durable business guarantee* — and a password-reset mail
 //! that is not sent because Redis blinked locks a real person out of a real
@@ -52,8 +52,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use seiva_core::ports::{RateLimitDecision, RateLimitStore, Scope};
 use seiva_jobs::{Enqueued, JobError, JobQueue};
-use seiva_ports::{RateLimitDecision, RateLimitStore, Scope};
 
 use crate::{enqueue_mail, Mail};
 
@@ -107,7 +107,7 @@ impl Default for SendBudget {
 ///
 /// Mirrors the decision `seiva-http` records as `StoreErrorPolicy`; kept local
 /// because `seiva-mail` must not depend on a transport crate. When a fourth call
-/// site needs it, the type belongs in `seiva-ports` next to the port itself.
+/// site needs it, the type belongs in `seiva-core` next to the port itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum BudgetOnError {
@@ -130,7 +130,7 @@ pub enum BudgetOnError {
 ///
 /// ```
 /// use seiva_mail::budget::budget_key;
-/// use seiva_ports::Scope;
+/// use seiva_core::ports::Scope;
 ///
 /// let acme = Scope::tenant("acme").expect("a valid tenant");
 /// assert_eq!(budget_key(&acme), "mail:send:acme");

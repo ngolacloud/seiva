@@ -2,24 +2,24 @@
 //! wire DTOs.
 //!
 //! This is what other modules and the HTTP/gRPC transports see. The
-//! `#[seiva::facade]` macro keeps the trait as the source of truth and generates
+//! `#[seiva_core::facade]` macro keeps the trait as the source of truth and generates
 //! the `AccountsFacade` descriptor (ADR 0001). The DTOs crossing this boundary
 //! carry **no secrets**: neither the plaintext password nor the stored hash ever
 //! appears in a response type.
 //!
-//! The generated `#[seiva::controller]` (wired in `accounts-interface`) uses the
+//! The generated `#[seiva_core::controller]` (wired in `accounts-interface`) uses the
 //! facade's OWN DTOs as the wire types, so — mirroring the scaffold-generated
 //! module and `examples/notes` — the write DTOs derive `serde` and implement
-//! [`seiva_contract::Validate`], the response DTO derives [`serde::Serialize`], and
+//! [`seiva_core::wire::Validate`], the response DTO derives [`serde::Serialize`], and
 //! the error maps to an RFC 9457 [`Problem`] here. Hence this layer depends on
 //! `seiva`, `serde` and `seiva-http`.
 
 #![forbid(unsafe_code)]
 #![allow(async_fn_in_trait)]
 
-use seiva::{facade, WireSchema};
-use seiva_contract::Ctx;
-use seiva_contract::{Problem, Validate, ValidationError};
+use seiva_core::wire::Ctx;
+use seiva_core::wire::{Problem, Validate, ValidationError};
+use seiva_core::{facade, WireSchema};
 use serde::{Deserialize, Serialize};
 
 /// Command DTO: the input to [`Accounts::create_user`] and the JSON body of the
@@ -54,7 +54,7 @@ impl Validate for CreateUser {
 /// generated `get_user` route.
 ///
 /// The read takes a DTO (not a bare `String`) so the controller's `Valid<T>`
-/// extractor can deserialise and validate it: `seiva_contract::Validate` cannot be
+/// extractor can deserialise and validate it: `seiva_core::wire::Validate` cannot be
 /// implemented for `String` (the orphan rule), so a bare-`String` parameter
 /// could not be mounted as an HTTP route. See the module docs on the generated
 /// routes for the resulting path shape.
@@ -131,9 +131,9 @@ impl From<UserError> for Problem {
 /// The `accounts` module's public contract.
 ///
 /// Each method takes the framework request context `&Ctx` (the authenticated
-/// caller: tenant + permissions). The `#[seiva::controller]` macro **skips it from
+/// caller: tenant + permissions). The `#[seiva_core::controller]` macro **skips it from
 /// the wire** (ADR 0006) and injects it from the request, so it never appears in a
-/// DTO; the interface derives the tenant [`Scope`](seiva_contract::Ctx::scope) from it **server-side**
+/// DTO; the interface derives the tenant [`Scope`](seiva_core::wire::Ctx::scope) from it **server-side**
 /// — the tenant is never read from the request body (OWASP API1). The application
 /// stays HTTP-free: it receives a `Scope`, not a `Ctx`.
 #[facade(version = "v1")]

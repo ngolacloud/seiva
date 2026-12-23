@@ -1,6 +1,6 @@
 //! RFC 9457 `application/problem+json` error responses.
 //!
-//! [`Problem`] — the transport-neutral error DATA — lives in `seiva-contract`
+//! [`Problem`] — the transport-neutral error DATA — lives in `seiva-core`
 //! (ADR 0003), so a module's `facade` can map its error to a `Problem` without
 //! depending on this HTTP crate. This module re-exports it and provides
 //! [`ProblemResponse`], the axum `IntoResponse` wrapper that renders a `Problem`
@@ -14,10 +14,10 @@ use axum::http::HeaderValue;
 use axum::response::{IntoResponse, Response};
 
 // The error data and the fail-closed expose flag are transport-neutral, so they
-// live in `seiva-contract`; re-exported here so `seiva_http::Problem` and
+// live in `seiva-core`; re-exported here so `seiva_http::Problem` and
 // `seiva_http::problem::{set_expose_error_details, expose_error_details}` are
 // unchanged for every existing caller.
-pub use seiva_contract::{expose_error_details, problem_type, set_expose_error_details, Problem};
+pub use seiva_core::wire::{expose_error_details, problem_type, set_expose_error_details, Problem};
 
 /// The media type mandated by RFC 9457 for a problem document.
 pub const PROBLEM_JSON: &str = "application/problem+json";

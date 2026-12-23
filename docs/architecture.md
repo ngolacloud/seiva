@@ -11,13 +11,13 @@ how the pieces fit.
 A module is five layers. By default each is a crate, and the compiler enforces the
 direction of dependencies — you cannot violate the architecture and still build. An arrow
 `a ──► b` reads "`a` depends on `b`" (ADR 0003); `application` and
-`infrastructure` also depend on the trait-only `seiva-ports`:
+`infrastructure` also depend on the trait-only `seiva-core`:
 
 ```
             interface
              │      │
              ▼      ▼
-      application ──► facade ──► (seiva, seiva-contract)
+      application ──► facade ──► seiva-core
         │      ▲
         ▼      │
       domain   │
@@ -30,12 +30,12 @@ direction of dependencies — you cannot violate the architecture and still buil
   (not even the framework). Example: `notes_domain::Note`, `accounts_domain::User`
   with its username/credential rules.
 - **`facade`** — the module's public, versioned contract: a trait annotated with
-  `#[seiva::facade]` plus its DTOs. The DTOs carry no secrets and no persistence
+  `#[seiva_core::facade]` plus its DTOs. The DTOs carry no secrets and no persistence
   concerns. This is the *only* thing other modules and transports see.
 - **`application`** — the use cases: a service that implements the facade trait
   over outbound **ports** (the repository port `domain` defines, which
   `application` re-exports, plus the framework's cross-cutting ports from
-  `seiva-ports`). Transport-free and data-layer-free — it names no `axum`, no SQL,
+  `seiva-core`). Transport-free and data-layer-free — it names no `axum`, no SQL,
   no DORM.
 - **`infrastructure`** — concrete adapters for those ports (the repository). A new
   module starts in memory; with sqlx, `seiva-data-sqlx` gives the unit of work, the
@@ -59,7 +59,7 @@ module reshape <m> --to layered` moves it to five crates when it outgrows one.
 
 ## The facade contract
 
-`#[seiva::facade(version = "v1")]` keeps your trait as written and generates a
+`#[seiva_core::facade(version = "v1")]` keeps your trait as written and generates a
 zero-sized `<Trait>Facade` type whose `DESCRIPTOR` is known at compile time:
 
 ```rust
@@ -105,10 +105,10 @@ One contract, three transports — none hand-maintained:
 `seiva openapi`, `seiva routes`, `seiva proto` and `seiva client generate` build your
 project and read its own facades, so what they print is what the service serves.
 
-## The ports (`seiva-ports`)
+## The ports (`seiva_core::ports`)
 
 The application layer depends only on this trait-only crate, so it is testable
-with no server, broker or database (`seiva-testing` provides in-memory doubles):
+with no server, broker or database (`seiva_core::testing` provides in-memory doubles):
 
 - `Clock` — the time source.
 - `IdGenerator` — stable 16-byte ids.
@@ -154,7 +154,7 @@ The runtime a module installs — the "main":
 
 Each is opt-in, and [the crates](reference/crates/index.md) lists them all:
 
-- **Contract** — `seiva-contract`: `Ctx`, `Principal`, `Problem` and `Validate` with no
+- **Contract** — `seiva-core`: `Ctx`, `Principal`, `Problem` and `Validate` with no
   transport, so a facade depends on neither axum nor tokio.
 - **Events and work** — `seiva-events`, `seiva-messaging` (NATS, AMQP, Kafka),
   `seiva-worker`, `seiva-jobs`.
@@ -182,8 +182,8 @@ rather than shipping.
 
 Everything above describes the code today. [ADR 0056](adr/0056-cloud-native-platform-framework.md)
 replaces ADR 0030 and is built in part. Built: `seiva service add`, the publication
-gate, the rule that keeps core crates free of I/O, and the `seiva-git` port. Not built:
-DORM brought in as the native ORM `seiva-orm`, the `seiva-core` crate, and the
+gate, `seiva-core` with the rule that keeps it free of I/O, and the git port. Not built:
+DORM brought in as the native ORM `seiva-orm`, and the
 `ngolacloud-mini` example. So the DORM boundary below is true now, not for good.
 
 ## DORM: experimental, optional, and isolated

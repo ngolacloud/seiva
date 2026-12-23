@@ -12,8 +12,8 @@ use notes_application::{NotesService, RepositoryError};
 use notes_domain::{Note, NoteRepository};
 use notes_facade::CreateNote;
 use seiva_data_sqlx::{connect, with_current_tx, SqlxConfig, SqlxOutboxPublisher, SqlxUnitOfWork};
-use seiva_ports::{BoxError, Scope};
-use seiva_testing::SequenceIdGenerator;
+use seiva_core::ports::{BoxError, Scope};
+use seiva_core::testing::SequenceIdGenerator;
 use sqlx::Row;
 use std::future::Future;
 

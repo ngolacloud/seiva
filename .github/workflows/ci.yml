@@ -16,7 +16,7 @@ concurrency:
 jobs:
   # The gate: format, lint, and the whole test suite — no database and no broker,
   # because the framework's tests run against the in-memory doubles in
-  # `seiva-testing`. The `seiva lint` fitness functions are unit-tested here as
+  # `seiva-core`. The `seiva lint` fitness functions are unit-tested here as
   # part of `cargo-seiva`.
   check:
     runs-on: ubuntu-latest
@@ -40,9 +40,9 @@ jobs:
       # the HTTP boundary (`seiva-http/trace-context`, on with `tracing-otlp`).
       - name: Test (observability features)
         run: cargo test -p seiva-http -p seiva-server --features seiva-http/trace-context,seiva-server/metrics,seiva-server/tracing-otlp
-      # The model doubles (ADR 0048) sit behind seiva-testing's `llm` feature.
-      - name: Test (seiva-testing feature llm)
-        run: cargo test -p seiva-testing --features llm
+      # The model doubles (ADR 0048) sit behind seiva-llm's `testing` feature.
+      - name: Test (seiva-llm feature testing)
+        run: cargo test -p seiva-llm --features testing
       # The gateway's server shape (ADR 0048 G3) sits behind its `server` feature.
       - name: Test (seiva-ai-gateway feature server)
         run: cargo test -p seiva-ai-gateway --features server
@@ -265,7 +265,7 @@ jobs:
         run: mkdocs build --strict
 
   # The three reference data-layer adapters (ADR 0030): DORM (the default), sqlx
-  # and SeaORM. Each implements the `seiva-ports` service ports over the ambient
+  # and SeaORM. Each implements the `seiva-core` service ports over the ambient
   # scope-based transaction; each is EXCLUDED from the workspace (so the gate above
   # stays ORM-free) and built here in a matrix. All three are DORM-free to resolve
   # — the DORM gateway depends on the PUBLISHED `dorm-core`/`dorm-outbox` from

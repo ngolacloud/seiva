@@ -20,8 +20,8 @@ use axum::extract::{Request, State};
 use axum::http::Method;
 use axum::middleware::Next;
 use axum::response::Response;
+use seiva_core::ports::{AuditEntry, AuditSink};
 use seiva_identity::Principal;
-use seiva_ports::{AuditEntry, AuditSink};
 
 use crate::request_id::RequestIdExt;
 
@@ -81,7 +81,7 @@ mod tests {
     use axum::middleware::from_fn_with_state;
     use axum::routing::{get, post};
     use axum::Router;
-    use seiva_testing::RecordingAuditSink;
+    use seiva_core::testing::RecordingAuditSink;
     use tower::ServiceExt;
 
     fn app(sink: RecordingAuditSink) -> Router {

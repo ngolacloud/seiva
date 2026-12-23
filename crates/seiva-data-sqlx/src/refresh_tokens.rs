@@ -4,7 +4,7 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
-use seiva_ports::{BoxError, Id, PortResult, RefreshTokenRecord, RefreshTokenStore};
+use seiva_core::ports::{BoxError, Id, PortResult, RefreshTokenRecord, RefreshTokenStore};
 use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Postgres, Row, Transaction};
 

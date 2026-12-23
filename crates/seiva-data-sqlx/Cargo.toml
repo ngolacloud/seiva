@@ -1,6 +1,6 @@
 # seiva-data-sqlx — the sqlx reference data-layer adapter (ADR 0030, Fatia 2).
 #
-# One of the three reference adapters that implement `seiva-ports` (DORM is the
+# One of the three reference adapters that implement `seiva-core` (DORM is the
 # default; this one and `seiva-data-seaorm` are first-class references). It is the
 # proof that Seiva is agnostic *even of an ORM*: the ports run over a bare query
 # layer (`sqlx::Transaction`), with the user bringing their own schema and
@@ -35,7 +35,7 @@ sqlx = ["dep:sqlx", "dep:seiva-sql-ambient-tx", "dep:seiva-events", "dep:seiva-m
 notifications = ["sqlx", "dep:seiva-notifications"]
 
 [dependencies]
-seiva-ports = { version = "0.5.1", path = "../seiva-ports" }
+seiva-core = { version = "0.5.1", path = "../seiva-core" }
 # The ambient-transaction read-seam shared with the SeaORM adapter (ADR 0030): the
 # generic `TxState<T>`, the task-local lookup and `current_scope`. Gated with the
 # adapter so a feature-off build links neither it nor sqlx.
@@ -67,7 +67,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 notes-domain = { path = "../../examples/notes/domain" }
 notes-facade = { path = "../../examples/notes/facade" }
 notes-application = { path = "../../examples/notes/application" }
-seiva-testing = { path = "../seiva-testing" }
+seiva-core = { path = "../seiva-core", features = ["testing"] }
 # The real SHA-256 for the chained audit proof (ADR 0043); already in the lockfile
 # through sqlx-postgres.
 sha2 = "0.10"

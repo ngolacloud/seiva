@@ -1,26 +1,21 @@
 //! In-memory reference doubles for the core ports (ADR 0002).
 //!
-//! One double per port in [`seiva_ports`], including the analytical read port of
+//! One double per port in [`seiva_core::ports`], including the analytical read port of
 //! ADR 0057 ([`ScriptedAnalytics`]). Construct a use case with these and
 //! assert on recorded events and transaction outcomes, with no server, broker
 //! or database involved. Each double is cheap to clone and shares its recorded
 //! state, so a test can hold a handle, pass a clone into the handler, and read
 //! back what happened.
 
-#![forbid(unsafe_code)]
-
 mod analytics;
 pub use analytics::ScriptedAnalytics;
 
-#[cfg(feature = "llm")]
-pub mod llm;
-
-use async_trait::async_trait;
-use seiva_ports::{
+use crate::ports::{
     AuditEntry, AuditLog, AuditQuery, AuditSink, Clock, EventPublisher, Id, IdGenerator,
     IdempotencyOutcome, IdempotencyStore, PortResult, RateLimitDecision, RateLimitStore,
     RefreshTokenRecord, RefreshTokenStore, Scope, UnitOfWork,
 };
+use async_trait::async_trait;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -701,7 +696,7 @@ mod tests {
 
     #[tokio::test]
     async fn inbox_dedup_consumes_a_redelivered_event_once() {
-        use seiva_ports::inbox_key;
+        use crate::ports::inbox_key;
         let store = InMemoryIdempotencyStore::new();
         let ttl = Duration::from_secs(60);
         let key = inbox_key("billing", "evt-1");

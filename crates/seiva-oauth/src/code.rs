@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::time::SystemTime;
 
 use async_trait::async_trait;
-use seiva_ports::{Id, PortResult};
+use seiva_core::ports::{Id, PortResult};
 
 use crate::PkceChallenge;
 

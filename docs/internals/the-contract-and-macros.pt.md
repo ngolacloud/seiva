@@ -5,7 +5,7 @@ como escrito e apenas **adiciona** itens gerados, e tudo o que gera tem um
 equivalente documentado escrito à mão. Corre `seiva expand` para ver a saída de
 qualquer entrada.
 
-## `#[seiva::facade(version = "v1")]`
+## `#[seiva_core::facade(version = "v1")]`
 
 Aplicada a um trait. Reemite o trait sem alterações (menos os atributos auxiliares
 `#[requires]`/`#[policy]`/`#[cached]`, que consome) e adiciona:

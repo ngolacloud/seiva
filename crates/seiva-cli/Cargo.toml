@@ -37,7 +37,7 @@ seiva-config = { workspace = true }
 # a real server verifies. AWS-LC makes the key; the issuer already links it, and so does
 # every project this CLI generates.
 seiva-identity = { path = "../seiva-identity", version = "0.5.1" }
-seiva-ports = { workspace = true }
+seiva-core = { workspace = true }
 aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
 base64 = "0.22"
 clap = { workspace = true, features = ["string", "wrap_help"] }

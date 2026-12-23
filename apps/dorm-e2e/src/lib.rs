@@ -187,7 +187,7 @@ pub fn users_table_ddl() -> String {
 ///
 /// It holds no handle: both methods run against the **current session + tenant
 /// scope** that [`DormUnitOfWork`]'s
-/// [`transaction`](seiva_ports::UnitOfWork::transaction) establishes (the
+/// [`transaction`](seiva_core::ports::UnitOfWork::transaction) establishes (the
 /// `with_tenant`/`with_session`/`db::atomic` stack). Because `AccountRow` is
 /// `tenant_scoped`, the repository **never names the tenant**: `save` inserts
 /// without a tenant column (the scope forces it on) and `find_by_username` filters

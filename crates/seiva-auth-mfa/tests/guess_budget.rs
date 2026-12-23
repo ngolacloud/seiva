@@ -15,8 +15,8 @@ use seiva_auth_mfa::throttle::{GuessBudget, Purpose, Throttle, ThrottlePolicy};
 use seiva_auth_mfa::{
     BackupCode, Mfa, MfaError, MfaPolicy, MfaSecretStore, Provisioning, Totp, TotpSecret,
 };
-use seiva_ports::{Clock, RateLimitStore};
-use seiva_testing::{FixedClock, InMemoryRateLimitStore};
+use seiva_core::ports::{Clock, RateLimitStore};
+use seiva_core::testing::{FixedClock, InMemoryRateLimitStore};
 
 type Factor = Mfa<InMemoryMfaSecretStore, InMemoryBackupCodeStore, NotSealed, FixedClock>;
 

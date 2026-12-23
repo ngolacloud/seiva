@@ -14,7 +14,7 @@ use seiva_notifications::{
     resolve_channels, Channel, ChannelDefaults, InboxQuery, NewNotification, Notification,
     NotificationPreferences, NotificationStore,
 };
-use seiva_ports::{Id, Scope};
+use seiva_core::ports::{Id, Scope};
 use sqlx::PgPool;
 
 async fn pool() -> Option<PgPool> {

@@ -10,7 +10,7 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use seiva_ports::Scope;
+use seiva_core::ports::Scope;
 use tokio::io::{AsyncRead, AsyncReadExt};
 
 use crate::error::StorageResult;

@@ -23,7 +23,7 @@ use std::sync::Arc;
 
 use seiva::contract::Facade;
 use seiva::controller;
-use seiva_ports::{EventPublisher, IdGenerator, UnitOfWork};
+use seiva_core::ports::{EventPublisher, IdGenerator, UnitOfWork};
 use notes_application::{RecordRepository, RecordService};
 use notes_facade::{CreateRecord, RecordDto, RecordError, RecordList, Notes, NotesFacade};
 

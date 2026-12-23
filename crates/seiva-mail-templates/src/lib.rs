@@ -43,7 +43,7 @@
 //!
 //! ```
 //! use seiva_mail_templates::{MailTemplates, TemplateSet};
-//! use seiva_ports::Scope;
+//! use seiva_core::ports::Scope;
 //!
 //! #[derive(serde::Serialize)]
 //! struct Verify<'a> {
@@ -79,7 +79,7 @@ use std::fmt;
 
 use minijinja::value::Serde;
 use minijinja::{AutoEscape, Environment, UndefinedBehavior, Value};
-use seiva_ports::{Scope, TenantId};
+use seiva_core::ports::{Scope, TenantId};
 use serde::Serialize;
 
 /// Separates a tenant from a template name in the engine's own key space.

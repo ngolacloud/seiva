@@ -6,7 +6,7 @@
 Os tipos de fio de um método de fachada são os seus próprios **DTOs** (nunca
 entidades de domínio). Um DTO de escrita declara o seu formato com `serde`, as suas
 regras com `Validate`, e o seu schema com `WireSchema`. O `Validate` e o
-`ValidationError` vêm do `seiva-contract`, por isso a fachada não precisa de um crate de
+`ValidationError` vêm do `seiva-core`, por isso a fachada não precisa de um crate de
 transporte.
 
 ```rust

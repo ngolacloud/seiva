@@ -19,6 +19,7 @@ description = "Standalone proof that #[seiva::controller] generates a facade-dri
 # their public path (`#[seiva::facade]`, `#[seiva::controller]`) and the
 # generated facade descriptor the router reads.
 seiva = { path = "../seiva", default-features = false }
+seiva-core = { workspace = true }
 # The transport the generated code references: Problem, Valid/Validate, the
 # permission guard and RequiredPermission.
 seiva-http = { path = "../seiva-http" }

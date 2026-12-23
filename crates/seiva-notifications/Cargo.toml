@@ -30,7 +30,7 @@ authors = ["NgolaCloud <angolar.devops@gmail.com>"]
 # `Scope`, `Id`, `Clock`, `PortResult` — every notification is stamped with the
 # tenant that may read it, and `created_at`/`read_at` come from the injected
 # clock so a test is deterministic.
-seiva-ports = { workspace = true }
+seiva-core = { workspace = true }
 # The store and the fan-out are async and both must be object-safe: a product
 # holds `Arc<dyn NotificationStore>`.
 async-trait = { workspace = true }
@@ -67,7 +67,7 @@ seiva-mail = { version = "0.5.1", path = "../seiva-mail", features = ["testing"]
 # the mail job it enqueues, drained by one pass, which is what a product's worker
 # actually looks like.
 seiva-worker = { workspace = true }
-seiva-testing = { workspace = true }
+seiva-core = { workspace = true, features = ["testing"] }
 # One test drives the live push over the REAL ADR 0031 hub, with two tenants
 # registered and sockets open, rather than only over the recording double: a
 # double cannot prove that a tenant-scoped hub files two tenants apart.

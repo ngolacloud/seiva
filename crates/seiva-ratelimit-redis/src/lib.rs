@@ -14,11 +14,11 @@
 //! # async fn f() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 //! use std::sync::Arc;
 //! use std::time::Duration;
-//! use seiva_ports::RateLimitStore;
+//! use seiva_core::ports::RateLimitStore;
 //! use seiva_ratelimit_redis::RedisRateLimitStore;
 //!
 //! let store = Arc::new(RedisRateLimitStore::connect("redis://127.0.0.1:6379").await?);
-//! // `store` satisfies `seiva_ports::RateLimitStore`; hand it to
+//! // `store` satisfies `seiva_core::ports::RateLimitStore`; hand it to
 //! // `seiva_http::DistributedRateLimit::new(store, limit)` and mount
 //! // `seiva_http::rate_limit_with_store`. Used directly:
 //! let _ = store.check("client-1.2.3.4", 300, Duration::from_secs(60)).await?;
@@ -31,7 +31,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use redis::aio::ConnectionManager;
-use seiva_ports::{BoxError, PortResult, RateLimitDecision, RateLimitStore};
+use seiva_core::ports::{BoxError, PortResult, RateLimitDecision, RateLimitStore};
 
 /// A fixed-window rate-limit store backed by Redis. Cloning shares the pooled,
 /// multiplexed connection manager.

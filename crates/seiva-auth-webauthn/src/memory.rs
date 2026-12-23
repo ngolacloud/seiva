@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use seiva_ports::BoxError;
+use seiva_core::ports::BoxError;
 use uuid::Uuid;
 
 use crate::{counter_of, ChallengeStore, CredentialStore, StoredCredential};

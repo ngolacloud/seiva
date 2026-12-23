@@ -30,7 +30,7 @@ categories = ["authentication", "web-programming"]
 testing = []
 
 [dependencies]
-seiva-ports = { workspace = true }
+seiva-core = { workspace = true }
 async-trait = { workspace = true }
 serde = { workspace = true }
 # The PKCE S256 transform (RFC 7636) and the digest a secret is stored as.
@@ -44,4 +44,4 @@ getrandom = "0.3"
 seiva-oauth = { path = ".", features = ["testing"] }
 tokio = { workspace = true, features = ["rt", "macros"] }
 # `FixedClock`, so expiry is proved without sleeping.
-seiva-testing = { workspace = true }
+seiva-core = { workspace = true, features = ["testing"] }

@@ -37,7 +37,8 @@ regex = { version = "1", default-features = false, features = ["std", "perf"] }
 sha2 = "0.10"
 
 [dev-dependencies]
-seiva-testing = { workspace = true, features = ["llm"] }
+seiva-core = { workspace = true, features = ["testing"] }
+seiva-llm = { path = "../seiva-llm", features = ["testing"] }
 tokio = { workspace = true, features = ["rt", "macros"] }
 
 [[test]]

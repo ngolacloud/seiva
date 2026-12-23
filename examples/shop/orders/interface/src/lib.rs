@@ -29,9 +29,9 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 use seiva::admin::{AdminPermissions, AdminResource};
 use seiva::{controller, register_admin};
+use seiva_core::ports::{BoxError, EventPublisher, IdempotencyStore, PortResult};
 use seiva_cqrs::{CommandHandler, Mediator, Transactional, Validate};
 use seiva_http::{Ctx, Idempotent, Problem, DEFAULT_IDEMPOTENCY_TTL};
-use seiva_ports::{BoxError, EventPublisher, IdempotencyStore, PortResult};
 
 use shop_orders_application::cqrs::PlaceOrderCommand;
 use shop_orders_application::{OrderRepository, OrdersService};
@@ -62,7 +62,7 @@ use runtime::{DirectUnitOfWork, NoIdempotency, NoopEventPublisher, SystemIds};
 /// without the DORM data layer.
 mod runtime {
     use async_trait::async_trait;
-    use seiva_ports::{
+    use seiva_core::ports::{
         EventPublisher, Id, IdGenerator, IdempotencyOutcome, IdempotencyStore, PortResult, Scope,
         UnitOfWork,
     };
@@ -350,8 +350,8 @@ mod tests {
     use super::*;
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
+    use seiva_core::testing::InMemoryIdempotencyStore;
     use seiva_http::{IdempotencyKey, Principal, PROBLEM_JSON};
-    use seiva_testing::InMemoryIdempotencyStore;
     use serde_json::Value;
     use shop_orders_domain::{Order, RepositoryError};
     use shop_orders_facade::LineDto;

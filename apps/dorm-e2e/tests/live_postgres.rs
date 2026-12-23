@@ -58,7 +58,7 @@ use seiva_auth::{hash_password, verify_password};
 use seiva_data_dorm::{connect, scoped_session, DormConfig, UuidIdGenerator};
 use seiva_http::{Ctx, Principal};
 use seiva_messaging::{CloudEvent, Publisher};
-use seiva_ports::{IdGenerator, Scope};
+use seiva_core::ports::{IdGenerator, Scope};
 
 /// The environment variable that gates the live tests. When unset or empty the
 /// tests skip; when set to a reachable DSN they run against it.

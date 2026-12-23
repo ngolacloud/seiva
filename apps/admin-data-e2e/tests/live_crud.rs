@@ -14,7 +14,7 @@ use seiva_data_dorm::{
     connect, idempotency_migrations, DormConfig, DormIdempotencyStore, DormUnitOfWork,
 };
 use seiva_http::{Ctx, IdempotencyKey, Principal};
-use seiva_ports::{BoxError, Scope, UnitOfWork};
+use seiva_core::ports::{BoxError, Scope, UnitOfWork};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn live_catalog_crud_tenant_scoped_and_masked() {

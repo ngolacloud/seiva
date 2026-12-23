@@ -23,8 +23,7 @@ seiva-events = { version = "0.5.1", path = "../../crates/seiva-events" }
 # The CloudEvents envelope a subscriber reads; the id-indexed inbox + offline
 # doubles (unit of work, id generator, recording publisher) the subscriber runs on.
 seiva-messaging = { version = "0.5.1", path = "../../crates/seiva-messaging", default-features = false }
-seiva-ports = { version = "0.5.1", path = "../../crates/seiva-ports" }
-seiva-testing = { version = "0.5.1", path = "../../crates/seiva-testing" }
+seiva-core = { version = "0.5.1", path = "../../crates/seiva-core", features = ["testing"] }
 async-trait = "0.1"
 serde_json = "1"
 

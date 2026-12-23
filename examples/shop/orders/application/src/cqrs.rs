@@ -16,8 +16,8 @@
 
 use std::sync::Arc;
 
+use seiva_core::ports::{BoxError, EventPublisher, IdGenerator, PortResult, UnitOfWork};
 use seiva_cqrs::{Command, CommandHandler, Query, QueryHandler, Validated};
-use seiva_ports::{BoxError, EventPublisher, IdGenerator, PortResult, UnitOfWork};
 use shop_orders_facade::{OrderDto, OrderId, PlaceOrder};
 
 use crate::{OrderRepository, OrdersService};
@@ -112,8 +112,8 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use seiva_core::testing::{InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator};
     use seiva_cqrs::{CacheQueries, Instrument, Mediator};
-    use seiva_testing::{InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator};
     use shop_orders_domain::{Order, RepositoryError};
     use shop_orders_facade::LineDto;
     use std::sync::Mutex;

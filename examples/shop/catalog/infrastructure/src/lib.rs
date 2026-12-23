@@ -1,7 +1,7 @@
 //! Infrastructure layer of the `catalog` module: adapters that implement the
 //! application's outbound ports.
 //!
-//! Depends on `application` + `domain` + `seiva-ports`. In a real module this is
+//! Depends on `application` + `domain` + `seiva-core`. In a real module this is
 //! the DORM-backed repository; here it is an in-memory adapter so the wiring is
 //! provable without a database.
 

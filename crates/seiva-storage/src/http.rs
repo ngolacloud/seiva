@@ -11,7 +11,7 @@ use axum::http::header::{
     X_CONTENT_TYPE_OPTIONS,
 };
 use axum::http::{HeaderMap, Method, Response, StatusCode};
-use seiva_ports::Scope;
+use seiva_core::ports::Scope;
 use tokio_util::io::ReaderStream;
 
 use crate::error::{StorageError, StorageResult};

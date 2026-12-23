@@ -654,7 +654,7 @@ version = "0.5.1"
 dependencies = [
  "notes-domain",
  "notes-facade",
- "seiva-ports",
+ "seiva-core",
  "serde_json",
 ]
 
@@ -666,8 +666,7 @@ version = "0.5.1"
 name = "notes-facade"
 version = "0.5.1"
 dependencies = [
- "seiva",
- "seiva-contract",
+ "seiva-core",
 ]
 
 [[package]]
@@ -823,8 +822,8 @@ name = "seiva"
 version = "0.5.1"
 dependencies = [
  "inventory",
+ "seiva-core",
  "seiva-macros",
- "seiva-ports",
  "seiva-worker",
  "serde",
  "serde_json",
@@ -833,11 +832,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-contract"
+name = "seiva-core"
 version = "0.5.1"
 dependencies = [
+ "async-trait",
  "http",
- "seiva-ports",
+ "inventory",
+ "seiva-macros",
+ "serde",
  "serde_json",
  "tracing",
 ]
@@ -850,12 +852,11 @@ dependencies = [
  "notes-application",
  "notes-domain",
  "notes-facade",
+ "seiva-core",
  "seiva-events",
  "seiva-messaging",
  "seiva-notifications",
- "seiva-ports",
  "seiva-sql-ambient-tx",
- "seiva-testing",
  "serde_json",
  "sha2 0.10.9",
  "sqlx",
@@ -869,9 +870,9 @@ version = "0.5.1"
 dependencies = [
  "async-trait",
  "seiva",
+ "seiva-core",
  "seiva-messaging",
  "seiva-observability",
- "seiva-ports",
  "seiva-resilience",
  "serde_json",
  "tokio",
@@ -883,7 +884,7 @@ name = "seiva-jobs"
 version = "0.5.1"
 dependencies = [
  "async-trait",
- "seiva-ports",
+ "seiva-core",
  "tokio",
  "tracing",
 ]
@@ -910,8 +911,8 @@ name = "seiva-notifications"
 version = "0.5.1"
 dependencies = [
  "async-trait",
+ "seiva-core",
  "seiva-jobs",
- "seiva-ports",
  "serde",
  "serde_json",
 ]
@@ -919,13 +920,6 @@ dependencies = [
 [[package]]
 name = "seiva-observability"
 version = "0.5.1"
-
-[[package]]
-name = "seiva-ports"
-version = "0.5.1"
-dependencies = [
- "async-trait",
-]
 
 [[package]]
 name = "seiva-resilience"
@@ -940,16 +934,8 @@ dependencies = [
 name = "seiva-sql-ambient-tx"
 version = "0.5.1"
 dependencies = [
- "seiva-ports",
+ "seiva-core",
  "tokio",
-]
-
-[[package]]
-name = "seiva-testing"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "seiva-ports",
 ]
 
 [[package]]
@@ -957,7 +943,7 @@ name = "seiva-worker"
 version = "0.5.1"
 dependencies = [
  "metrics",
- "seiva-ports",
+ "seiva-core",
  "tokio",
  "tracing",
 ]

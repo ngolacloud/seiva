@@ -13,7 +13,7 @@ in `docs/first-day.md` — update it when the status changes.
 
 | Habit (FastAPI) | Seiva today | Must not regress |
 | --- | --- | --- |
-| Route decorator | `#[seiva::facade]` method → route generated from the descriptor | a facade method still maps to a route with no hand-written router |
+| Route decorator | `#[seiva_core::facade]` method → route generated from the descriptor | a facade method still maps to a route with no hand-written router |
 | `pydantic` body | `Valid<T>` extractor → `422` RFC 9457 (`seiva-http/src/valid.rs`) | bodies stay typed + validated |
 | `/docs` (Swagger UI) + `/redoc` | `GET /docs` serves Swagger UI, `/redoc` ReDoc, `/scalar` Scalar over `/openapi.json` (`seiva-http/src/docs.rs`) | the docs pages still load and point at the service's own spec |
 | `/openapi.json` | generated from every linked facade (`registered_facades`) | a mounted module still appears |

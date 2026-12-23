@@ -54,7 +54,7 @@ par testado em conjunto e nunca resolvem para uma combinação que ninguém prov
 
 ## A superfície que se segura de propósito
 
-O `seiva-ports` — a fronteira só de traits que a camada `application` de um
+O `seiva-core` — a fronteira só de traits que a camada `application` de um
 módulo nomeia (`UnitOfWork`, `IdGenerator`, `EventPublisher`, `Clock`,
 `IdempotencyStore`, `AuditSink`, `RateLimitStore`) — é mantido estável em SemVer
 por política, mais apertado do que o resto. É o crate que os seus casos de uso
@@ -62,7 +62,7 @@ nomeiam: agitação nele agita todo o seu código. Quebrá-lo é uma decisão
 deliberada e documentada, não um efeito colateral de uma mudança noutro sítio.
 
 É também isto que faz da camada de dados uma escolha e não um acoplamento: o seu
-adaptador implementa traits do `seiva-ports`, logo sobrevive a mudanças no
+adaptador implementa traits do `seiva-core`, logo sobrevive a mudanças no
 transporte, no CLI ou nos adaptadores que vêm ao lado.
 
 ## Superfícies experimentais
@@ -78,7 +78,7 @@ esquema e as migrações como sujeitas a mudar sem as garantias acima.
 O `seiva project new` gera **sqlx** a não ser que peça outra coisa, que é o
 caminho provado em produção.
 
-**Vinte e dois dos cinquenta e sete crates da árvore nunca foram publicados** (árvore e
+**Vinte e dois dos cinquenta e quatro crates da árvore nunca foram publicados** (árvore e
 registo medidos a 2026-12-23), e não carregam promessa nenhuma de compatibilidade. A
 [ADR 0061](adr/0061-four-published-crates.md) não acrescenta nomes ao crates.io, por isso
 nenhum deles será publicado com o seu:

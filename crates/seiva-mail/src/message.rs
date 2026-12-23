@@ -7,7 +7,7 @@
 
 use core::fmt;
 
-use seiva_ports::Scope;
+use seiva_core::ports::Scope;
 
 use crate::address::check_header_text;
 use crate::MailError;

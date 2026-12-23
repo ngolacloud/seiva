@@ -32,18 +32,18 @@ tonic = { version = "0.12", default-features = false, optional = true }
 # gRPC `Status` mapping opaques an internal error exactly like HTTP's
 # `From<BoxError> for Problem` (ADR 0019, V2). Both are optional and only pulled
 # with the `tonic` feature, keeping the default proto generation std-only.
-seiva-contract = { version = "0.5.1", path = "../seiva-contract", optional = true }
+seiva-core = { version = "0.5.1", path = "../seiva-core", optional = true }
 tracing = { version = "0.1", optional = true }
 
 [dev-dependencies]
 # The real facade descriptor the tests render a `.proto` from.
 notes-facade = { path = "../../examples/notes/facade" }
 # The typed-error tests build a `Problem` from an `http::StatusCode` and from a
-# `seiva_ports::BoxError`, as a facade's `From<E> for Problem` would.
+# `seiva_core::ports::BoxError`, as a facade's `From<E> for Problem` would.
 http = "1"
-seiva-ports = { workspace = true }
+seiva-core = { workspace = true }
 
 [features]
 # Compile the `status` module (facade-error -> tonic `Status` mapping). Off by
 # default so the core proto generation stays std-only.
-tonic = ["dep:tonic", "dep:seiva-contract", "dep:tracing"]
+tonic = ["dep:tonic", "dep:seiva-core", "dep:tracing"]

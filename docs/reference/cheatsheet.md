@@ -170,7 +170,7 @@ On `main`, not published yet. The
 | A module directory that `seiva.toml` does not register | Register it or delete it, or `seiva lint` fails |
 | A script that resets a database on another machine | Add `--confirm-target <host/database>` |
 | A script that removes a service with uncommitted changes | Commit them first, or add `--allow-dirty` |
-| A facade that depends on `seiva-http` | Depend on `seiva-contract` |
+| A facade that depends on `seiva-http` | Depend on `seiva-core` |
 | Hand-written handlers that take `Ctx` | Take `RequestCtx(ctx): RequestCtx` |
 | Code that uses `seiva::worker` with `default-features = false` | Add `features = ["worker"]` |
 | Your own `JobQueue` | Implement `renew` |

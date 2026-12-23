@@ -25,7 +25,7 @@ seiva-ai-gateway = { path = "../../crates/seiva-ai-gateway", features = ["server
 seiva-llm = { path = "../../crates/seiva-llm" }
 seiva-llm-reqwest = { path = "../../crates/seiva-llm-reqwest" }
 seiva-identity = { path = "../../crates/seiva-identity" }
-seiva-ports = { path = "../../crates/seiva-ports" }
+seiva-core = { path = "../../crates/seiva-core" }
 seiva-http = { path = "../../crates/seiva-http" }
 seiva-server = { path = "../../crates/seiva-server" }
 axum = "0.8"
@@ -36,6 +36,6 @@ toml = "0.9"
 async-trait = "0.1"
 
 [dev-dependencies]
-seiva-testing = { path = "../../crates/seiva-testing" }
+seiva-core = { path = "../../crates/seiva-core", features = ["testing"] }
 # A real HTTP client for the end-to-end test.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }

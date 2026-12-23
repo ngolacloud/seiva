@@ -23,9 +23,9 @@
 //! at all — its model is closure-scoped (`dorm_core::db::atomic`, ADR 0004), with no
 //! handle to bind.
 //!
-//! [`UnitOfWork::transaction`]: seiva_ports::UnitOfWork::transaction
+//! [`UnitOfWork::transaction`]: seiva_core::ports::UnitOfWork::transaction
 
-use seiva_ports::{BoxError, PortResult, Scope};
+use seiva_core::ports::{BoxError, PortResult, Scope};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -42,7 +42,7 @@ pub fn boxed<E: std::error::Error + Send + Sync + 'static>(e: E) -> BoxError {
 /// ambient transaction the SQL ports require is simply not bound. `backend` names the
 /// adapter (`"sqlx"`, `"SeaORM"`) so the message points at the right tool.
 ///
-/// [`UnitOfWork::transaction`]: seiva_ports::UnitOfWork::transaction
+/// [`UnitOfWork::transaction`]: seiva_core::ports::UnitOfWork::transaction
 #[must_use]
 pub fn no_ambient_tx(backend: &str) -> BoxError {
     format!("no ambient {backend} transaction in scope: call this inside UnitOfWork::transaction")

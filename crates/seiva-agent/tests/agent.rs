@@ -14,9 +14,9 @@ use seiva_agent::{
 };
 use seiva_ai_gateway::{Caller, GatewayError};
 use seiva_identity::Principal;
+use seiva_llm::testing::ScriptedModel;
 use seiva_llm::{ChatResponse, Content, StopReason, Usage};
 use seiva_mcp_server::ToolSet;
-use seiva_testing::llm::ScriptedModel;
 use serde_json::{json, Value};
 
 const NIF: &str = "5417123456";

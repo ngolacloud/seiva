@@ -6,14 +6,14 @@ use std::time::Duration;
 
 use seiva_agent::{Agent, Cancel};
 use seiva_ai_gateway::{detect, BudgetScope, Caller, Gateway, InMemoryBudget};
+use seiva_core::testing::{FixedClock, RecordingAuditSink};
 use seiva_identity::Principal;
+use seiva_llm::testing::{HashEmbedder, ScriptedModel};
 use seiva_llm::{LlmError, Residency, Route, RouteKind, Router};
 use seiva_rag::{
     answer, Access, Document, InMemoryIndex, IngestReport, Ingestor, Provenance, RagError,
     Retriever, SearchTool,
 };
-use seiva_testing::llm::{HashEmbedder, ScriptedModel};
-use seiva_testing::{FixedClock, RecordingAuditSink};
 use serde_json::json;
 
 const MODEL: &str = "hash-64";

@@ -14,7 +14,7 @@ use seiva_data_sqlx::{
 };
 use seiva_events::{EventSubscriber, RelayPolicy, SubscriberRegistry};
 use seiva_messaging::CloudEvent;
-use seiva_ports::{EventPublisher, PortResult, Scope, UnitOfWork};
+use seiva_core::ports::{EventPublisher, PortResult, Scope, UnitOfWork};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{AssertSqlSafe, PgPool};
 

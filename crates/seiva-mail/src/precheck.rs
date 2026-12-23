@@ -161,7 +161,7 @@ pub async fn check_recipients(check: &dyn MxPreCheck, message: &Mail) -> Result<
 mod tests {
     use super::*;
     use crate::Address;
-    use seiva_ports::Scope;
+    use seiva_core::ports::Scope;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
 

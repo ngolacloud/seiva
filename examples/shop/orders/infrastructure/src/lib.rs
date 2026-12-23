@@ -1,7 +1,7 @@
 //! Infrastructure layer of the `orders` module: adapters that implement the
 //! application's outbound ports.
 //!
-//! Depends on `application` + `domain` + `seiva-ports`. In-memory here so the
+//! Depends on `application` + `domain` + `seiva-core`. In-memory here so the
 //! wiring is provable without a database; the real module is DORM-backed.
 
 use shop_orders_domain::{Order, OrderRepository, RepositoryError};

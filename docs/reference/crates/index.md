@@ -5,8 +5,8 @@ page says what each one owns. The type-level API is in the
 [API reference](https://ngolacloud.github.io/seiva/api/), and `cargo doc --no-deps` builds
 it for your version.
 
-A new project starts with `seiva`, `seiva-contract`, `seiva-ports`, `seiva-http`,
-`seiva-server`, `seiva-openapi`, `seiva-grpc` and, for its tests, `seiva-testing`. Everything else is added when a
+A new project starts with `seiva`, `seiva-core`, `seiva-http`,
+`seiva-server`, `seiva-openapi` and `seiva-grpc`. Everything else is added when a
 module needs it.
 
 ## The contract
@@ -14,8 +14,7 @@ module needs it.
 | Crate | Owns |
 | --- | --- |
 | `seiva` | The entrypoint your modules depend on: the `facade`, `controller` and `WireSchema` macros, the `contract` descriptor, seed data, and the worker runtime (feature `worker`). |
-| `seiva-contract` | The types a facade needs and no transport: `Problem` (RFC 9457), `Validate`, `Ctx`, `Principal`. |
-| `seiva-ports` | The traits the application layer codes against: `UnitOfWork`, `EventPublisher`, `Clock`, `IdGenerator`, `Scope`, and the store traits. |
+| `seiva-core` | What a facade and a use case are written against, with no transport: the ports (`UnitOfWork`, `EventPublisher`, `Clock`, `IdGenerator`), the wire types (`Problem`, `Validate`, `Ctx`), the contract macros, git as a port, and in-memory doubles behind the feature `testing`. |
 | `seiva-macros` | The procedural macros, re-exported by `seiva`. |
 | `seiva-openapi` | The OpenAPI 3.1 document, from the facades. |
 | `seiva-grpc` | The proto3 documents, from the facades; error mapping to a gRPC `Status` (feature `tonic`). |
@@ -104,8 +103,6 @@ sqlx is the default. The adapters marked *not published* are built from this rep
 | --- | --- |
 | `seiva-cli` | The `seiva` command: `cargo install seiva-cli`. |
 | `cargo-seiva` | The architecture rules behind `seiva lint`, also as `cargo seiva lint`. |
-| `seiva-testing` | In-memory doubles for the ports, for your tests. |
-| `seiva-git` | Git as a port, with an in-memory double (feature `testing`). It has no real adapter yet. *Not published.* |
 | `seiva-controller-test` | This repository's own proof of the controller macro. *Not published.* |
 
 ## Related

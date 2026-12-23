@@ -10,7 +10,7 @@
 //!
 //! `#[derive(WireSchema)]` does two things: it implements [`WireSchema`] for the
 //! type, and it registers the type's name → schema in a link-time inventory
-//! (exactly as `#[seiva::facade]` registers facades, ADR 0001). A generator with
+//! (exactly as `#[seiva_core::facade]` registers facades, ADR 0001). A generator with
 //! only a type *name string* resolves the real schema through
 //! [`registered_schema`]; a type that does not derive `WireSchema` is simply
 //! absent from the inventory, and the generator falls back to its honest
@@ -23,14 +23,14 @@
 //! The derive output has a hand-written equivalent. For
 //!
 //! ```ignore
-//! #[derive(seiva::WireSchema)]
+//! #[derive(seiva_core::WireSchema)]
 //! struct CreateNote { title: String }
 //! ```
 //!
 //! it is:
 //!
 //! ```
-//! use seiva::schema::{object_schema, Field, WireSchema};
+//! use seiva_core::schema::{object_schema, Field, WireSchema};
 //!
 //! struct CreateNote { title: String }
 //!

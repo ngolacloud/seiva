@@ -25,7 +25,7 @@ authors = ["NgolaCloud <angolar.devops@gmail.com>"]
 [dependencies]
 # `Scope`, `PortResult`, `BoxError` — a message is stamped with the tenant that
 # is allowed to send it, and the port's failure is the framework's opaque error.
-seiva-ports = { workspace = true }
+seiva-core = { workspace = true }
 # The port's `send` is async and the trait must be object-safe: a composition
 # root binds `Arc<dyn Mailer>` and swaps SMTP for a double without a rebuild.
 async-trait = { workspace = true }
@@ -52,5 +52,5 @@ seiva-jobs = { version = "0.5.1", path = "../seiva-jobs", features = ["testing"]
 # drives the handler through the REAL `run_worker`, which is where ADR 0041's
 # "sending is not request work" either holds or does not.
 seiva-worker = { workspace = true }
-seiva-testing = { workspace = true }
+seiva-core = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["rt", "macros", "time", "test-util"] }

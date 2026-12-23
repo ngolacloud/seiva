@@ -11,10 +11,10 @@ dependencies = [
  "dorm-core",
  "seiva",
  "seiva-console-admin",
+ "seiva-core",
  "seiva-data-dorm",
  "seiva-http",
  "seiva-openapi",
- "seiva-ports",
  "seiva-ratelimit-redis",
  "seiva-server",
  "serde",
@@ -1661,8 +1661,8 @@ name = "seiva"
 version = "0.5.1"
 dependencies = [
  "inventory",
+ "seiva-core",
  "seiva-macros",
- "seiva-ports",
  "seiva-worker",
  "serde",
  "serde_json",
@@ -1681,8 +1681,8 @@ dependencies = [
  "axum",
  "base64",
  "seiva",
+ "seiva-core",
  "seiva-identity",
- "seiva-ports",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -1690,11 +1690,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-contract"
+name = "seiva-core"
 version = "0.5.1"
 dependencies = [
+ "async-trait",
  "http",
- "seiva-ports",
+ "inventory",
+ "seiva-macros",
+ "serde",
  "serde_json",
  "tracing",
 ]
@@ -1703,7 +1706,7 @@ dependencies = [
 name = "seiva-cqrs"
 version = "0.5.1"
 dependencies = [
- "seiva-ports",
+ "seiva-core",
 ]
 
 [[package]]
@@ -1714,9 +1717,9 @@ dependencies = [
  "chrono",
  "dorm-core",
  "dorm-outbox",
+ "seiva-core",
  "seiva-messaging",
  "seiva-observability",
- "seiva-ports",
  "seiva-webhooks",
  "serde_json",
  "uuid",
@@ -1738,11 +1741,10 @@ dependencies = [
  "metrics",
  "pin-project-lite",
  "seiva",
- "seiva-contract",
+ "seiva-core",
  "seiva-cqrs",
  "seiva-identity",
  "seiva-openapi",
- "seiva-ports",
  "serde",
  "serde_ignored",
  "serde_json",
@@ -1760,8 +1762,7 @@ version = "0.5.1"
 dependencies = [
  "getrandom 0.3.4",
  "jsonwebtoken",
- "seiva-contract",
- "seiva-ports",
+ "seiva-core",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -1798,19 +1799,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-ports"
-version = "0.5.1"
-dependencies = [
- "async-trait",
-]
-
-[[package]]
 name = "seiva-ratelimit-redis"
 version = "0.5.1"
 dependencies = [
  "async-trait",
  "redis",
- "seiva-ports",
+ "seiva-core",
 ]
 
 [[package]]
@@ -1845,8 +1839,8 @@ dependencies = [
  "async-trait",
  "base64",
  "hmac 0.12.1",
+ "seiva-core",
  "seiva-egress",
- "seiva-ports",
  "seiva-resilience",
  "sha2 0.10.9",
  "thiserror",
@@ -1859,7 +1853,7 @@ name = "seiva-worker"
 version = "0.5.1"
 dependencies = [
  "metrics",
- "seiva-ports",
+ "seiva-core",
  "tokio",
  "tracing",
 ]

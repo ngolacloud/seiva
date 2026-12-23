@@ -19,8 +19,8 @@ use seiva_jobs::JobQueue;
 use seiva_mail::precheck::{check_recipients, DomainVerdict, MxPreCheck};
 use seiva_mail::{enqueue_mail_checked, Address, Mail, MailError, MAIL_JOB_KIND};
 use seiva_mail_dns::DnsPreCheck;
-use seiva_ports::Scope;
-use seiva_testing::FixedClock;
+use seiva_core::ports::Scope;
+use seiva_core::testing::FixedClock;
 
 fn check() -> DnsPreCheck {
     DnsPreCheck::from_system_config(EgressPolicy::https_only())

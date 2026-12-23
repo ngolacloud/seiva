@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use seiva_events::{dispatch, RelayPolicy, SubscriberRegistry};
 use seiva_messaging::CloudEvent;
-use seiva_ports::{BoxError, PortResult, Scope, UnitOfWork};
+use seiva_core::ports::{BoxError, PortResult, Scope, UnitOfWork};
 use sqlx::PgPool;
 
 use crate::{with_current_tx, SqlxIdempotencyStore, SqlxUnitOfWork};

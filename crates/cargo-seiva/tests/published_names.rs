@@ -12,14 +12,13 @@ use std::path::{Path, PathBuf};
 
 use cargo_seiva::CratePublication;
 
-/// The crates Seiva publishes (ADR 0061, decision 1). `seiva-core` does not exist
-/// yet; its name is decided.
+/// The crates Seiva publishes (ADR 0061, decision 1).
 const PUBLISHED: [&str; 4] = ["seiva", "seiva-core", "seiva-macros", "seiva-cli"];
 
 /// Publishable today, and to become modules of the four. **This list only shrinks**:
 /// an entry leaves when its crate is folded in or marked `publish = false`, and
 /// `every_retiring_name_is_still_publishable` fails until it does.
-const RETIRING: [&str; 36] = [
+const RETIRING: [&str; 33] = [
     "cargo-seiva",
     "seiva-agent",
     "seiva-ai-gateway",
@@ -27,7 +26,6 @@ const RETIRING: [&str; 36] = [
     "seiva-client",
     "seiva-config",
     "seiva-console-admin",
-    "seiva-contract",
     "seiva-cqrs",
     "seiva-data-sqlx",
     // Never published, like the three marked below. Crates that are on crates.io
@@ -47,7 +45,6 @@ const RETIRING: [&str; 36] = [
     "seiva-notifications", // never published
     "seiva-observability",
     "seiva-openapi",
-    "seiva-ports",
     "seiva-rag",
     "seiva-ratelimit-redis",
     "seiva-realtime",
@@ -55,7 +52,6 @@ const RETIRING: [&str; 36] = [
     "seiva-server",
     "seiva-sql-ambient-tx",
     "seiva-storage",
-    "seiva-testing",
     "seiva-webhook-delivery",
     "seiva-webhooks",
     "seiva-worker",

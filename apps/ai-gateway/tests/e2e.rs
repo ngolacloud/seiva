@@ -14,7 +14,7 @@ use axum::Json;
 use seiva_ai_gateway::server::hash_key;
 use seiva_llm::StaticCredentials;
 use seiva_llm_reqwest::ReqwestTransport;
-use seiva_testing::RecordingAuditSink;
+use seiva_core::testing::RecordingAuditSink;
 use serde_json::{json, Value};
 
 const PROVIDER_KEY: &str = "sk-ant-provider-0000000000000000";

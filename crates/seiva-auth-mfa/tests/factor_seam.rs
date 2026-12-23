@@ -21,8 +21,8 @@ use seiva_auth_mfa::{
     Admission, EnrolledFactor, FactorKind, Mfa, MfaError, MfaPolicy, Provisioning, Totp,
     TotpSecret, VerifiedElsewhere, ENROLMENT_ACTIONS,
 };
-use seiva_ports::{Clock, PortResult};
-use seiva_testing::FixedClock;
+use seiva_core::ports::{Clock, PortResult};
+use seiva_core::testing::FixedClock;
 
 type Factor = Mfa<InMemoryMfaSecretStore, InMemoryBackupCodeStore, NotSealed, FixedClock>;
 

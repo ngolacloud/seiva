@@ -45,7 +45,7 @@ seiva-events = { version = "0.5.1", path = "../seiva-events", default-features =
 seiva-messaging = { version = "0.5.1", path = "../seiva-messaging", default-features = false }
 # The tenant `Scope` a subscription (and thus every delivery) is keyed under, plus
 # the `PortResult`/`BoxError` boundary the subscriber and the job return on.
-seiva-ports = { workspace = true }
+seiva-core = { workspace = true }
 # The framework worker runtime (`run_worker`/`WorkerConfig`/`WorkerReport`) the
 # delivery job loops on — the SAME loop the outbox relay and the in-process
 # dispatcher use. `default-features = false` keeps the DORM toggle off; no data
@@ -65,4 +65,4 @@ serde_json = "1"
 tokio = { workspace = true, features = ["rt", "macros", "time"] }
 # The in-memory `IdempotencyStore` double, so the subscriber is proved through the
 # real `seiva_events::dispatch` path with no broker and no database.
-seiva-testing = { workspace = true }
+seiva-core = { workspace = true, features = ["testing"] }

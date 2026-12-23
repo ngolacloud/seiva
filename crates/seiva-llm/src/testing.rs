@@ -4,7 +4,7 @@
 //! ```
 //! use std::sync::Arc;
 //! use seiva_llm::{ChatModel, ChatRequest, Residency, Route, Router};
-//! use seiva_testing::llm::ScriptedModel;
+//! use seiva_llm::testing::ScriptedModel;
 //! # async fn demo() {
 //! let model = Arc::new(ScriptedModel::new("fake").reply_text("Olá!"));
 //! let router = Router::builder()
@@ -21,11 +21,11 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
-use async_trait::async_trait;
-use seiva_llm::{
+use crate::{
     ChatProvider, ChatRequest, ChatResponse, Content, Embedder, Embeddings, LlmError, StopReason,
     Usage,
 };
+use async_trait::async_trait;
 use serde_json::Value;
 
 /// One call a [`ScriptedModel`] received.

@@ -1,7 +1,7 @@
 //! The DORM data-layer gateway (Parte C; Seiva ADR 0004).
 //!
 //! All coupling to DORM lives here. The rest of Seiva depends only on
-//! `seiva-ports`; a module's `infrastructure` crate uses this gateway to build
+//! `seiva-core`; a module's `infrastructure` crate uses this gateway to build
 //! its DORM handle and to satisfy the ports its `application` declared. Turning
 //! the DORM data layer off is simply not compiling this crate (the brief's Parte
 //! C), which is why the coupling is confined to one place.
@@ -26,7 +26,7 @@ pub use webhook_ledger::{delivery_migrations, DormDeliveryLedger};
 use async_trait::async_trait;
 use seiva_messaging::CloudEvent;
 use seiva_observability::trace_context;
-use seiva_ports::{
+use seiva_core::ports::{
     AuditEntry, AuditLog, AuditQuery, AuditSink, BoxError, Clock, EventPublisher, Id, IdGenerator,
     IdempotencyOutcome, IdempotencyStore, PortResult, Scope, UnitOfWork,
 };
@@ -943,7 +943,7 @@ mod tests {
     /// PostgreSQL (ADR 0011). Gated on `SEIVA_DORM_TEST_DSN`.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn live_inbox_dedup_and_purge() {
-        use seiva_ports::inbox_key;
+        use seiva_core::ports::inbox_key;
 
         let Ok(dsn) = std::env::var("SEIVA_DORM_TEST_DSN") else {
             eprintln!("skipping: set SEIVA_DORM_TEST_DSN to run the live inbox/purge proof");

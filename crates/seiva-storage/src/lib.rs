@@ -15,7 +15,7 @@
 //!   URLs ([`ObjectStore::presign`]) and a multipart lifecycle for large objects.
 //! - [`resolve_key`] — the security heart: every caller key is validated
 //!   traversal-free and resolved under a **per-tenant prefix** from the ambient
-//!   [`Scope`](seiva_ports::Scope); a `None` scope **fails closed**
+//!   [`Scope`](seiva_core::ports::Scope); a `None` scope **fails closed**
 //!   ([`StorageError::MissingScope`]), never a shared-root write.
 //! - [`LocalFsObjectStore`] — the default adapter: a directory tree confined to
 //!   its tenant prefix (rejecting `..`, absolute paths and symlink escape), so it
@@ -38,7 +38,7 @@
 //!
 //! - **Tenant prefix in the mechanism** — [`resolve_key`] keys every blob under
 //!   its tenant; no product can forget it.
-//! - **Fail-closed** — a missing [`Scope`](seiva_ports::Scope) is an error, not a
+//! - **Fail-closed** — a missing [`Scope`](seiva_core::ports::Scope) is an error, not a
 //!   fall-through to a shared root (ADR 0019).
 //! - **Path confinement** — the local adapter canonicalises and confines every
 //!   path under the store root, blocking traversal and symlink escape.

@@ -42,8 +42,8 @@
 //!
 //! [`seiva-outbox-relay`]: https://github.com/ngolacloud/seiva
 //! [`CloudEvent`]: seiva_messaging::CloudEvent
-//! [`inbox_key`]: seiva_ports::inbox_key
-//! [`IdempotencyStore`]: seiva_ports::IdempotencyStore
+//! [`inbox_key`]: seiva_core::ports::inbox_key
+//! [`IdempotencyStore`]: seiva_core::ports::IdempotencyStore
 
 #![forbid(unsafe_code)]
 
@@ -54,9 +54,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use seiva::worker::run_worker;
+use seiva_core::ports::{inbox_key, IdempotencyOutcome, IdempotencyStore, PortResult};
 use seiva_messaging::CloudEvent;
 use seiva_observability::trace_context::{self, TraceContext};
-use seiva_ports::{inbox_key, IdempotencyOutcome, IdempotencyStore, PortResult};
 use tracing::Instrument;
 
 // The worker runtime (interval loop + graceful shutdown + metrics) is the
@@ -849,7 +849,7 @@ impl DeadLetterSink for InMemoryDeadLetters {
     }
 }
 
-/// An [`EventPublisher`](seiva_ports::EventPublisher) that writes into an
+/// An [`EventPublisher`](seiva_core::ports::EventPublisher) that writes into an
 /// [`InMemoryOutbox`] (behind the `testing` feature): the publish side of the
 /// offline choreography, the in-memory stand-in for a use case writing the
 /// transactional outbox.
@@ -906,7 +906,7 @@ impl InMemoryOutboxPublisher {
 
 #[cfg(any(test, feature = "testing"))]
 #[async_trait]
-impl seiva_ports::EventPublisher for InMemoryOutboxPublisher {
+impl seiva_core::ports::EventPublisher for InMemoryOutboxPublisher {
     async fn publish(&self, topic: &str, payload: &[u8]) -> PortResult<()> {
         let n = self
             .counter
@@ -938,8 +938,8 @@ impl seiva_ports::EventPublisher for InMemoryOutboxPublisher {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use seiva_ports::{BoxError, EventPublisher};
-    use seiva_testing::InMemoryIdempotencyStore;
+    use seiva_core::ports::{BoxError, EventPublisher};
+    use seiva_core::testing::InMemoryIdempotencyStore;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// A subscriber that counts how many times it was actually run — the "effect".

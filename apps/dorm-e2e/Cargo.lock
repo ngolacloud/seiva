@@ -9,7 +9,7 @@ dependencies = [
  "accounts-domain",
  "accounts-facade",
  "seiva-auth",
- "seiva-ports",
+ "seiva-core",
  "serde_json",
  "tracing",
 ]
@@ -22,8 +22,7 @@ version = "0.1.0"
 name = "accounts-facade"
 version = "0.1.0"
 dependencies = [
- "seiva",
- "seiva-contract",
+ "seiva-core",
  "serde",
  "thiserror",
 ]
@@ -528,11 +527,11 @@ dependencies = [
  "dorm-outbox",
  "seiva",
  "seiva-auth",
+ "seiva-core",
  "seiva-data-dorm",
  "seiva-http",
  "seiva-messaging",
  "seiva-outbox-relay",
- "seiva-ports",
  "seiva-server",
  "serde_json",
  "tokio",
@@ -1629,8 +1628,8 @@ name = "seiva"
 version = "0.5.1"
 dependencies = [
  "inventory",
+ "seiva-core",
  "seiva-macros",
- "seiva-ports",
  "seiva-worker",
  "serde",
  "serde_json",
@@ -1652,11 +1651,14 @@ name = "seiva-config"
 version = "0.5.1"
 
 [[package]]
-name = "seiva-contract"
+name = "seiva-core"
 version = "0.5.1"
 dependencies = [
+ "async-trait",
  "http",
- "seiva-ports",
+ "inventory",
+ "seiva-macros",
+ "serde",
  "serde_json",
  "tracing",
 ]
@@ -1665,7 +1667,7 @@ dependencies = [
 name = "seiva-cqrs"
 version = "0.5.1"
 dependencies = [
- "seiva-ports",
+ "seiva-core",
 ]
 
 [[package]]
@@ -1676,9 +1678,9 @@ dependencies = [
  "chrono",
  "dorm-core",
  "dorm-outbox",
+ "seiva-core",
  "seiva-messaging",
  "seiva-observability",
- "seiva-ports",
  "seiva-webhooks",
  "serde_json",
  "uuid",
@@ -1698,9 +1700,9 @@ version = "0.5.1"
 dependencies = [
  "async-trait",
  "seiva",
+ "seiva-core",
  "seiva-messaging",
  "seiva-observability",
- "seiva-ports",
  "seiva-resilience",
  "tokio",
  "tracing",
@@ -1714,11 +1716,10 @@ dependencies = [
  "metrics",
  "pin-project-lite",
  "seiva",
- "seiva-contract",
+ "seiva-core",
  "seiva-cqrs",
  "seiva-identity",
  "seiva-openapi",
- "seiva-ports",
  "serde",
  "serde_ignored",
  "serde_json",
@@ -1736,8 +1737,7 @@ version = "0.5.1"
 dependencies = [
  "getrandom 0.3.4",
  "jsonwebtoken",
- "seiva-contract",
- "seiva-ports",
+ "seiva-core",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -1781,19 +1781,12 @@ dependencies = [
  "dorm-core",
  "dorm-outbox",
  "seiva",
+ "seiva-core",
  "seiva-events",
  "seiva-messaging",
  "seiva-observability",
- "seiva-ports",
  "serde_json",
  "tracing",
-]
-
-[[package]]
-name = "seiva-ports"
-version = "0.5.1"
-dependencies = [
- "async-trait",
 ]
 
 [[package]]
@@ -1828,8 +1821,8 @@ dependencies = [
  "async-trait",
  "base64",
  "hmac 0.12.1",
+ "seiva-core",
  "seiva-egress",
- "seiva-ports",
  "seiva-resilience",
  "sha2 0.10.9",
  "thiserror",
@@ -1842,7 +1835,7 @@ name = "seiva-worker"
 version = "0.5.1"
 dependencies = [
  "metrics",
- "seiva-ports",
+ "seiva-core",
  "tokio",
  "tracing",
 ]

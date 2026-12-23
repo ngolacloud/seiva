@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use seiva_ports::{BoxError, Id};
+use seiva_core::ports::{BoxError, Id};
 
 use crate::{Backoff, JobQueue, JobResult, LeasedJob};
 
@@ -76,7 +76,7 @@ impl std::error::Error for HandlerError {
 /// Runs one job of one kind.
 ///
 /// A handler is the product's policy; the queue is the framework's mechanism. It
-/// receives the job's [`Scope`](seiva_ports::Scope) and must open its data-layer
+/// receives the job's [`Scope`](seiva_core::ports::Scope) and must open its data-layer
 /// session for exactly that scope, so a handler cannot read across tenants.
 ///
 /// **Idempotence is the handler's job.** The lease guarantees at-least-once, so a

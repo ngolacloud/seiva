@@ -44,7 +44,7 @@
     "scope": "rust",
     "description": "A Seiva facade trait with a versioned endpoint",
     "body": [
-      "#[seiva::facade(version = \"${1:v1}\")]",
+      "#[seiva_core::facade(version = \"${1:v1}\")]",
       "pub trait ${2:MyService} {",
       "    #[requires(\"${3:resource.read}\")]",
       "    async fn ${4:get_item}(&self, id: ${5:Uuid}) -> Result<${6:ItemDto}, ${7:Error}>;",

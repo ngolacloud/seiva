@@ -48,7 +48,7 @@ use seiva_jobs::{
     DeadJob, DeadLetterQueue, Enqueued, JobQueue, JobResult, JobStatus, LeasedJob, NewJob,
     LEASE_LAPSED_WITH_NO_ATTEMPTS_LEFT,
 };
-use seiva_ports::{Id, Scope};
+use seiva_core::ports::{Id, Scope};
 use sqlx::AssertSqlSafe;
 
 pub use sqlx;

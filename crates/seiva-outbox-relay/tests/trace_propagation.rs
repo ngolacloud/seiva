@@ -41,7 +41,7 @@ use dorm_core::db::{self, Database};
 use dorm_outbox::RelayConfig;
 use seiva_data_dorm::DormOutboxPublisher;
 use seiva_outbox_relay::drain;
-use seiva_ports::EventPublisher;
+use seiva_core::ports::EventPublisher;
 
 #[tokio::test]
 async fn the_emitting_span_is_the_parent_of_the_relay_handling_span() {

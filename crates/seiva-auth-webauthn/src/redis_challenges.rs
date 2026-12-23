@@ -52,7 +52,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use redis::aio::ConnectionManager;
 use redis::{Client, Cmd};
-use seiva_ports::BoxError;
+use seiva_core::ports::BoxError;
 
 use crate::ChallengeStore;
 

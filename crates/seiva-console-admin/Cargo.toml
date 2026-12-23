@@ -33,7 +33,7 @@ seiva-identity = { version = "0.5.1", path = "../seiva-identity" }
 # The audit read port (`AuditLog`/`AuditQuery`/`AuditEntry`) the `GET /admin/audit`
 # endpoint serves. A core, transport- and database-free crate (the DORM-backed
 # `AuditLog` lives behind the gateway); this is the same one-way edge as the rest.
-seiva-ports = { version = "0.5.1", path = "../seiva-ports" }
+seiva-core = { version = "0.5.1", path = "../seiva-core" }
 # Deserializes the `GET /admin/audit` query-string into its allow-listed fields
 # (the typed struct IS the allow-list; `tenant` is deliberately absent).
 serde = { version = "1", features = ["derive"] }
@@ -60,4 +60,4 @@ seiva-http = { version = "0.5.1", path = "../seiva-http" }
 # The in-memory audit double (`RecordingAuditSink` also `impl AuditLog`): the
 # `GET /admin/audit` controller test writes through it and reads back the page,
 # with no database. A dev-dependency only.
-seiva-testing = { version = "0.5.1", path = "../seiva-testing" }
+seiva-core = { version = "0.5.1", path = "../seiva-core", features = ["testing"] }

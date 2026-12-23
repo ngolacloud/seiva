@@ -59,7 +59,7 @@ let chat = router.route("support-chat")?;
 let answer = chat.complete(&ChatRequest::new(512).user("Olá")).await?;
 ```
 
-In tests, `seiva-testing` (feature `llm`) provides `ScriptedModel` — a provider that plays
+In tests, `seiva_llm::testing` (feature `testing`) provides `ScriptedModel` — a provider that plays
 a script and records every request — and a deterministic `HashEmbedder`.
 
 ## The gateway

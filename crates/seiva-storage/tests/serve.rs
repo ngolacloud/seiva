@@ -3,7 +3,7 @@
 use std::io::Cursor;
 
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
-use seiva_ports::Scope;
+use seiva_core::ports::Scope;
 use seiva_storage::{byte_reader, serve_object, LocalFsObjectStore, ObjectMeta, ObjectStore};
 
 async fn ask(method: Method, headers: &[(&'static str, &str)]) -> (StatusCode, HeaderMap, String) {

@@ -26,7 +26,7 @@ against the backlog `docs/audits/2026-11-architecture-review.md`.
 - The five layers and the dependency rule (`crates/cargo-seiva/src/lib.rs`, `lint_project`):
   - `domain` → only `shared/kernel`.
   - `facade` → never DORM; never domain/application/infrastructure/interface.
-  - `application` → its own domain/facade + `seiva-ports`; never the framework
+  - `application` → its own domain/facade + `seiva-core`; never the framework
     runtime, the data layer, or a lower layer.
   - `infrastructure` → application/domain/ports; never `interface`.
   - `interface` → facade + application (+ transport crates); **never

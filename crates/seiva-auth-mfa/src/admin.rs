@@ -41,7 +41,7 @@ use std::fmt;
 use std::time::SystemTime;
 
 use async_trait::async_trait;
-use seiva_ports::PortResult;
+use seiva_core::ports::PortResult;
 
 /// The step-up action a disarm demands. Named once, so a caller minting the
 /// challenge and this module checking the proof cannot drift apart over a typo.

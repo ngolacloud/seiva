@@ -24,7 +24,7 @@ gateway crate*.
 
 All coupling to DORM lives in one crate — the `seiva-data-dorm` gateway —
 compiled only when you enable the `dorm` feature. The rest of Seiva depends only
-on the trait-only ports in `seiva-ports`. A module's `infrastructure` layer uses
+on the trait-only ports in `seiva-core`. A module's `infrastructure` layer uses
 the gateway to build its DORM handle and to satisfy the ports its `application`
 declared.
 

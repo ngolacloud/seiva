@@ -2,7 +2,7 @@
 
 ## Versionamento
 
-Os crates versionam em conjunto numa só linha, a `0.4` por agora. O `seiva-ports` — a
+Os crates versionam em conjunto numa só linha, a `0.4` por agora. O `seiva-core` — a
 fronteira só-de-traits contra a qual a camada de aplicação codifica — é mantido
 estável em SemVer por política, para que a `application` de um módulo possa
 depender dele sem churn; quebrar as portas é uma mudança maior deliberada e

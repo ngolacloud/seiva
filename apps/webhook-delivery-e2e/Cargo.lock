@@ -1067,13 +1067,26 @@ name = "seiva"
 version = "0.5.1"
 dependencies = [
  "inventory",
+ "seiva-core",
  "seiva-macros",
- "seiva-ports",
  "seiva-worker",
  "serde",
  "serde_json",
  "thiserror",
  "toml",
+]
+
+[[package]]
+name = "seiva-core"
+version = "0.5.1"
+dependencies = [
+ "async-trait",
+ "http",
+ "inventory",
+ "seiva-macros",
+ "serde",
+ "serde_json",
+ "tracing",
 ]
 
 [[package]]
@@ -1094,9 +1107,9 @@ version = "0.5.1"
 dependencies = [
  "async-trait",
  "seiva",
+ "seiva-core",
  "seiva-messaging",
  "seiva-observability",
- "seiva-ports",
  "seiva-resilience",
  "serde_json",
  "tokio",
@@ -1125,13 +1138,6 @@ name = "seiva-observability"
 version = "0.5.1"
 
 [[package]]
-name = "seiva-ports"
-version = "0.5.1"
-dependencies = [
- "async-trait",
-]
-
-[[package]]
 name = "seiva-resilience"
 version = "0.5.1"
 dependencies = [
@@ -1141,22 +1147,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-testing"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "seiva-ports",
-]
-
-[[package]]
 name = "seiva-webhook-delivery"
 version = "0.5.1"
 dependencies = [
  "async-trait",
  "seiva",
+ "seiva-core",
  "seiva-events",
  "seiva-messaging",
- "seiva-ports",
  "seiva-webhooks",
  "serde_json",
  "tracing",
@@ -1169,8 +1167,8 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "hmac",
+ "seiva-core",
  "seiva-egress",
- "seiva-ports",
  "seiva-resilience",
  "sha2",
  "thiserror",
@@ -1183,7 +1181,7 @@ name = "seiva-worker"
 version = "0.5.1"
 dependencies = [
  "metrics",
- "seiva-ports",
+ "seiva-core",
  "tokio",
  "tracing",
 ]
@@ -1735,11 +1733,10 @@ dependencies = [
  "rcgen",
  "reqwest",
  "rustls",
+ "seiva-core",
  "seiva-egress",
  "seiva-events",
  "seiva-messaging",
- "seiva-ports",
- "seiva-testing",
  "seiva-webhook-delivery",
  "seiva-webhooks",
  "serde_json",

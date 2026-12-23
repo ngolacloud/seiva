@@ -24,7 +24,7 @@ que mantém os casos de uso testáveis em unidade. Desligar o DORM é simplesmen
 
 Todo o acoplamento ao DORM vive numa única crate — o gateway `seiva-data-dorm` —
 compilada só quando activas a funcionalidade `dorm`. O resto do Seiva depende só
-das portas só-trait em `seiva-ports`. A camada `infrastructure` de um módulo usa o
+das portas só-trait em `seiva-core`. A camada `infrastructure` de um módulo usa o
 gateway para construir o seu handle DORM e para satisfazer as portas que a sua
 `application` declarou.
 

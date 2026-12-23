@@ -7,7 +7,7 @@ apenas o comportamento.
 ## Testar unitariamente um caso de uso (sem servidor, sem BD)
 
 A camada de aplicação programa contra portas que são só traits, por isso testas um
-caso de uso com fakes em memória do `seiva-testing`:
+caso de uso com fakes em memória do `seiva-core`:
 
 ```rust
 #[tokio::test]

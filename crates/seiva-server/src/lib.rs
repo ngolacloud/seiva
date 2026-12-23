@@ -1440,7 +1440,7 @@ mod tests {
 
     #[tokio::test]
     async fn idempotency_purge_worker_runs_passes_and_never_fails() {
-        use seiva_testing::{InMemoryIdempotencyStore, InMemoryUnitOfWork};
+        use seiva_core::testing::{InMemoryIdempotencyStore, InMemoryUnitOfWork};
         use std::sync::Arc;
 
         let uow = Arc::new(InMemoryUnitOfWork::new());

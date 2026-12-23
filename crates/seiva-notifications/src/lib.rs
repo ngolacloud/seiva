@@ -38,7 +38,7 @@
 //! ```
 //! # #[cfg(all(feature = "testing", feature = "email"))] {
 //! use seiva_notifications::{Channel, ChannelDefaults, NewNotification};
-//! use seiva_ports::Scope;
+//! use seiva_core::ports::Scope;
 //!
 //! let defaults = ChannelDefaults::new([Channel::InApp, Channel::Email]);
 //! assert!(defaults.allows(Channel::Email));
@@ -84,4 +84,4 @@ pub use notification::{
 pub use preferences::{resolve_channels, ChannelDefaults, NotificationPreferences};
 
 #[doc(no_inline)]
-pub use seiva_ports::Scope;
+pub use seiva_core::ports::Scope;

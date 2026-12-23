@@ -14,7 +14,7 @@ from a test, a job or an endpoint with the same code.
   [`SyncOutcome::Unchanged`].
 
 The internal id is derived from the provider's `externalId` with
-`seiva_ports::external_id`, so there is **no mapping table** to keep in step: the
+`seiva_core::ports::external_id`, so there is **no mapping table** to keep in step: the
 same `externalId` always derives the same id, on every pod and every run.
 
 See `docs/adr/0039-scim-provisioning.md`.

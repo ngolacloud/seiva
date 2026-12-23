@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use seiva_ports::{Clock, Id, PortResult, Scope};
+use seiva_core::ports::{Clock, Id, PortResult, Scope};
 
 use crate::{
     inbox_topic, Channel, InAppPublisher, InboxQuery, LiveNotice, NewNotification, Notification,
@@ -96,7 +96,7 @@ impl<C: Clock> NotificationStore for InMemoryNotificationStore<C> {
         };
         let notification = new
             .into_notification(id, self.clock.now())
-            .map_err(|e| Box::new(e) as seiva_ports::BoxError)?;
+            .map_err(|e| Box::new(e) as seiva_core::ports::BoxError)?;
         self.lock().push(notification.clone());
         Ok(notification)
     }

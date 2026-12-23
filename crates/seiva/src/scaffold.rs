@@ -11,17 +11,17 @@
 //! the dependency rule enforced by the crate graph (the point of "one layer per
 //! crate"):
 //!
-//! - `facade` — a `#[seiva::facade(version = "v1")]` trait plus serde wire DTOs,
+//! - `facade` — a `#[seiva_core::facade(version = "v1")]` trait plus serde wire DTOs,
 //!   the `Validate` impl and the error→`Problem` mapping. The facade's own DTOs
 //!   are the wire types, so this layer depends on `seiva`, `serde` and
 //!   `seiva-http`.
 //! - `domain` — entities and rules; depends on nothing but `shared/kernel`.
 //! - `application` — the service implementing the facade over an outbound
-//!   repository port and the `seiva-ports` cross-cutting ports. Transport-free:
+//!   repository port and the `seiva-core` cross-cutting ports. Transport-free:
 //!   it names no `seiva`, `seiva-http` or `axum` item.
 //! - `infrastructure` — an in-memory repository adapter (a DORM-backed one
 //!   arrives via the `dorm` feature); depends on `application` + `domain` +
-//!   `seiva-ports`.
+//!   `seiva-core`.
 //! - `interface` — the transport. It holds the `#[seiva::controller]` adapter
 //!   that yields `<trait>_router`, and generates the module's OpenAPI document
 //!   from the facade descriptor via `seiva-openapi`. (Proto generation is a CLI
@@ -700,7 +700,7 @@ fn project_readme(name: &str, kind: ProjectKind) -> String {
 /// The emitted crates are wired to the real framework transports: the `facade`
 /// carries a `#[seiva::facade]` trait, the `interface` a `#[seiva::controller]`
 /// adapter that yields `<trait>_router` plus the OpenAPI/proto generation, and
-/// the `application` implements the facade over `seiva-ports`. See the module
+/// the `application` implements the facade over `seiva-core`. See the module
 /// docs for the full shape and the layering decision.
 ///
 /// The infrastructure crate starts on the in-memory adapter, so a generated
@@ -767,7 +767,7 @@ fn module_files_with(
             domain_cargo_toml(module),
         ),
         file(format!("{base}/domain/src/lib.rs"), domain_lib()),
-        // application: facade impl over the repository port + seiva-ports. No
+        // application: facade impl over the repository port + seiva-core. No
         // transport, no framework runtime, no DORM.
         file(
             format!("{base}/application/Cargo.toml"),
@@ -2304,10 +2304,10 @@ fn bin_cargo_toml(app: &str, kind: ProjectKind) -> String {
              seiva-config = \"{FRAMEWORK_VERSION}\"\n\
              seiva-events = \"{FRAMEWORK_VERSION}\"\n\
              seiva-messaging = \"{FRAMEWORK_VERSION}\"\n\
-             seiva-ports = \"{FRAMEWORK_VERSION}\"\n\
              # DEV-ONLY in-memory consume-once dedup (the inbox). Replace with the\n\
              # DORM-backed durable inbox in production so a restart does not replay.\n\
-             seiva-testing = \"{FRAMEWORK_VERSION}\"\n\
+             # The `testing` feature goes with it.\n\
+             seiva-core = {{ version = \"{FRAMEWORK_VERSION}\", features = [\"testing\"] }}\n\
              async-trait = \"0.1\"\n\
              serde_json = \"1\"\n\
              tokio = {{ version = \"1\", features = [\"rt-multi-thread\", \"macros\"] }}\n\
@@ -2595,11 +2595,11 @@ fn event_main_rs(name: &str) -> String {
          use seiva_config::AppEnv;\n\
          use seiva_events::{{drain_in_process, EventSubscriber, InMemoryOutbox, SubscriberRegistry}};\n\
          use seiva_messaging::CloudEvent;\n\
-         use seiva_ports::PortResult;\n\
+         use seiva_core::ports::PortResult;\n\
          use seiva_server::{{observability, shutdown_signal}};\n\
          // DEV-ONLY in-memory consume-once dedup. Replace with the DORM-backed inbox\n\
          // (a durable `IdempotencyStore`) in production so a restart does not replay.\n\
-         use seiva_testing::InMemoryIdempotencyStore;\n\n\
+         use seiva_core::testing::InMemoryIdempotencyStore;\n\n\
          /// An example subscriber: it reacts to one event type. Register one per\n\
          /// `(event type, reaction)`; the `subscriber_id` is the stable half of the\n\
          /// consume-once key, so keep it unique and stable across restarts.\n\
@@ -2781,18 +2781,15 @@ pub const FRAMEWORK_VERSION: &str = "0.5";
 /// (`seiva = "0.3"`, …). Every other framework crate they pull in is
 /// reached transitively, through these crates' own `path`/`workspace`
 /// dependencies, so redirecting just these to a local checkout resolves the
-/// whole graph (see [`workspace_patch_section`]). `seiva-testing` is a
-/// dev-dependency (the module's use-case test asserts against its UnitOfWork/
-/// EventPublisher doubles), so it is patched too — `cargo test` must resolve it.
-pub const FRAMEWORK_CRATES: [&str; 13] = [
+/// whole graph (see [`workspace_patch_section`]). A crate
+/// missing here is resolved from crates.io instead, beside the local one.
+pub const FRAMEWORK_CRATES: [&str; 11] = [
     "seiva",
-    "seiva-contract",
+    "seiva-core",
     "seiva-http",
-    "seiva-ports",
     "seiva-openapi",
     "seiva-grpc",
     "seiva-server",
-    "seiva-testing",
     // Named directly by the worker/event composition roots (ADR 0024): the
     // 12-factor `AppEnv`, the in-process event bus and its CloudEvent envelope.
     // Patched like the rest.
@@ -3041,21 +3038,21 @@ fn facade_lib(module: &str, pascal: &str) -> String {
          //! versioned, permission-guarded contract others see.\n\
          //!\n\
          //! This is what other modules and the HTTP/gRPC transports see. The\n\
-         //! `#[seiva::facade]` macro (imported here as `facade`) keeps the trait as\n\
+         //! `#[seiva_core::facade]` macro (imported here as `facade`) keeps the trait as\n\
          //! the single source of truth and generates the `{pascal}Facade`\n\
          //! descriptor read by the OpenAPI/proto generators and the contract checks.\n\
          //!\n\
          //! The generated controller uses the facade's OWN DTOs as the wire types,\n\
-         //! so the write DTO derives `serde` and implements `seiva_contract::Validate`,\n\
+         //! so the write DTO derives `serde` and implements `seiva_core::wire::Validate`,\n\
          //! the response DTO derives `serde::Serialize`, and the error maps to an\n\
-         //! RFC 9457 `seiva_contract::Problem` — all transport-neutral contract types\n\
-         //! (ADR 0003), so this layer depends on `seiva`, `serde` and\n\
-         //! `seiva-contract`, and NOT on any transport crate. The HTTP edge renders\n\
+         //! RFC 9457 `seiva_core::wire::Problem` — all transport-neutral contract types\n\
+         //! (ADR 0003), so this layer depends on `serde` and\n\
+         //! `seiva-core`, and NOT on any transport crate. The HTTP edge renders\n\
          //! the `Problem` as `application/problem+json`; another transport maps it\n\
          //! its own way.\n\
          #![allow(async_fn_in_trait)]\n\n\
-         use seiva::{{facade, WireId, WireSchema}};\n\
-         use seiva_contract::{{Problem, Validate, ValidationError}};\n\
+         use seiva_core::{{facade, WireId, WireSchema}};\n\
+         use seiva_core::wire::{{Problem, Validate, ValidationError}};\n\
          use serde::{{Deserialize, Serialize}};\n\n\
          /// Command DTO: the JSON body of `create`, validated by the controller's\n\
          /// `Valid<T>` extractor. Rename `Record`/`title` to the real shape.\n\
@@ -3093,7 +3090,7 @@ fn domain_lib() -> String {
      //! must not be empty — lives here, and so does the REPOSITORY PORT: classic DDD\n\
      //! puts the repository interface in the domain (its ubiquitous language), framed\n\
      //! in a DOMAIN error, not the framework's (ADR 0003). The application adapts it\n\
-     //! to the cross-cutting `seiva-ports`. Must NOT depend on any other layer, the\n\
+     //! to the cross-cutting `seiva-core`. Must NOT depend on any other layer, the\n\
      //! framework or DORM.\n\n\
      use std::future::Future;\n\n\
      /// A record. Construct it through [`Record::new`] so the rule is enforced.\n\
@@ -3107,7 +3104,7 @@ fn domain_lib() -> String {
      impl std::error::Error for DomainError {}\n\n\
      /// A repository operation failed. A DOMAIN-level error: the repository is part\n\
      /// of the domain's language, so it speaks in domain terms, not the framework's.\n\
-     /// The application maps it to `seiva_ports::PortResult` at the use-case boundary.\n\
+     /// The application maps it to `seiva_core::ports::PortResult` at the use-case boundary.\n\
      #[derive(Debug, Clone, PartialEq, Eq)]\n\
      pub struct RepositoryError(pub String);\n\n\
      impl std::fmt::Display for RepositoryError {\n    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {\n        f.write_str(&self.0)\n    }\n}\n\n\
@@ -3126,11 +3123,11 @@ fn domain_lib() -> String {
 fn application_lib(snake: &str, pascal: &str) -> String {
     format!(
         "//! Application layer: the service implementing the facade over an outbound\n\
-         //! repository port and the framework's cross-cutting `seiva-ports`\n\
+         //! repository port and the framework's cross-cutting `seiva-core`\n\
          //! (`UnitOfWork`, `IdGenerator`, `EventPublisher`).\n\
          //!\n\
          //! Depends on `domain`, this module's `facade` (DTOs + trait) and\n\
-         //! `seiva-ports`. It names NO transport, framework-runtime or DORM item —\n\
+         //! `seiva-core`. It names NO transport, framework-runtime or DORM item —\n\
          //! the HTTP coupling lives in `interface`, the persistence in\n\
          //! `infrastructure`. This is what keeps the use case independently testable.\n\
          //!\n\
@@ -3146,7 +3143,7 @@ fn application_lib(snake: &str, pascal: &str) -> String {
          // `RepositoryError` to the framework's `PortResult` at the use-case boundary.\n\
          pub use {snake}_domain::{{RecordRepository, RepositoryError}};\n\
          use {snake}_facade::{{CreateRecord, RecordDto, RecordError, RecordList, {pascal}}};\n\
-         use seiva_ports::{{BoxError, EventPublisher, IdGenerator, PortResult, Scope, UnitOfWork}};\n\n\
+         use seiva_core::ports::{{BoxError, EventPublisher, IdGenerator, PortResult, Scope, UnitOfWork}};\n\n\
          /// The `{snake}.record.created` event payload. The id travels as a string: a\n\
          /// `u128` does not fit a JSON number every consumer reads exactly.\n\
          #[derive(serde::Serialize)]\n\
@@ -3154,7 +3151,7 @@ fn application_lib(snake: &str, pascal: &str) -> String {
          /// The application service: it implements the [`{pascal}`] facade by running\n\
          /// the use case and mapping the domain entity to the DTO. Generic over the\n\
          /// repository port and the cross-cutting ports (`IdGenerator`, `UnitOfWork`,\n\
-         /// `EventPublisher`), so it unit-tests with the `seiva-testing` doubles.\n\
+         /// `EventPublisher`), so it unit-tests with the `seiva-core` doubles.\n\
          pub struct RecordService<R, G, U, E> {{\n    /// The outbound persistence port.\n    pub repository: R,\n    /// The framework id generator.\n    pub ids: G,\n    /// The unit of work: one transaction per use case.\n    pub uow: U,\n    /// The domain-event publisher (the transactional outbox, with DORM).\n    pub events: E,\n}}\n\n\
          impl<R, G, U, E> RecordService<R, G, U, E>\n\
          where\n    R: RecordRepository + Sync,\n    G: IdGenerator,\n    U: UnitOfWork,\n    E: EventPublisher,\n{{\n    async fn create_record(&self, cmd: CreateRecord) -> PortResult<RecordDto> {{\n        // Validate in the domain first — no point opening a transaction for a\n        // command the rule will reject.\n        let id = u128::from_be_bytes(self.ids.new_id().0);\n        let record = Record::new(id, cmd.title).map_err(BoxError::from)?;\n\n        // The event payload is a JSON envelope — the DORM gateway's outbox\n        // publisher parses the bytes as JSON before persisting them, so a\n        // non-JSON payload would fail against the real data layer. A typed\n        // struct serialises straight to bytes, with no intermediate `json!` value.\n        let event = serde_json::to_vec(&RecordCreated {{\n            id: record.id.to_string(),\n            title: &record.title,\n        }})\n        .map_err(BoxError::from)?;\n\n        // One transaction per use case (ADR 0021): the save AND the event publish\n        // run inside it, so data and event commit atomically with the DORM gateway.\n        // A module reacts to another's event in the composition root, never by a\n        // direct call — which is what keeps `seiva module split` a composition change.\n        // A new module is single-tenant, so its records are global. Once it\n        // serves several tenants, take the tenant `Scope` from `&Ctx` instead\n        // (ADR 0029); `seiva lint` refuses a literal `Scope::Global` without the\n        // reviewed marker below.\n        self.uow\n            // seiva:allow-global — single-tenant scaffold default (see above)\n            .transaction(Scope::Global, || async {{\n                self.repository.save(&record).await?;\n                self.events.publish(\"{snake}.record.created\", &event).await\n            }})\n            .await?;\n\n        Ok(RecordDto {{\n            id: record.id.into(),\n            title: record.title,\n        }})\n    }}\n}}\n\n\
@@ -3167,14 +3164,14 @@ fn application_lib(snake: &str, pascal: &str) -> String {
          /// the client (OWASP API8).\n\
          fn to_record_error(err: BoxError) -> RecordError {{\n    if let Some(rule) = err.downcast_ref::<DomainError>() {{\n        return RecordError::Invalid(rule.to_string());\n    }}\n    tracing::error!(error = %err, \"{snake}: internal error mapped to 500\");\n    RecordError::Internal\n}}\n\n\
          #[cfg(test)]\n\
-         mod tests {{\n    use super::*;\n    use seiva_testing::{{InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator, TxOutcome}};\n    use std::sync::Mutex;\n\n    #[derive(Default)]\n    struct FakeRepo {{\n        saved: Mutex<Vec<Record>>,\n    }}\n\n    impl RecordRepository for FakeRepo {{\n        async fn save(&self, record: &Record) -> Result<(), RepositoryError> {{\n            self.saved.lock().unwrap().push(record.clone());\n            Ok(())\n        }}\n\n        async fn list(&self) -> Result<Vec<Record>, RepositoryError> {{\n            Ok(self.saved.lock().unwrap().clone())\n        }}\n    }}\n\n    fn service(\n    ) -> RecordService<FakeRepo, SequenceIdGenerator, InMemoryUnitOfWork, RecordingEventPublisher> {{\n        RecordService {{\n            repository: FakeRepo::default(),\n            ids: SequenceIdGenerator::new(),\n            uow: InMemoryUnitOfWork::new(),\n            events: RecordingEventPublisher::new(),\n        }}\n    }}\n\n    #[tokio::test]\n    async fn create_persists_commits_and_emits() {{\n        let service = service();\n        let dto = service\n            .create(CreateRecord {{ title: \"hello\".into() }})\n            .await\n            .unwrap();\n        assert_eq!(dto.id.get(), 1);\n        assert_eq!(dto.title, \"hello\");\n        assert_eq!(service.repository.saved.lock().unwrap().len(), 1);\n        // The use case committed exactly one transaction and emitted the event.\n        assert_eq!(service.uow.outcomes(), [TxOutcome::Committed]);\n        assert_eq!(service.events.topics(), [\"{snake}.record.created\"]);\n    }}\n\n    #[tokio::test]\n    async fn empty_title_is_rejected_before_any_transaction() {{\n        let service = service();\n        let result = service.create(CreateRecord {{ title: \"   \".into() }}).await;\n        assert!(result.is_err());\n        // Nothing committed or emitted when the domain rule rejected the command.\n        assert!(service.uow.outcomes().is_empty());\n        assert!(service.events.topics().is_empty());\n    }}\n\n    #[tokio::test]\n    async fn list_returns_the_saved_records() {{\n        let service = service();\n        service.create(CreateRecord {{ title: \"a\".into() }}).await.unwrap();\n        service.create(CreateRecord {{ title: \"b\".into() }}).await.unwrap();\n        let page = service.list().await.unwrap();\n        assert_eq!(page.items.len(), 2, \"both records are listed\");\n    }}\n}}\n"
+         mod tests {{\n    use super::*;\n    use seiva_core::testing::{{InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator, TxOutcome}};\n    use std::sync::Mutex;\n\n    #[derive(Default)]\n    struct FakeRepo {{\n        saved: Mutex<Vec<Record>>,\n    }}\n\n    impl RecordRepository for FakeRepo {{\n        async fn save(&self, record: &Record) -> Result<(), RepositoryError> {{\n            self.saved.lock().unwrap().push(record.clone());\n            Ok(())\n        }}\n\n        async fn list(&self) -> Result<Vec<Record>, RepositoryError> {{\n            Ok(self.saved.lock().unwrap().clone())\n        }}\n    }}\n\n    fn service(\n    ) -> RecordService<FakeRepo, SequenceIdGenerator, InMemoryUnitOfWork, RecordingEventPublisher> {{\n        RecordService {{\n            repository: FakeRepo::default(),\n            ids: SequenceIdGenerator::new(),\n            uow: InMemoryUnitOfWork::new(),\n            events: RecordingEventPublisher::new(),\n        }}\n    }}\n\n    #[tokio::test]\n    async fn create_persists_commits_and_emits() {{\n        let service = service();\n        let dto = service\n            .create(CreateRecord {{ title: \"hello\".into() }})\n            .await\n            .unwrap();\n        assert_eq!(dto.id.get(), 1);\n        assert_eq!(dto.title, \"hello\");\n        assert_eq!(service.repository.saved.lock().unwrap().len(), 1);\n        // The use case committed exactly one transaction and emitted the event.\n        assert_eq!(service.uow.outcomes(), [TxOutcome::Committed]);\n        assert_eq!(service.events.topics(), [\"{snake}.record.created\"]);\n    }}\n\n    #[tokio::test]\n    async fn empty_title_is_rejected_before_any_transaction() {{\n        let service = service();\n        let result = service.create(CreateRecord {{ title: \"   \".into() }}).await;\n        assert!(result.is_err());\n        // Nothing committed or emitted when the domain rule rejected the command.\n        assert!(service.uow.outcomes().is_empty());\n        assert!(service.events.topics().is_empty());\n    }}\n\n    #[tokio::test]\n    async fn list_returns_the_saved_records() {{\n        let service = service();\n        service.create(CreateRecord {{ title: \"a\".into() }}).await.unwrap();\n        service.create(CreateRecord {{ title: \"b\".into() }}).await.unwrap();\n        let page = service.list().await.unwrap();\n        assert_eq!(page.items.len(), 2, \"both records are listed\");\n    }}\n}}\n"
     )
 }
 
 fn infrastructure_lib(snake: &str) -> String {
     format!(
         "//! Infrastructure layer: adapters implementing the application's outbound\n\
-         //! ports. Depends on `application` + `domain` + `seiva-ports` (and\n\
+         //! ports. Depends on `application` + `domain` + `seiva-core` (and\n\
          //! `seiva` for the seed loader); never on `interface`.\n\
          //!\n\
          //! The default adapters are in-memory, so a scaffolded project compiles and\n\
@@ -3196,7 +3193,7 @@ fn infrastructure_lib(snake: &str) -> String {
          // The repository PORT is the domain's (classic DDD, ADR 0003); this adapter\n\
          // implements it and speaks its `RepositoryError`.\n\
          use {snake}_domain::{{Record, RecordRepository, RepositoryError}};\n\
-         use seiva_ports::{{EventPublisher, Id, IdGenerator, PortResult, Scope, UnitOfWork}};\n\n\
+         use seiva_core::ports::{{EventPublisher, Id, IdGenerator, PortResult, Scope, UnitOfWork}};\n\n\
          /// An in-memory [`RecordRepository`], keyed by id so a repeated `save` of\n\
          /// the same id overwrites (upsert). Replace with the DORM-backed adapter\n\
          /// (feature `dorm`) or an external one for production.\n\
@@ -3304,7 +3301,7 @@ fn interface_lib(snake: &str, pascal: &str, admin: bool) -> String {
          use std::sync::Arc;\n\n\
          use seiva::contract::Facade;\n\
          use seiva::controller;\n\
-         use seiva_ports::{{EventPublisher, IdGenerator, UnitOfWork}};\n\
+         use seiva_core::ports::{{EventPublisher, IdGenerator, UnitOfWork}};\n\
          use {snake}_application::{{RecordRepository, RecordService}};\n\
          use {snake}_facade::{{CreateRecord, RecordDto, RecordError, RecordList, {pascal}, {pascal}Facade}};\n\n\
          {admin_block}\
@@ -3349,17 +3346,11 @@ fn facade_cargo_toml(module: &str) -> String {
     format!(
         "[package]\nname = \"{module}-facade\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
          [dependencies]\n\
-         # The framework macros (`#[facade]`) and contract descriptor. The project\n\
-         # depends on the framework by version (`seiva = \"{FRAMEWORK_VERSION}\"`), which\n\
-         # resolves from crates.io; a local framework checkout, when there is one, is\n\
-         # wired by the workspace root's `[patch.crates-io]`. The data layer is off\n\
-         # here — the facade needs none.\n\
-         seiva = {{ version = \"{FRAMEWORK_VERSION}\", default-features = false }}\n\
-         # The write DTO's `Validate` AND the RFC 9457 `Problem` the error maps to are\n\
-         # transport-neutral contract types, so they come from `seiva-contract` (no\n\
-         # axum) — the facade declares its contract WITHOUT naming any transport crate\n\
-         # (ADR 0003). The HTTP edge wraps `Problem` in `seiva_http::ProblemResponse`.\n\
-         seiva-contract = \"{FRAMEWORK_VERSION}\"\n\
+         # The framework's core: the `#[facade]` and `WireSchema` macros, and the\n\
+         # transport-neutral `Validate` and `Problem` (ADR 0003). It links no axum and\n\
+         # performs no I/O. It resolves from crates.io; a local framework checkout,\n\
+         # when there is one, is wired by the workspace root's `[patch.crates-io]`.\n\
+         seiva-core = \"{FRAMEWORK_VERSION}\"\n\
          serde = {{ version = \"1\", features = [\"derive\"] }}\n"
     )
 }
@@ -3382,7 +3373,7 @@ fn application_cargo_toml(module: &str) -> String {
          # The trait-only cross-cutting ports. The application codes against these,\n\
          # NEVER against `seiva`, `seiva-http` or DORM — that is what keeps\n\
          # it transport- and data-layer-independent.\n\
-         seiva-ports = \"{FRAMEWORK_VERSION}\"\n\
+         seiva-core = \"{FRAMEWORK_VERSION}\"\n\
          # The domain event is a JSON envelope the use case serialises inside the\n\
          # transaction (the DORM outbox parses it as JSON), from a typed payload.\n\
          serde = {{ version = \"1\", features = [\"derive\"] }}\n\
@@ -3394,7 +3385,7 @@ fn application_cargo_toml(module: &str) -> String {
          tokio = {{ version = \"1\", features = [\"rt\", \"macros\"] }}\n\
          # The in-memory UnitOfWork/EventPublisher/IdGenerator doubles the use-case\n\
          # test asserts against (commit outcomes + emitted topics), no DB or broker.\n\
-         seiva-testing = \"{FRAMEWORK_VERSION}\"\n"
+         seiva-core = {{ version = \"{FRAMEWORK_VERSION}\", features = [\"testing\"] }}\n"
     )
 }
 
@@ -3404,7 +3395,7 @@ fn infrastructure_cargo_toml(module: &str) -> String {
          [dependencies]\n\
          {module}-application = {{ path = \"../application\" }}\n\
          {module}-domain = {{ path = \"../domain\" }}\n\
-         seiva-ports = \"{FRAMEWORK_VERSION}\"\n\
+         seiva-core = \"{FRAMEWORK_VERSION}\"\n\
          # The seed loader: `register_seed!`, `parse_csv` and the deterministic\n\
          # external-id hashing (ADR 0022). The data layer stays off here.\n\
          seiva = {{ version = \"{FRAMEWORK_VERSION}\", default-features = false }}\n\
@@ -3485,7 +3476,7 @@ fn interface_cargo_toml(module: &str) -> String {
          seiva = {{ version = \"{FRAMEWORK_VERSION}\", default-features = false }}\n\
          seiva-http = \"{FRAMEWORK_VERSION}\"\n\
          seiva-openapi = \"{FRAMEWORK_VERSION}\"\n\
-         seiva-ports = \"{FRAMEWORK_VERSION}\"\n\
+         seiva-core = \"{FRAMEWORK_VERSION}\"\n\
          axum = \"0.8\"\n\
          serde_json = \"1\"\n"
     )
@@ -3592,7 +3583,10 @@ mod tests {
             "the crate depends on none of its own layers:\n{cargo}"
         );
         // Each dependency once, even though several layers declared it.
-        assert_eq!(cargo.matches("\nseiva-ports = ").count(), 1, "{cargo}");
+        // `seiva-core` comes back as a dev-dependency, for its `testing` feature.
+        let (deps, dev) = cargo.split_once("[dev-dependencies]").unwrap();
+        assert_eq!(deps.matches("\nseiva-core = ").count(), 1, "{cargo}");
+        assert_eq!(dev.matches("\nseiva-core = ").count(), 1, "{cargo}");
         assert!(cargo.contains("[dev-dependencies]\ntokio"));
     }
 
@@ -3909,7 +3903,7 @@ mod tests {
     /// This COMPILES the generated code — it is not a string assertion on the
     /// manifests — so it catches drift between the templates and the real
     /// framework API (a renamed `router_with_modules`, a changed controller
-    /// macro, a moved `seiva-ports` item) that a manifest-text check cannot. It
+    /// macro, a moved `seiva-core` item) that a manifest-text check cannot. It
     /// exercises both the app composition root and all five module layers.
     ///
     /// A persistent `CARGO_TARGET_DIR` keeps reruns fast; the project tree itself
@@ -4024,7 +4018,7 @@ mod tests {
         let cargo_bin = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
         let target_dir = std::env::temp_dir().join("seiva-scaffold-fitness-target");
         // `--tests` compiles the module's unit test too (which asserts the use case
-        // commits one transaction and emits the event via the `seiva-testing`
+        // commits one transaction and emits the event via the `seiva-core`
         // doubles), so the test's dev-dependencies and the transaction/event shape
         // are verified to compile, not just the production code.
         let status = std::process::Command::new(cargo_bin)
@@ -4203,11 +4197,11 @@ mod tests {
         let files = module_files("notes", false).unwrap();
         let facade = contents(&files, "modules/notes/facade/src/lib.rs");
         // The macro is imported and applied with an explicit version.
-        assert!(facade.contains("use seiva::{facade, WireId, WireSchema};"));
+        assert!(facade.contains("use seiva_core::{facade, WireId, WireSchema};"));
         // F1 (ADR 0003, fully closed): `Validate`/`ValidationError` AND the RFC 9457
         // `Problem` the error maps to are transport-neutral contract types from
-        // `seiva-contract`. The facade names NO transport crate at all.
-        assert!(facade.contains("use seiva_contract::{Problem, Validate, ValidationError};"));
+        // `seiva-core`. The facade names NO transport crate at all.
+        assert!(facade.contains("use seiva_core::wire::{Problem, Validate, ValidationError};"));
         assert!(
             !facade.contains("seiva_http") && !facade.contains("seiva-http"),
             "the facade must not name the HTTP transport (F1):\n{facade}"
@@ -4266,7 +4260,7 @@ mod tests {
         let files = module_files("notes", false).unwrap();
         let app = contents(&files, "modules/notes/application/src/lib.rs");
         assert!(app.contains(
-            "use seiva_ports::{BoxError, EventPublisher, IdGenerator, PortResult, Scope, UnitOfWork};"
+            "use seiva_core::ports::{BoxError, EventPublisher, IdGenerator, PortResult, Scope, UnitOfWork};"
         ));
         // F4 (ADR 0003, Evans): the repository PORT is DEFINED in the domain, and the
         // application RE-EXPORTS it (so `interface` imports it from `application`,
@@ -4305,7 +4299,7 @@ mod tests {
             app.contains("self.events.publish(\"notes.record.created\""),
             "the use case must publish a domain event inside the transaction:\n{app}"
         );
-        // The test asserts commit + emit via the seiva-testing doubles.
+        // The test asserts commit + emit via the seiva-core doubles.
         assert!(app.contains("TxOutcome::Committed") && app.contains(".topics()"));
         // The application layer is transport-free: no HTTP, axum or framework
         // runtime item leaks into it (ADR 0003).
@@ -4315,7 +4309,7 @@ mod tests {
         );
         assert!(!app.contains("axum"), "application must be transport-free");
         // The umbrella framework crate is named `seiva`; a path into it reads
-        // `seiva::` — distinct from the allowed `seiva_ports`/`seiva_testing`
+        // `seiva::` — distinct from the allowed `seiva_core::ports`/`seiva_core::testing`
         // sibling crates (which never produce the `seiva::` substring).
         assert!(
             !app.contains("seiva::"),
@@ -4665,12 +4659,13 @@ mod tests {
         // generated project compiles standalone once they are published); the
         // intra-project layer crates stay `path`.
         let facade = contents(&files, "modules/notes/facade/Cargo.toml");
-        assert!(facade.contains(&format!(
-            "seiva = {{ version = \"{FRAMEWORK_VERSION}\", default-features = false }}"
-        )));
-        // F1 (ADR 0003): the facade depends on the transport-neutral `seiva-contract`
+        assert!(
+            !facade.contains("\nseiva = "),
+            "the facade depends on the core, not on the framework (ADR 0061)"
+        );
+        // F1 (ADR 0003): the facade depends on the transport-neutral `seiva-core`
         // (Validate + the RFC 9457 Problem), NOT on the HTTP transport.
-        assert!(facade.contains(&format!("seiva-contract = \"{FRAMEWORK_VERSION}\"")));
+        assert!(facade.contains(&format!("seiva-core = \"{FRAMEWORK_VERSION}\"")));
         assert!(
             !facade.contains("seiva-http"),
             "the facade must not depend on the HTTP transport (F1)"
@@ -4681,7 +4676,7 @@ mod tests {
         let app = contents(&files, "modules/notes/application/Cargo.toml");
         assert!(app.contains("notes-domain = { path = \"../domain\" }"));
         assert!(app.contains("notes-facade = { path = \"../facade\" }"));
-        assert!(app.contains(&format!("seiva-ports = \"{FRAMEWORK_VERSION}\"")));
+        assert!(app.contains(&format!("seiva-core = \"{FRAMEWORK_VERSION}\"")));
         // No transport/framework DEPENDENCY entries (the prose may name them).
         assert!(
             !app.contains("seiva-http = {"),
@@ -4694,7 +4689,7 @@ mod tests {
 
         let infra = contents(&files, "modules/notes/infrastructure/Cargo.toml");
         assert!(infra.contains("notes-application = { path = \"../application\" }"));
-        assert!(infra.contains(&format!("seiva-ports = \"{FRAMEWORK_VERSION}\"")));
+        assert!(infra.contains(&format!("seiva-core = \"{FRAMEWORK_VERSION}\"")));
 
         // The interface carries the transport crates + `application` (allowed),
         // but NOT `infrastructure` (the layering rule forbids it).
@@ -4705,7 +4700,7 @@ mod tests {
             !interface.contains("notes-infrastructure = {"),
             "interface must not depend on infrastructure (layering rule)"
         );
-        assert!(interface.contains(&format!("seiva-ports = \"{FRAMEWORK_VERSION}\"")));
+        assert!(interface.contains(&format!("seiva-core = \"{FRAMEWORK_VERSION}\"")));
         assert!(interface.contains(&format!("seiva = {{ version = \"{FRAMEWORK_VERSION}\"")));
         assert!(interface.contains(&format!("seiva-http = \"{FRAMEWORK_VERSION}\"")));
         // No seiva-grpc: proto generation is not per-module (it is a CLI tool).
@@ -4854,7 +4849,7 @@ mod tests {
 
     #[test]
     fn upgrade_rewrites_framework_requirements_only() {
-        let cargo = "[dependencies]\nseiva = \"0.1\"\nseiva-http = { version = \"0.1\", default-features = false }\nseiva-cqrs-extra = \"0.1\"\nserde = \"1\"\nseiva-ports = { path = \"../x\" }\n";
+        let cargo = "[dependencies]\nseiva = \"0.1\"\nseiva-http = { version = \"0.1\", default-features = false }\nseiva-cqrs-extra = \"0.1\"\nserde = \"1\"\nseiva-core = { path = \"../x\" }\n";
         let (out, n) = upgrade_framework_requirements(cargo);
         assert_eq!(n, 2, "{out}");
         assert!(
@@ -4872,7 +4867,7 @@ mod tests {
             "not a framework crate:\n{out}"
         );
         assert!(out.contains("serde = \"1\""));
-        assert!(out.contains("seiva-ports = { path = \"../x\" }"));
+        assert!(out.contains("seiva-core = { path = \"../x\" }"));
         assert_eq!(upgrade_framework_requirements(&out), (out.clone(), 0));
     }
 

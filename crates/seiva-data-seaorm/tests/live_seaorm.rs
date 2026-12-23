@@ -1,4 +1,4 @@
-//! Live proofs of the four `seiva-ports` the SeaORM adapter implements, against a
+//! Live proofs of the four `seiva-core` the SeaORM adapter implements, against a
 //! real PostgreSQL. Gated on `SEIVA_SEAORM_TEST_DSN` (a SeaORM Postgres URL, e.g.
 //! `postgres://user@%2Fvar%2Frun%2Fpostgresql/seiva_seaorm_test`); every test skips
 //! cleanly when it is unset, so the default `cargo test` stays offline.
@@ -11,7 +11,7 @@ use seiva_data_seaorm::{
     with_current_tx, SeaOrmAuditLog, SeaOrmAuditSink, SeaOrmConfig, SeaOrmIdempotencyStore,
     SeaOrmOutboxPublisher, SeaOrmUnitOfWork,
 };
-use seiva_ports::{
+use seiva_core::ports::{
     AuditEntry, AuditLog, AuditQuery, AuditSink, BoxError, EventPublisher, IdempotencyOutcome,
     IdempotencyStore, Scope, UnitOfWork,
 };

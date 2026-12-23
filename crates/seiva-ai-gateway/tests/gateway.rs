@@ -11,14 +11,14 @@ use seiva_ai_gateway::{
     GatewayError, GuardContext, Guardrail, InMemoryBudget, JsonOutput, Reservation, RevealPolicy,
     SizeLimit, Stage, StreamCheck, Verdict, UNTRUSTED_NOTICE,
 };
+use seiva_core::ports::{AuditEntry, AuditSink, PortResult};
+use seiva_core::testing::{FixedClock, RecordingAuditSink};
 use seiva_identity::Principal;
+use seiva_llm::testing::ScriptedModel;
 use seiva_llm::{
     ChatProvider, ChatRequest, ChatResponse, Content, EventStream, LlmError, Message, Residency,
     Role, Route, Router, StopReason, StreamEvent, ToolSpec, Usage,
 };
-use seiva_ports::{AuditEntry, AuditSink, PortResult};
-use seiva_testing::llm::ScriptedModel;
-use seiva_testing::{FixedClock, RecordingAuditSink};
 use serde_json::json;
 
 const NIF: &str = "5417123456";

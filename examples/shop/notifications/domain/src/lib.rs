@@ -59,7 +59,7 @@ impl std::error::Error for DomainError {}
 
 /// A repository operation failed. A DOMAIN-level error: the repository is part of
 /// the domain's language, so it speaks in domain terms, not the framework's. The
-/// application maps it to `seiva_ports::PortResult` at the use-case boundary.
+/// application maps it to `seiva_core::ports::PortResult` at the use-case boundary.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepositoryError(pub String);
 

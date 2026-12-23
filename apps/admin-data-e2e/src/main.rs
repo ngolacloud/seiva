@@ -16,7 +16,7 @@ use seiva_http::{
     router_with_modules, router_with_modules_distributed, Authenticator, DistributedRateLimit,
     Health, HttpSecurity, Principal, RateLimit, TokenAuthenticator,
 };
-use seiva_ports::{BoxError, Scope, UnitOfWork};
+use seiva_core::ports::{BoxError, Scope, UnitOfWork};
 use seiva_ratelimit_redis::RedisRateLimitStore;
 use seiva_server::serve_router;
 

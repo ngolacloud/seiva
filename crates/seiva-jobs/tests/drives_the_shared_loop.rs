@@ -7,12 +7,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use seiva_core::ports::Scope;
+use seiva_core::testing::FixedClock;
 use seiva_jobs::testing::{InMemoryJobQueue, RecordingHandler};
 use seiva_jobs::{
     into_port_result, job_pass, JobHandlers, JobPolicy, JobQueue, NewJob, PassReport,
 };
-use seiva_ports::Scope;
-use seiva_testing::FixedClock;
 use seiva_worker::{run_worker, WorkerConfig};
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]

@@ -1,6 +1,6 @@
 # O descritor de contrato
 
-`#[seiva::facade]` transforma um trait num **descritor** legível por máquina — o
+`#[seiva_core::facade]` transforma um trait num **descritor** legível por máquina — o
 valor que cada gerador (OpenAPI, proto) e verificação (permissões, inventário) lê.
 É conhecido em tempo de compilação; não há reflexão.
 
@@ -29,7 +29,7 @@ pub struct Param { pub name: &'static str, pub ty: &'static str }
 
 ## Descoberta em tempo de link
 
-`#[seiva::facade]` emite também um `inventory::submit!` de um `FacadeRegistration`,
+`#[seiva_core::facade]` emite também um `inventory::submit!` de um `FacadeRegistration`,
 para que cada fachada ligada a um binário seja descobrível através de
 `registered_facades()` — ordenada por `(name, version)` — sem lista mantida à mão.
 É assim que o `/openapi.json` de um serviço em execução lista cada módulo montado

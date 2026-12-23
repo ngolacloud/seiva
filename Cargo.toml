@@ -92,20 +92,12 @@ exclude = [
     "crates/seiva-duckdb",
 ]
 members = [
-    # Trait-only boundary the application layer codes against: UnitOfWork,
-    # EventPublisher, Clock, IdGenerator. No runtime, no macros, no deps. Kept
-    # SemVer-stable by policy so a module's `application` can declare what it
-    # needs without depending on the framework.
-    "crates/seiva-ports",
-    # Transport-neutral wire-contract types (Validate, ValidationError) a module's
-    # `facade` validates against without naming a transport crate (ADR 0003). No
-    # axum, no http. `seiva-http` re-exports them. Kept SemVer-stable by policy.
-    "crates/seiva-contract",
-    # In-memory reference doubles for the ports, so a module's application layer
-    # unit-tests with no server, broker or database. A dev-dependency only.
-    "crates/seiva-testing",
+    # The nucleus a module's `facade` and `application` are written against (ADR
+    # 0061): the ports, the wire contract, the descriptors the macros generate, git
+    # as a port, and the in-memory doubles behind `testing`. No I/O and no runtime.
+    "crates/seiva-core",
     # The ambient-transaction read-seam shared by the handle-based SQL reference
-    # adapters (ADR 0030). Pure — only `seiva-ports` + `tokio`, no ORM, no DORM — so
+    # adapters (ADR 0030). Pure — only `seiva-core` + `tokio`, no ORM, no DORM — so
     # it IS a default member (covered by `check`); the ORM adapters that depend on it
     # by path stay excluded.
     "crates/seiva-sql-ambient-tx",
@@ -168,12 +160,6 @@ members = [
     # backends are later slices. The ADR 0033 delivery composition root that used
     # to carry this name is now apps/webhook-delivery-service.
     "crates/seiva-jobs",
-    # Git as a PORT (ADR 0056 D5): init/commit/branch/tag/diff/push behind a
-    # trait, the reference-name validation that keeps a caller from handing a
-    # backend a name git would refuse, and a `Remote` that holds a push URL's
-    # credential apart from the URL. No git library and no subprocess here; the
-    # `seiva-git-gix` adapter and the CLI's switch to the port are later slices.
-    "crates/seiva-git",
     # The TOTP second factor (ADR 0036): sealed secrets, anti-replay, one-time
     # recovery codes and step-up. No crypto written here; the real sealer is
     # behind the `kms` feature and the only other one is named `NotSealed`.
@@ -364,7 +350,7 @@ rust-version = "1.88"
 
 [workspace.dependencies]
 seiva-config = { version = "0.5.1", path = "crates/seiva-config" }
-seiva-ports = { version = "0.5.1", path = "crates/seiva-ports" }
+seiva-core = { version = "0.5.1", path = "crates/seiva-core" }
 # default-features off here (not at the member use site): next to `workspace =
 # true` the member-level `default-features` key is ignored, so the DORM toggle
 # must be declared off at the workspace root and re-enabled by `seiva-cli`'s
@@ -372,8 +358,6 @@ seiva-ports = { version = "0.5.1", path = "crates/seiva-ports" }
 seiva = { version = "0.5.1", path = "crates/seiva", default-features = false }
 seiva-worker = { version = "0.5.1", path = "crates/seiva-worker" }
 cargo-seiva = { version = "0.5.1", path = "crates/cargo-seiva" }
-seiva-testing = { version = "0.5.1", path = "crates/seiva-testing" }
-seiva-git = { version = "0.5.1", path = "crates/seiva-git" }
 seiva-macros = { version = "0.5.1", path = "crates/seiva-macros" }
 async-trait = "0.1"
 thiserror = "2"

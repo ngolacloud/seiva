@@ -32,7 +32,7 @@ dos contratos:
 
 ![Swagger UI a listar os endpoints auto-gerados da loja](img/swagger-overview.png)
 
-Cada rota veio de um método `#[seiva::facade]`: `POST /v1/orders/place` de
+Cada rota veio de um método `#[seiva_core::facade]`: `POST /v1/orders/place` de
 `Orders::place`, `GET /v1/catalogs/{id}` de `Catalog::get`, e assim por diante. O
 método HTTP, o caminho e a versão (`v1`) são lidos do descritor — não escreveste
 encaminhamento nem anotações.
@@ -62,7 +62,7 @@ binário compilado, sem reflexão.
 Nada a escrever para os docs. Vêm dos contratos que já tens:
 
 ```text
-modules/<module>/facade/src/lib.rs   # the #[seiva::facade] trait + WireSchema DTOs
+modules/<module>/facade/src/lib.rs   # the #[seiva_core::facade] trait + WireSchema DTOs
 apps/shop-api/src/main.rs            # composes the modules; seiva-server serves /openapi.json + /docs
 ```
 

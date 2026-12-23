@@ -28,7 +28,7 @@
 
 use std::time::{Duration, SystemTime};
 
-use seiva_ports::{Clock, Id, RefreshTokenRecord, RefreshTokenStore};
+use seiva_core::ports::{Clock, Id, RefreshTokenRecord, RefreshTokenStore};
 
 /// Per-organization refresh knobs (ADR 0035).
 ///
@@ -369,7 +369,7 @@ fn hex32(bytes: &[u8; SECRET_BYTES]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use seiva_testing::{FixedClock, InMemoryRefreshTokenStore};
+    use seiva_core::testing::{FixedClock, InMemoryRefreshTokenStore};
 
     /// A service on a clock fixed at a round moment, with the default policy
     /// unless the test needs otherwise.
@@ -608,26 +608,29 @@ mod tests {
 
     #[async_trait::async_trait]
     impl RefreshTokenStore for Racing {
-        async fn insert(&self, record: &RefreshTokenRecord) -> seiva_ports::PortResult<()> {
+        async fn insert(&self, record: &RefreshTokenRecord) -> seiva_core::ports::PortResult<()> {
             self.0.insert(record).await
         }
         async fn find_by_hash(
             &self,
             _: &str,
-        ) -> seiva_ports::PortResult<Option<RefreshTokenRecord>> {
+        ) -> seiva_core::ports::PortResult<Option<RefreshTokenRecord>> {
             Ok(Some(self.1.clone()))
         }
         async fn rotate(
             &self,
             id: Id,
             successor: &RefreshTokenRecord,
-        ) -> seiva_ports::PortResult<bool> {
+        ) -> seiva_core::ports::PortResult<bool> {
             self.0.rotate(id, successor).await
         }
-        async fn revoke_family(&self, family_id: Id) -> seiva_ports::PortResult<u64> {
+        async fn revoke_family(&self, family_id: Id) -> seiva_core::ports::PortResult<u64> {
             self.0.revoke_family(family_id).await
         }
-        async fn revoke_all_for_subject(&self, subject: &str) -> seiva_ports::PortResult<u64> {
+        async fn revoke_all_for_subject(
+            &self,
+            subject: &str,
+        ) -> seiva_core::ports::PortResult<u64> {
             self.0.revoke_all_for_subject(subject).await
         }
     }

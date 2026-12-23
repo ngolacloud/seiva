@@ -3,7 +3,7 @@
 //! framework's test ports, then drive the module through the service's inherent
 //! use-case methods (`place`/`get`/`list`).
 
-use seiva_testing::{InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator};
+use seiva_core::testing::{InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator};
 use shop_orders_application::OrdersService;
 use shop_orders_facade::{DomainEvent, LineDto, OrderId, OrderPlaced, PlaceOrder};
 use shop_orders_infrastructure::InMemoryOrderRepository;

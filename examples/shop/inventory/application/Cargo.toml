@@ -1,6 +1,6 @@
 # Application layer of the `inventory` shop example: the service (facade impl) and the
 # outbound port. Depends on domain, its own facade (DTOs + trait) and
-# seiva-ports. Not on infrastructure, interface, or seiva directly
+# seiva-core. Not on infrastructure, interface, or seiva directly
 # (ADR 0003).
 [package]
 name = "shop-inventory-application"
@@ -12,11 +12,11 @@ publish = false
 [dependencies]
 shop-inventory-domain = { path = "../domain" }
 shop-inventory-facade = { path = "../facade" }
-seiva-ports = { workspace = true }
+seiva-core = { workspace = true }
 # Domain events are published as a JSON envelope (the DORM outbox publisher
 # parses the payload as JSON).
 serde_json = "1"
 
 [dev-dependencies]
-seiva-testing = { workspace = true }
+seiva-core = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["rt", "macros"] }

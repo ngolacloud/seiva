@@ -5,7 +5,7 @@
 
 A facade method's wire types are its own **DTOs** (never domain entities). A write
 DTO declares its shape with `serde`, its rules with `Validate`, and its schema with
-`WireSchema`. `Validate` and `ValidationError` come from `seiva-contract`, so the facade
+`WireSchema`. `Validate` and `ValidationError` come from `seiva-core`, so the facade
 needs no transport crate.
 
 ```rust

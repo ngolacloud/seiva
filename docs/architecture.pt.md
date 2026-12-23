@@ -11,13 +11,13 @@ as peças se encaixam.
 Um módulo são cinco camadas. Por omissão cada uma é um crate, e o compilador impõe a direcção das dependências — não
 consegues violar a arquitectura e ainda assim compilar. Uma seta `a ──► b` lê-se
 «`a` depende de `b`» (ADR 0003); `application` e `infrastructure` dependem também
-do crate só-de-traits `seiva-ports`:
+do crate só-de-traits `seiva-core`:
 
 ```
             interface
              │      │
              ▼      ▼
-      application ──► facade ──► (seiva, seiva-contract)
+      application ──► facade ──► seiva-core
         │      ▲
         ▼      │
       domain   │
@@ -30,13 +30,13 @@ do crate só-de-traits `seiva-ports`:
   (nem sequer da framework). Exemplo: `notes_domain::Note`, `accounts_domain::User`
   com as suas regras de username/credenciais.
 - **`facade`** — o contrato público e versionado do módulo: um trait anotado com
-  `#[seiva::facade]` mais os seus DTOs. Os DTOs não carregam segredos nem
+  `#[seiva_core::facade]` mais os seus DTOs. Os DTOs não carregam segredos nem
   preocupações de persistência. Esta é a *única* coisa que outros módulos e
   transportes vêem.
 - **`application`** — os casos de uso: um serviço que implementa o trait da
   fachada sobre **portas** de saída (a porta de repositório que o `domain` define e
   a `application` reexporta, mais as portas transversais da framework, de
-  `seiva-ports`). Sem transporte e sem camada de dados — não nomeia `axum`, nem SQL,
+  `seiva-core`). Sem transporte e sem camada de dados — não nomeia `axum`, nem SQL,
   nem DORM.
 - **`infrastructure`** — adaptadores concretos para essas portas (o repositório). Um
   módulo novo começa em memória; com sqlx, o `seiva-data-sqlx` dá a unidade de
@@ -61,7 +61,7 @@ crates quando deixar de caber num.
 
 ## O contrato de fachada
 
-`#[seiva::facade(version = "v1")]` mantém o teu trait tal como escrito e gera um
+`#[seiva_core::facade(version = "v1")]` mantém o teu trait tal como escrito e gera um
 tipo `<Trait>Facade` de tamanho zero cujo `DESCRIPTOR` é conhecido em tempo de
 compilação:
 
@@ -111,10 +111,10 @@ O `seiva openapi`, o `seiva routes`, o `seiva proto` e o `seiva client generate`
 constroem o teu projecto e lêem as fachadas dele, por isso o que imprimem é o que o
 serviço serve.
 
-## As portas (`seiva-ports`)
+## As portas (`seiva_core::ports`)
 
 A camada de application depende apenas deste crate só-de-traits, por isso é
-testável sem servidor, broker ou base de dados (`seiva-testing` fornece dublês em
+testável sem servidor, broker ou base de dados (`seiva_core::testing` fornece dublês em
 memória):
 
 - `Clock` — a fonte de tempo.
@@ -161,7 +161,7 @@ O runtime que um módulo instala — o "main":
 
 Todos são por adesão, e [os crates](reference/crates/index.md) lista-os todos:
 
-- **Contrato** — `seiva-contract`: `Ctx`, `Principal`, `Problem` e `Validate` sem
+- **Contrato** — `seiva-core`: `Ctx`, `Principal`, `Problem` e `Validate` sem
   transporte, para uma fachada não depender nem de axum nem de tokio.
 - **Eventos e trabalho** — `seiva-events`, `seiva-messaging` (NATS, AMQP, Kafka),
   `seiva-worker`, `seiva-jobs`.
@@ -191,8 +191,8 @@ ser entregue.
 Tudo o que está acima descreve o código de hoje. O
 [ADR 0056](adr/0056-cloud-native-platform-framework.md) substitui o ADR 0030 e está
 construído em parte. Construído: o `seiva service add`, o portão de publicação, a regra
-que mantém os crates do núcleo sem I/O, e a porta `seiva-git`. Por construir: o DORM
-trazido para dentro como ORM nativo, `seiva-orm`, o crate `seiva-core`, e o exemplo
+que mantém o `seiva-core` sem I/O, e a porta do git. Por construir: o DORM
+trazido para dentro como ORM nativo, `seiva-orm`, e o exemplo
 `ngolacloud-mini`. Por isso a fronteira do DORM, abaixo, vale agora e não para sempre.
 
 ## DORM: experimental, opcional e isolado

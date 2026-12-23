@@ -1,6 +1,6 @@
 //! The idempotent sync: validation, tenant scoping and convergence (ADR 0039).
 
-use seiva_ports::Id;
+use seiva_core::ports::Id;
 
 use crate::patch::{Applied, PatchOp, PatchSyncError};
 use crate::{DirectorySink, ScimGroup, ScimUser, SyncOutcome};

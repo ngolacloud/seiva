@@ -95,7 +95,7 @@ over to your project:
    `seiva_outbox`, leave out the pair that creates it.
 2. **The dependencies:** the lines for `seiva-data-sqlx`, `sqlx` and `uuid` in the module's
    manifest; in `apps/shop-api/Cargo.toml`, `seiva-data-sqlx`, `seiva-events`,
-   `seiva-ports` and the `worker` feature of `seiva`. If your workspace `Cargo.toml` has a
+   `seiva-core` and the `worker` feature of `seiva`. If your workspace `Cargo.toml` has a
    `[patch.crates-io]` table, also its `seiva-data-sqlx` line.
 3. **The adapter:** in the infrastructure layer, `load_seed` and everything from
    `SqlxRecordRepository` to the end of the file.

@@ -34,7 +34,7 @@ use std::fmt;
 use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
-use seiva_ports::{BoxError, Clock, PortResult};
+use seiva_core::ports::{BoxError, Clock, PortResult};
 
 pub mod admin;
 pub mod admission;

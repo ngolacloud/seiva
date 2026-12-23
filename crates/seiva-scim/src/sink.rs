@@ -1,7 +1,7 @@
 //! The seam between SCIM and the product's own directory (ADR 0039).
 
 use async_trait::async_trait;
-use seiva_ports::{Id, PortResult};
+use seiva_core::ports::{Id, PortResult};
 
 use crate::{ScimGroup, ScimUser};
 

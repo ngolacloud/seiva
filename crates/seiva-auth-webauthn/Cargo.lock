@@ -1034,6 +1034,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "http"
+version = "1.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a07dc2d082802d1782faa5b3c8ac252f3a4fc89f51e76c3f37dc2d1a5b857c05"
+dependencies = [
+ "bytes",
+ "itoa",
+]
+
+[[package]]
 name = "hybrid-array"
 version = "0.4.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1210,6 +1220,15 @@ checksum = "3a580c13f0ffc335ef42dd3f6b1a41b726051c5e1656d9a3aa6fddb3c5dfbbf9"
 dependencies = [
  "block-padding",
  "hybrid-array",
+]
+
+[[package]]
+name = "inventory"
+version = "0.3.27"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5e1441be27a32db5bbd5cc938e6f105fb6b3b89a00b89640c85faed43d1287fe"
+dependencies = [
+ "rustversion",
 ]
 
 [[package]]
@@ -1984,7 +2003,7 @@ dependencies = [
  "data-encoding",
  "getrandom 0.3.4",
  "hmac 0.12.1",
- "seiva-ports",
+ "seiva-core",
  "sha1 0.10.7",
  "sha2 0.10.9",
  "subtle",
@@ -2000,7 +2019,7 @@ dependencies = [
  "redis",
  "seiva-auth-mfa",
  "seiva-auth-webauthn",
- "seiva-ports",
+ "seiva-core",
  "serde",
  "serde_cbor_2",
  "serde_json",
@@ -2013,10 +2032,25 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-ports"
+name = "seiva-core"
 version = "0.5.1"
 dependencies = [
  "async-trait",
+ "http",
+ "inventory",
+ "seiva-macros",
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
+name = "seiva-macros"
+version = "0.5.1"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]

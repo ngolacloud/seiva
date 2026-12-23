@@ -25,7 +25,7 @@ use seiva_jobs::{DeadLetterQueue, DEFAULT_DEAD_PAGE};
 use seiva_jobs::{Enqueued, JobError, JobQueue, NewJob, LEASE_LAPSED_WITH_NO_ATTEMPTS_LEFT};
 use seiva_jobs_sqlx::sqlx::PgPool;
 use seiva_jobs_sqlx::{PgJobQueue, PgJobsConfig};
-use seiva_ports::Scope;
+use seiva_core::ports::Scope;
 
 /// A lease short enough to let a test watch one lapse, long enough that a loaded
 /// machine does not lapse it mid-assertion.

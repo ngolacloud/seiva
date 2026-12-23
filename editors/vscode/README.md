@@ -37,7 +37,7 @@ Available in `.schema` files:
 
 Available in Rust files (`.rs`):
 
-- `seiva-facade` — a `#[seiva::facade(version = "v1")]` trait with a
+- `seiva-facade` — a `#[seiva_core::facade(version = "v1")]` trait with a
   `#[requires(...)]` method.
 - `requires` — a single `#[requires("...")]`-guarded method signature.
 - `seiva-controller` — a `#[seiva::controller]` impl block.
@@ -84,5 +84,5 @@ What ships today is **syntax highlighting + snippets only**. That means:
 A Seiva language server is the natural follow-up: live diagnostics for the DORM
 schema (unknown types, duplicate `@id`, dangling `@relation` targets) and for
 Rust facades (a `#[requires("...")]` permission that is not declared, a
-`#[seiva::facade]` trait without a matching `#[seiva::controller]`, DTOs missing
+`#[seiva_core::facade]` trait without a matching `#[seiva::controller]`, DTOs missing
 `#[derive(WireSchema)]`). That work is not part of this extension.

@@ -1,6 +1,6 @@
 # The contract descriptor
 
-`#[seiva::facade]` turns a trait into a machine-readable **descriptor** — the
+`#[seiva_core::facade]` turns a trait into a machine-readable **descriptor** — the
 value every generator (OpenAPI, proto) and check (permissions, inventory) reads.
 It is known at compile time; there is no reflection.
 
@@ -29,7 +29,7 @@ pub struct Param { pub name: &'static str, pub ty: &'static str }
 
 ## Link-time discovery
 
-`#[seiva::facade]` also emits one `inventory::submit!` of a `FacadeRegistration`,
+`#[seiva_core::facade]` also emits one `inventory::submit!` of a `FacadeRegistration`,
 so every facade linked into a binary is discoverable through
 `registered_facades()` — sorted by `(name, version)` — with no hand-maintained
 list. This is how a running service's `/openapi.json` lists every mounted module

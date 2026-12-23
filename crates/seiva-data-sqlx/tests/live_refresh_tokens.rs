@@ -6,7 +6,7 @@
 use std::time::{Duration, SystemTime};
 
 use seiva_data_sqlx::{connect, refresh_token_migrations, SqlxConfig, SqlxRefreshTokenStore};
-use seiva_ports::{Id, RefreshTokenRecord, RefreshTokenStore};
+use seiva_core::ports::{Id, RefreshTokenRecord, RefreshTokenStore};
 
 async fn store() -> Option<SqlxRefreshTokenStore> {
     let Ok(dsn) = std::env::var("SEIVA_SQLX_TEST_DSN") else {

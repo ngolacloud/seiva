@@ -41,7 +41,7 @@ crashed worker's rows scans every job the table ever held, `done` ones included;
 and the partial unique index on `(scope, idempotency_key)` is what makes a
 duplicate `enqueue` a no-op under concurrency.
 
-The id is `BYTEA` — sixteen bytes of OS entropy, `seiva_ports::Id` verbatim — and
+The id is `BYTEA` — sixteen bytes of OS entropy, `seiva_core::ports::Id` verbatim — and
 the claim token is `BIGINT`, reinterpreted from `u64` and back. The cast is
 lossless in both directions and wrapping is exactly what `ClaimToken::next` does:
 the token is a fence, never an ordering, so the only property that matters is that

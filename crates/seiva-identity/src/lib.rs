@@ -48,11 +48,11 @@ pub use jwks::{JwksCache, JwksError, JwksPolicy, JwksSource};
 pub use jwt::JwtAuthenticator;
 pub use refresh::{IssuedPair, RefreshError, RefreshPolicy, RefreshTokens};
 
-/// The authenticated caller. Defined in `seiva-contract` (the transport-neutral
+/// The authenticated caller. Defined in `seiva-core` (the transport-neutral
 /// core) so a module's `facade` can name the request context without depending on
 /// an identity provider or a transport; re-exported here, so
 /// `seiva_identity::Principal` is the same type it always was.
-pub use seiva_contract::Principal;
+pub use seiva_core::wire::Principal;
 
 /// Why authentication failed. Free of any HTTP type so the trait does not drag a
 /// transport into the auth contract; each transport maps the variants to its own

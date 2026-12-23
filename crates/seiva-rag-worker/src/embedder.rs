@@ -238,7 +238,7 @@ mod tests {
     use async_trait::async_trait;
     use dorm_rag::Embedder as _;
     use seiva_llm::{Embeddings, RouteKind, Usage};
-    use seiva_testing::llm::HashEmbedder;
+    use seiva_llm::testing::HashEmbedder;
     use std::sync::Mutex;
 
     /// Answers with a scripted result and records each call's model and texts.

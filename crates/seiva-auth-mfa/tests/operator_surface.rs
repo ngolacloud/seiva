@@ -14,8 +14,8 @@ use seiva_auth_mfa::{
     enrolment_page_size, BackupCode, EnrolmentDirectory, Mfa, MfaError, MfaPolicy, MfaSecretStore,
     Provisioning, Totp, TotpSecret, DEFAULT_ENROLMENT_PAGE, DISARM_ACTION, MAX_ENROLMENT_PAGE,
 };
-use seiva_ports::Clock;
-use seiva_testing::FixedClock;
+use seiva_core::ports::Clock;
+use seiva_core::testing::FixedClock;
 
 type Factor = Mfa<InMemoryMfaSecretStore, InMemoryBackupCodeStore, NotSealed, FixedClock>;
 

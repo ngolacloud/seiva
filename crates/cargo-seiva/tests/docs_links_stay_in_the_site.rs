@@ -1,6 +1,6 @@
 //! CI gate: no documentation page links to a path outside `docs/`.
 //!
-//! A relative link like `../../crates/seiva-ports/src/lib.rs` reads as if it
+//! A relative link like `../../crates/seiva-core/src/lib.rs` reads as if it
 //! pointed at the source, and in a local editor it does. In the **published**
 //! site it is a 404: mkdocs only copies `docs/`, so the target was never there.
 //! `mkdocs build` says so — "is not found among documentation files" — but that

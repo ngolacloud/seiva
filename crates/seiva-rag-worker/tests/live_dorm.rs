@@ -25,8 +25,8 @@ use seiva_identity::Principal;
 use seiva_llm::{Embedder, Embeddings, LlmError, Residency, Route, RouteKind, Router};
 use seiva_rag::{cosine, Hit, RagError, Retriever, VectorIndex};
 use seiva_rag_worker::{DormIndexConfig, DormRagIndex, LlmEmbedder};
-use seiva_testing::llm::HashEmbedder;
-use seiva_testing::{FixedClock, RecordingAuditSink};
+use seiva_llm::testing::HashEmbedder;
+use seiva_core::testing::{FixedClock, RecordingAuditSink};
 
 const DSN_ENV: &str = "SEIVA_RAG_WORKER_TEST_DSN";
 const DIM: u32 = 64;

@@ -39,7 +39,7 @@ categories = ["database", "asynchronous"]
 [dependencies]
 # The ports this crate implements.
 seiva-jobs = { version = "0.5.1", path = "../seiva-jobs" }
-seiva-ports = { version = "0.5.1", path = "../seiva-ports" }
+seiva-core = { version = "0.5.1", path = "../seiva-core" }
 async-trait = "0.1"
 # The same query layer as `seiva-data-sqlx` and `seiva-rag-pgvector` (ADR 0030):
 # the runtime query API only, no compile-time macros, so no DATABASE_URL at build

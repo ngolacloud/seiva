@@ -50,7 +50,7 @@ pub fn mint(
     permissions: &[String],
 ) -> Result<String, String> {
     let expires = SystemTime::now() + LIFETIME;
-    let none = seiva_ports::Id([0; 16]);
+    let none = seiva_core::ports::Id([0; 16]);
     issuer(root)?
         .mint(
             &IssuedPair {

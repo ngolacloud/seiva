@@ -35,7 +35,7 @@ use seiva_egress::resolve::StaticResolver;
 use seiva_egress::EgressPolicy;
 use seiva_events::{dispatch, SubscriberRegistry};
 use seiva_messaging::CloudEvent;
-use seiva_ports::{BoxError, Scope, UnitOfWork};
+use seiva_core::ports::{BoxError, Scope, UnitOfWork};
 use seiva_webhook_delivery::{
     delivery_id, DeliverySubscriber, InMemorySubscriptions, Subscription,
 };

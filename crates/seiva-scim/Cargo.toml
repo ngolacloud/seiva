@@ -34,7 +34,7 @@ http = ["dep:axum", "dep:seiva-http"]
 [dependencies]
 # `Id`, `PortResult` and `external_id` — the deterministic key derivation the
 # idempotent sync is built on.
-seiva-ports = { workspace = true }
+seiva-core = { workspace = true }
 async-trait = { workspace = true }
 serde = { workspace = true }
 serde_json = "1"

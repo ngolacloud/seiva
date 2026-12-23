@@ -76,7 +76,7 @@ pub mod __private {
     }
 
     /// A method's error, as the problem it maps to.
-    pub fn failed<E: Into<seiva_contract::Problem>>(error: E) -> ToolFailure {
+    pub fn failed<E: Into<seiva_core::wire::Problem>>(error: E) -> ToolFailure {
         crate::tools::failed(error)
     }
 

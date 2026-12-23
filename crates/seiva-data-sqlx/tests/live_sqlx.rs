@@ -1,4 +1,4 @@
-//! Live proofs of the four `seiva-ports` the sqlx adapter implements, against a
+//! Live proofs of the four `seiva-core` the sqlx adapter implements, against a
 //! real PostgreSQL. Gated on `SEIVA_SQLX_TEST_DSN` (a sqlx Postgres URL, e.g.
 //! `postgres:///seiva_sqlx_test?host=/var/run/postgresql`); every test skips
 //! cleanly when it is unset, so the default `cargo test` stays offline.
@@ -10,7 +10,7 @@ use seiva_data_sqlx::{
     with_current_tx, SqlxAuditLog, SqlxAuditSink, SqlxConfig, SqlxIdempotencyStore,
     SqlxOutboxPublisher, SqlxUnitOfWork,
 };
-use seiva_ports::{
+use seiva_core::ports::{
     AuditEntry, AuditLog, AuditQuery, AuditSink, BoxError, EventPublisher, IdempotencyOutcome,
     IdempotencyStore, Scope, UnitOfWork,
 };

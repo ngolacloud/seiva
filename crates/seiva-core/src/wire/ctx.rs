@@ -18,9 +18,9 @@
 
 use std::sync::Arc;
 
-use seiva_ports::Scope;
+use crate::ports::Scope;
 
-use crate::{IdempotencyKey, Principal};
+use super::{IdempotencyKey, Principal};
 
 /// The request context handed to a facade method's `&Ctx` parameter: the
 /// authenticated caller (tenant + permissions) plus the operation coordinates and
@@ -138,7 +138,7 @@ impl Ctx {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use seiva_ports::Scope;
+    use crate::ports::Scope;
 
     #[test]
     fn a_tenant_bound_caller_scopes_to_its_tenant() {

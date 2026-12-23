@@ -3,12 +3,12 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
+use seiva_core::testing::FixedClock;
 use seiva_oauth::testing::{InMemoryClientStore, InMemoryCodeStore};
 use seiva_oauth::{
     challenge_for, AuthorizationRequest, AuthorizationServer, AuthorizeError, Client,
     PkceChallenge, PkceError, RedeemError,
 };
-use seiva_testing::FixedClock;
 
 const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
 const REDIRECT: &str = "https://app.example.com/callback";

@@ -611,13 +611,13 @@ impl CountingSink {
 
 #[async_trait::async_trait]
 impl DirectorySink for CountingSink {
-    async fn upsert_user(&self, user: &ScimUser) -> seiva_ports::PortResult<SyncOutcome> {
+    async fn upsert_user(&self, user: &ScimUser) -> seiva_core::ports::PortResult<SyncOutcome> {
         self.upserts
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.inner.upsert_user(user).await
     }
 
-    async fn upsert_group(&self, group: &ScimGroup) -> seiva_ports::PortResult<SyncOutcome> {
+    async fn upsert_group(&self, group: &ScimGroup) -> seiva_core::ports::PortResult<SyncOutcome> {
         self.upserts
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.inner.upsert_group(group).await
@@ -627,15 +627,21 @@ impl DirectorySink for CountingSink {
         &self,
         id: seiva_scim::Id,
         active: bool,
-    ) -> seiva_ports::PortResult<SyncOutcome> {
+    ) -> seiva_core::ports::PortResult<SyncOutcome> {
         self.inner.set_user_active(id, active).await
     }
 
-    async fn find_user(&self, id: seiva_scim::Id) -> seiva_ports::PortResult<Option<ScimUser>> {
+    async fn find_user(
+        &self,
+        id: seiva_scim::Id,
+    ) -> seiva_core::ports::PortResult<Option<ScimUser>> {
         self.inner.find_user(id).await
     }
 
-    async fn find_group(&self, id: seiva_scim::Id) -> seiva_ports::PortResult<Option<ScimGroup>> {
+    async fn find_group(
+        &self,
+        id: seiva_scim::Id,
+    ) -> seiva_core::ports::PortResult<Option<ScimGroup>> {
         self.inner.find_group(id).await
     }
 }

@@ -4,7 +4,7 @@
 # later phase.
 #
 # The dev-dependencies exist only for the composition test, which wires the
-# in-memory infrastructure + the seiva-testing doubles into a ready
+# in-memory infrastructure + the seiva-core doubles into a ready
 # `AccountsService` and drives it through `AccountsApi` end to end — the module
 # independence/integration proof. They never enter a release build.
 [package]
@@ -25,7 +25,7 @@ accounts-application = { path = "../application" }
 # trait-only ports the in-process `runtime` adapters implement.
 seiva = { workspace = true }
 seiva-http = { path = "../../../crates/seiva-http" }
-seiva-ports = { path = "../../../crates/seiva-ports" }
+seiva-core = { path = "../../../crates/seiva-core" }
 async-trait = { workspace = true }
 axum = "0.8"
 
@@ -35,7 +35,7 @@ axum = "0.8"
 # only `[dependencies]`) still forbids a production `interface -> infrastructure`
 # edge.
 accounts-infrastructure = { path = "../infrastructure" }
-seiva-testing = { path = "../../../crates/seiva-testing" }
+seiva-core = { path = "../../../crates/seiva-core", features = ["testing"] }
 seiva-auth = { path = "../../../crates/seiva-auth" }
 # `tokio` is here only for `#[tokio::test]`.
 tokio = { version = "1", features = ["rt", "macros"] }

@@ -19,7 +19,7 @@ keywords = ["framework", "backend", "web", "microservices", "ddd"]
 categories = ["web-programming::http-server"]
 
 [dependencies]
-seiva-ports = { workspace = true }
+seiva-core = { workspace = true }
 seiva-macros = { workspace = true }
 serde = { workspace = true }
 # The wire-schema contribution (`WireSchema`) returns a JSON Schema fragment as a
@@ -54,5 +54,5 @@ worker = ["dep:seiva-worker"]
 [dev-dependencies]
 # The typed-event test (`event::tests`) publishes through the in-memory
 # `RecordingEventPublisher` to prove `publish_event` carries the declared topic.
-seiva-testing = { workspace = true }
+seiva-core = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["rt", "macros"] }

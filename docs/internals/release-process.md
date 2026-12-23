@@ -2,7 +2,7 @@
 
 ## Versioning
 
-The crates version together on one line, `0.4` today. `seiva-ports` — the
+The crates version together on one line, `0.4` today. `seiva-core` — the
 trait-only boundary the application layer codes against — is kept SemVer-stable by
 policy, so a module's `application` can depend on it without churn; breaking the
 ports is a deliberate, documented major change.

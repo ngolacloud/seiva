@@ -14,8 +14,8 @@ use seiva_auth_mfa::{
     Algorithm, BackupCode, CodeHasher, Mfa, MfaError, MfaPolicy, MfaSecretStore, Provisioning,
     ProvisioningError, Totp, TotpError, TotpSecret,
 };
-use seiva_ports::Clock;
-use seiva_testing::FixedClock;
+use seiva_core::ports::Clock;
+use seiva_core::testing::FixedClock;
 
 /// RFC 6238 Appendix B's seed: the ASCII `"12345678901234567890"`.
 fn rfc_secret() -> TotpSecret {

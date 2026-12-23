@@ -36,7 +36,7 @@
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
-use seiva_ports::Id;
+use seiva_core::ports::Id;
 
 use crate::{Notification, NotificationResult};
 
@@ -137,7 +137,7 @@ mod hub {
     use super::{inbox_topic, InAppPublisher, LiveNotice};
     use crate::{Notification, NotificationError, NotificationResult};
     use async_trait::async_trait;
-    use seiva_ports::Scope;
+    use seiva_core::ports::Scope;
     use seiva_realtime::{Frame, Hub};
 
     /// The ADR 0031 adapter: publishes a [`LiveNotice`] onto the recipient's

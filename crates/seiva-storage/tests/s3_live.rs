@@ -11,7 +11,7 @@
 use std::io::Cursor;
 use std::time::Duration;
 
-use seiva_ports::Scope;
+use seiva_core::ports::Scope;
 use seiva_storage::{
     byte_reader, ByteRange, ByteReader, ObjectMeta, ObjectStore, PresignVerb, S3Config,
     S3ObjectStore, StorageError, StoreLimits,

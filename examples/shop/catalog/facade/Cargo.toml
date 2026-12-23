@@ -13,6 +13,5 @@ license.workspace = true
 publish = false
 
 [dependencies]
-seiva = { workspace = true }
-seiva-contract = { path = "../../../../crates/seiva-contract" }
+seiva-core = { path = "../../../../crates/seiva-core" }
 serde = { workspace = true }

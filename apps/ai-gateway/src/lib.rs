@@ -66,7 +66,7 @@ use seiva_llm::{
     ChatProvider, CredentialSource, Embedder, Endpoint, HttpTransport, Residency, Route, RouteKind,
     Router,
 };
-use seiva_ports::{AuditEntry, AuditSink, Clock, PortResult};
+use seiva_core::ports::{AuditEntry, AuditSink, Clock, PortResult};
 use serde::Deserialize;
 
 /// The whole configuration file.

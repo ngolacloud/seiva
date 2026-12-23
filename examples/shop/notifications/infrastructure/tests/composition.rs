@@ -3,7 +3,7 @@
 //! ([`InMemoryNotificationRepository`]) and the framework's test ports, then
 //! drive the module through its public [`Notifications`] facade.
 
-use seiva_testing::{InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator};
+use seiva_core::testing::{InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator};
 use shop_notifications_application::NotificationsService;
 use shop_notifications_facade::{Notifications, SendNotification};
 use shop_notifications_infrastructure::InMemoryNotificationRepository;

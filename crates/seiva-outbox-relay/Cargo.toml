@@ -18,7 +18,7 @@ seiva-messaging = { path = "../seiva-messaging" }
 # The framework's worker runtime (the loop/shutdown/metrics) and the boundary
 # error type. `seiva` is data-layer-free, so no DORM feature is pulled.
 seiva = { path = "../seiva", default-features = false, features = ["worker"] }
-seiva-ports = { path = "../seiva-ports" }
+seiva-core = { path = "../seiva-core" }
 # The DORM-free in-process bus: the `OutboxReader` trait + `drain_in_process` driver
 # this crate supplies a DORM adapter for. `default-features = false` drops the
 # in-memory `InMemoryOutbox` double — the real reader here is the DORM one.
@@ -43,7 +43,7 @@ serde_json = "1"
 tokio = { version = "1", features = ["rt", "macros", "sync", "time"] }
 # The in-memory idempotency double, so the gated live test can drive the driver's
 # inbox without a DORM-backed store (the DORM store lives in seiva-data-dorm).
-seiva-testing = { path = "../seiva-testing" }
+seiva-core = { path = "../seiva-core", features = ["testing"] }
 # The relay trace-propagation proof turns ON the facade's real runtime: this dev
 # edge enables `seiva-observability/tracing`, so for the TEST build the no-op facade
 # becomes real W3C propagation (feature unification) while a plain

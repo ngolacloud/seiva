@@ -3,7 +3,7 @@
 //! ([`InMemoryStockRepository`]) and the framework's test ports, then drive the
 //! module through its public [`Inventory`] facade.
 
-use seiva_testing::{InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator};
+use seiva_core::testing::{InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator};
 use shop_inventory_application::InventoryService;
 use shop_inventory_facade::{Inventory, ProductId, ReceiveStock, Reserve};
 use shop_inventory_infrastructure::InMemoryStockRepository;

@@ -33,7 +33,7 @@ use seiva_events::{
 };
 use seiva_messaging::{CloudEvent, Publisher};
 use seiva_observability::trace_context::{self, TraceContext};
-use seiva_ports::{BoxError, IdempotencyStore, PortResult};
+use seiva_core::ports::{BoxError, IdempotencyStore, PortResult};
 use tracing::Instrument;
 
 /// Parse a [`CloudEvent`] from an outbox payload, mapping the messaging error to
@@ -160,7 +160,7 @@ where
             forward(&consumer, &topic, cfg, &*publisher)
                 .await
                 // Bridge the DORM error to the worker's boundary error type.
-                .map_err(|e| Box::new(e) as seiva_ports::BoxError)
+                .map_err(|e| Box::new(e) as seiva_core::ports::BoxError)
         }
     })
     .await
@@ -299,7 +299,7 @@ where
 
 /// Box a concrete error into the ports' opaque [`BoxError`], so a DORM/serde/
 /// messaging failure crosses the [`OutboxReader`] boundary as the one uniform
-/// failure type the application layer sees (`seiva-ports`).
+/// failure type the application layer sees (`seiva-core`).
 fn boxed<E>(e: E) -> BoxError
 where
     E: std::error::Error + Send + Sync + 'static,
@@ -672,7 +672,7 @@ mod tests {
         drain_in_process, run_in_process_dispatch_worker, EventSubscriber, SubscriberRegistry,
         WorkerConfig,
     };
-    use seiva_testing::InMemoryIdempotencyStore;
+    use seiva_core::testing::InMemoryIdempotencyStore;
 
     /// A test subscriber that "reserves stock" by counting its runs.
     struct Counting(Arc<AtomicUsize>);

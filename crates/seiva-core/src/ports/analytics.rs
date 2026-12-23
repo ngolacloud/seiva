@@ -26,7 +26,7 @@ use std::time::SystemTime;
 
 use async_trait::async_trait;
 
-use crate::PortResult;
+use super::PortResult;
 
 /// One cell of an answer.
 ///

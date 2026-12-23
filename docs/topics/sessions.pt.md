@@ -42,7 +42,7 @@ let pair = sessions.rotate(&presented).await?;
 O `SqlxRefreshTokenStore` (em `seiva-data-sqlx`) guarda as sessões em Postgres, só com
 um hash de cada token. Cria a tabela com `refresh_token_migrations()`, e apaga de vez em
 quando as sessões terminadas com `purge_ended(now)`. Os testes usam o
-`InMemoryRefreshTokenStore` do `seiva-testing`.
+`InMemoryRefreshTokenStore` do `seiva-core`.
 
 ## Ligações de longa duração
 

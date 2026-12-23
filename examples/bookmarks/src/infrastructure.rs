@@ -1,5 +1,5 @@
 //! Infrastructure layer: adapters implementing the application's outbound
-//! ports. Depends on `application` + `domain` + `seiva-ports` (and
+//! ports. Depends on `application` + `domain` + `seiva-core` (and
 //! `seiva` for the seed loader); never on `interface`.
 //!
 //! The default adapters are in-memory, so a scaffolded project compiles and
@@ -23,7 +23,7 @@ use async_trait::async_trait;
 // The repository PORT is the domain's (classic DDD, ADR 0003); this adapter
 // implements it and speaks its `RepositoryError`.
 use crate::domain::{Record, RecordRepository, RepositoryError};
-use seiva_ports::{EventPublisher, Id, IdGenerator, PortResult, Scope, UnitOfWork};
+use seiva_core::ports::{EventPublisher, Id, IdGenerator, PortResult, Scope, UnitOfWork};
 
 /// An in-memory [`RecordRepository`], keyed by id so a repeated `save` of
 /// the same id overwrites (upsert). Replace with the DORM-backed adapter

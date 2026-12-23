@@ -6,7 +6,7 @@
 //! taken from the ambient [`Scope`]. A call with **no** scope fails closed
 //! ([`StorageError::MissingScope`]); no product can opt out of isolation.
 
-use seiva_ports::Scope;
+use seiva_core::ports::Scope;
 
 use crate::error::{StorageError, StorageResult};
 

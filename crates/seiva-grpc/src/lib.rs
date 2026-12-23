@@ -366,7 +366,7 @@ pub mod status {
     //! [`status_from_facade_error`] builds the [`Status`]. Prefer a typed error; the
     //! keyword table is a heuristic. The reverse, [`facade_error_from_status`],
     //! recovers the message a facade would have produced.
-    use seiva_contract::Problem;
+    use seiva_core::wire::Problem;
     use tonic::metadata::{MetadataMap, MetadataValue};
     use tonic::{Code, Status};
 
@@ -511,7 +511,7 @@ pub mod status {
     /// is the facade's own contract error, the gRPC twin of a `4xx` problem detail.
     pub fn status_from_facade_error(message: &str) -> Status {
         let code = facade_error_code(message);
-        if code == Code::Internal && !seiva_contract::expose_error_details() {
+        if code == Code::Internal && !seiva_core::wire::expose_error_details() {
             tracing::error!(error = %message, "internal error mapped to gRPC Internal");
             return Status::new(code, "an internal error occurred");
         }
@@ -684,9 +684,9 @@ mod tests {
     }
 
     #[cfg(feature = "tonic")]
-    impl From<UserError> for seiva_contract::Problem {
+    impl From<UserError> for seiva_core::wire::Problem {
         fn from(error: UserError) -> Self {
-            use seiva_contract::Problem;
+            use seiva_core::wire::Problem;
             match error {
                 UserError::UsernameTaken => Problem::conflict("username already taken"),
                 UserError::NotYours => Problem::forbidden("missing permission accounts.read"),
@@ -701,7 +701,7 @@ mod tests {
     #[test]
     fn a_typed_error_maps_by_variant_not_by_message() {
         use super::status::{status_from_error, PROBLEM_TYPE_METADATA_KEY};
-        use seiva_contract::problem_type;
+        use seiva_core::wire::problem_type;
         use tonic::Code;
 
         let cases = [
@@ -749,7 +749,7 @@ mod tests {
     #[test]
     fn every_problem_status_has_a_deliberate_code() {
         use super::status::code_from_problem;
-        use seiva_contract::Problem;
+        use seiva_core::wire::Problem;
         use tonic::Code;
 
         let code = |status: u16| {
@@ -780,7 +780,7 @@ mod tests {
     #[test]
     fn a_problem_without_detail_uses_its_title() {
         use super::status::status_from_problem;
-        use seiva_contract::Problem;
+        use seiva_core::wire::Problem;
 
         let problem = Problem::new(http::StatusCode::NOT_FOUND, "Not Found");
         assert!(problem.detail.is_none());
@@ -791,13 +791,13 @@ mod tests {
     #[test]
     fn an_untyped_internal_failure_stays_opaque_on_the_typed_path() {
         use super::status::status_from_error;
-        use seiva_contract::Problem;
+        use seiva_core::wire::Problem;
         use tonic::Code;
 
         // An adapter error reaching the boundary as a BoxError is made opaque when
         // it becomes a Problem (fail-closed, V2 / ADR 0019); the gRPC mapping must
         // not undo that.
-        let cause: seiva_ports::BoxError = "relation \"secret\" does not exist".into();
+        let cause: seiva_core::ports::BoxError = "relation \"secret\" does not exist".into();
         let status = status_from_error(Problem::from(cause));
         assert_eq!(status.code(), Code::Internal);
         assert!(!status.message().contains("secret"), "{}", status.message());

@@ -12,7 +12,7 @@
 //! This crate carries no hash library: the caller passes SHA-256 in
 //! (`fn(&[u8]) -> [u8; 32]`), e.g. `|b| sha2::Sha256::digest(b).into()`.
 
-use crate::{AuditEntry, PortResult};
+use super::{AuditEntry, PortResult};
 use async_trait::async_trait;
 
 /// The version tag that starts every entry's canonical bytes.

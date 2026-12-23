@@ -23,8 +23,8 @@
 //! use seiva_ai_gateway::{BudgetScope, Caller, Gateway, InMemoryBudget};
 //! use seiva_identity::Principal;
 //! use seiva_llm::{ChatRequest, Residency, Route, Router};
-//! use seiva_testing::llm::ScriptedModel;
-//! use seiva_testing::{FixedClock, RecordingAuditSink};
+//! use seiva_llm::testing::ScriptedModel;
+//! use seiva_core::testing::{FixedClock, RecordingAuditSink};
 //! # async fn demo() {
 //! let model = Arc::new(ScriptedModel::new("cloud").reply_text("Recebido, ‹TAX_ID_1›."));
 //! let router = Router::builder()

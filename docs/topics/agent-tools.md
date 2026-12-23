@@ -14,7 +14,7 @@ that person's permissions, and changes nothing without them.
 Nothing is a tool by default. A method opts in, and says what calling it does:
 
 ```rust
-#[seiva::facade(version = "v1")]
+#[seiva_core::facade(version = "v1")]
 pub trait Payments {
     /// Show a payment by its id.
     #[requires("payments.read")]

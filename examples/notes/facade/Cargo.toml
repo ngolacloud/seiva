@@ -8,10 +8,9 @@ license.workspace = true
 publish = false
 
 [dependencies]
-seiva = { workspace = true }
 # The contract carries the framework request context `&Ctx` on its write methods
 # (the macro skips it from the wire, ADR 0006): the interface derives the tenant
 # `Scope` from it server-side (SG1 / ADR 0029), never from the request body. `Ctx`
-# is transport-neutral data in `seiva-contract`, so the contract names no
+# is transport-neutral data in `seiva-core`, so the contract names no
 # transport: `seiva lint` refuses `seiva-http` (and axum) in a facade.
-seiva-contract = { path = "../../../crates/seiva-contract" }
+seiva-core = { path = "../../../crates/seiva-core" }

@@ -1,6 +1,6 @@
 # seiva-data-seaorm — the SeaORM reference data-layer adapter (ADR 0030, Fatia 2).
 #
-# One of the three reference adapters that implement `seiva-ports`. It is the
+# One of the three reference adapters that implement `seiva-core`. It is the
 # direct answer to Loco (which weds SeaORM): the SAME ORM, under a framework that
 # does not force it on you. The ports run over SeaORM's `DatabaseTransaction`; the
 # user migrates with `sea-orm-cli`.
@@ -25,7 +25,7 @@ default = ["seaorm"]
 seaorm = ["dep:sea-orm", "dep:seiva-sql-ambient-tx"]
 
 [dependencies]
-seiva-ports = { path = "../seiva-ports" }
+seiva-core = { path = "../seiva-core" }
 # The ambient-transaction read-seam shared with the sqlx adapter (ADR 0030): the
 # generic `TxState<T>`, the task-local lookup and `current_scope`. Gated with the
 # adapter so a feature-off build links neither it nor SeaORM.
@@ -47,4 +47,4 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 notes-domain = { path = "../../examples/notes/domain" }
 notes-facade = { path = "../../examples/notes/facade" }
 notes-application = { path = "../../examples/notes/application" }
-seiva-testing = { path = "../seiva-testing" }
+seiva-core = { path = "../seiva-core", features = ["testing"] }

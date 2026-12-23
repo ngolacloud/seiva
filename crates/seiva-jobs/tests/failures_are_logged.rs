@@ -5,13 +5,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use seiva_core::ports::Scope;
+use seiva_core::testing::FixedClock;
 use seiva_jobs::testing::InMemoryJobQueue;
 use seiva_jobs::{
     job_pass, Backoff, HandlerError, JobHandler, JobHandlers, JobPolicy, JobQueue, LeasedJob,
     NewJob,
 };
-use seiva_ports::Scope;
-use seiva_testing::FixedClock;
 
 struct Fails(bool);
 

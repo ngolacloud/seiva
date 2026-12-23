@@ -25,13 +25,13 @@ microVMs), **DORM** (the ORM), and **Delonix Seiva** (this framework).
   default each layer is a crate and the compiler imposes the dependency rule; the
   *lite* shape keeps the five layers in one crate, and `seiva lint` checks the same
   rule. `seiva module reshape` converts between the two.
-- One **machine-readable contract per module** (`#[seiva::facade]`): the HTTP
+- One **machine-readable contract per module** (`#[seiva_core::facade]`): the HTTP
   controller, the gRPC `.proto` and the OpenAPI 3.1 document are all generated
   from it — no reflection, all known at compile time.
 - Zero trust between modules, even in the same process: every facade method
   declares the permission a caller must hold, and the transport enforces it.
 - **The data layer is pluggable, by contract, not by accident.** Your domain and
-  application code target `seiva-ports`, never an ORM. sqlx is the default adapter
+  application code target `seiva-core`, never an ORM. sqlx is the default adapter
   (the production-proven path), SeaORM is a first-class reference adapter, and DORM
   is an experimental option. Bring the data layer you already run.
 
@@ -39,7 +39,7 @@ microVMs), **DORM** (the ORM), and **Delonix Seiva** (this framework).
 
 ```rust
 // A module's public contract — the single source of truth.
-#[seiva::facade(version = "v1")]
+#[seiva_core::facade(version = "v1")]
 pub trait Accounts {
     #[requires("accounts.create")]
     async fn create_user(&self, cmd: CreateUser) -> Result<UserDto, UserError>;
@@ -92,7 +92,8 @@ pieces a service needs — the framework core, the HTTP transport and the runtim
 
 ```sh
 cargo add seiva seiva-http seiva-server
-# the trait-only data boundary + in-memory doubles for tests
+# the trait-only data boundary + in-memory doubles for tests (one crate,
+# `seiva-core`, from 0.6)
 cargo add seiva-ports --dev seiva-testing
 ```
 
@@ -110,7 +111,7 @@ CLI. See [docs/publishing.md](docs/publishing.md) for the per-crate publish stat
 
 ## Bring your own data layer — sqlx by default, never a requirement
 
-The whole data-layer surface is a set of traits in `seiva-ports` (`UnitOfWork`,
+The whole data-layer surface is a set of traits in `seiva-core` (`UnitOfWork`,
 `EventPublisher`, `IdGenerator`, `Clock`, `IdempotencyStore`, `AuditSink`,
 `RateLimitStore`) plus the repository port each module declares in its own
 `domain`. **No ORM type ever crosses that boundary** — so the adapter underneath
@@ -130,7 +131,7 @@ A scaffolded module starts on an in-memory adapter, so it runs with no database;
 
 Already running sqlx or SeaORM in production? Adopting Seiva does not mean
 rewriting persistence — implement the ports, keep your schema and queries.
-`seiva-testing` ships an in-memory adapter that proves the same contract.
+`seiva-core` ships an in-memory adapter that proves the same contract.
 
 [ADR 0056](docs/adr/0056-cloud-native-platform-framework.md) changes where this is
 going: DORM is to become Seiva's native ORM, `seiva-orm`. That part is not built;
@@ -148,7 +149,7 @@ separate build (see the architecture guide). DORM itself is public
 
 | Area | Crates |
 |------|--------|
-| Contract and core | `seiva` (entrypoint, lint, scaffold), `seiva-contract` (what a facade depends on), `seiva-ports`, `seiva-macros`, `seiva-cqrs`, `seiva-config` |
+| Contract and core | `seiva` (entrypoint, scaffold), `seiva-core` (what a facade and a use case are written against), `seiva-macros`, `seiva-cqrs`, `seiva-config` |
 | Transports | `seiva-http`, `seiva-grpc`, `seiva-openapi`, `seiva-realtime`, `seiva-client` |
 | Runtime | `seiva-server`, `seiva-worker`, `seiva-observability`, `seiva-resilience`, `seiva-ratelimit-redis` |
 | Data | `seiva-data-sqlx`, `seiva-data-seaorm`, `seiva-sql-ambient-tx`, `seiva-duckdb`, `seiva-storage` |
@@ -156,7 +157,7 @@ separate build (see the architecture guide). DORM itself is public
 | Identity and security | `seiva-identity`, `seiva-auth`, `seiva-auth-mfa`, `seiva-auth-webauthn`, `seiva-oauth`, `seiva-scim`, `seiva-kms`, `seiva-egress` |
 | Mail, notifications, webhooks | `seiva-mail` and its `-smtp`, `-dns` and `-templates` companions, `seiva-notifications`, `seiva-webhooks`, `seiva-webhook-delivery` |
 | AI | `seiva-llm`, `seiva-llm-reqwest`, `seiva-ai-gateway`, `seiva-agent`, `seiva-mcp-server`, `seiva-rag`, `seiva-rag-pgvector` |
-| Tooling | `seiva-cli`, `cargo-seiva`, `seiva-console-admin`, `seiva-git`, `seiva-testing` |
+| Tooling | `seiva-cli`, `cargo-seiva`, `seiva-console-admin` |
 | Reference modules | `examples/notes`, `accounts`, `polls`, `shop/*` (one crate per layer) and `bookmarks` (lite) |
 
 [The crates](docs/reference/crates/index.md) describes each one.

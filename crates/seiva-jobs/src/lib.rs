@@ -42,7 +42,7 @@ use std::fmt;
 use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
-use seiva_ports::{BoxError, Id, PortResult, Scope};
+use seiva_core::ports::{BoxError, Id, PortResult, Scope};
 
 mod dead_letter;
 mod pass;

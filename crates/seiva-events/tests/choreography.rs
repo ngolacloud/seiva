@@ -24,13 +24,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use seiva_core::ports::PortResult;
+use seiva_core::testing::InMemoryIdempotencyStore;
 use seiva_events::{
     drain_in_process, drain_in_process_with, EventSubscriber, InMemoryDeadLetters, InMemoryOutbox,
     RelayPolicy, SubscriberRegistry,
 };
 use seiva_messaging::CloudEvent;
-use seiva_ports::PortResult;
-use seiva_testing::InMemoryIdempotencyStore;
 
 /// A fast, deterministic policy for the failure tests: no backoff sleeps, a small
 /// retry budget. Mirrors `dorm_outbox::RelayConfig` field-for-field — the point of

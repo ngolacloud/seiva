@@ -3,7 +3,7 @@
 # The loop half of the data-layer boundary: a one-pass job (the outbox relay's
 # `drain`, RAG's `run_once`, a lease pass) belongs to the data layer; the loop
 # that repeats it with an interval, graceful shutdown and metrics is the
-# framework's. Data-layer-free (depends only on `seiva-ports`), so a workspace
+# framework's. Data-layer-free (depends only on `seiva-core`), so a workspace
 # member. Re-exported by the `seiva` umbrella as `seiva::worker`.
 [package]
 name = "seiva-worker"
@@ -19,7 +19,7 @@ keywords = ["framework", "worker", "background-jobs", "tokio"]
 categories = ["asynchronous"]
 
 [dependencies]
-seiva-ports = { workspace = true }
+seiva-core = { workspace = true }
 # The loop needs an interval and a biased select over the shutdown future;
 # `tracing` is a facade (no subscriber installed = near-zero cost) for the
 # worker's metrics spans.

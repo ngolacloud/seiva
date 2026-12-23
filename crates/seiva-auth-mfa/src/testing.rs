@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use seiva_ports::{BoxError, PortResult, RateLimitDecision, RateLimitStore};
+use seiva_core::ports::{BoxError, PortResult, RateLimitDecision, RateLimitStore};
 
 use crate::admin::{enrolment_page_size, EnrolmentDirectory};
 use crate::{
@@ -265,7 +265,7 @@ pub enum LimiterScript {
 /// asked for** — the key, the limit and the window — and on what the factor does
 /// with each answer, neither of which a counting store can show without waiting
 /// for a real window to roll over. For the counting behaviour itself use
-/// `seiva_testing::InMemoryRateLimitStore`.
+/// `seiva_core::testing::InMemoryRateLimitStore`.
 ///
 /// The script can be changed mid-test with [`set_script`](Self::set_script), so
 /// one factor can be enrolled against a healthy limiter and then asked to
