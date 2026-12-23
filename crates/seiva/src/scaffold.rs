@@ -2784,7 +2784,7 @@ pub const FRAMEWORK_VERSION: &str = "0.5";
 /// whole graph (see [`workspace_patch_section`]). `seiva-testing` is a
 /// dev-dependency (the module's use-case test asserts against its UnitOfWork/
 /// EventPublisher doubles), so it is patched too — `cargo test` must resolve it.
-pub const FRAMEWORK_CRATES: [&str; 12] = [
+pub const FRAMEWORK_CRATES: [&str; 13] = [
     "seiva",
     "seiva-contract",
     "seiva-http",
@@ -2801,7 +2801,12 @@ pub const FRAMEWORK_CRATES: [&str; 12] = [
     "seiva-messaging",
     // `seiva module new --persist`.
     "seiva-data-sqlx",
+    // `seiva ext add seiva-console-admin`.
+    "seiva-console-admin",
 ];
+
+/// The framework's repository, as [`workspace_git_patch_section`] writes it.
+pub const FRAMEWORK_REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 
 /// A `[patch.crates-io]` section redirecting every [`FRAMEWORK_CRATES`] entry to
 /// its directory under `<framework_root>/crates`, so a generated project compiles
@@ -2841,6 +2846,43 @@ pub fn workspace_patch_section(framework_root: &str) -> String {
     out
 }
 
+/// A `[patch.crates-io]` section that takes every [`FRAMEWORK_CRATES`] entry from
+/// revision `rev` of [`FRAMEWORK_REPOSITORY`].
+///
+/// It is for a CLI installed with `cargo install --git`. The version it writes
+/// (`seiva = "0.5"`) may not be on crates.io, and the checkout it was built from
+/// is cargo's own cache, under the home directory of whoever ran the install: a
+/// path there works on that machine and fails everywhere else. A git revision
+/// resolves on every machine. Pure; append it like [`workspace_patch_section`].
+#[must_use]
+pub fn workspace_git_patch_section(rev: &str) -> String {
+    let mut out = String::from(
+        "\n\
+         # The `seiva` that wrote this was installed from git, so the framework comes\n\
+         # from the same revision. Delete this section to use the crates from\n\
+         # crates.io, once the version the manifests ask for is there.\n\
+         [patch.crates-io]\n",
+    );
+    for krate in FRAMEWORK_CRATES {
+        out.push_str(&format!(
+            "{krate} = {{ git = \"{FRAMEWORK_REPOSITORY}\", rev = \"{rev}\" }}\n"
+        ));
+    }
+    out
+}
+
+/// The git revision a manifest's managed `[patch.crates-io]` takes the framework
+/// from: the `rev` [`workspace_git_patch_section`] wrote. `None` when there is no
+/// managed section or when it names a path. Pure.
+#[must_use]
+pub fn framework_patch_rev(manifest: &str) -> Option<String> {
+    let (section, _) = managed_patch_section(manifest)?;
+    section.iter().find_map(|line| match patch_entry(line)? {
+        ("seiva", PatchSource::Git(rev)) => Some(rev.to_owned()),
+        _ => None,
+    })
+}
+
 /// The framework checkout a generated workspace's `[patch.crates-io]` points at,
 /// read from its `seiva` entry: `/home/x/seiva/crates/seiva` yields
 /// `/home/x/seiva`. `None` when the manifest has no such section, or when the
@@ -2853,9 +2895,11 @@ pub fn workspace_patch_section(framework_root: &str) -> String {
 #[must_use]
 pub fn framework_patch_root(manifest: &str) -> Option<String> {
     let (section, _) = managed_patch_section(manifest)?;
-    section.iter().find_map(|line| {
-        let (name, path) = patch_entry(line)?;
-        (name == "seiva").then(|| path.trim_end_matches("/crates/seiva").to_owned())
+    section.iter().find_map(|line| match patch_entry(line)? {
+        ("seiva", PatchSource::Path(path)) => {
+            Some(path.trim_end_matches("/crates/seiva").to_owned())
+        }
+        _ => None,
     })
 }
 
@@ -2881,8 +2925,8 @@ pub fn strip_framework_patch(manifest: &str) -> Option<String> {
 
 /// The managed patch section as (its entry lines, the line span to remove: the
 /// `[patch.crates-io]` header, its entries, and the comment block above it).
-/// `None` unless every entry in the section is a [`FRAMEWORK_CRATES`] path
-/// entry — anything else is somebody's own patch, which is not ours to touch.
+/// `None` unless every entry in the section is a [`FRAMEWORK_CRATES`] entry of a
+/// shape the CLI writes (see [`patch_entry`]) — anything else is somebody's own patch, which is not ours to touch.
 fn managed_patch_section(manifest: &str) -> Option<(Vec<&str>, std::ops::Range<usize>)> {
     let lines: Vec<&str> = manifest.split_inclusive('\n').collect();
     let header = lines
@@ -2919,12 +2963,27 @@ fn managed_patch_section(manifest: &str) -> Option<(Vec<&str>, std::ops::Range<u
     Some((entries, start..end))
 }
 
-/// `seiva = { path = "/x/crates/seiva" }` as (`seiva`, `/x/crates/seiva`), for a
-/// line of a patch section. `None` for any other shape.
-fn patch_entry(line: &str) -> Option<(&str, &str)> {
+/// Where an entry of the managed patch section takes its crate from.
+enum PatchSource<'a> {
+    /// `{ path = ".." }`: a checkout on this machine.
+    Path(&'a str),
+    /// `{ git = FRAMEWORK_REPOSITORY, rev = ".." }`: the revision.
+    Git(&'a str),
+}
+
+/// One line of a patch section as its crate name and source. `None` for any
+/// shape the CLI does not write, a git entry of another repository included.
+fn patch_entry(line: &str) -> Option<(&str, PatchSource<'_>)> {
     let (name, rest) = line.split_once('=')?;
-    let path = rest.split_once("path = \"")?.1.split('"').next()?;
-    Some((name.trim(), path))
+    let value = |key: &str| rest.split_once(key)?.1.split('"').next();
+    let source = match value("path = \"") {
+        Some(path) => PatchSource::Path(path),
+        None => {
+            (value("git = \"")? == FRAMEWORK_REPOSITORY).then_some(())?;
+            PatchSource::Git(value("rev = \"")?)
+        }
+    };
+    Some((name.trim(), source))
 }
 
 /// The facade trait (and type-name stem) for a snake_case name:
@@ -5493,5 +5552,48 @@ mod tests {
             stripped.contains("[profile.release]") && !stripped.contains("[patch.crates-io]"),
             "{stripped}"
         );
+    }
+
+    /// The git section is managed like the path one: read back, removed whole,
+    /// and never confused with a patch of the user's own.
+    #[test]
+    fn the_git_patch_section_is_read_back_and_removed() {
+        let base = "[workspace]\nresolver = \"2\"\n";
+        let section = workspace_git_patch_section("319688a");
+        let manifest = format!("{base}{section}");
+        for krate in FRAMEWORK_CRATES {
+            assert!(
+                section.contains(&format!(
+                    "\n{krate} = {{ git = \"{FRAMEWORK_REPOSITORY}\", rev = \"319688a\" }}\n"
+                )),
+                "{section}"
+            );
+        }
+        assert_eq!(framework_patch_rev(&manifest).as_deref(), Some("319688a"));
+        assert!(
+            framework_patch_root(&manifest).is_none(),
+            "it names no path"
+        );
+        assert_eq!(strip_framework_patch(&manifest).as_deref(), Some(base));
+
+        let path = format!("{base}{}", workspace_patch_section("/home/x/seiva"));
+        assert!(
+            framework_patch_rev(&path).is_none(),
+            "a path has no revision"
+        );
+
+        let fork = manifest.replace(FRAMEWORK_REPOSITORY, "https://example.com/fork");
+        assert!(
+            framework_patch_rev(&fork).is_none() && strip_framework_patch(&fork).is_none(),
+            "a patch to another repository is the user's own"
+        );
+    }
+
+    /// Every framework crate the scaffold can write into a manifest is redirected
+    /// by the patch. One left out resolves from crates.io while its siblings do
+    /// not, and the project stops building.
+    #[test]
+    fn the_patch_covers_every_extension() {
+        assert!(FRAMEWORK_CRATES.contains(&CONSOLE_ADMIN_EXTENSION.crate_name));
     }
 }

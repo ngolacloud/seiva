@@ -12,7 +12,8 @@ documentada.
 
 Um projecto gerado depende do framework por versão (`seiva = "0.4"`, …) e
 compila só a partir do crates.io. A excepção é uma CLI construída a partir de um
-checkout: escreve um `[patch.crates-io]` que aponta para esse checkout. Quem publica é o
+checkout: escreve um `[patch.crates-io]` que aponta para esse checkout, ou para a sua
+revisão de git quando foi instalada com `cargo install --git`. Quem publica é o
 dono, à mão, com `cargo publish` por ordem de dependência. A ordem, o que está no
 registo e o que um bump de versão tem de tocar estão em
 [publicação](../publishing.md).

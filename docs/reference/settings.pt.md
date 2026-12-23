@@ -85,7 +85,7 @@ Ver [a camada de dados](../topics/data-layer/index.md) e [múltiplas bases de da
 | Variável | Significado |
 | --- | --- |
 | `SEIVA_EMIT` | Define como `openapi` ou `proto` para fazer a raiz de composição imprimir esse documento e sair em vez de servir (como `seiva openapi`/`proto` documentam um projecto). |
-| `SEIVA_FRAMEWORK_DIR` | Um checkout local do framework para servir de base aos projectos novos: a CLI escreve um `[patch.crates-io]` que aponta para lá. Sem ela, uma CLI instalada usa os crates do crates.io; só uma CLI compilada a partir de um checkout aponta para esse checkout. |
+| `SEIVA_FRAMEWORK_DIR` | Um checkout local do framework para servir de base aos projectos novos: a CLI escreve um `[patch.crates-io]` que aponta para lá. Sem ela, uma CLI instalada usa os crates do crates.io; só uma CLI compilada a partir de um checkout aponta para esse checkout, e uma instalada com `cargo install --git` para a sua revisão de git. |
 | `SEIVA_DORM_BIN` | O binário da CLI `dorm` a que `seiva db` delega (senão `dorm` no `PATH`). |
 | `SEIVA_DORM_DIR` | Um checkout local do DORM para o patch provisório da camada de dados (senão o irmão `../DORM`; ausente → resolve o DORM a partir do crates.io). |
 

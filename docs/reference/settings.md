@@ -84,7 +84,7 @@ See [the data layer](../topics/data-layer/index.md) and [multiple databases](../
 | Variable | Meaning |
 | --- | --- |
 | `SEIVA_EMIT` | Set to `openapi` or `proto` to make the composition root print that document and exit instead of serving (how `seiva openapi`/`proto` document a project). |
-| `SEIVA_FRAMEWORK_DIR` | A local framework checkout for new projects to build on: the CLI writes a `[patch.crates-io]` that points there. Without it, an installed CLI uses the crates from crates.io; only a CLI built from a checkout points at that checkout. |
+| `SEIVA_FRAMEWORK_DIR` | A local framework checkout for new projects to build on: the CLI writes a `[patch.crates-io]` that points there. Without it, an installed CLI uses the crates from crates.io; only a CLI built from a checkout points at that checkout, and one installed with `cargo install --git` at its git revision. |
 | `SEIVA_DORM_BIN` | The `dorm` CLI binary `seiva db` delegates to (else `dorm` on `PATH`). |
 | `SEIVA_DORM_DIR` | A local DORM checkout for the data layer's interim patch (else the sibling `../DORM`; absent → resolve DORM from crates.io). |
 

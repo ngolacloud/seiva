@@ -855,6 +855,56 @@ fn write_files(root: &Path, files: &[GeneratedFile]) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Where a generated project takes the framework crates from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum FrameworkSource {
+    /// crates.io: no `[patch.crates-io]` is written.
+    Registry,
+    /// A checkout somebody works in, by absolute path.
+    Checkout(String),
+    /// A revision of the framework's repository.
+    Git(String),
+}
+
+impl FrameworkSource {
+    /// The source for a checkout at `root`: its revision when `root` is cargo's
+    /// own cache, its path otherwise.
+    fn of_checkout(root: String) -> Self {
+        match cargo_git_revision(Path::new(&root)) {
+            Some(rev) => Self::Git(rev),
+            None => Self::Checkout(root),
+        }
+    }
+
+    /// The patch section this source needs, if any.
+    fn patch_section(&self) -> Option<String> {
+        match self {
+            Self::Registry => None,
+            Self::Checkout(root) => Some(scaffold::workspace_patch_section(root)),
+            Self::Git(rev) => Some(scaffold::workspace_git_patch_section(rev)),
+        }
+    }
+}
+
+/// The source this binary gives a project. See [`framework_checkout`].
+fn framework_source() -> FrameworkSource {
+    framework_checkout().map_or(FrameworkSource::Registry, FrameworkSource::of_checkout)
+}
+
+/// The revision, when `root` is a checkout cargo made for `cargo install --git`:
+/// `<CARGO_HOME>/git/checkouts/<repo>-<hash>/<short revision>`.
+///
+/// Such a directory passes [`is_framework_checkout`], and its path must not reach
+/// a generated manifest: it is under one person's home and cargo may delete it, so
+/// the project would build for whoever generated it and for nobody else.
+fn cargo_git_revision(root: &Path) -> Option<String> {
+    let rev = root.file_name()?.to_str()?;
+    let checkouts = root.parent()?.parent()?;
+    let is_cache = checkouts.ends_with("git/checkouts");
+    let is_rev = rev.len() >= 7 && rev.chars().all(|c| c.is_ascii_hexdigit());
+    (is_cache && is_rev).then(|| rev.to_owned())
+}
+
 /// A local framework checkout to point a generated project's `[patch.crates-io]`
 /// at (see [`scaffold::workspace_patch_section`]): `SEIVA_FRAMEWORK_DIR` if set,
 /// else the checkout this `seiva` binary was built from — the CLI crate's
@@ -920,10 +970,10 @@ fn project_new(name: &str, kind: Option<&str>, data: Option<&str>, dry_run: bool
     }
     // Resolved before anything is written so the dry run announces exactly the
     // edits the real run performs.
-    let patch_root = framework_checkout();
+    let patch = framework_source().patch_section();
     if dry_run {
         let created: Vec<String> = files.iter().map(|f| format!("{name}/{}", f.path)).collect();
-        let edited: Vec<String> = patch_root
+        let edited: Vec<String> = patch
             .iter()
             .map(|_| format!("{name}/Cargo.toml ([patch.crates-io])"))
             .collect();
@@ -934,13 +984,12 @@ fn project_new(name: &str, kind: Option<&str>, data: Option<&str>, dry_run: bool
         eprintln!("seiva: {err}");
         return ExitCode::FAILURE;
     }
-    // Only a framework checkout gets a `[patch.crates-io]`, so that a framework
-    // developer builds the generated project against the working tree. An
-    // installed CLI writes none: the `= "0.3"` dependencies resolve from
-    // crates.io, where the framework crates are published.
-    if let Some(framework_root) = &patch_root {
+    // A framework developer builds the project against the working tree, and a CLI
+    // installed from git against its own revision. One installed from crates.io
+    // writes no patch: its version is published.
+    if let Some(section) = &patch {
         let manifest = root.join("Cargo.toml");
-        if let Err(err) = append_patch_section(&manifest, framework_root) {
+        if let Err(err) = append_patch_section(&manifest, section) {
             eprintln!("seiva: writing {}: {err}", manifest.display());
             return ExitCode::FAILURE;
         }
@@ -983,9 +1032,9 @@ fn print_project_created(name: &str, kind: scaffold::ProjectKind) {
 
 /// Appends the framework `[patch.crates-io]` section to the generated workspace
 /// manifest at `manifest`.
-fn append_patch_section(manifest: &Path, framework_root: &str) -> std::io::Result<()> {
+fn append_patch_section(manifest: &Path, section: &str) -> std::io::Result<()> {
     let mut cargo = std::fs::read_to_string(manifest)?;
-    cargo.push_str(&scaffold::workspace_patch_section(framework_root));
+    cargo.push_str(section);
     std::fs::write(manifest, cargo)
 }
 
@@ -1790,7 +1839,6 @@ fn project_manifests(root: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// `seiva upgrade [--dry-run]`.
 /// The framework root a workspace manifest's managed `[patch.crates-io]` names,
 /// when that root is **not** a framework checkout — a dead patch, which fails
 /// `cargo build` on the whole project. `None` when there is no managed section,
@@ -1800,6 +1848,71 @@ fn dead_framework_patch(manifest: &str) -> Option<String> {
     (!is_framework_checkout(Path::new(&root))).then_some(root)
 }
 
+/// The workspace manifest with its managed `[patch.crates-io]` brought in line
+/// with `source`, and the line that reports the change. `None` when it is right.
+///
+/// `upgrade` moves the requirements to this binary's version, so the patch has to
+/// move with them: a CLI installed from git may ask for a version crates.io does
+/// not have. A patch to a checkout somebody works in is always kept, and so is one
+/// the user wrote.
+fn repair_framework_patch(manifest: &str, source: &FrameworkSource) -> Option<(String, String)> {
+    let dead = dead_framework_patch(manifest);
+    let path = scaffold::framework_patch_root(manifest);
+    let rev = scaffold::framework_patch_rev(manifest);
+    let in_cache = path
+        .as_deref()
+        .is_some_and(|p| cargo_git_revision(Path::new(p)).is_some());
+
+    // A live checkout, or a framework developer's binary: only a dead path goes.
+    let keeps_live = matches!(source, FrameworkSource::Checkout(_)) || !in_cache;
+    if path.is_some() && dead.is_none() && keeps_live {
+        return None;
+    }
+    if rev.is_some() && matches!(source, FrameworkSource::Checkout(_)) {
+        return None;
+    }
+
+    let had_patch = path.is_some() || rev.is_some();
+    let base = if had_patch {
+        scaffold::strip_framework_patch(manifest)?
+    } else {
+        manifest.to_owned()
+    };
+    let why = match (&dead, &path) {
+        (Some(dead), _) => format!(
+            "it pointed at `{dead}`, which is not a framework checkout, and no project \
+             carrying it can build"
+        ),
+        (None, Some(path)) => format!("it pointed at `{path}`, which only this machine has"),
+        (None, None) => "the framework now comes from crates.io".to_owned(),
+    };
+    match source {
+        FrameworkSource::Git(wanted) => {
+            // A `[patch.crates-io]` of the user's own: a second table is invalid TOML.
+            if rev.as_ref() == Some(wanted) || (!had_patch && has_crates_io_patch(manifest)) {
+                return None;
+            }
+            Some((
+                base + &scaffold::workspace_git_patch_section(wanted),
+                format!("Cargo.toml: `[patch.crates-io]` takes the framework from git, revision {wanted}"),
+            ))
+        }
+        FrameworkSource::Registry | FrameworkSource::Checkout(_) if had_patch => Some((
+            base,
+            format!("Cargo.toml: `[patch.crates-io]` removed — {why}"),
+        )),
+        FrameworkSource::Registry | FrameworkSource::Checkout(_) => None,
+    }
+}
+
+/// Whether a manifest already has a `[patch.crates-io]` table, whoever wrote it.
+fn has_crates_io_patch(manifest: &str) -> bool {
+    manifest
+        .lines()
+        .any(|line| line.trim_start().starts_with("[patch.crates-io"))
+}
+
+/// `seiva upgrade [--dry-run]`.
 fn upgrade(dry_run: bool) -> ExitCode {
     let root = Path::new(".");
     let Ok(manifest) = std::fs::read_to_string(root.join("seiva.toml")) else {
@@ -1820,6 +1933,7 @@ fn upgrade(dry_run: bool) -> ExitCode {
 
     let mut requirements = 0;
     let workspace_manifest = root.join("Cargo.toml");
+    let source = framework_source();
     for path in project_manifests(root) {
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
@@ -1840,21 +1954,34 @@ fn upgrade(dry_run: bool) -> ExitCode {
         // 'seiva'`). This is the one place that can still save such a project,
         // so the dead section goes here; one that really does name a checkout
         // stays, because a framework developer depends on it.
-        let mut dead_patch = None;
+        // The same goes for a patch into cargo's git cache, and for a project that
+        // needs one now (see `repair_framework_patch`).
+        let mut patched = false;
         if path == workspace_manifest {
-            if let Some(dead) = dead_framework_patch(&new) {
-                if let Some(stripped) = scaffold::strip_framework_patch(&new) {
-                    new = stripped;
-                    changes.push(format!(
-                        "Cargo.toml: dead `[patch.crates-io]` removed — it pointed at \
-                         `{dead}`, which is not a framework checkout, and no project \
-                         carrying it can build"
-                    ));
-                    dead_patch = Some(dead);
-                }
+            if let Some((repaired, change)) = repair_framework_patch(&new, &source) {
+                new = repaired;
+                changes.push(change);
+                patched = true;
+            } else if matches!(source, FrameworkSource::Git(_))
+                && has_crates_io_patch(&new)
+                && scaffold::framework_patch_rev(&new).is_none()
+                && scaffold::framework_patch_root(&new).is_none()
+            {
+                eprintln!(
+                    "seiva: Cargo.toml has a `[patch.crates-io]` of your own, left alone. This \
+                     `seiva` was installed from git: if \"{}\" is not on crates.io, add to it:\n{}",
+                    scaffold::FRAMEWORK_VERSION,
+                    source
+                        .patch_section()
+                        .unwrap_or_default()
+                        .lines()
+                        .filter(|line| line.starts_with("seiva"))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                );
             }
         }
-        if n > 0 || dead_patch.is_some() {
+        if n > 0 || patched {
             writes.push((path, new));
         }
     }
@@ -5798,6 +5925,86 @@ mod tests {
         let _ = std::fs::remove_dir_all(&work);
     }
 
+    /// `cargo install --git` builds the CLI in cargo's cache, which holds a whole
+    /// checkout. Measured with 0.5.0: the generated manifest named a path under the
+    /// installer's home, so the project built there and failed for everybody else.
+    #[test]
+    fn a_cli_installed_from_git_names_a_revision_and_never_its_cache() {
+        let cache = "/home/x/.cargo/git/checkouts/seiva-291a3900b6193f75/319688a";
+        let source = FrameworkSource::of_checkout(cache.to_owned());
+        assert_eq!(source, FrameworkSource::Git("319688a".to_owned()));
+        let section = source.patch_section().expect("a patch is needed");
+        assert!(
+            section.contains("rev = \"319688a\"") && !section.contains("/home/x"),
+            "{section}"
+        );
+
+        // A directory somebody works in keeps its path, whatever it is called.
+        for work in [
+            "/home/x/seiva",
+            "/home/x/git/checkouts/seiva",
+            "/w/seiva-1/319688a",
+        ] {
+            assert_eq!(
+                FrameworkSource::of_checkout(work.to_owned()),
+                FrameworkSource::Checkout(work.to_owned())
+            );
+        }
+        assert_eq!(FrameworkSource::Registry.patch_section(), None);
+    }
+
+    /// `seiva upgrade` sets the requirements to this binary's version; the patch has
+    /// to follow, or the project asks for a version nothing provides.
+    #[test]
+    fn upgrade_moves_the_patch_with_the_requirements() {
+        let base = "[workspace]\nresolver = \"2\"\n";
+        let git = |rev: &str| format!("{base}{}", scaffold::workspace_git_patch_section(rev));
+        let cached = format!(
+            "{base}{}",
+            scaffold::workspace_patch_section("/home/x/.cargo/git/checkouts/seiva-29/319688a")
+        );
+        let from_git = FrameworkSource::Git("abcdef1".to_owned());
+        let repaired = |manifest: &str, source: &FrameworkSource| {
+            repair_framework_patch(manifest, source).map(|(text, _)| text)
+        };
+
+        // No patch, somebody's cache, an older revision: all end on this revision.
+        for before in [base.to_owned(), cached.clone(), git("319688a")] {
+            assert_eq!(
+                repaired(&before, &from_git),
+                Some(git("abcdef1")),
+                "{before}"
+            );
+        }
+        assert_eq!(repaired(&git("abcdef1"), &from_git), None, "already right");
+
+        // From crates.io the published version is enough.
+        let registry = FrameworkSource::Registry;
+        assert_eq!(repaired(&git("319688a"), &registry).as_deref(), Some(base));
+        assert_eq!(repaired(&cached, &registry).as_deref(), Some(base));
+        assert_eq!(repaired(base, &registry), None);
+
+        // A framework developer's binary does not touch a git patch.
+        let dev = FrameworkSource::Checkout("/home/x/seiva".to_owned());
+        assert_eq!(repaired(&git("319688a"), &dev), None);
+
+        // The user's own patch is never doubled or replaced.
+        let mine = format!("{base}\n[patch.crates-io]\nserde = {{ path = \"/s\" }}\n");
+        assert_eq!(repaired(&mine, &from_git), None);
+
+        // Neither is a patch to a checkout that exists.
+        let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let here = std::fs::canonicalize(here).expect("the framework checkout");
+        if cargo_git_revision(&here).is_none() {
+            let live = format!(
+                "{base}{}",
+                scaffold::workspace_patch_section(&here.to_string_lossy())
+            );
+            assert_eq!(repaired(&live, &from_git), None);
+            assert_eq!(repaired(&live, &registry), None);
+        }
+    }
+
     /// `seiva routes` and `seiva openapi` must refuse a project they cannot read,
     /// instead of hanging on its binary.
     ///
@@ -6174,8 +6381,8 @@ mod tests {
             &rest[..rest.find("\nfn ").unwrap_or(rest.len())]
         };
         let decides_at = body
-            .find("dead_framework_patch(")
-            .expect("upgrade asks whether the patch is dead");
+            .find("repair_framework_patch(&new")
+            .expect("upgrade repairs the patch");
         let writes_at = body
             .find("writes.push((path, new))")
             .expect("upgrade writes");
