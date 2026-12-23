@@ -325,9 +325,10 @@ same document `seiva openapi` prints:
 - a `Client` with one method per operation (`pollsCreate`), whose doc comment
   names the permission the route requires.
 
-A non-2xx answer throws an `ApiError` carrying the problem detail. 64- and 128-bit
-integers (the generated ids are `u128`) are typed `number`, and their comment
-says so: `JSON.parse` keeps them exact only up to 2^53. Regenerate the file
+A non-2xx answer throws an `ApiError` carrying the problem detail. The ids
+of a generated module are `WireId`, so they arrive as `string` with every digit. A
+64- or 128-bit integer you add is typed `number`, and its comment says that
+`JSON.parse` keeps it exact only up to 2^53. Regenerate the file
 when the facades change; it is not meant to be edited.
 
 ## 6. The data layer — `seiva db …`

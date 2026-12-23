@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -46,11 +47,15 @@ fn root(named: Option<PathBuf>) -> Option<PathBuf> {
 fn lint(root: &Path) -> ExitCode {
     match cargo_seiva::lint_project(root) {
         Ok(report) if report.modules_checked == 0 && report.is_clean() => {
-            println!("cargo seiva: no modules found under ./modules (nothing to check).");
+            let _ = writeln!(
+                std::io::stdout(),
+                "cargo seiva: no modules found under ./modules (nothing to check)."
+            );
             ExitCode::SUCCESS
         }
         Ok(report) if report.is_clean() => {
-            println!(
+            let _ = writeln!(
+                std::io::stdout(),
                 "cargo seiva: contract check passed for {} module(s).",
                 report.modules_checked
             );

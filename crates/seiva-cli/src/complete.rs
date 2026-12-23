@@ -130,7 +130,6 @@ pub enum Shell {
 /// TAB, so the candidates always match the installed binary.
 pub fn print_registration(shell: Shell) -> std::io::Result<()> {
     use clap_complete::env::{Bash, Elvish, EnvCompleter, Fish, Powershell, Zsh};
-    use std::io::Write;
     let completer: &dyn EnvCompleter = match shell {
         Shell::Bash => &Bash,
         Shell::Zsh => &Zsh,
@@ -140,7 +139,8 @@ pub fn print_registration(shell: Shell) -> std::io::Result<()> {
     };
     let mut buf = Vec::new();
     completer.write_registration("COMPLETE", "seiva", "seiva", "seiva", &mut buf)?;
-    std::io::stdout().write_all(&buf)
+    print!("{}", String::from_utf8_lossy(&buf));
+    Ok(())
 }
 
 #[cfg(test)]

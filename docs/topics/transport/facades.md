@@ -8,13 +8,13 @@ it, never hand-written.
 ## Declaring a facade
 
 ```rust
-use seiva::{facade, WireSchema};
+use seiva::{facade, WireId, WireSchema};
 
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize, WireSchema)]
 pub struct CreateNote { pub title: String }
 
 #[derive(Debug, Clone, serde::Serialize, WireSchema)]
-pub struct NoteDto { pub id: u128, pub title: String }
+pub struct NoteDto { pub id: WireId, pub title: String }
 
 #[facade(version = "v1")]
 pub trait Notes {

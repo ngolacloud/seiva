@@ -134,6 +134,13 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Fixed
 
+- **Stopping `seiva start` stops the server.** A SIGTERM ended only the CLI, and the server
+  kept running and holding its port. `seiva task` and `seiva db studio` are fixed too.
+- **A generated module sends its ids as strings (ADR 0018).** `RecordDto.id` was a `u128`,
+  a JSON number that a browser rounds above 2^53. Modules you already have do not change:
+  use `WireId` in the DTO and `.into()` where it is built.
+- **`seiva ... | head` no longer panics.** A reader that leaves early is ignored, and the
+  exit status is the command's own.
 - **A typo in `seiva.toml` no longer changes the project's data layer.** `layer = "sqlxx"`
   was read as `dorm`, and the next `seiva module new` wrote that back to the file.
 - **A module or operation name that cannot compile is refused.** `result`, `self`, `type`

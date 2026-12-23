@@ -21,7 +21,7 @@
 // would be. The contract is the point; silence the false positive here.
 #![allow(dead_code)]
 
-use seiva::{facade, WireSchema};
+use seiva::{facade, WireId, WireSchema};
 
 /// Command DTO: the input to the demo facade's `create`.
 #[derive(Debug, Clone, WireSchema)]
@@ -34,7 +34,7 @@ pub struct CreateNote {
 #[derive(Debug, Clone, PartialEq, Eq, WireSchema)]
 pub struct NoteDto {
     /// The note's stable identifier.
-    pub id: u128,
+    pub id: WireId,
     /// The note's title.
     pub title: String,
 }

@@ -13,6 +13,10 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+// First: its macros replace the standard ones in everything below.
+#[macro_use]
+mod out;
+
 /// `-q`: seiva's own progress notes are not printed (errors still are).
 static QUIET: AtomicBool = AtomicBool::new(false);
 /// `-v`: every external command is echoed (`+ cargo run ...`) before it runs.
@@ -59,6 +63,27 @@ impl Traced for std::process::Command {
         }
         self
     }
+}
+
+/// Ends this command by becoming `command`, for a program that runs until it is stopped.
+/// As a parent, seiva would take the SIGTERM of a supervisor (or of `docker stop`) for
+/// itself and leave the server running, holding its port. Returns only when `command`
+/// cannot start.
+#[cfg(unix)]
+fn hand_over(command: &mut std::process::Command) -> std::io::Result<ExitCode> {
+    use std::io::Write;
+    use std::os::unix::process::CommandExt;
+    let _ = std::io::stdout().flush();
+    Err(command.exec())
+}
+
+/// Without `exec`, wait for `command` and answer with its status.
+#[cfg(not(unix))]
+fn hand_over(command: &mut std::process::Command) -> std::io::Result<ExitCode> {
+    let status = command.status()?;
+    Ok(ExitCode::from(
+        u8::try_from(status.code().unwrap_or(1)).unwrap_or(1),
+    ))
 }
 
 /// The self-contained demonstration facade and user-create, compiled only when
@@ -2884,9 +2909,8 @@ fn start(watch: bool, no_watch: bool, port: Option<u16>, service: Option<&str>) 
             kind.as_str()
         );
     }
-    match command.traced().status() {
-        Ok(status) if status.success() => ExitCode::SUCCESS,
-        Ok(status) => ExitCode::from(u8::try_from(status.code().unwrap_or(1)).unwrap_or(1)),
+    match hand_over(command.traced()) {
+        Ok(code) => code,
         Err(error) => {
             eprintln!("seiva: failed to launch `{program}`: {error}");
             ExitCode::FAILURE
@@ -2966,14 +2990,13 @@ fn task(name: Option<&str>, args: &[String]) -> ExitCode {
         line.push_str(&sh_quote(arg));
     }
     eprintln!("seiva task {name}: {}", dsn::redact(&line));
-    match std::process::Command::new("sh")
-        .arg("-c")
-        .arg(&line)
-        .traced()
-        .status()
-    {
-        Ok(status) if status.success() => ExitCode::SUCCESS,
-        Ok(status) => ExitCode::from(u8::try_from(status.code().unwrap_or(1)).unwrap_or(1)),
+    match hand_over(
+        std::process::Command::new("sh")
+            .arg("-c")
+            .arg(&line)
+            .traced(),
+    ) {
+        Ok(code) => code,
         Err(err) => {
             eprintln!("seiva: failed to run `sh`: {err}");
             ExitCode::FAILURE
@@ -3252,13 +3275,8 @@ fn db_studio(port: Option<u16>, write: bool, dsn: Option<String>) -> ExitCode {
             " (read-only)"
         }
     );
-    match dorm_command_for(&dorm, dsn.as_deref())
-        .args(&args)
-        .traced()
-        .status()
-    {
-        Ok(status) if status.success() => ExitCode::SUCCESS,
-        Ok(status) => ExitCode::from(u8::try_from(status.code().unwrap_or(1)).unwrap_or(1)),
+    match hand_over(dorm_command_for(&dorm, dsn.as_deref()).args(&args).traced()) {
+        Ok(code) => code,
         Err(error) => {
             eprintln!(
                 "seiva: could not run `{dorm}`: {error}\n\
@@ -5692,7 +5710,7 @@ mod tests {
         let asks = body
             .find("addr_in_use(")
             .expect("start measures the address");
-        for later in ["start_banner(", ".status()"] {
+        for later in ["start_banner(", "hand_over("] {
             let at = body
                 .find(later)
                 .unwrap_or_else(|| panic!("start reaches `{later}`"));
