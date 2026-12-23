@@ -37,12 +37,14 @@ macro_rules! say {
 }
 
 /// `+ program arg ...`, shell-quoted: how `-v` shows a command it is about to run.
+/// A password in an argument is never shown.
 fn trace_line(command: &std::process::Command) -> String {
-    std::iter::once(command.get_program())
+    let line = std::iter::once(command.get_program())
         .chain(command.get_args())
         .map(|part| sh_quote(&part.to_string_lossy()))
         .collect::<Vec<_>>()
-        .join(" ")
+        .join(" ");
+    dsn::redact(&line)
 }
 
 /// Echoes a command under `-v`; chain it just before `.status()` / `.output()`.
@@ -67,11 +69,13 @@ mod demo;
 
 mod client_ts;
 mod complete;
+mod dsn;
 mod help;
 mod manual;
 mod proto;
 mod reshape;
 mod seaorm;
+mod staged;
 
 /// The facades this `seiva` binary can render, discovered through the link-time
 /// inventory ([`seiva::contract::registered_facades`]) rather than a
@@ -476,11 +480,19 @@ enum ServiceAction {
     ///
     /// Deletes `apps/<name>-service`, drops its workspace member and its
     /// `datasource <name>` from the project schema, and resets
-    /// `mode = "library"`. The module's five crates are untouched.
+    /// `mode = "library"`. The module's five crates are untouched. A service you
+    /// changed since it was generated must be committed first, so git can bring it
+    /// back; `--allow-dirty` deletes it anyway.
     Remove {
         /// A module of this project with a service (TAB lists them).
         #[arg(add = ArgValueCandidates::new(complete::split_modules))]
         name: String,
+        /// Print the files it would delete and edit, and change nothing.
+        #[arg(long)]
+        dry_run: bool,
+        /// Delete the service even if it holds work git could not bring back.
+        #[arg(long)]
+        allow_dirty: bool,
     },
 }
 
@@ -553,6 +565,12 @@ enum ModuleAction {
         /// A split module of this project (TAB lists those with a service).
         #[arg(add = ArgValueCandidates::new(complete::split_modules))]
         name: String,
+        /// Print the files it would delete and edit, and change nothing.
+        #[arg(long)]
+        dry_run: bool,
+        /// Delete the service even if it holds work git could not bring back.
+        #[arg(long)]
+        allow_dirty: bool,
     },
 }
 
@@ -587,9 +605,10 @@ enum ClientAction {
         /// The client language; only `typescript` today.
         #[arg(long, default_value = "typescript", value_parser = ["typescript"])]
         lang: String,
-        /// Where to write the client (`-` for standard output).
-        #[arg(long, short = 'o', default_value = "client/api.ts")]
-        out: PathBuf,
+        /// Where to write the client (`-` for standard output; default
+        /// `client/api.ts` in the project).
+        #[arg(long, short = 'o')]
+        out: Option<PathBuf>,
         /// Generate the client of a split module's service
         /// (`apps/<module>-service`) instead of the monolith's.
         #[arg(long, value_name = "MODULE")]
@@ -649,13 +668,19 @@ enum DbAction {
     },
     /// Drop the database's schema and re-apply every migration.
     ///
-    /// Destroys all data, so it needs `--yes` and refuses to run with
-    /// `APP_ENV=production`. sqlx: `sqlx database reset -y`; SeaORM:
+    /// Destroys all data, so it needs `--yes`, prints the database it is about to
+    /// drop, and refuses to run when `APP_ENV` (in the environment or `.env`) means
+    /// production. A database that is not on this machine also needs
+    /// `--confirm-target` with its address. sqlx: `sqlx database reset -y`; SeaORM:
     /// `sea-orm-cli migrate fresh`; DORM: `dorm migrate down 0`, then deploy.
     Reset {
         /// Confirm that every table and row is to be dropped.
         #[arg(long)]
         yes: bool,
+        /// The address of the database to drop, as the refusal prints it; required
+        /// when it is not on this machine.
+        #[arg(long, value_name = "HOST/DATABASE")]
+        confirm_target: Option<String>,
     },
     /// Introspect an existing database into a schema file (brownfield).
     ///
@@ -668,7 +693,8 @@ enum DbAction {
         /// Where to write the pulled schema (default `schema/<project>.pulled.schema`).
         #[arg(long)]
         out: Option<String>,
-        /// The database DSN to introspect (else the schema's `datasource db`).
+        /// The database DSN to introspect (else the schema's `datasource db`). A
+        /// password here stays in your shell history: prefer the variable.
         #[arg(long)]
         dsn: Option<String>,
     },
@@ -684,7 +710,8 @@ enum DbAction {
         /// Allow writes — create, edit and delete rows (off by default).
         #[arg(long)]
         write: bool,
-        /// The database DSN (else the schema's `datasource db`).
+        /// The database DSN (else the schema's `datasource db`). A password here
+        /// stays in your shell history: prefer the variable.
         #[arg(long)]
         dsn: Option<String>,
     },
@@ -970,7 +997,7 @@ fn module_new(
     shape: &str,
     dry_run: bool,
 ) -> ExitCode {
-    if let Err(err) = scaffold::validate_name(name) {
+    if let Err(err) = scaffold::validate_new_module_name(name) {
         eprintln!("seiva: {err}");
         return ExitCode::FAILURE;
     }
@@ -1034,6 +1061,16 @@ fn module_new(
             return ExitCode::FAILURE;
         }
     };
+    // Every file and every registration edit is computed before one is written, so a
+    // project that cannot take the module is left as it was (see `staged`).
+    let mut changes = staged::Staged::default();
+    if let Err(err) = changes
+        .create(root, &files)
+        .and_then(|()| register_module(&mut changes, root, name, data, shape))
+    {
+        eprintln!("seiva: {err}\n\x20 nothing was changed");
+        return ExitCode::FAILURE;
+    }
     if dry_run {
         let project = std::fs::read_to_string(root.join("seiva.toml"))
             .ok()
@@ -1052,15 +1089,8 @@ fn module_new(
         );
         return ExitCode::SUCCESS;
     }
-    if let Err(err) = write_files(root, &files) {
+    if let Err(err) = changes.commit() {
         eprintln!("seiva: {err}");
-        return ExitCode::FAILURE;
-    }
-
-    // Registration edits: workspace members, seiva.toml, project schema. Each
-    // is a pure transform; read, transform, write back.
-    if let Err(err) = register_module(root, name, data, shape) {
-        eprintln!("seiva: module files written, but registration failed: {err}");
         return ExitCode::FAILURE;
     }
     // The module's files, and the composition root `register_module` wired it into.
@@ -1145,6 +1175,12 @@ fn module_reshape(name: &str, to: &str, dry_run: bool, allow_dirty: bool) -> Exi
             return ExitCode::from(64);
         }
     };
+    // A module generated before the names were checked, or fine as five crates, may
+    // not compile in the other shape.
+    if let Err(err) = scaffold::validate_new_module_name(name) {
+        eprintln!("seiva: cannot reshape `{name}`: {err}");
+        return ExitCode::from(64);
+    }
     let plan = match reshape::plan(root, name, shape) {
         Ok(plan) => plan,
         Err(err) => {
@@ -1223,24 +1259,16 @@ fn module_reshape(name: &str, to: &str, dry_run: bool, allow_dirty: bool) -> Exi
 /// (ADR 0030) both on the module's `[modules.<name>]` section and, so `seiva db`
 /// follows it, on the project-level `[data] layer`.
 fn register_module(
+    changes: &mut staged::Staged,
     root: &Path,
     name: &str,
     data: scaffold::DataLayer,
     shape: scaffold::ModuleShape,
 ) -> Result<(), String> {
-    let edit = |path: PathBuf,
-                transform: &dyn Fn(&str) -> Result<String, scaffold::ScaffoldError>|
-     -> Result<(), String> {
-        let current = std::fs::read_to_string(&path)
-            .map_err(|e| format!("reading {}: {e}", path.display()))?;
-        let next = transform(&current).map_err(|e| format!("{}: {e}", path.display()))?;
-        std::fs::write(&path, next).map_err(|e| format!("writing {}: {e}", path.display()))
-    };
-
-    edit(root.join("Cargo.toml"), &|s| {
+    changes.edit(root.join("Cargo.toml"), |s| {
         scaffold::add_module_to_workspace(s, name, shape)
     })?;
-    edit(root.join("seiva.toml"), &|s| {
+    changes.edit(root.join("seiva.toml"), |s| {
         let s = scaffold::register_module_in_seiva_toml(s, name, data)?;
         // Keep the project-level data layer in step so `seiva db` picks the right
         // native tool (last module's choice wins — a project uses one adapter).
@@ -1248,13 +1276,14 @@ fn register_module(
     })?;
 
     // The schema file is named after the project; read its name from seiva.toml.
-    let seiva = std::fs::read_to_string(root.join("seiva.toml"))
-        .map_err(|e| format!("reading seiva.toml: {e}"))?;
-    let project = project_name(&seiva).ok_or("could not read [project] name from seiva.toml")?;
+    let project = scaffold::project_name(&changes.read(&root.join("seiva.toml"))?)
+        .ok_or("could not read [project] name from seiva.toml")?;
     // A project without its schema (real sqlx projects never had one) gets it
     // first, describing the modules already registered (ADR 0055).
-    ensure_project_schema(root, Some(name))?;
-    edit(root.join(format!("schema/{project}.schema")), &|s| {
+    if let Some((path, schema)) = missing_project_schema(root, Some(name)) {
+        changes.write(path, schema);
+    }
+    changes.edit(root.join(format!("schema/{project}.schema")), |s| {
         scaffold::append_namespace_block(s, name)
     })?;
 
@@ -1263,21 +1292,12 @@ fn register_module(
     // This is what makes `seiva openapi` document the module (its facade only
     // registers once the binary links it), and saves the hand-wiring step.
     let app_dir = root.join(format!("apps/{project}-api"));
-    edit(app_dir.join("Cargo.toml"), &|s| {
+    changes.edit(app_dir.join("Cargo.toml"), |s| {
         scaffold::add_shaped_module_to_app_manifest(s, name, shape)
     })?;
-    edit(app_dir.join("src/main.rs"), &|s| {
+    changes.edit(app_dir.join("src/main.rs"), |s| {
         scaffold::wire_shaped_module_in_main(s, name, shape)
-    })?;
-    Ok(())
-}
-
-/// Extracts the `[project] name = "..."` value from seiva.toml text.
-fn project_name(seiva: &str) -> Option<String> {
-    seiva
-        .lines()
-        .find_map(|line| line.trim().strip_prefix("name = "))
-        .map(|v| v.trim().trim_matches('"').to_owned())
+    })
 }
 
 /// The modules the project schema describes, and the split ones among them:
@@ -1311,15 +1331,27 @@ fn schema_inventory(root: &Path, manifest: &str) -> (Vec<String>, Vec<String>) {
 /// that has the file, or hosts no modules, is left alone. Returns the path
 /// written, if any.
 fn ensure_project_schema(root: &Path, exclude: Option<&str>) -> Result<Option<PathBuf>, String> {
-    let Ok(manifest) = std::fs::read_to_string(root.join("seiva.toml")) else {
+    let Some((path, schema)) = missing_project_schema(root, exclude) else {
         return Ok(None);
     };
-    let Some(project) = scaffold::project_name(&manifest) else {
-        return Ok(None);
-    };
+    std::fs::create_dir_all(root.join("schema"))
+        .and_then(|()| std::fs::write(&path, schema))
+        .map_err(|e| format!("writing {}: {e}", path.display()))?;
+    eprintln!(
+        "seiva: wrote {}, which was missing: the project's databases and module \
+         namespaces, whatever the data layer (ADR 0055).",
+        path.strip_prefix(root).unwrap_or(&path).display()
+    );
+    Ok(Some(path))
+}
+
+/// What [`ensure_project_schema`] would write, and where, without writing it.
+fn missing_project_schema(root: &Path, exclude: Option<&str>) -> Option<(PathBuf, String)> {
+    let manifest = std::fs::read_to_string(root.join("seiva.toml")).ok()?;
+    let project = scaffold::project_name(&manifest)?;
     let path = root.join(format!("schema/{project}.schema"));
     if !scaffold::project_kind(&manifest).hosts_modules() || path.exists() {
-        return Ok(None);
+        return None;
     }
     let (mut modules, mut split) = schema_inventory(root, &manifest);
     if let Some(name) = exclude {
@@ -1328,34 +1360,26 @@ fn ensure_project_schema(root: &Path, exclude: Option<&str>) -> Result<Option<Pa
     }
     let layer = scaffold::project_data_layer(&manifest);
     let (schema, _) = scaffold::repair_project_schema(None, layer, &modules, &split);
-    std::fs::create_dir_all(root.join("schema"))
-        .and_then(|()| std::fs::write(&path, schema))
-        .map_err(|e| format!("writing {}: {e}", path.display()))?;
-    eprintln!(
-        "seiva: wrote schema/{project}.schema, which was missing: the project's databases \
-         and module namespaces, whatever the data layer (ADR 0055)."
-    );
-    Ok(Some(path))
+    Some((path, schema))
 }
 
 /// Records a split module's own database in the project schema (creating the
 /// schema if it is missing): `datasource <name>`, read from
 /// `<NAME>_DATABASE_URL`. Idempotent. Returns the schema's path for the report.
-fn record_service_datasource(root: &Path, name: &str) -> Result<String, String> {
-    ensure_project_schema(root, None)?;
-    let manifest = std::fs::read_to_string(root.join("seiva.toml"))
-        .map_err(|e| format!("reading seiva.toml: {e}"))?;
-    let project =
-        scaffold::project_name(&manifest).ok_or("could not read [project] name from seiva.toml")?;
-    let relative = format!("schema/{project}.schema");
-    let path = root.join(&relative);
-    let current =
-        std::fs::read_to_string(&path).map_err(|e| format!("reading {}: {e}", path.display()))?;
-    let next =
-        scaffold::add_service_datasource(&current, name).map_err(|e| format!("{relative}: {e}"))?;
-    if next != current {
-        std::fs::write(&path, next).map_err(|e| format!("writing {}: {e}", path.display()))?;
+fn record_service_datasource(
+    changes: &mut staged::Staged,
+    root: &Path,
+    name: &str,
+) -> Result<String, String> {
+    if let Some((path, schema)) = missing_project_schema(root, None) {
+        changes.write(path, schema);
     }
+    let project = scaffold::project_name(&changes.read(&root.join("seiva.toml"))?)
+        .ok_or("could not read [project] name from seiva.toml")?;
+    let relative = format!("schema/{project}.schema");
+    changes.edit(root.join(&relative), |s| {
+        scaffold::add_service_datasource(s, name)
+    })?;
     Ok(relative)
 }
 
@@ -1459,6 +1483,26 @@ fn module_split(name: &str, dry_run: bool) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let member = scaffold::service_member_path(name);
+    let mut changes = staged::Staged::default();
+    let staged = changes.create(root, &files).and_then(|()| {
+        changes.edit(root.join("Cargo.toml"), |s| {
+            scaffold::add_app_member(s, &member)
+        })?;
+        changes.edit(module_dir.join("module.toml"), |s| {
+            scaffold::set_module_mode(s, "service")
+                .and_then(|s| scaffold::set_module_port(&s, Some(port)))
+        })?;
+        // The project schema records the service's own database (ADR 0055).
+        record_service_datasource(&mut changes, root, name)
+    });
+    let schema = match staged {
+        Ok(schema) => schema,
+        Err(err) => {
+            eprintln!("seiva: {err}\n\x20 nothing was changed");
+            return ExitCode::FAILURE;
+        }
+    };
     if dry_run {
         let created: Vec<String> = files.iter().map(|f| f.path.clone()).collect();
         let project = std::fs::read_to_string(root.join("seiva.toml"))
@@ -1478,42 +1522,10 @@ fn module_split(name: &str, dry_run: bool) -> ExitCode {
         );
         return ExitCode::SUCCESS;
     }
-    if let Err(err) = write_files(root, &files) {
+    if let Err(err) = changes.commit() {
         eprintln!("seiva: {err}");
         return ExitCode::FAILURE;
     }
-
-    // Registration edits: workspace member + module mode. Each is a pure transform.
-    let apply = |path: PathBuf,
-                 transform: &dyn Fn(&str) -> Result<String, scaffold::ScaffoldError>|
-     -> Result<(), String> {
-        let current = std::fs::read_to_string(&path)
-            .map_err(|e| format!("reading {}: {e}", path.display()))?;
-        let next = transform(&current).map_err(|e| format!("{}: {e}", path.display()))?;
-        std::fs::write(&path, next).map_err(|e| format!("writing {}: {e}", path.display()))
-    };
-    let member = scaffold::service_member_path(name);
-    if let Err(err) = apply(root.join("Cargo.toml"), &|s| {
-        scaffold::add_app_member(s, &member)
-    }) {
-        eprintln!("seiva: service files written, but workspace registration failed: {err}");
-        return ExitCode::FAILURE;
-    }
-    if let Err(err) = apply(module_dir.join("module.toml"), &|s| {
-        scaffold::set_module_mode(s, "service")
-            .and_then(|s| scaffold::set_module_port(&s, Some(port)))
-    }) {
-        eprintln!("seiva: {err}");
-        return ExitCode::FAILURE;
-    }
-    // The project schema records the service's own database (ADR 0055).
-    let schema = match record_service_datasource(root, name) {
-        Ok(schema) => schema,
-        Err(err) => {
-            eprintln!("seiva: {err}");
-            return ExitCode::FAILURE;
-        }
-    };
     format_rust(root, files.iter().map(|f| f.path.clone()));
 
     let env = scaffold::module_database_env(name);
@@ -1740,11 +1752,103 @@ fn split_service_ports(root: &Path) -> Vec<u16> {
         .collect()
 }
 
+/// The files under `dir`, relative to `root`, sorted.
+fn files_under(root: &Path, dir: &Path) -> std::io::Result<Vec<String>> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(dir)? {
+            let entry = entry?;
+            // `file_type` does not follow a link: a linked directory is one entry.
+            if entry.file_type()?.is_dir() {
+                stack.push(entry.path());
+            } else {
+                let path = entry.path();
+                let path = path.strip_prefix(root).unwrap_or(&path);
+                out.push(path.to_string_lossy().into_owned());
+            }
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+/// `source` as `rustfmt` prints it, or as given when it cannot run.
+fn rustfmt_text(source: &str) -> String {
+    use std::io::Write;
+    use std::process::Stdio;
+    let formatted = || -> Option<String> {
+        let mut child = std::process::Command::new("rustfmt")
+            .args(["--edition", "2021"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        child.stdin.take()?.write_all(source.as_bytes()).ok()?;
+        let out = child.wait_with_output().ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8(out.stdout).ok())
+            .flatten()
+    };
+    formatted().unwrap_or_else(|| source.to_owned())
+}
+
+/// Whether the service on disk is still exactly what `seiva service add` generates:
+/// deleting it then loses nothing, as the same command brings it back.
+fn service_is_as_generated(root: &Path, name: &str, on_disk: &[String]) -> bool {
+    let Ok(module_toml) = std::fs::read_to_string(root.join(format!("modules/{name}/module.toml")))
+    else {
+        return false;
+    };
+    let Some(port) = scaffold::module_port(&module_toml) else {
+        return false;
+    };
+    let shape = scaffold::module_shape(&module_toml);
+    let Ok(generated) = scaffold::service_files_for_shape(name, port, project_layer(), shape)
+    else {
+        return false;
+    };
+    on_disk.iter().all(|path| {
+        let Some(file) = generated.iter().find(|f| f.path == *path) else {
+            return false;
+        };
+        std::fs::read_to_string(root.join(path)).is_ok_and(|text| {
+            text == file.contents || (path.ends_with(".rs") && text == rustfmt_text(&file.contents))
+        })
+    })
+}
+
+/// Why deleting `dir` would lose work for good, or `None` when git has all of it.
+/// An ignored file counts: git cannot bring that back either.
+fn unsaved_work(root: &Path, dir: &str) -> Option<String> {
+    let status = std::process::Command::new("git")
+        .args([
+            "status",
+            "--porcelain",
+            "--ignored",
+            "--untracked-files=all",
+            "--",
+            dir,
+        ])
+        .current_dir(root)
+        .output();
+    match status {
+        Ok(out) if out.status.success() => {
+            let changed = String::from_utf8_lossy(&out.stdout).trim_end().to_owned();
+            (!changed.is_empty()).then(|| format!("it has changes git does not hold:\n{changed}"))
+        }
+        _ => Some("the project is not in a git repository, so nothing could bring it back".into()),
+    }
+}
+
 /// `seiva service remove <name>`: fold a module's service back into the
 /// monolith — remove `apps/<name>-service`, drop its workspace member and reset
 /// `mode = "library"`. The module itself (its five crates) is untouched and keeps
-/// serving inside the monolith. A no-op reports so rather than failing.
-fn module_merge(name: &str) -> ExitCode {
+/// serving inside the monolith. A no-op reports so rather than failing. A service
+/// the developer changed is only deleted when git holds it, or with `allow_dirty`.
+fn module_merge(name: &str, dry_run: bool, allow_dirty: bool) -> ExitCode {
     if let Err(err) = scaffold::validate_name(name) {
         eprintln!("seiva: {err}");
         return ExitCode::FAILURE;
@@ -1756,57 +1860,92 @@ fn module_merge(name: &str) -> ExitCode {
         );
         return ExitCode::FAILURE;
     }
-    let service_dir = root.join(scaffold::service_member_path(name));
+    let member = scaffold::service_member_path(name);
+    let service_dir = root.join(&member);
     if !service_dir.exists() {
         eprintln!("seiva: `{name}` is not split (no apps/{name}-service). Nothing to merge.");
         return ExitCode::from(64);
     }
-    if let Err(err) = std::fs::remove_dir_all(&service_dir) {
-        eprintln!("seiva: removing {}: {err}", service_dir.display());
-        return ExitCode::FAILURE;
-    }
-
-    let member = scaffold::service_member_path(name);
-    let cargo_path = root.join("Cargo.toml");
-    match std::fs::read_to_string(&cargo_path) {
-        Ok(current) => {
-            let next = scaffold::remove_app_member(&current, &member);
-            if let Err(err) = std::fs::write(&cargo_path, next) {
-                eprintln!("seiva: writing {}: {err}", cargo_path.display());
-                return ExitCode::FAILURE;
-            }
-        }
+    let files = match files_under(root, &service_dir) {
+        Ok(files) => files,
         Err(err) => {
-            eprintln!("seiva: reading {}: {err}", cargo_path.display());
+            eprintln!("seiva: reading {}: {err}", service_dir.display());
             return ExitCode::FAILURE;
         }
-    }
+    };
 
-    // Reset the module mode (best-effort: the module may predate the mode key).
+    // The edits first, all of them: a manifest that cannot be edited must stop this
+    // before the service is gone.
+    let mut changes = staged::Staged::default();
+    let mut edited = vec!["Cargo.toml (workspace members)".to_owned()];
+    if let Err(err) = changes.edit(root.join("Cargo.toml"), |s| {
+        Ok(scaffold::remove_app_member(s, &member))
+    }) {
+        eprintln!("seiva: {err}\n\x20 nothing was changed");
+        return ExitCode::FAILURE;
+    }
+    // Best-effort: the module may predate the mode key.
     let module_toml = root.join(format!("modules/{name}/module.toml"));
-    if let Ok(current) = std::fs::read_to_string(&module_toml) {
-        if let Ok(next) = scaffold::set_module_mode(&current, "library")
-            .and_then(|s| scaffold::set_module_port(&s, None))
-        {
-            let _ = std::fs::write(&module_toml, next);
-        }
+    if changes
+        .edit(module_toml, |s| {
+            scaffold::set_module_mode(s, "library")
+                .and_then(|s| scaffold::set_module_port(&s, None))
+        })
+        .is_ok()
+    {
+        edited.push(format!("modules/{name}/module.toml (mode = \"library\")"));
     }
-
     // Its own database leaves the project schema with it (ADR 0055).
     let project = std::fs::read_to_string(root.join("seiva.toml"))
         .ok()
         .and_then(|m| scaffold::project_name(&m));
     if let Some(project) = project {
-        let schema = root.join(format!("schema/{project}.schema"));
-        if let Ok(current) = std::fs::read_to_string(&schema) {
-            let next = scaffold::remove_service_datasource(&current, name);
-            if next != current {
-                if let Err(err) = std::fs::write(&schema, next) {
-                    eprintln!("seiva: writing {}: {err}", schema.display());
-                    return ExitCode::FAILURE;
-                }
-            }
+        let schema = format!("schema/{project}.schema");
+        if changes
+            .edit(root.join(&schema), |s| {
+                Ok(scaffold::remove_service_datasource(s, name))
+            })
+            .is_ok()
+        {
+            edited.push(format!("{schema} (datasource {name})"));
         }
+    }
+
+    let at_risk = if service_is_as_generated(root, name, &files) {
+        None
+    } else {
+        unsaved_work(root, &member)
+    };
+    if dry_run {
+        println!("Dry run — nothing written.");
+        for path in &files {
+            println!("  remove  {path}");
+        }
+        for path in &edited {
+            println!("  edit    {path}");
+        }
+        if let Some(why) = at_risk {
+            println!("note: this would need --allow-dirty — {why}");
+        }
+        return ExitCode::SUCCESS;
+    }
+    if let (Some(why), false) = (at_risk, allow_dirty) {
+        eprintln!(
+            "seiva: {member} was changed since it was generated, and {why}\n\
+             \x20 commit it first, or delete it anyway with --allow-dirty"
+        );
+        return ExitCode::from(64);
+    }
+    if let Err(err) = changes.commit() {
+        eprintln!("seiva: {err}");
+        return ExitCode::FAILURE;
+    }
+    if let Err(err) = std::fs::remove_dir_all(&service_dir) {
+        eprintln!(
+            "seiva: the project no longer uses {member}, but removing it failed: {err}\n\
+             \x20 delete the directory by hand"
+        );
+        return ExitCode::FAILURE;
     }
 
     println!("Merged `{name}` back into the monolith: removed apps/{name}-service and its `datasource {name}` from the project schema, reset mode = \"library\" and freed its port. The module still serves inside apps/<project>-api.");
@@ -1844,7 +1983,7 @@ fn ext_add(name: &str) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let Some(project) = project_name(&seiva) else {
+    let Some(project) = scaffold::project_name(&seiva) else {
         eprintln!("seiva: could not read [project] name from seiva.toml");
         return ExitCode::FAILURE;
     };
@@ -1868,12 +2007,11 @@ fn ext_add(name: &str) -> ExitCode {
     };
 
     let unchanged = new_cargo == cargo && new_main == main;
-    if let Err(e) = std::fs::write(&cargo_path, &new_cargo) {
-        eprintln!("seiva: writing {}: {e}", cargo_path.display());
-        return ExitCode::FAILURE;
-    }
-    if let Err(e) = std::fs::write(&main_path, &new_main) {
-        eprintln!("seiva: writing {}: {e}", main_path.display());
+    let mut changes = staged::Staged::default();
+    changes.write(cargo_path, new_cargo);
+    changes.write(main_path, new_main);
+    if let Err(err) = changes.commit() {
+        eprintln!("seiva: {err}");
         return ExitCode::FAILURE;
     }
 
@@ -1909,6 +2047,14 @@ fn ext_add_manual(ext: &scaffold::ExtensionManifest, why: &str) -> ExitCode {
 }
 
 fn lint() -> ExitCode {
+    // Silence is not success: outside a project this used to report "nothing to
+    // check" and exit 0, so a CI job in the wrong directory was green for ever.
+    if !Path::new("seiva.toml").is_file() {
+        eprintln!(
+            "seiva: no seiva.toml here — run this inside a project (see `seiva project new`)."
+        );
+        return ExitCode::FAILURE;
+    }
     if run_lint() {
         ExitCode::SUCCESS
     } else {
@@ -2544,14 +2690,18 @@ fn generate_operation(module: &str, op: &str, dry_run: bool) -> ExitCode {
         print_dry_run(&[], &paths);
         return ExitCode::SUCCESS;
     }
+    let mut changes = staged::Staged::default();
     for (path, text) in paths
         .iter()
-        .zip([&out.facade, &out.application, &out.interface])
+        .zip([out.facade, out.application, out.interface])
     {
-        if let Err(err) = std::fs::write(path, text) {
-            eprintln!("seiva: writing {path}: {err}");
-            return ExitCode::FAILURE;
-        }
+        changes.write(PathBuf::from(path), text);
+    }
+    if let Err(err) = changes.commit() {
+        eprintln!("seiva: {err}");
+        return ExitCode::FAILURE;
+    }
+    for path in &paths {
         println!("  edit    {path}");
     }
     format_rust(Path::new("."), paths.iter().cloned());
@@ -2815,7 +2965,7 @@ fn task(name: Option<&str>, args: &[String]) -> ExitCode {
         line.push(' ');
         line.push_str(&sh_quote(arg));
     }
-    eprintln!("seiva task {name}: {line}");
+    eprintln!("seiva task {name}: {}", dsn::redact(&line));
     match std::process::Command::new("sh")
         .arg("-c")
         .arg(&line)
@@ -3002,13 +3152,8 @@ fn dorm_bin() -> String {
 /// The command and arguments `seiva db pull` runs. Pure, so the delegation is
 /// unit-tested without spawning a process: a global `--dsn` (when given) precedes
 /// the `db pull --out <path>` subcommand, matching the DORM CLI's argument shape.
-fn db_pull_plan(dorm: &str, out: &str, dsn: Option<&str>) -> (String, Vec<String>) {
-    let mut args: Vec<String> = Vec::new();
-    if let Some(dsn) = dsn {
-        args.push("--dsn".to_owned());
-        args.push(dsn.to_owned());
-    }
-    args.extend(["db", "pull", "--out", out].map(str::to_owned));
+fn db_pull_plan(dorm: &str, out: &str) -> (String, Vec<String>) {
+    let args = ["db", "pull", "--out", out].map(str::to_owned).to_vec();
     (dorm.to_owned(), args)
 }
 
@@ -3039,13 +3184,20 @@ fn db_pull(out: Option<String>, dsn: Option<String>) -> ExitCode {
     // Non-DORM adapters introspect with their own tool (or not at all), never dorm.
     let layer = project_layer();
     if layer != scaffold::DataLayer::Dorm {
-        return run_db_plan(pull_plan(layer, &out, dsn.as_deref()), "pull");
+        if let Some(dsn) = &dsn {
+            std::env::set_var("DATABASE_URL", dsn);
+        }
+        return run_db_plan(pull_plan(layer, &out), "pull");
     }
 
     let dorm = dorm_bin();
-    let (program, args) = db_pull_plan(&dorm, &out, dsn.as_deref());
+    let (program, args) = db_pull_plan(&dorm, &out);
     note!("seiva: introspecting via `{dorm} db pull` → {out} ...");
-    match dorm_command(&program).args(&args).traced().status() {
+    match dorm_command_for(&program, dsn.as_deref())
+        .args(&args)
+        .traced()
+        .status()
+    {
         Ok(status) if status.success() => {
             println!(
                 "Pulled the schema into `{out}`. Review it and fold each `model` into \
@@ -3068,13 +3220,8 @@ fn db_pull(out: Option<String>, dsn: Option<String>) -> ExitCode {
 /// The DORM CLI arguments for `seiva db studio`. Pure, so it is unit-tested: a
 /// global `--dsn` (when given) precedes `studio`, then the optional `--port` and
 /// the `--write` flag.
-fn dorm_studio_args(port: Option<u16>, write: bool, dsn: Option<&str>) -> Vec<String> {
-    let mut args: Vec<String> = Vec::new();
-    if let Some(dsn) = dsn {
-        args.push("--dsn".to_owned());
-        args.push(dsn.to_owned());
-    }
-    args.push("studio".to_owned());
+fn dorm_studio_args(port: Option<u16>, write: bool) -> Vec<String> {
+    let mut args = vec!["studio".to_owned()];
     if let Some(port) = port {
         args.push("--port".to_owned());
         args.push(port.to_string());
@@ -3096,7 +3243,7 @@ fn db_studio(port: Option<u16>, write: bool, dsn: Option<String>) -> ExitCode {
         return run_db_plan(studio_plan(layer), "studio");
     }
     let dorm = dorm_bin();
-    let args = dorm_studio_args(port, write, dsn.as_deref());
+    let args = dorm_studio_args(port, write);
     eprintln!(
         "seiva: opening the data admin via `{dorm} studio`{} (Ctrl-C to stop) ...",
         if write {
@@ -3105,7 +3252,11 @@ fn db_studio(port: Option<u16>, write: bool, dsn: Option<String>) -> ExitCode {
             " (read-only)"
         }
     );
-    match dorm_command(&dorm).args(&args).traced().status() {
+    match dorm_command_for(&dorm, dsn.as_deref())
+        .args(&args)
+        .traced()
+        .status()
+    {
         Ok(status) if status.success() => ExitCode::SUCCESS,
         Ok(status) => ExitCode::from(u8::try_from(status.code().unwrap_or(1)).unwrap_or(1)),
         Err(error) => {
@@ -3371,11 +3522,29 @@ fn run_dorm_in(dir: &str, args: &[String]) -> Result<(), ExitCode> {
 /// ORM, says where the project's database is. See [`scaffold::dorm_dsn_bridge`].
 fn dorm_command(program: &str) -> std::process::Command {
     let mut command = std::process::Command::new(program);
+    if let Some(dsn) = dorm_dsn() {
+        command.env(scaffold::DORM_DSN_ENV, dsn);
+    }
+    command
+}
+
+/// The database a DORM tool reaches for this project: the one the schema's
+/// `datasource db` names, else `DELONIX_ORM_DSN`.
+fn dorm_dsn() -> Option<String> {
     let schema = std::fs::read_to_string("seiva.toml")
         .ok()
         .and_then(|m| scaffold::project_name(&m))
         .and_then(|p| std::fs::read_to_string(format!("schema/{p}.schema")).ok());
-    if let Some(dsn) = scaffold::dorm_dsn_bridge(schema.as_deref(), |v| std::env::var(v).ok()) {
+    scaffold::dorm_dsn_bridge(schema.as_deref(), |v| std::env::var(v).ok())
+        .or_else(|| std::env::var(scaffold::DORM_DSN_ENV).ok())
+}
+
+/// [`dorm_command`] for the database `--dsn` names, when it was given. It travels in
+/// the environment (DORM's own `--dsn` does no more than set this variable): an
+/// argument would show its password to every user of the machine, through `ps`.
+fn dorm_command_for(program: &str, dsn: Option<&str>) -> std::process::Command {
+    let mut command = dorm_command(program);
+    if let Some(dsn) = dsn {
         command.env(scaffold::DORM_DSN_ENV, dsn);
     }
     command
@@ -3449,13 +3618,38 @@ fn db_rollback(to: Option<&str>) -> ExitCode {
 }
 
 /// `seiva db reset --yes`: drop the schema and re-apply every migration. Guarded
-/// twice: it needs `--yes`, and it never runs with `APP_ENV=production`.
-fn db_reset(yes: bool) -> ExitCode {
-    if let Err(message) = reset_guard(yes, std::env::var("APP_ENV").ok().as_deref()) {
+/// by [`reset_guard`] (`--yes`, never in production) and [`reset_target_refusal`]
+/// (another machine's database must be named), and it always says what it drops.
+fn db_reset(yes: bool, confirm_target: Option<&str>) -> ExitCode {
+    let app_envs = [std::env::var("APP_ENV").ok(), dotenv_lookup("APP_ENV")];
+    if let Err(message) = reset_guard(yes, app_envs.iter().flatten().map(String::as_str)) {
         eprintln!("seiva: {message}");
         return ExitCode::from(64);
     }
     let layer = project_layer();
+    // No address is not refused here: the tool has nothing to reach either, and the
+    // step below says so in its own words.
+    let address = match layer {
+        scaffold::DataLayer::External => None,
+        scaffold::DataLayer::Dorm => dorm_dsn(),
+        _ => std::env::var("DATABASE_URL")
+            .ok()
+            .or_else(|| dotenv_lookup("DATABASE_URL")),
+    };
+    if let Some(address) = address {
+        let target = dsn::target(&address, std::env::var("PGHOST").ok().as_deref());
+        if let Some(refusal) = reset_target_refusal(&target, confirm_target) {
+            eprintln!("seiva: {refusal}");
+            return ExitCode::from(64);
+        }
+        if let Ok(target) = target {
+            eprintln!("seiva: dropping every table in {} ...", target.label);
+        }
+        if layer != scaffold::DataLayer::Dorm {
+            // The tool must drop the database just checked, not one it finds itself.
+            std::env::set_var("DATABASE_URL", address);
+        }
+    }
     if layer != scaffold::DataLayer::Dorm {
         if require_project().is_none() {
             return ExitCode::FAILURE;
@@ -3475,11 +3669,24 @@ fn db_reset(yes: bool) -> ExitCode {
     }
 }
 
-/// Whether `seiva db reset` may run: `--yes` given and not in production. Pure,
-/// so both refusals are unit-tested.
-fn reset_guard(yes: bool, app_env: Option<&str>) -> Result<(), String> {
-    if app_env.is_some_and(|env| env.eq_ignore_ascii_case("production")) {
-        return Err("refusing to reset a database with APP_ENV=production.".to_owned());
+/// Whether `seiva db reset` may run: `--yes` given and no `APP_ENV` in `app_envs`
+/// meaning production, by the server's own rule ([`seiva_config::AppEnv`]), which also
+/// reads `prod`, `prd` and `live`. A value that rule does not know is refused too: the
+/// server would not boot with it, and nobody can say it is not production. Pure.
+fn reset_guard<'a>(yes: bool, app_envs: impl Iterator<Item = &'a str>) -> Result<(), String> {
+    for raw in app_envs.filter(|raw| !raw.trim().is_empty()) {
+        match raw.parse::<seiva_config::AppEnv>() {
+            Ok(seiva_config::AppEnv::Production) => {
+                return Err(format!("refusing to reset a database with APP_ENV={raw}."));
+            }
+            Ok(_) => {}
+            Err(_) => {
+                return Err(format!(
+                    "refusing to reset a database with APP_ENV={raw}: it is none of \
+                     development, staging or production."
+                ));
+            }
+        }
     }
     if !yes {
         return Err(
@@ -3489,6 +3696,32 @@ fn reset_guard(yes: bool, app_env: Option<&str>) -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+/// Why `seiva db reset` will not drop `target`: it is on another machine (or cannot be
+/// read) and `--confirm-target` does not name it. Pure.
+fn reset_target_refusal(
+    target: &Result<dsn::Target, String>,
+    confirmed: Option<&str>,
+) -> Option<String> {
+    let target = match target {
+        Ok(target) => target,
+        Err(why) => return Some(format!("refusing to reset: {why}.")),
+    };
+    match confirmed {
+        Some(name) if name == target.label => None,
+        None if target.local => None,
+        Some(name) => Some(format!(
+            "refusing to reset: --confirm-target says `{name}`, but the database is `{}`.",
+            target.label
+        )),
+        None => Some(format!(
+            "refusing to reset `{0}`: it is not on this machine.\n\
+             \x20 if it is really the one to drop: seiva db reset --yes --confirm-target {1}",
+            target.label,
+            sh_quote(&target.label)
+        )),
+    }
 }
 
 /// The DORM arguments to revert down to (and keeping) `to`.
@@ -3609,22 +3842,12 @@ fn migrate_plan(layer: scaffold::DataLayer) -> DbPlan {
 /// `seiva db pull` for a non-DORM adapter: SeaORM reverse-engineers entities with
 /// `sea-orm-cli generate entity`; sqlx has no introspection, so advise the native
 /// database tooling instead of pretending.
-fn pull_plan(layer: scaffold::DataLayer, out: &str, dsn: Option<&str>) -> DbPlan {
+fn pull_plan(layer: scaffold::DataLayer, out: &str) -> DbPlan {
     use scaffold::DataLayer::{Dorm, External, SeaOrm, Sqlx};
     match layer {
-        SeaOrm => {
-            let mut args = vec!["generate".to_owned(), "entity".to_owned()];
-            if let Some(dsn) = dsn {
-                args.push("-u".to_owned());
-                args.push(dsn.to_owned());
-            }
-            args.push("-o".to_owned());
-            args.push(out.to_owned());
-            DbPlan::Spawn {
-                program: "sea-orm-cli".to_owned(),
-                args,
-            }
-        }
+        // The database travels in `DATABASE_URL`, never as `-u`: an argument shows
+        // its password in the terminal and in `ps`.
+        SeaOrm => spawn("sea-orm-cli", &["generate", "entity", "-o", out]),
         Sqlx => DbPlan::Advise(
             "sqlx has no schema introspection — pull your schema with your database tooling \
              (e.g. `pg_dump --schema-only`); `sqlx migrate` manages migrations, not reverse \
@@ -3711,13 +3934,9 @@ fn db_prerequisite_refusal(
 /// Whether `.env` contents assign `DATABASE_URL`. Pure: a commented-out line does
 /// not count, `export ` in front does, and a name that merely contains it
 /// (`SHADOW_DATABASE_URL`, `DATABASE_URL_REPLICA`) does not.
+#[cfg(test)]
 fn dotenv_assigns_database_url(contents: &str) -> bool {
-    contents.lines().any(|line| {
-        let line = line.trim_start();
-        let line = line.strip_prefix("export ").unwrap_or(line);
-        line.strip_prefix("DATABASE_URL")
-            .is_some_and(|rest| rest.trim_start().starts_with('='))
-    })
+    dsn::dotenv_value(contents, "DATABASE_URL").is_some()
 }
 
 /// Whether a database URL will actually reach the adapter's tool: either the
@@ -3726,19 +3945,17 @@ fn dotenv_assigns_database_url(contents: &str) -> bool {
 /// searches it, so a project whose `.env` sits at the workspace root is not
 /// refused.
 fn database_url_is_set() -> bool {
-    if std::env::var_os("DATABASE_URL").is_some() {
-        return true;
-    }
-    let mut here = std::env::current_dir().ok();
-    while let Some(dir) = here {
-        if std::fs::read_to_string(dir.join(".env"))
-            .is_ok_and(|contents| dotenv_assigns_database_url(&contents))
-        {
-            return true;
-        }
-        here = dir.parent().map(Path::to_path_buf);
-    }
-    false
+    std::env::var_os("DATABASE_URL").is_some() || dotenv_lookup("DATABASE_URL").is_some()
+}
+
+/// What the nearest `.env` that assigns `var` gives it, from the working directory
+/// upwards.
+fn dotenv_lookup(var: &str) -> Option<String> {
+    let here = std::env::current_dir().ok()?;
+    here.ancestors().find_map(|dir| {
+        let contents = std::fs::read_to_string(dir.join(".env")).ok()?;
+        dsn::dotenv_value(&contents, var)
+    })
 }
 
 /// Makes the project's `migration/` crate buildable where it stands, reporting each
@@ -3787,7 +4004,10 @@ fn run_db_plan(plan: DbPlan, action: &str) -> ExitCode {
                     return code;
                 }
             }
-            note!("seiva: {action} via `{program} {}` ...", args.join(" "));
+            note!(
+                "seiva: {action} via `{program} {}` ...",
+                dsn::redact(&args.join(" "))
+            );
             match std::process::Command::new(&program)
                 .args(&args)
                 .traced()
@@ -4169,8 +4389,21 @@ fn doctor_findings() -> Vec<Finding> {
 
     // --- Project ---
     let manifest = std::fs::read_to_string("seiva.toml").ok();
-    let layer = manifest.as_deref().map(scaffold::project_data_layer);
+    let problem = manifest
+        .as_deref()
+        .and_then(|m| scaffold::check_manifest(m).err());
+    let layer = manifest
+        .as_deref()
+        .filter(|_| problem.is_none())
+        .map(scaffold::project_data_layer);
     match manifest.as_deref() {
+        // Nothing read from a broken manifest is worth an `ok`.
+        Some(_) if problem.is_some() => add(
+            "project",
+            "seiva.toml",
+            Health::Fail,
+            problem.clone().unwrap_or_default(),
+        ),
         None => add(
             "project",
             "seiva.toml",
@@ -4484,6 +4717,61 @@ fn cli_command() -> clap::Command {
     manual::apply(cmd)
 }
 
+/// Moves to the root of the project the command was started in, from any directory of
+/// it, and checks its `seiva.toml` once, so no command acts on a guess (see
+/// [`scaffold::check_manifest`]). Returns the directory the caller was in when that is
+/// not the root: a path the caller typed is relative to it ([`from_caller`]).
+///
+/// Outside a project nothing happens: each command says what it needs. `new`,
+/// `completion`, `version` and `user` need no project; `expand` works on the package in
+/// the current directory, as cargo does.
+fn enter_project(command: &Command) -> Result<Option<PathBuf>, ExitCode> {
+    match command {
+        Command::New { .. }
+        | Command::Project { .. }
+        | Command::Completion { .. }
+        | Command::Version { .. }
+        | Command::User { .. }
+        | Command::Expand { .. } => return Ok(None),
+        _ => {}
+    }
+    let Ok(here) = std::env::current_dir() else {
+        return Ok(None);
+    };
+    let Some(root) = scaffold::find_project_root(&here) else {
+        return Ok(None);
+    };
+    let moved = root != here;
+    if moved {
+        if let Err(err) = std::env::set_current_dir(&root) {
+            eprintln!("seiva: cannot enter {}: {err}", root.display());
+            return Err(ExitCode::FAILURE);
+        }
+    }
+    // `doctor` reports a broken manifest as one of its findings.
+    if !matches!(command, Command::Doctor { .. }) {
+        let problem = std::fs::read_to_string("seiva.toml")
+            .map_err(|e| e.to_string())
+            .and_then(|m| scaffold::check_manifest(&m));
+        if let Err(problem) = problem {
+            eprintln!(
+                "seiva: {}: {problem}\n\x20 nothing was done",
+                root.join("seiva.toml").display()
+            );
+            return Err(ExitCode::from(64));
+        }
+    }
+    Ok(moved.then_some(here))
+}
+
+/// `path` as the caller meant it, after [`enter_project`] moved to the root.
+fn from_caller(caller: Option<&Path>, path: PathBuf) -> PathBuf {
+    match caller {
+        Some(dir) if path != Path::new("-") => dir.join(path),
+        _ => path,
+    }
+}
+
 fn main() -> ExitCode {
     // Dynamic completion: when the shell asks for candidates (`COMPLETE` set by
     // the script `seiva completion <shell>` prints), answer and exit.
@@ -4516,6 +4804,10 @@ fn main() -> ExitCode {
             return ExitCode::from(64);
         }
     }
+    let caller = match enter_project(&cli.command) {
+        Ok(caller) => caller,
+        Err(code) => return code,
+    };
     match cli.command {
         Command::Completion { shell } => match complete::print_registration(shell) {
             Ok(()) => ExitCode::SUCCESS,
@@ -4568,14 +4860,22 @@ fn main() -> ExitCode {
                 deprecated_verb("module split", "service add");
                 module_split(&name, dry_run)
             }
-            ModuleAction::Merge { name } => {
+            ModuleAction::Merge {
+                name,
+                dry_run,
+                allow_dirty,
+            } => {
                 deprecated_verb("module merge", "service remove");
-                module_merge(&name)
+                module_merge(&name, dry_run, allow_dirty)
             }
         },
         Command::Service { action } => match action {
             ServiceAction::Add { name, dry_run } => module_split(&name, dry_run),
-            ServiceAction::Remove { name } => module_merge(&name),
+            ServiceAction::Remove {
+                name,
+                dry_run,
+                allow_dirty,
+            } => module_merge(&name, dry_run, allow_dirty),
         },
         Command::New {
             name,
@@ -4617,8 +4917,18 @@ fn main() -> ExitCode {
             DbAction::Migrate => db_migrate(),
             DbAction::Status => db_status(),
             DbAction::Rollback { to } => db_rollback(to.as_deref()),
-            DbAction::Reset { yes } => db_reset(yes),
-            DbAction::Pull { out, dsn } => db_pull(out, dsn),
+            DbAction::Reset {
+                yes,
+                confirm_target,
+            } => db_reset(yes, confirm_target.as_deref()),
+            DbAction::Pull { out, dsn } => {
+                let out = out.map(|out| {
+                    from_caller(caller.as_deref(), PathBuf::from(out))
+                        .to_string_lossy()
+                        .into_owned()
+                });
+                db_pull(out, dsn)
+            }
             DbAction::Studio { port, write, dsn } => db_studio(port, write, dsn),
             DbAction::Seed { demo } => db_seed(demo),
         },
@@ -4635,8 +4945,17 @@ fn main() -> ExitCode {
         Command::Routes { json, service } => routes(json, service.as_deref()),
         Command::Client {
             action: ClientAction::Generate { out, service, .. },
-        } => client_generate(&out, service.as_deref()),
-        Command::Proto { out, facade } => proto(out.as_deref(), facade.as_deref()),
+        } => {
+            let out = out.map_or_else(
+                || PathBuf::from("client/api.ts"),
+                |out| from_caller(caller.as_deref(), out),
+            );
+            client_generate(&out, service.as_deref())
+        }
+        Command::Proto { out, facade } => {
+            let out = out.map(|out| from_caller(caller.as_deref(), out));
+            proto(out.as_deref(), facade.as_deref())
+        }
         Command::User { action } => match action {
             UserAction::Create { username } => user_create(&username),
         },
@@ -4900,42 +5219,21 @@ mod tests {
     #[test]
     fn db_pull_plan_delegates_to_the_dorm_cli() {
         // No DSN: just `db pull --out <path>`.
-        let (program, args) = db_pull_plan("dorm", "schema/shop.pulled.schema", None);
+        let (program, args) = db_pull_plan("dorm", "schema/shop.pulled.schema");
         assert_eq!(program, "dorm");
         assert_eq!(
             args,
             vec!["db", "pull", "--out", "schema/shop.pulled.schema"]
-        );
-        // With a DSN: the global `--dsn` precedes the subcommand.
-        let (_p, args) = db_pull_plan("dorm", "out.schema", Some("postgres://x/y"));
-        assert_eq!(
-            args,
-            vec![
-                "--dsn",
-                "postgres://x/y",
-                "db",
-                "pull",
-                "--out",
-                "out.schema"
-            ]
         );
     }
 
     #[test]
     fn dorm_studio_args_build_the_delegation() {
         // Defaults: just `studio` (read-only, DORM's default port).
-        assert_eq!(dorm_studio_args(None, false, None), vec!["studio"]);
-        // With a DSN, port and writes: `--dsn X studio --port N --write`.
+        assert_eq!(dorm_studio_args(None, false), vec!["studio"]);
         assert_eq!(
-            dorm_studio_args(Some(5599), true, Some("postgres://x/y")),
-            vec![
-                "--dsn",
-                "postgres://x/y",
-                "studio",
-                "--port",
-                "5599",
-                "--write"
-            ]
+            dorm_studio_args(Some(5599), true),
+            vec!["studio", "--port", "5599", "--write"]
         );
     }
 
@@ -5014,13 +5312,35 @@ mod tests {
 
     #[test]
     fn reset_needs_yes_and_never_runs_in_production() {
-        assert!(reset_guard(false, None).is_err());
-        assert!(reset_guard(false, Some("development")).is_err());
-        assert!(reset_guard(true, Some("production")).is_err());
-        assert!(reset_guard(true, Some("PRODUCTION")).is_err());
-        assert!(reset_guard(true, None).is_ok());
-        assert!(reset_guard(true, Some("development")).is_ok());
+        let guard = |yes, envs: &[&str]| reset_guard(yes, envs.iter().copied());
+        assert!(guard(false, &[]).is_err());
+        assert!(guard(false, &["development"]).is_err());
+        // Every spelling the server boots as production, wherever it was set.
+        for env in ["production", "PRODUCTION", "prod", "prd", "live", " Prod "] {
+            assert!(guard(true, &[env]).is_err(), "{env}");
+            assert!(guard(true, &["development", env]).is_err(), "{env} in .env");
+        }
+        assert!(guard(true, &["prodution"]).is_err(), "unknown is not safe");
+        assert!(guard(true, &[]).is_ok());
+        assert!(guard(true, &["development"]).is_ok());
         assert_eq!(dorm_down_args("0"), ["migrate", "down", "0"]);
+    }
+
+    #[test]
+    fn reset_drops_another_machines_database_only_when_it_is_named() {
+        let refusal =
+            |dsn: &str, named: Option<&str>| reset_target_refusal(&dsn::target(dsn, None), named);
+        assert!(refusal("postgres://u:p@localhost/shop", None).is_none());
+        let remote = "postgres://u:S3cret@db.prod:5432/shop";
+        let message = refusal(remote, None).expect("another machine");
+        assert!(
+            message.contains("--confirm-target db.prod:5432/shop"),
+            "{message}"
+        );
+        assert!(!message.contains("S3cret"), "{message}");
+        assert!(refusal(remote, Some("db.prod:5432/shop")).is_none());
+        assert!(refusal(remote, Some("db.staging:5432/shop")).is_some());
+        assert!(refusal("${DB}", None).is_some(), "unreadable is not safe");
     }
 
     #[test]
@@ -5049,26 +5369,24 @@ mod tests {
     #[test]
     fn pull_plan_uses_sea_orm_cli_and_advises_for_sqlx() {
         use scaffold::DataLayer::{External, SeaOrm, Sqlx};
-        // SeaORM reverse-engineers entities to the out dir, threading the DSN.
+        // SeaORM reverse-engineers entities to the out dir; no DSN in the arguments.
         assert_eq!(
-            pull_plan(SeaOrm, "src/entity", Some("postgres://x/y")),
+            pull_plan(SeaOrm, "src/entity"),
             DbPlan::Spawn {
                 program: "sea-orm-cli".to_owned(),
                 args: vec![
                     "generate".to_owned(),
                     "entity".to_owned(),
-                    "-u".to_owned(),
-                    "postgres://x/y".to_owned(),
                     "-o".to_owned(),
                     "src/entity".to_owned(),
                 ],
             }
         );
         // sqlx has no introspection; external is the user's own tooling.
-        assert!(matches!(pull_plan(Sqlx, "x", None), DbPlan::Advise(_)));
-        assert!(matches!(pull_plan(External, "x", None), DbPlan::Advise(_)));
+        assert!(matches!(pull_plan(Sqlx, "x"), DbPlan::Advise(_)));
+        assert!(matches!(pull_plan(External, "x"), DbPlan::Advise(_)));
         for layer in [Sqlx, SeaOrm, External] {
-            assert_not_dorm(&pull_plan(layer, "out", None));
+            assert_not_dorm(&pull_plan(layer, "out"));
         }
     }
 
@@ -5547,9 +5865,7 @@ mod tests {
         let refusal_at = body
             .find("module_refusal(")
             .expect("module_new calls the guard");
-        let writes_at = body
-            .find("write_files(")
-            .expect("module_new writes the files");
+        let writes_at = body.find(".commit()").expect("module_new writes the files");
         assert!(
             refusal_at < writes_at,
             "module_new must refuse before it writes: guard at {refusal_at}, write at {writes_at}"
@@ -5622,7 +5938,7 @@ mod tests {
         let guard_at = body
             .find("collision_refusal(")
             .expect("module_new calls the guard");
-        for later in ["write_files(", "print_dry_run("] {
+        for later in [".commit()", "print_dry_run("] {
             let at = body
                 .find(later)
                 .unwrap_or_else(|| panic!("module_new reaches `{later}`"));

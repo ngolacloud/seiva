@@ -10,6 +10,15 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Upgrading
 
+- **The CLI refuses what it used to guess.** A `seiva.toml` with an unknown `kind` or
+  `layer`, an impossible `port` or broken TOML now stops every command with exit status
+  64. `seiva lint` and `cargo seiva lint` outside a project now fail instead of passing,
+  and both report a module that `seiva.toml` does not register (`unregistered-module`).
+- **`seiva db reset` asks for more.** A database on another machine needs
+  `--confirm-target <host/database>`, and every spelling of production is refused.
+- **`seiva service remove` keeps uncommitted work.** A service you changed must be
+  committed first, or removed with `--allow-dirty`. A script that removes one needs the flag.
+- **`ScaffoldError` gains `ReservedName`.** A `match` over it needs the new arm.
 - **A facade whose name ends in `ch`, `sh`, `x` or `z` is served at a new address.** The
   plural takes `es`: `Search` answers at `/v1/searches`, not `/v1/searchs`. Clients of
   such a facade must change; every other address stays.
@@ -126,6 +135,18 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Fixed
 
+- **A typo in `seiva.toml` no longer changes the project's data layer.** `layer = "sqlxx"`
+  was read as `dorm`, and the next `seiva module new` wrote that back to the file.
+- **A module or operation name that cannot compile is refused.** `result`, `self`, `type`
+  or a lite module called `tokio` generated a project that did not build, and `seiva lint`
+  passed it.
+- **A generator that fails changes nothing.** A missing anchor used to leave half a module
+  behind, which the next run refused as already existing.
+- **Commands work from any directory of the project,** and every valid spelling of
+  `[project] name` is read, a trailing comment included.
+- **A database password is never printed or put in a tool's arguments.** `-v` showed it, and
+  `seiva db pull` on SeaORM showed it without `-v`.
+- **A project name in `seiva.toml` can no longer lead a write out of the project.**
 - **The image of a new project starts.** The generated `Delonixfile` compiled on Debian 13
   and ran on Debian 12, so the container ended at once with ``GLIBC_2.39' not found``.
   Both stages are now Debian 12.

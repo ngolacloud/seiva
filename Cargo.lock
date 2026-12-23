@@ -3958,6 +3958,7 @@ dependencies = [
  "clap_complete",
  "seiva",
  "seiva-auth",
+ "seiva-config",
  "seiva-openapi",
  "serde_json",
  "toml",

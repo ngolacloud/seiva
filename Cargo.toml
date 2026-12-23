@@ -363,6 +363,7 @@ homepage = "https://github.com/ngolacloud/seiva"
 rust-version = "1.88"
 
 [workspace.dependencies]
+seiva-config = { version = "0.4.0", path = "crates/seiva-config" }
 seiva-ports = { version = "0.4.0", path = "crates/seiva-ports" }
 # default-features off here (not at the member use site): next to `workspace =
 # true` the member-level `default-features` key is ignored, so the DORM toggle

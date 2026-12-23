@@ -46,12 +46,19 @@ pub struct GeneratedFile {
 pub enum ScaffoldError {
     #[error("`{0}` is not a valid name: use lowercase ASCII snake_case (e.g. `order_items`)")]
     InvalidName(String),
+    /// Well spelt, but the generated code does not compile under it.
+    #[error("`{name}` cannot be used here: {why}. Pick another name (e.g. a plural, or a more specific word)")]
+    ReservedName { name: String, why: &'static str },
     #[error("already present: {0}")]
     AlreadyPresent(String),
     #[error("could not find `{anchor}` in {what}")]
     MissingAnchor { anchor: String, what: String },
 }
 
+mod manifest_check;
+pub use manifest_check::{check_manifest, find_project_root};
+mod names;
+pub use names::{validate_new_module_name, validate_operation_name};
 pub mod operation;
 pub use operation::{
     add_operation, add_operation_for_shape, operation_paths, operation_paths_for_shape,
@@ -716,7 +723,7 @@ fn module_files_with(
     admin: bool,
     dorm_adapter: bool,
 ) -> Result<Vec<GeneratedFile>, ScaffoldError> {
-    validate_name(module)?;
+    validate_new_module_name(module)?;
     // A validated name is already lowercase snake_case, so `snake == module`;
     // we keep the name explicit for the crate-import spellings (`<snake>_facade`).
     let snake = module.replace('-', "_");
