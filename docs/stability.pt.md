@@ -78,10 +78,10 @@ esquema e as migrações como sujeitas a mudar sem as garantias acima.
 O `seiva project new` gera **sqlx** a não ser que peça outra coisa, que é o
 caminho provado em produção.
 
-**Treze dos cinquenta e sete crates da árvore nunca foram publicados** — a árvore
-medida a 2026-12-23, o registo a 2026-12-15, quando tinha 35 deles na `0.4.0`; outros
-nove só esperam pela próxima versão — e
-não carregam promessa nenhuma de compatibilidade. O que trava cada um não é a mesma coisa:
+**Vinte e dois dos cinquenta e sete crates da árvore nunca foram publicados** (árvore e
+registo medidos a 2026-12-23), e não carregam promessa nenhuma de compatibilidade. A
+[ADR 0061](adr/0061-four-published-crates.md) não acrescenta nomes ao crates.io, por isso
+nenhum deles será publicado com o seu:
 
 - O `seiva-mcp` e o `seiva-rag-worker` dependem do DORM por **revisão de git**, e
   o crates.io recusa isso à partida.
@@ -89,13 +89,9 @@ não carregam promessa nenhuma de compatibilidade. O que trava cada um não é a
   `seiva-controller-test` trazem `publish = false`. Os dois primeiros são a
   fronteira do DORM; o último é um crate de prova para a macro
   `#[seiva::controller]`, não um produto.
-- O `seiva-auth-webauthn`, o `seiva-llm-reqwest`, o `seiva-rag-pgvector`, o
-  `seiva-jobs-sqlx`, o `seiva-mail-smtp`, o `seiva-mail-dns` e o `seiva-duckdb` podiam ser publicados e simplesmente
-  não foram. Estão fora do workspace por omissão (uma dependência MPL-2.0 e Rust
-  1.89, no primeiro; uma pilha HTTP/TLS pesada, no segundo; um cliente de
-  Postgres, nos dois seguintes; o `lettre` com a pilha de TLS dele; o
-  `hickory-resolver`; e uma compilação em C++, no último),
-  e cada um compila num job de CI próprio.
+- O `seiva-duckdb` e o `seiva-auth-webauthn` ficam no repositório: o primeiro compila uma
+  biblioteca em C++, o segundo exige Rust 1.89 e uma dependência MPL-2.0.
+- Os outros catorze passam a módulos do `seiva` ou do `seiva-core`.
 
 Há uma consequência que vale a pena dizer por extenso. O
 `seiva project new --data seaorm` funciona e o projecto compila, porque o

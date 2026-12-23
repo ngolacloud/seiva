@@ -21,6 +21,8 @@ name = "seiva-duckdb"
 # and Cargo refuses `workspace = true` for one — "failed to find a workspace
 # root". Every excluded sibling here spells the same seven keys.
 version = "0.5.1"
+# Its name does not go to crates.io (ADR 0061).
+publish = false
 edition = "2021"
 license = "MIT OR Apache-2.0"
 authors = ["NgolaCloud <angolar.devops@gmail.com>"]

@@ -1,6 +1,6 @@
 # ADR 0061 — Quatro crates publicados: o `seiva` é o framework, as capacidades são features, e a divisão em crates deixa de ser pública
 
-- Estado: Aceite (2026-12-23; nada construído — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-23; construído em parte — ver «Estado da implementação»)
 - Data: 2026-12-23
 - Decisores: NgolaCloud
 - Emenda: ADR 0056 (a família `seiva-orm*` do D1 e o adaptador de git do D5 passam a módulos e features, não a crates publicados)
@@ -195,5 +195,22 @@ D5 serve a CLI, por isso é uma feature do `seiva-cli`. O resto da ADR 0056 mant
 
 ## Estado da implementação (2026-12-23)
 
-Nada nesta Decisão está construído. Os números do Contexto foram medidos nesta data, sobre a
-árvore em `7af1ce7`, a API do crates.io e o seu índice.
+**Construído em parte.** Os números do Contexto foram medidos nesta data, sobre a árvore em
+`7af1ce7`, a API do crates.io e o seu índice.
+
+### Construído
+
+- **Fatia 1, o portão da decisão 6.** O `crates/cargo-seiva/tests/published_names.rs` lê
+  todos os pacotes em `crates/`, `apps/` e `examples/`, incluindo os que estão fora do
+  workspace, e falha quando um deles, fora dos quatro e de uma lista de 36 nomes a retirar,
+  pode ser publicado. Uma entrada cujo crate já não é publicável também falha, por isso a
+  lista encolhe e não volta a crescer.
+- **Doze dos dezasseis nomes nunca publicados levam `publish = false`,** por isso é o próprio
+  cargo que os recusa. Os outros quatro são o `seiva-egress`, o `seiva-jobs`, o `seiva-mail`
+  e o `seiva-notifications`. Há crates publicados que dependem deles, e a regra de publicação
+  da ADR 0056 recusa isso num crate com `publish = false`; esperam pelas fatias 3 e 4.
+
+### Não construído
+
+- As fatias 2 a 5: o `seiva-core`, a mudança do scaffold e do lint, todas as fusões, e o lint
+  da decisão 5. A árvore continua com 57 crates.

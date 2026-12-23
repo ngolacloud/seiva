@@ -46,7 +46,7 @@ O sqlx é o predefinido. Os adaptadores marcados *não publicado* só se compila
 | `seiva-data-seaorm` | O adaptador de referência SeaORM. Não tem relay da outbox. *Não publicado.* |
 | `seiva-data-dorm` | O adaptador DORM, experimental (feature `dorm`). *Não publicado.* |
 | `seiva-outbox-relay` | O relay da outbox do DORM para um broker. *Não publicado.* |
-| `seiva-duckdb` | Exportação e importação de Parquet e CSV através do DuckDB, e análise só de leitura. |
+| `seiva-duckdb` | Exportação e importação de Parquet e CSV através do DuckDB, e análise só de leitura. *Não publicado.* |
 
 ## Eventos, jobs e entrega
 
@@ -55,7 +55,7 @@ O sqlx é o predefinido. Os adaptadores marcados *não publicado* só se compila
 | `seiva-events` | O bus em processo: subscritores, e um despachante que salta eventos já tratados. |
 | `seiva-messaging` | O envelope CloudEvents e os brokers: NATS, AMQP e Kafka, cada um por trás de uma feature. |
 | `seiva-jobs` | A porta da fila de jobs duráveis: leases, novas tentativas, dead letters. |
-| `seiva-jobs-sqlx` | A fila de jobs sobre Postgres. |
+| `seiva-jobs-sqlx` | A fila de jobs sobre Postgres. *Não publicado.* |
 | `seiva-webhooks` | Assinar e verificar webhooks (Standard Webhooks). |
 | `seiva-webhook-delivery` | Entregar webhooks a subscritores, com novas tentativas. |
 | `seiva-egress` | A guarda das chamadas de saída: bloqueia endereços privados e hosts fora da lista (cliente na feature `client`). |
@@ -68,9 +68,9 @@ O sqlx é o predefinido. Os adaptadores marcados *não publicado* só se compila
 | `seiva-realtime` | O hub de WebSocket e SSE (feature `ws`), e a ponte entre réplicas (feature `redis-bridge`). |
 | `seiva-notifications` | Uma caixa de notificações, preferências por canal, e distribuição por email e tempo real. |
 | `seiva-mail` | A mensagem de email, a porta `Mailer`, e o envio através da fila de jobs. |
-| `seiva-mail-smtp` | O mailer SMTP; o TLS é obrigatório. |
-| `seiva-mail-templates` | Modelos de email, com HTML escapado e variantes por tenant. |
-| `seiva-mail-dns` | A verificação de que o domínio do destinatário aceita email. |
+| `seiva-mail-smtp` | O mailer SMTP; o TLS é obrigatório. *Não publicado.* |
+| `seiva-mail-templates` | Modelos de email, com HTML escapado e variantes por tenant. *Não publicado.* |
+| `seiva-mail-dns` | A verificação de que o domínio do destinatário aceita email. *Não publicado.* |
 
 ## Identidade e segredos
 
@@ -78,10 +78,10 @@ O sqlx é o predefinido. Os adaptadores marcados *não publicado* só se compila
 | --- | --- |
 | `seiva-identity` | Quem está a chamar: autenticadores de JWT e de chaves de API, rotação de JWKS, tokens de acesso e refresh tokens. |
 | `seiva-auth` | Hashing de palavras-passe (Argon2id). |
-| `seiva-auth-mfa` | Códigos TOTP, códigos de recuperação e step-up. |
-| `seiva-auth-webauthn` | Passkeys. |
-| `seiva-oauth` | A lógica de um servidor de autorização OAuth 2.1, sem os endpoints HTTP. |
-| `seiva-scim` | Aprovisionamento de utilizadores e grupos por SCIM 2.0 (rotas na feature `http`). |
+| `seiva-auth-mfa` | Códigos TOTP, códigos de recuperação e step-up. *Não publicado.* |
+| `seiva-auth-webauthn` | Passkeys. *Não publicado.* |
+| `seiva-oauth` | A lógica de um servidor de autorização OAuth 2.1, sem os endpoints HTTP. *Não publicado.* |
+| `seiva-scim` | Aprovisionamento de utilizadores e grupos por SCIM 2.0 (rotas na feature `http`). *Não publicado.* |
 | `seiva-kms` | Cifra de segredos guardados, com chaves no Vault, num KMS de cloud ou num ficheiro local. |
 
 ## Modelos de linguagem
@@ -89,13 +89,13 @@ O sqlx é o predefinido. Os adaptadores marcados *não publicado* só se compila
 | Crate | Detém |
 | --- | --- |
 | `seiva-llm` | A porta do modelo: mensagens, ferramentas, streaming, rotas e alternativas. |
-| `seiva-llm-reqwest` | O transporte HTTP do `seiva-llm`. |
+| `seiva-llm-reqwest` | O transporte HTTP do `seiva-llm`. *Não publicado.* |
 | `seiva-ai-gateway` | Identidade, orçamento, máscara, guardrails e auditoria à volta de cada chamada ao modelo. |
 | `seiva-agent` | Um ciclo de agente com limites, com aprovação para escritas. |
 | `seiva-mcp-server` | As tuas fachadas como ferramentas MCP, com as permissões de quem chama. |
 | `seiva-mcp` | O servidor MCP do DORM sobre HTTP. *Não publicado.* |
 | `seiva-rag` | Recuperação que filtra por tenant e permissão, com fontes citadas. |
-| `seiva-rag-pgvector` | O índice vectorial sobre Postgres. |
+| `seiva-rag-pgvector` | O índice vectorial sobre Postgres. *Não publicado.* |
 | `seiva-rag-worker` | Indexação de modelos do DORM. *Não publicado.* |
 
 ## Ferramentas e testes
@@ -105,7 +105,7 @@ O sqlx é o predefinido. Os adaptadores marcados *não publicado* só se compila
 | `seiva-cli` | O comando `seiva`: `cargo install seiva-cli`. |
 | `cargo-seiva` | As regras de arquitectura por trás do `seiva lint`, também como `cargo seiva lint`. |
 | `seiva-testing` | Doubles em memória das portas, para os teus testes. |
-| `seiva-git` | O git como porta, com um double em memória (feature `testing`). Ainda não tem um adaptador real. |
+| `seiva-git` | O git como porta, com um double em memória (feature `testing`). Ainda não tem um adaptador real. *Não publicado.* |
 | `seiva-controller-test` | A prova da macro de controlador, deste repositório. *Não publicado.* |
 
 ## Relacionado

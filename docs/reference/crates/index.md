@@ -46,7 +46,7 @@ sqlx is the default. The adapters marked *not published* are built from this rep
 | `seiva-data-seaorm` | The SeaORM reference adapter. It has no outbox relay. *Not published.* |
 | `seiva-data-dorm` | The DORM adapter, experimental (feature `dorm`). *Not published.* |
 | `seiva-outbox-relay` | The relay of DORM's outbox to a broker. *Not published.* |
-| `seiva-duckdb` | Export and import of Parquet and CSV through DuckDB, and read-only analytics. |
+| `seiva-duckdb` | Export and import of Parquet and CSV through DuckDB, and read-only analytics. *Not published.* |
 
 ## Events, jobs and delivery
 
@@ -55,7 +55,7 @@ sqlx is the default. The adapters marked *not published* are built from this rep
 | `seiva-events` | The in-process bus: subscribers, and a dispatcher that skips events already handled. |
 | `seiva-messaging` | The CloudEvents envelope and the brokers: NATS, AMQP and Kafka, each behind a feature. |
 | `seiva-jobs` | The durable job queue port: leases, retries, dead letters. |
-| `seiva-jobs-sqlx` | The job queue on Postgres. |
+| `seiva-jobs-sqlx` | The job queue on Postgres. *Not published.* |
 | `seiva-webhooks` | Signing and verifying webhooks (Standard Webhooks). |
 | `seiva-webhook-delivery` | Delivering webhooks to subscribers, with retries. |
 | `seiva-egress` | The guard for outbound calls: blocks private addresses and unlisted hosts (client behind feature `client`). |
@@ -68,9 +68,9 @@ sqlx is the default. The adapters marked *not published* are built from this rep
 | `seiva-realtime` | The WebSocket and SSE hub (feature `ws`), and the bridge between replicas (feature `redis-bridge`). |
 | `seiva-notifications` | A notification inbox, preferences per channel, and fan-out to email and real time. |
 | `seiva-mail` | The mail message, the `Mailer` port, and sending through the job queue. |
-| `seiva-mail-smtp` | The SMTP mailer; TLS is mandatory. |
-| `seiva-mail-templates` | Mail templates, HTML-escaped, with overrides per tenant. |
-| `seiva-mail-dns` | The check that a recipient's domain accepts mail. |
+| `seiva-mail-smtp` | The SMTP mailer; TLS is mandatory. *Not published.* |
+| `seiva-mail-templates` | Mail templates, HTML-escaped, with overrides per tenant. *Not published.* |
+| `seiva-mail-dns` | The check that a recipient's domain accepts mail. *Not published.* |
 
 ## Identity and secrets
 
@@ -78,10 +78,10 @@ sqlx is the default. The adapters marked *not published* are built from this rep
 | --- | --- |
 | `seiva-identity` | Who is calling: JWT and API-key authenticators, JWKS rotation, access and refresh tokens. |
 | `seiva-auth` | Password hashing (Argon2id). |
-| `seiva-auth-mfa` | TOTP codes, recovery codes and step-up. |
-| `seiva-auth-webauthn` | Passkeys. |
-| `seiva-oauth` | The logic of an OAuth 2.1 authorization server, without its HTTP endpoints. |
-| `seiva-scim` | SCIM 2.0 user and group provisioning (routes behind feature `http`). |
+| `seiva-auth-mfa` | TOTP codes, recovery codes and step-up. *Not published.* |
+| `seiva-auth-webauthn` | Passkeys. *Not published.* |
+| `seiva-oauth` | The logic of an OAuth 2.1 authorization server, without its HTTP endpoints. *Not published.* |
+| `seiva-scim` | SCIM 2.0 user and group provisioning (routes behind feature `http`). *Not published.* |
 | `seiva-kms` | Encryption of stored secrets, with keys in Vault, a cloud KMS or a local file. |
 
 ## Language models
@@ -89,13 +89,13 @@ sqlx is the default. The adapters marked *not published* are built from this rep
 | Crate | Owns |
 | --- | --- |
 | `seiva-llm` | The model port: messages, tools, streaming, routes and fallback. |
-| `seiva-llm-reqwest` | The HTTP transport for `seiva-llm`. |
+| `seiva-llm-reqwest` | The HTTP transport for `seiva-llm`. *Not published.* |
 | `seiva-ai-gateway` | Identity, budget, masking, guardrails and audit around each model call. |
 | `seiva-agent` | A bounded agent loop, with approval for writes. |
 | `seiva-mcp-server` | Your facades as MCP tools, under the caller's own permissions. |
 | `seiva-mcp` | DORM's MCP server over HTTP. *Not published.* |
 | `seiva-rag` | Retrieval that filters by tenant and permission, with cited sources. |
-| `seiva-rag-pgvector` | The vector index on Postgres. |
+| `seiva-rag-pgvector` | The vector index on Postgres. *Not published.* |
 | `seiva-rag-worker` | Indexing of DORM models. *Not published.* |
 
 ## Tooling and tests
@@ -105,7 +105,7 @@ sqlx is the default. The adapters marked *not published* are built from this rep
 | `seiva-cli` | The `seiva` command: `cargo install seiva-cli`. |
 | `cargo-seiva` | The architecture rules behind `seiva lint`, also as `cargo seiva lint`. |
 | `seiva-testing` | In-memory doubles for the ports, for your tests. |
-| `seiva-git` | Git as a port, with an in-memory double (feature `testing`). It has no real adapter yet. |
+| `seiva-git` | Git as a port, with an in-memory double (feature `testing`). It has no real adapter yet. *Not published.* |
 | `seiva-controller-test` | This repository's own proof of the controller macro. *Not published.* |
 
 ## Related

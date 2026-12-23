@@ -1,6 +1,6 @@
 # ADR 0061 — Four published crates: `seiva` is the framework, its capabilities are features, and the crate split stops being public
 
-- Status: Accepted (2026-12-23; nothing built — see "Implementation status")
+- Status: Accepted (2026-12-23; built in part — see "Implementation status")
 - Date: 2026-12-23
 - Deciders: NgolaCloud
 - Amends: ADR 0056 (D1's `seiva-orm*` family and D5's git adapter become modules and features, not published crates)
@@ -195,5 +195,22 @@ library adapter serves the CLI, so it is a feature of `seiva-cli`. The rest of A
 
 ## Implementation status (2026-12-23)
 
-Nothing in this Decision is built. The figures in Context were measured on this date, over
-the tree at `7af1ce7`, the crates.io API and its index.
+**Built in part.** The figures in Context were measured on this date, over the tree at
+`7af1ce7`, the crates.io API and its index.
+
+### Built
+
+- **Slice 1, the gate of decision 6.** `crates/cargo-seiva/tests/published_names.rs` reads
+  every package under `crates/`, `apps/` and `examples/`, the ones outside the workspace
+  included, and fails when one outside the four and a list of 36 retiring names can be
+  published. An entry whose crate is no longer publishable fails too, so the list shrinks
+  and does not grow back.
+- **Twelve of the sixteen names never published carry `publish = false`,** so cargo itself
+  refuses them. The other four are `seiva-egress`, `seiva-jobs`, `seiva-mail` and
+  `seiva-notifications`. Published crates depend on them, and ADR 0056's publication rule
+  refuses that on a `publish = false` crate; they wait for slices 3 and 4.
+
+### Not built
+
+- Slices 2 to 5: `seiva-core`, the move of the scaffold and the lint, every merge, and the
+  lint of decision 5. The tree still has 57 crates.

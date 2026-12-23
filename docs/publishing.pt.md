@@ -31,8 +31,10 @@ um projecto, afirma que o manifesto não traz secção de patch, e compila-o.
 
 ## Fora do crates.io
 
-Treze dos 57 crates da árvore não estão lá por um motivo que a próxima versão, só por
-si, não resolve (medido a 2026-12-23), e a razão não é a mesma:
+Vinte e dois dos 57 crates da árvore não estão no crates.io (medido a 2026-12-23), e a
+[ADR 0061](adr/0061-four-published-crates.md) mantém-nos assim: o Seiva publica quatro
+crates, e não se acrescenta nenhum nome. Dezoito levam `publish = false`, por isso o cargo
+recusa enviá-los:
 
 | Crate | Porquê |
 | --- | --- |
@@ -40,54 +42,24 @@ si, não resolve (medido a 2026-12-23), e a razão não é a mesma:
 | `seiva-data-dorm`, `seiva-outbox-relay` | `publish = false`: a fronteira do DORM, mantida fora da superfície publicada ([ADR 0004](adr/0004-dorm-data-layer-gateway.md)) |
 | `seiva-data-seaorm` | `publish = false`, ao contrário do irmão de sqlx. O `--data seaorm` regista a camada e o projecto compila, mas o adaptador de referência não se instala a partir do registo |
 | `seiva-controller-test` | `publish = false`: um crate de prova para a macro `#[seiva::controller]`, não um produto |
-| `seiva-auth-webauthn`, `seiva-llm-reqwest`, `seiva-rag-pgvector`, `seiva-jobs-sqlx`, `seiva-mail-smtp`, `seiva-mail-dns`, `seiva-duckdb` | Publicáveis, apenas nunca publicados. Cada um está fora do workspace por omissão — uma dependência MPL-2.0 e Rust 1.89, no primeiro; uma pilha HTTP/TLS pesada, no segundo; um cliente de Postgres, nos dois seguintes; o `lettre` com a pilha de TLS dele, no quinto; o `hickory-resolver`, no sexto; e um amálgama C++ que leva ~24 minutos a compilar, no último — e cada um compila num job de CI próprio |
+| `seiva-auth-mfa`, `seiva-auth-webauthn`, `seiva-duckdb`, `seiva-git`, `seiva-jobs-sqlx`, `seiva-llm-reqwest`, `seiva-mail-dns`, `seiva-mail-smtp`, `seiva-mail-templates`, `seiva-oauth`, `seiva-rag-pgvector`, `seiva-scim` | `publish = false`: nunca publicados. Todos menos o `seiva-duckdb` e o `seiva-auth-webauthn` passam a fazer parte de um dos quatro |
 
-Outros nove faltam só porque não houve release desde que foram acrescentados: o
-`seiva-auth-mfa`, o `seiva-egress`, o `seiva-git`, o `seiva-jobs`, o `seiva-mail`, o
-`seiva-mail-templates`, o `seiva-notifications`, o `seiva-oauth` e o `seiva-scim`. São membros
-publicáveis vulgares e o próximo release leva-os, e é por isso que não estão na
-tabela acima — a tabela é para crates que um release não resolve.
+Os outros quatro são o `seiva-egress`, o `seiva-jobs`, o `seiva-mail` e o
+`seiva-notifications`. Há crates no crates.io que dependem deles, por isso continuam
+publicáveis até serem integrados. Não os publiques. O portão `published_names` falha quando
+qualquer outro nome pode ser publicado.
 
 ## A ordem de publicação
 
-Publica-se de baixo para cima, um crate de cada vez, esperando que cada um se
-propague no índice antes do seguinte. A ordem deriva-se do grafo, não de uma lista
-num documento — **as dependências declaradas para os testes contam**, e é por isso
-que o `seiva-testing` tem de vir antes dos onze crates cujos testes o usam.
+**A `0.5.x` não vai para o crates.io.** A próxima release que vai é a `0.6.0`, com os quatro
+crates da ADR 0061: `seiva-macros`, `seiva-core`, `seiva` e `seiva-cli`, cada um depois de
+estarem no índice aqueles de que depende.
 
-Ordena topologicamente os membros publicáveis do workspace pelo array
-`dependencies` do `cargo metadata --format-version 1` (que também lista as
-dependências de tipo `dev`), **deitando fora a aresta de um crate para si
-próprio**. Esta última parte não é pormenor: um crate que liga a sua própria
-feature `testing` para os testes dele declara uma dependência `dev` de **si
-mesmo**, e uma ordenação que leve essa aresta a sério nunca o consegue colocar.
-Sete crates faltavam à ordem que esta página dava até 2026-12-18 exactamente por
-isso — o `seiva-auth-mfa`, o `seiva-git`, o `seiva-jobs`, o `seiva-mail`, o
-`seiva-notifications`, o `seiva-oauth` e o `seiva-scim` — que é o que uma
-derivação reportou como ciclo e um leitor tomou por lista completa. Os 43 membros
-publicáveis, numa ordem que vale hoje:
-
-```
-seiva-auth → seiva-config → seiva-git → seiva-kms → seiva-macros →
-seiva-messaging → seiva-observability → seiva-ports → seiva-contract →
-seiva-ratelimit-redis → seiva-resilience → seiva-client → seiva-egress →
-seiva-llm → seiva-sql-ambient-tx → seiva-storage → seiva-testing →
-seiva-auth-mfa → seiva-cqrs → seiva-identity → seiva-ai-gateway →
-seiva-oauth → seiva-realtime → seiva-webhooks → seiva-worker → seiva →
-cargo-seiva → seiva-events → seiva-grpc → seiva-jobs → seiva-mail →
-seiva-mail-templates → seiva-notifications → seiva-openapi → seiva-cli →
-seiva-http → seiva-console-admin → seiva-mcp-server → seiva-agent →
-seiva-rag → seiva-scim → seiva-server → seiva-webhook-delivery
-```
-
-O `seiva-data-sqlx` está fora do workspace, por isso publica-se por caminho —
-`cargo publish --manifest-path crates/seiva-data-sqlx/Cargo.toml` — depois de o
-`seiva-ports`, o `seiva-sql-ambient-tx`, o `seiva-messaging`, o `seiva-events` e o
-`seiva-notifications` da mesma
-versão estarem no índice. Os outros sete crates publicáveis fora do workspace vão no fim,
-da mesma forma: `seiva-duckdb`, `seiva-llm-reqwest`, `seiva-auth-webauthn`,
-`seiva-jobs-sqlx`, `seiva-mail-dns`, `seiva-mail-smtp` e `seiva-rag-pgvector`. Com eles,
-uma release completa são 51 crates.
+Um patch `0.4.x` publica-se a partir da linha da `v0.4.0`, só para os crates que já estão no
+registo. A ordem deriva-se do grafo e não de uma lista: ordena-os topologicamente pelo array
+`dependencies` do `cargo metadata --format-version 1`, que inclui as dependências declaradas
+para os testes, e deita fora a aresta de um crate para si próprio. Um crate que liga a sua
+própria feature `testing` tem uma, e a ordenação reporta-a como ciclo.
 
 ## O que um bump de versão tem de tocar
 
