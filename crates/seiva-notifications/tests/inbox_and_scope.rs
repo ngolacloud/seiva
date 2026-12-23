@@ -291,3 +291,31 @@ fn the_debug_of_a_notification_does_not_print_the_product_payload() {
         "and so is the subject, which is already shown in a list: {rendered}"
     );
 }
+
+#[tokio::test]
+async fn an_old_notification_is_still_reached_by_id_by_page_and_by_mark_all() {
+    let store = store();
+    let first = store.store(invitation(acme(), "user-7")).await.unwrap();
+    for _ in 0..(MAX_PAGE + 10) {
+        store.store(invitation(acme(), "user-7")).await.unwrap();
+    }
+    let found = store.get(&acme(), "user-7", first.id()).await.unwrap();
+    assert_eq!(found, Some(first.clone()));
+    assert_eq!(
+        store.get(&other(), "user-7", first.id()).await.unwrap(),
+        None
+    );
+
+    let page = InboxQuery::page(MAX_PAGE);
+    let newest = store.list(&acme(), "user-7", page).await.unwrap();
+    let rest = page.before(newest.last().unwrap().id());
+    let rest = store.list(&acme(), "user-7", rest).await.unwrap();
+    assert_eq!(rest.len(), 11);
+    assert_eq!(rest.last(), Some(&first));
+
+    // More unread ones than a page holds: the provided body has to go on.
+    let now = FixedClock::at_unix_secs(2_000).now();
+    let marked = store.mark_all_read(&acme(), "user-7", now).await.unwrap();
+    assert_eq!(marked, MAX_PAGE as u64 + 11);
+    assert_eq!(store.unread_count(&acme(), "user-7").await.unwrap(), 0);
+}

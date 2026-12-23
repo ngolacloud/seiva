@@ -195,16 +195,24 @@ pub async fn serve_router_mtls_with_drain(
         return Err(ServeError::RouteCollision(collisions));
     }
 
+    let header_timeout = crate::connections::header_timeout().map_err(ServeError::Serve)?;
     let listener = MtlsListener::bind(addr, mtls)
         .await
         .map_err(ServeError::Bind)?;
 
     health.set_ready();
 
-    axum::serve(listener, mtls_make_service(router))
-        .with_graceful_shutdown(crate::drain_then_stop(health, drain, shutdown))
-        .await
-        .map_err(ServeError::Serve)?;
+    let service = mtls_make_service(router);
+    crate::connections::serve(
+        listener,
+        move |io, peer| {
+            crate::connections::send_at_once(io.get_ref().0);
+            service.connection(io, peer)
+        },
+        header_timeout,
+        crate::drain_then_stop(health, drain, shutdown),
+    )
+    .await;
 
     Ok(())
 }

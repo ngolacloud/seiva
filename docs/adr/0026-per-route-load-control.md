@@ -99,3 +99,11 @@ the `time` and `sync` leaves — no runtime is linked into the library.
 - **Queue the overflow instead of shedding.** Rejected: an unbounded queue just
   defers the collapse and inflates tail latency; bounded fail-fast shedding is the
   backpressure signal a caller can act on.
+
+**Corrected 2026-12-23.** The Context says the global request timeout stops a slowloris
+client. It does not: the timeout starts when the request head is complete, and a client
+that never completes it was held for as long as it liked. `seiva-server` now runs its own
+connection loop (`connections.rs`) with a time limit for the head,
+`SEIVA_HTTP_HEADER_TIMEOUT_SECS`, for HTTP/1 and for the bytes that tell HTTP/2 apart. The
+default is 75 s because the same timer closes idle connections, and a server that closes
+them before the load balancer does causes `502` answers.

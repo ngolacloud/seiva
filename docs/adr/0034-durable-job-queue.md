@@ -336,7 +336,9 @@ pull request, since it scans the whole root and ignores the workspace `exclude`.
   backend may ship without a readable dead letter is the owner's call: making it
   a supertrait closes the hole and breaks every future backend that wanted to
   ship the queue first.
-- **No metrics beyond the pass report.** `PassReport` counts; nothing exports.
+- **No metrics beyond the pass report.** `PassReport` counts; nothing exports. Since
+  2026-12-23 `job_pass` does log every failure: a warning for a retry and an error when it
+  gives up, with the kind, the attempt and the reason, never the payload.
 
 The status is **Accepted (2026-12-18; built in part — see "Implementation
 status")**.

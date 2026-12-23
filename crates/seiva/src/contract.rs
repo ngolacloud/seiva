@@ -104,6 +104,7 @@ impl FacadeDescriptor {
     ///
     /// - a name already ending in `s` is taken as already plural;
     /// - a consonant followed by `y` becomes `ies` (`Inventory` → `inventories`);
+    /// - a name ending in `ch`, `sh`, `x` or `z` takes `es` (`Search` → `searches`);
     /// - otherwise an `s` is appended.
     #[must_use]
     pub fn resource_segment(&self) -> String {
@@ -125,6 +126,11 @@ pub fn resource_segment(name: &str) -> String {
         && !matches!(bytes[bytes.len() - 2], b'a' | b'e' | b'i' | b'o' | b'u')
     {
         format!("{}ies", &lower[..lower.len() - 1])
+    } else if ["ch", "sh", "x", "z"]
+        .iter()
+        .any(|end| lower.ends_with(end))
+    {
+        format!("{lower}es")
     } else {
         format!("{lower}s")
     }

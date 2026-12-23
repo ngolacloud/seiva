@@ -372,6 +372,7 @@ impl NewNotification {
 pub struct InboxQuery {
     unread_only: bool,
     limit: usize,
+    before: Option<Id>,
 }
 
 /// The most notifications one page may return. A page nobody bounded is a page
@@ -386,7 +387,23 @@ impl InboxQuery {
         Self {
             unread_only: false,
             limit: limit.clamp(1, MAX_PAGE),
+            before: None,
         }
+    }
+
+    /// Only the ones older than the notification `id`: the last of a page asks for
+    /// the page after it. An `id` that is not in this inbox gives an empty page, the
+    /// answer a reader at the end gets too.
+    #[must_use]
+    pub fn before(mut self, id: Id) -> Self {
+        self.before = Some(id);
+        self
+    }
+
+    /// Where the page starts, when it is not the newest.
+    #[must_use]
+    pub fn starts_before(self) -> Option<Id> {
+        self.before
     }
 
     /// Only the unread ones.
@@ -449,6 +466,25 @@ pub trait NotificationStore: Send + Sync {
         query: InboxQuery,
     ) -> PortResult<Vec<Notification>>;
 
+    /// One notification of `recipient`'s inbox within `scope`, however old, or
+    /// `None` — also when it is another tenant's or another recipient's.
+    ///
+    /// The provided body only looks at the newest [`MAX_PAGE`]; a real backend
+    /// overrides it with a lookup by id.
+    ///
+    /// # Errors
+    ///
+    /// The backend's failure.
+    async fn get(
+        &self,
+        scope: &Scope,
+        recipient: &str,
+        id: Id,
+    ) -> PortResult<Option<Notification>> {
+        let page = self.list(scope, recipient, InboxQuery::page(MAX_PAGE));
+        Ok(page.await?.into_iter().find(|n| n.id() == id))
+    }
+
     /// How many of `recipient`'s notifications are unread within `scope`.
     ///
     /// # Errors
@@ -469,6 +505,32 @@ pub trait NotificationStore: Send + Sync {
         id: Id,
         now: std::time::SystemTime,
     ) -> PortResult<bool>;
+
+    /// Marks every unread one read and returns how many there were.
+    ///
+    /// The provided body does it one by one; a backend that can does it at once.
+    ///
+    /// # Errors
+    ///
+    /// The backend's failure.
+    async fn mark_all_read(
+        &self,
+        scope: &Scope,
+        recipient: &str,
+        now: std::time::SystemTime,
+    ) -> PortResult<u64> {
+        let mut marked = 0;
+        loop {
+            let query = InboxQuery::page(MAX_PAGE).unread_only();
+            let before = marked;
+            for unread in self.list(scope, recipient, query).await? {
+                marked += u64::from(self.mark_read(scope, recipient, unread.id(), now).await?);
+            }
+            if marked == before {
+                return Ok(marked);
+            }
+        }
+    }
 }
 
 /// An inbox behind an `Arc` is an inbox.
@@ -489,6 +551,24 @@ impl<T: NotificationStore + ?Sized> NotificationStore for std::sync::Arc<T> {
         query: InboxQuery,
     ) -> PortResult<Vec<Notification>> {
         (**self).list(scope, recipient, query).await
+    }
+
+    async fn get(
+        &self,
+        scope: &Scope,
+        recipient: &str,
+        id: Id,
+    ) -> PortResult<Option<Notification>> {
+        (**self).get(scope, recipient, id).await
+    }
+
+    async fn mark_all_read(
+        &self,
+        scope: &Scope,
+        recipient: &str,
+        now: std::time::SystemTime,
+    ) -> PortResult<u64> {
+        (**self).mark_all_read(scope, recipient, now).await
     }
 
     async fn unread_count(&self, scope: &Scope, recipient: &str) -> PortResult<u64> {

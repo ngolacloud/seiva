@@ -22,7 +22,7 @@
 //! in parallel against one server.
 #![cfg(feature = "redis-bridge")]
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use seiva_identity::Principal;
@@ -30,6 +30,7 @@ use seiva_ports::Scope;
 use seiva_realtime::{
     Authenticated, BroadcastBackend, ConnectionSink, Frame, Hub, HubConfig, RedisBridge,
 };
+use tokio::net::{TcpListener, TcpStream};
 
 /// How long a frame may take to cross a local Redis before the test gives up.
 const CROSSING: Duration = Duration::from_secs(10);
@@ -372,4 +373,52 @@ async fn a_tenant_scoped_topic_does_not_cross_into_another_tenant() {
          one tenant must not surface in another's room of the same name",
     )
     .await;
+}
+
+/// Passes connections on to Redis until told to cut them.
+struct Relay {
+    url: String,
+    open: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>>,
+}
+
+impl Relay {
+    async fn to(redis: &str) -> Self {
+        let server = redis.trim_start_matches("redis://").to_owned();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("redis://{}", listener.local_addr().unwrap());
+        let open = Arc::new(Mutex::new(Vec::new()));
+        let connections = Arc::clone(&open);
+        tokio::spawn(async move {
+            while let Ok((mut near, _)) = listener.accept().await {
+                let server = server.clone();
+                connections.lock().unwrap().push(tokio::spawn(async move {
+                    let mut far = TcpStream::connect(server).await.unwrap();
+                    let _ = tokio::io::copy_bidirectional(&mut near, &mut far).await;
+                }));
+            }
+        });
+        Self { url, open }
+    }
+
+    fn cut(&self) -> usize {
+        let cut = std::mem::take(&mut *self.open.lock().unwrap());
+        cut.iter().for_each(tokio::task::JoinHandle::abort);
+        cut.len()
+    }
+}
+
+/// A Redis restart must cost the frames published meanwhile, not every later one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_pod_whose_subscription_drops_subscribes_again() {
+    let Some(url) = url() else { return };
+    let relay = Relay::to(&url).await;
+    let a = Pod::start(&url, "resubscribes", false).await;
+    let b = Pod::start(&relay.url, "resubscribes", false).await;
+    settle(&a, &b).await;
+
+    assert!(
+        relay.cut() >= 2,
+        "a connection to publish and one to listen"
+    );
+    settle(&a, &b).await;
 }

@@ -4152,6 +4152,7 @@ dependencies = [
  "seiva-worker",
  "tokio",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -4407,6 +4408,8 @@ dependencies = [
  "accounts-infrastructure",
  "accounts-interface",
  "axum",
+ "hyper",
+ "hyper-util",
  "rcgen",
  "rustls",
  "seiva",

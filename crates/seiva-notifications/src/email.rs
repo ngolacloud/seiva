@@ -15,7 +15,7 @@ use seiva_jobs::{HandlerError, JobHandler, JobQueue, LeasedJob};
 use seiva_mail::{enqueue_mail, Mail, MailResult};
 use seiva_ports::Scope;
 
-use crate::{Channel, DeliveryJob, InboxQuery, Notification, NotificationStore};
+use crate::{Channel, DeliveryJob, Notification, NotificationStore};
 
 /// Turns a notification into a message. The product's.
 ///
@@ -83,16 +83,12 @@ where
         // scope from the payload. A payload an operator edited could otherwise
         // name another tenant's notification and have it mailed out.
         let scope: Scope = job.scope().clone();
-        let page = self
+        let found = self
             .store
-            .list(
-                &scope,
-                &delivery.recipient,
-                InboxQuery::page(crate::MAX_PAGE),
-            )
+            .get(&scope, &delivery.recipient, delivery.notification)
             .await
             .map_err(HandlerError::retryable)?;
-        let Some(notification) = page.into_iter().find(|n| n.id() == delivery.notification) else {
+        let Some(notification) = found else {
             // Gone, or never in this tenant. Either way no attempt will find it.
             return Err(HandlerError::permanent(format!(
                 "notification {:?} is not in {}'s inbox under {scope:?}",

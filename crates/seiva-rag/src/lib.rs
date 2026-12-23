@@ -55,9 +55,11 @@ pub enum RagError {
     /// Something else wrong with a document.
     #[error("invalid document: {0}")]
     Invalid(String),
-    /// The embedding model failed.
+    /// The embedding model failed, or the gateway refused the call: then it is an
+    /// [`LlmError::Status`](seiva_llm::LlmError::Status) with the refusal's HTTP status —
+    /// `429` for a spent budget — as `GatewayError::into_llm_error` says.
     #[error("embedding: {0}")]
-    Embedding(String),
+    Embedding(#[from] seiva_llm::LlmError),
     /// The index failed.
     #[error("index: {0}")]
     Index(String),

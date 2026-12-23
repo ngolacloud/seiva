@@ -16,6 +16,7 @@
 //! wiring layer, not here.
 
 use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use jsonwebtoken::jwk::JwkSet;
 use jsonwebtoken::{decode, decode_header, Algorithm, DecodingKey, Validation};
@@ -162,6 +163,19 @@ impl JwtAuthenticator {
 
 impl Authenticator for JwtAuthenticator {
     fn authenticate(&self, bearer: &str) -> Result<Principal, AuthError> {
+        self.authenticate_until(bearer)
+            .map(|(principal, _)| principal)
+    }
+}
+
+impl JwtAuthenticator {
+    /// Authenticates `bearer` and says when it expires, for what outlives a request:
+    /// a live connection must end when the token it was opened with does.
+    ///
+    /// # Errors
+    ///
+    /// As [`authenticate`](Authenticator::authenticate).
+    pub fn authenticate_until(&self, bearer: &str) -> Result<(Principal, SystemTime), AuthError> {
         if bearer.is_empty() {
             return Err(AuthError::MissingCredentials);
         }
@@ -211,11 +225,20 @@ impl Authenticator for JwtAuthenticator {
             .map(str::to_string);
         let permissions = self.permissions_from(&claims);
 
-        Ok(Principal {
+        // `exp` was required and checked above; it may be fractional (RFC 7519).
+        let expires_at = claims
+            .get("exp")
+            .and_then(Value::as_f64)
+            .and_then(|exp| Duration::try_from_secs_f64(exp).ok())
+            .and_then(|exp| UNIX_EPOCH.checked_add(exp))
+            .ok_or(AuthError::InvalidToken)?;
+
+        let principal = Principal {
             subject,
             tenant,
             permissions,
-        })
+        };
+        Ok((principal, expires_at))
     }
 }
 
@@ -245,6 +268,16 @@ mod tests {
         header.kid = kid.map(str::to_string);
         let key = EncodingKey::from_rsa_pem(PRIVATE_KEY_PEM).expect("fixture key loads");
         encode(&header, claims, &key).expect("signing succeeds")
+    }
+
+    #[test]
+    fn the_expiry_comes_back_with_the_principal() {
+        let claims = valid_claims();
+        let token = sign(Algorithm::RS256, Some("test-key-1"), &claims);
+        let (principal, until) = authenticator().authenticate_until(&token).unwrap();
+        assert_eq!(principal.subject, "alice");
+        let exp = Duration::from_secs(claims["exp"].as_u64().unwrap());
+        assert_eq!(until, UNIX_EPOCH + exp);
     }
 
     fn valid_claims() -> Value {

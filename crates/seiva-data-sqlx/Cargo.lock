@@ -852,6 +852,7 @@ dependencies = [
  "notes-facade",
  "seiva-events",
  "seiva-messaging",
+ "seiva-notifications",
  "seiva-ports",
  "seiva-sql-ambient-tx",
  "seiva-testing",
@@ -878,6 +879,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "seiva-jobs"
+version = "0.4.0"
+dependencies = [
+ "async-trait",
+ "seiva-ports",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "seiva-macros"
 version = "0.4.0"
 dependencies = [
@@ -892,6 +903,17 @@ version = "0.4.0"
 dependencies = [
  "serde_json",
  "tracing",
+]
+
+[[package]]
+name = "seiva-notifications"
+version = "0.4.0"
+dependencies = [
+ "async-trait",
+ "seiva-jobs",
+ "seiva-ports",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -653,8 +653,12 @@ pub async fn serve_router(
 /// with its modules' routers) and hands it here, instead of writing its own
 /// `main`. The demo [`serve`] is exactly this over the built-in application.
 ///
+/// A connection whose request head does not arrive within
+/// [`HEADER_TIMEOUT_SECS_VAR`] (default 75 s) is closed, so half a request
+/// cannot hold a socket for ever (OWASP API4).
+///
 /// The peer `SocketAddr` is installed as a request extension
-/// (`into_make_service_with_connect_info`), so `seiva_http`'s rate limiter keys
+/// (axum's `ConnectInfo`), so `seiva_http`'s rate limiter keys
 /// on the real client IP.
 ///
 /// # Errors
@@ -684,18 +688,19 @@ pub async fn serve_router_with_drain(
         return Err(ServeError::RouteCollision(collisions));
     }
 
+    let header_timeout = connections::header_timeout().map_err(ServeError::Serve)?;
     let listener = TcpListener::bind(addr).await.map_err(ServeError::Bind)?;
 
     // The socket is live: Starting -> Ready, so /health/ready passes.
     health.set_ready();
 
-    axum::serve(
+    connections::serve(
         listener,
-        router.into_make_service_with_connect_info::<SocketAddr>(),
+        connections::plain(router),
+        header_timeout,
+        drain_then_stop(health, drain, shutdown),
     )
-    .with_graceful_shutdown(drain_then_stop(health, drain, shutdown))
-    .await
-    .map_err(ServeError::Serve)?;
+    .await;
 
     Ok(())
 }
@@ -722,6 +727,9 @@ pub(crate) async fn drain_then_stop(
     }
     tracing::info!("no longer accepting connections; finishing in-flight requests");
 }
+
+mod connections;
+pub use connections::{DEFAULT_HEADER_TIMEOUT, HEADER_TIMEOUT_SECS_VAR};
 
 #[cfg(feature = "mtls")]
 pub mod mtls;

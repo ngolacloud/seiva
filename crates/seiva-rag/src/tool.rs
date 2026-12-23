@@ -31,7 +31,7 @@ impl Tool for SearchTool {
         ToolSpec::new(
             "search_documents",
             "Search the organisation's documents the current person may read. Returns numbered excerpts with their \
-             sources; cite them as [n].",
+             sources; cite them by number, like [1].",
             json!({"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}),
         )
     }

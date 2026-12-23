@@ -10,6 +10,16 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Upgrading
 
+- **A facade whose name ends in `ch`, `sh`, `x` or `z` is served at a new address.** The
+  plural takes `es`: `Search` answers at `/v1/searches`, not `/v1/searchs`. Clients of
+  such a facade must change; every other address stays.
+- **`seiva_realtime::Authenticated` gains `expires_at`.** Build it with
+  `Authenticated::new(..)`, and add `.until(time)` so a live connection ends when its
+  session does. Code that wrote the struct out in full must add the field.
+- **`RagError::Embedding` carries the `LlmError`, not its text.** A refusal by the AI
+  gateway (a budget spent, a secret in the question) keeps its own status.
+- **A generated `Delonixfile` must be fixed by hand in existing projects.** Change
+  `FROM rust:1-slim AS builder` to `FROM rust:1-slim-bookworm AS builder`; see Fixed.
 - **The request timeout is configurable.** `SEIVA_REQUEST_TIMEOUT_SECS`, or
   `HttpSecurity::request_timeout`, replaces the fixed 30 seconds, which cut off uploads
   over slow links. Code that builds `HttpSecurity` without `..Default::default()` adds
@@ -54,6 +64,15 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Added
 
+- **A time limit for request headers.** `SEIVA_HTTP_HEADER_TIMEOUT_SECS` (default 75)
+  closes a connection that does not finish its request head, or stays idle. Keep it above
+  the idle timeout of your load balancer.
+- **The notification inbox in Postgres (ADR 0042).** `SqlxNotificationStore` and
+  `SqlxNotificationPreferences` in `seiva-data-sqlx`, behind the `notifications` feature.
+  The inbox can now also be read page by page (`InboxQuery::before`), one notice at a
+  time (`NotificationStore::get`), and marked as read at once (`mark_all_read`).
+- **`JwtAuthenticator::authenticate_until`** returns when the token expires, for what
+  outlives a request.
 - **`SqlxOutboxRelay` in `seiva-data-sqlx` delivers the events of `seiva_outbox`.**
   Several replicas can run it, an effect a subscriber writes through the ambient
   transaction happens exactly once, and an event out of attempts is kept with its error
@@ -107,6 +126,22 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Fixed
 
+- **The image of a new project starts.** The generated `Delonixfile` compiled on Debian 13
+  and ran on Debian 12, so the container ended at once with ``GLIBC_2.39' not found``.
+  Both stages are now Debian 12.
+- **Half a request no longer holds a connection for ever.** The request timeout starts when
+  the headers are complete, so a client that never completed them was never cut off.
+- **Static files and streamed answers no longer wait 40 ms.** `seiva-server` now sets
+  `TCP_NODELAY`. Measured in a container with 50 connections: a small page went from
+  1,226 to 13,630 requests a second.
+- **A live connection ends when its session expires (ADR 0031).** A WebSocket closes with
+  code 1008 and an SSE stream ends; until now both outlived the token they opened with.
+- **The Redis bridge subscribes again after losing Redis (ADR 0031).** `RedisBridge::run`
+  used to return, and that replica stopped receiving messages without a word.
+- **A job that fails says so (ADR 0034).** `job_pass` logs a warning for each retry and an
+  error when it gives up, with the kind, the attempt and the reason, never the payload.
+- **Smaller models cite their sources (ADR 0048).** The instruction showed `[n]`, which
+  some models copied as it was, so good answers were reported as unsupported.
 - **`seiva-data-sqlx`: events were written to the outbox and nothing delivered them.** The
   only relay read DORM's table, so on sqlx, the default data layer, no subscriber ever
   ran. See `SqlxOutboxRelay` above. `seiva-data-seaorm` still has no relay.

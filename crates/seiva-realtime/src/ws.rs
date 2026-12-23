@@ -9,9 +9,9 @@
 //! the cheaper server→client-only path for dashboards and notifications.
 
 use std::convert::Infallible;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::ws::{close_code, CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::Response;
 use base64::Engine as _;
@@ -71,15 +71,36 @@ pub fn serve_ws(
     inbound: Option<mpsc::Sender<Inbound>>,
     config: WsConfig,
 ) -> Result<Response, RealtimeError> {
+    let expires_at = identity.expires_at;
     let sink = hub.register(identity)?;
     let id = sink.id;
     for topic in &subscriptions {
         hub.subscribe(id, topic.clone());
     }
     let max_frame = hub.config().max_frame_size;
-    Ok(upgrade.on_upgrade(move |socket| pump(hub, id, socket, sink, inbound, config, max_frame)))
+    Ok(upgrade.on_upgrade(move |socket| async move {
+        pump(
+            hub, id, socket, sink, inbound, config, max_frame, expires_at,
+        )
+        .await;
+    }))
 }
 
+/// Resolves when the identity's time is up; never, when it has none.
+async fn expired(at: Option<SystemTime>) {
+    let Some(at) = at else {
+        return std::future::pending().await;
+    };
+    // The wall clock decides, so a laptop that slept closes as soon as it wakes.
+    while let Ok(left) = at.duration_since(SystemTime::now()) {
+        if left.is_zero() {
+            return;
+        }
+        tokio::time::sleep(left.min(Duration::from_secs(30))).await;
+    }
+}
+
+#[allow(clippy::too_many_arguments)] // One caller, just above.
 async fn pump(
     hub: Hub,
     id: ConnectionId,
@@ -88,7 +109,9 @@ async fn pump(
     inbound: Option<mpsc::Sender<Inbound>>,
     config: WsConfig,
     max_frame: usize,
+    expires_at: Option<SystemTime>,
 ) {
+    let mut expired = std::pin::pin!(expired(expires_at));
     let (mut sender, mut receiver) = socket.split();
     let mut outbound = sink.rx;
     let shed = sink.shed;
@@ -113,6 +136,14 @@ async fn pump(
             // The hub asked us to shed this connection NOW (slow consumer).
             () = shed.notified() => {
                 let _ = sender.send(Message::Close(None)).await;
+                break;
+            }
+            // The credential the connection was opened with is no longer valid.
+            () = &mut expired => {
+                let _ = sender.send(Message::Close(Some(CloseFrame {
+                    code: close_code::POLICY,
+                    reason: "session expired".into(),
+                }))).await;
                 break;
             }
             // Heartbeat tick: reap on idle, else ping.
@@ -190,6 +221,7 @@ pub fn serve_sse(
     identity: Authenticated,
     subscriptions: Vec<Topic>,
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, RealtimeError> {
+    let expired = Box::pin(expired(identity.expires_at));
     let sink = hub.register(identity)?;
     let id = sink.id;
     for topic in &subscriptions {
@@ -199,11 +231,17 @@ pub fn serve_sse(
     // The guard rides inside the stream's state, so when the client disconnects
     // and the stream is dropped the connection is deregistered.
     let guard = DeregisterGuard { hub, id };
-    let stream = futures_util::stream::unfold((sink.rx, guard), |(mut rx, guard)| async move {
-        rx.recv()
-            .await
-            .map(|frame| (frame_to_event(frame), (rx, guard)))
-    });
+    let stream = futures_util::stream::unfold(
+        (sink.rx, guard, expired),
+        |(mut rx, guard, mut expired)| async move {
+            tokio::select! {
+                () = &mut expired => None,
+                frame = rx.recv() => {
+                    frame.map(|frame| (frame_to_event(frame), (rx, guard, expired)))
+                }
+            }
+        },
+    );
 
     Ok(Sse::new(stream).keep_alive(KeepAlive::default()))
 }

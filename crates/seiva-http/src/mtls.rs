@@ -642,6 +642,19 @@ pub struct MtlsMakeService {
     router: Router,
 }
 
+impl MtlsMakeService {
+    /// The service for one accepted connection, for a serve loop other than
+    /// [`axum::serve`](fn@axum::serve) (whose `IncomingStream` only axum can build).
+    #[must_use]
+    pub fn connection(&self, io: &TlsStream<TcpStream>, remote_addr: SocketAddr) -> MtlsConnection {
+        MtlsConnection {
+            router: self.router.clone(),
+            remote_addr,
+            peer: peer_certificate(io),
+        }
+    }
+}
+
 impl tower_service::Service<IncomingStream<'_, MtlsListener>> for MtlsMakeService {
     type Response = MtlsConnection;
     type Error = Infallible;
@@ -652,11 +665,7 @@ impl tower_service::Service<IncomingStream<'_, MtlsListener>> for MtlsMakeServic
     }
 
     fn call(&mut self, stream: IncomingStream<'_, MtlsListener>) -> Self::Future {
-        ready(Ok(MtlsConnection {
-            router: self.router.clone(),
-            remote_addr: *stream.remote_addr(),
-            peer: peer_certificate(stream.io()),
-        }))
+        ready(Ok(self.connection(stream.io(), *stream.remote_addr())))
     }
 }
 

@@ -197,9 +197,9 @@ What is **not** built, and what it means for a deployment composed as it stands:
   than on a preference, because `Channel::InApp` is always included and storing
   it is delivering it. A user who wants the inbox but not the live toast has no
   way to say so.
-- **There is no durable store.** The only `NotificationStore` is the in-memory
-  double behind the `testing` feature, so an inbox does not survive a restart —
-  the same gap ADR 0034's own status records for the queue underneath.
+- **Resolved 2026-12-23: the inbox is durable.** `SqlxNotificationStore` and
+  `SqlxNotificationPreferences` (`seiva-data-sqlx`, feature `notifications`) keep it in
+  Postgres. The port gained `get`, `mark_all_read` and paging by `InboxQuery::before`.
 - **There is no HTTP surface**: no `/notifications`, no mark-read endpoint, no
   preference endpoints. The ports exist; nothing serves them.
 - The **event→notification mappers** and the templates are the product's policy
@@ -208,5 +208,5 @@ What is **not** built, and what it means for a deployment composed as it stands:
   writing that subscriber itself.
 
 The status is therefore **Accepted, built in part**: the inbox, the routing and
-the email channel are real and proved; Web Push, the live in-app push, durability
+the email channel are real and proved, and so, since 2026-12-23, is durability; Web Push
 and the endpoints are not.
