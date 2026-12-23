@@ -284,11 +284,17 @@ pub static ENTRIES: &[Entry] = &[
     Entry {
         path: "service remove",
         group: "Topology",
-        examples: &[(
-            "fold apps/orders-service back into the monolith and drop its `datasource \
-             orders` from the project schema (the module is untouched)",
-            "seiva service remove orders",
-        )],
+        examples: &[
+            (
+                "fold apps/orders-service back into the monolith and drop its `datasource \
+                 orders` from the project schema (the module is untouched)",
+                "seiva service remove orders",
+            ),
+            (
+                "what it would delete and edit, without changing anything",
+                "seiva service remove orders --dry-run",
+            ),
+        ],
         see_also: &["service add"],
     },
     Entry {
@@ -469,10 +475,16 @@ pub static ENTRIES: &[Entry] = &[
     Entry {
         path: "db reset",
         group: "Migration",
-        examples: &[(
-            "drop everything and re-apply every migration (never in production)",
-            "seiva db reset --yes",
-        )],
+        examples: &[
+            (
+                "drop everything and re-apply every migration (never in production)",
+                "seiva db reset --yes",
+            ),
+            (
+                "a database on another machine must be named",
+                "seiva db reset --yes --confirm-target db.staging:5432/shop",
+            ),
+        ],
         see_also: &["db migrate", "db seed"],
     },
     Entry {

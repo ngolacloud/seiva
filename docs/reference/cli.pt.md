@@ -68,6 +68,14 @@ Data). O `-h` é o resumo de uma linha; o `--help` acrescenta **EXAMPLES** e
 
 - `-C <dir>` corre qualquer comando como se arrancasse em `<dir>` (como o
   `git -C`): `seiva -C services/shop check`.
+- Um comando encontra o seu projecto a partir de qualquer directório dentro dele, como o
+  cargo, e corre na raiz do projecto. Um caminho que escrevas (`--out`) continua relativo
+  ao sítio onde estás.
+- O `seiva.toml` é verificado antes de qualquer coisa correr. Um valor que o seiva não
+  conhece (`layer = "sqlxx"`) é um erro com código de saída 64, nunca um palpite, e nada é
+  escrito.
+- Um gerador muda tudo ou nada: se um ficheiro não puder ser editado, o projecto fica como
+  estava.
 - `--json` imprime saída para máquinas onde se imprimiria uma tabela
   (`seiva routes --json`, `doctor --json`, `version --json`); `--dry-run` lista
   o que um gerador escreveria (`seiva new`, `generate`, `module new`,
@@ -356,10 +364,19 @@ $ seiva db dev initial                # escreve a próxima migração
 $ seiva db migrate                    # aplica as migrações pendentes
 $ seiva db status                     # aplicadas vs pendentes
 $ seiva db rollback                   # desfaz a última migração
-$ seiva db reset --yes                # apaga, recria, migra (recusado com APP_ENV=production)
+$ seiva db reset --yes                # apaga, recria, migra (nunca em produção; ver abaixo)
 ```
 
-O `reset` sem `--yes` não faz nada, e com `APP_ENV=production` recusa sempre. Com
+O `reset` sem `--yes` não faz nada, e recusa sempre quando o `APP_ENV` significa produção
+(`production`, `prod`, `prd` ou `live`), no ambiente ou no `.env`. Imprime a base de dados
+que vai apagar. Uma que não esteja nesta máquina tem de ser nomeada tal como a recusa a
+imprime: `--confirm-target db.staging:5432/polls`.
+
+O `db pull` e o `db studio` entregam o `--dsn` à ferramenta pelo ambiente, e nenhuma saída
+mostra uma palavra-passe. A própria opção fica no histórico da tua shell, por isso prefere
+a variável.
+
+Com
 `--data external` o projecto é dono da persistência, por isso cada verbo só imprime
 um conselho. A coluna do DORM delega na CLI do DORM (`dorm`), encontrada no `PATH`
 ou via `SEIVA_DORM_BIN`; o `seiva db init --backend mysql | sqlite` é só do DORM.
@@ -383,7 +400,7 @@ $ seiva service add polls
 Split module `polls` into a service. Created apps/polls-service (mounts only `polls`), registered it in the workspace and set mode = "service" and port = 8081 in modules/polls/module.toml.
 $ seiva start --service polls         # serves ONLY polls, on http://127.0.0.1:8081
 $ seiva start                         # the monolith, still on 8080, at the same time
-$ seiva service remove polls          # fold it back: removes the service, resets mode = "library", frees the port
+$ seiva service remove polls          # fold it back: removes the service, resets mode = "library", frees the port (--dry-run lists it)
 ```
 
 O serviço separado é dono da sua base de dados, e o esquema do projecto regista-a
@@ -398,6 +415,10 @@ monólito (8081, 8082, …; uma porta libertada pelo `merge` é reutilizada). Fi
 escrita no `module.toml` do módulo como `port`, e o `Delonixfile` e o
 `compose.yaml` do serviço usam-na, por isso o monólito e cada serviço correm lado a
 lado sem colisão.
+
+O `remove` apaga o directório do serviço. Se o mudaste desde que foi gerado, faz commit
+primeiro: o seiva recusa apagar trabalho que o git não conseguiria trazer de volta, a não
+ser que passes `--allow-dirty`.
 
 Ver o [monólito → microserviço](../getting-started/shop/part-9-monolith-to-microservices.md)
 do tutorial.

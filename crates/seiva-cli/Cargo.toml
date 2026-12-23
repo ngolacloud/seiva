@@ -26,6 +26,9 @@ seiva = { workspace = true }
 # The architecture lint, extracted into its own crate (also the `cargo seiva`
 # subcommand). `seiva lint` delegates to it.
 cargo-seiva = { workspace = true }
+# What `APP_ENV` means, read by the server's own rule: `db reset` must refuse every
+# spelling of production the server accepts. std only.
+seiva-config = { workspace = true }
 clap = { workspace = true, features = ["string", "wrap_help"] }
 clap_complete = { workspace = true }
 # `seiva module reshape` reads and writes the module's manifests (ADR 0058).

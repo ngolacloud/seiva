@@ -23,11 +23,24 @@ fn main() -> ExitCode {
     if args.peek().map(String::as_str) == Some("lint") {
         args.next();
     }
-    let root: PathBuf = args
-        .next()
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
+    let Some(root) = root(args.next().map(PathBuf::from)) else {
+        eprintln!(
+            "cargo seiva: no seiva.toml here, nor in a parent directory — nothing was checked."
+        );
+        return ExitCode::FAILURE;
+    };
     lint(&root)
+}
+
+/// The project to check: the one named, or the one around the current directory.
+/// `None` when there is no project there, which must not read as a clean one.
+fn root(named: Option<PathBuf>) -> Option<PathBuf> {
+    match named {
+        Some(dir) => {
+            (dir.join("seiva.toml").is_file() || dir.join("modules").is_dir()).then_some(dir)
+        }
+        None => seiva::scaffold::find_project_root(&std::env::current_dir().ok()?),
+    }
 }
 
 fn lint(root: &Path) -> ExitCode {

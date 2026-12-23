@@ -67,6 +67,12 @@ for that command — for example `seiva module new --help`.
 
 - `-C <dir>` runs any command as if started in `<dir>` (as `git -C` does):
   `seiva -C services/shop check`.
+- A command finds its project from any directory inside it, as cargo does, and runs at
+  the project's root. A path you type (`--out`) stays relative to where you are.
+- `seiva.toml` is checked before anything runs. A value seiva does not know (`layer =
+  "sqlxx"`) is an error with exit status 64, never a guess, and nothing is written.
+- A generator changes everything or nothing: if one file cannot be edited, the project
+  stays as it was.
 - `--json` prints machine-readable output where a table would be printed
   (`seiva routes --json`, `doctor --json`, `version --json`); `--dry-run` lists
   what a generator would write (`seiva new`, `generate`, `module new`,
@@ -351,11 +357,18 @@ $ seiva db dev initial                # author the next migration
 $ seiva db migrate                    # apply pending migrations
 $ seiva db status                     # applied vs pending
 $ seiva db rollback                   # undo the last migration
-$ seiva db reset --yes                # drop, recreate, migrate (refused when APP_ENV=production)
+$ seiva db reset --yes                # drop, recreate, migrate (never in production; see below)
 ```
 
-`reset` without `--yes` does nothing, and with `APP_ENV=production` it always
-refuses. With `--data external` the project owns persistence, so every verb only
+`reset` without `--yes` does nothing, and it always refuses when `APP_ENV` means
+production (`production`, `prod`, `prd` or `live`), in the environment or in `.env`.
+It prints the database it is about to drop. One that is not on this machine must be
+named as the refusal prints it: `--confirm-target db.staging:5432/polls`.
+
+`db pull` and `db studio` hand `--dsn` to the tool in its environment, and no output
+shows a password. The flag itself stays in your shell history, so prefer the variable.
+
+With `--data external` the project owns persistence, so every verb only
 prints advice. The DORM column delegates to the DORM CLI (`dorm`), found on `PATH`
 or via `SEIVA_DORM_BIN`; `seiva db init --backend mysql | sqlite` is DORM-only.
 See [Migrations](../topics/data-layer/migrations.md) and
@@ -379,7 +392,7 @@ $ seiva service add polls
 Split module `polls` into a service. Created apps/polls-service (mounts only `polls`), registered it in the workspace and set mode = "service" and port = 8081 in modules/polls/module.toml.
 $ seiva start --service polls         # serves ONLY polls, on http://127.0.0.1:8081
 $ seiva start                         # the monolith, still on 8080, at the same time
-$ seiva service remove polls          # fold it back: removes the service, resets mode = "library", frees the port
+$ seiva service remove polls          # fold it back: removes the service, resets mode = "library", frees the port (--dry-run lists it)
 ```
 
 The split service owns its database, and the project schema records it whatever the
@@ -392,6 +405,10 @@ Each split service gets its own port: the first free one above the monolith's
 (8081, 8082, …; a port freed by `merge` is reused). It is written to the module's
 `module.toml` as `port`, and the service's `Delonixfile` and `compose.yaml` use
 it, so the monolith and every service run side by side without a clash.
+
+`remove` deletes the service's directory. If you changed it since it was generated,
+commit it first: seiva refuses to delete work that git could not bring back, unless you
+pass `--allow-dirty`.
 
 See the tutorial's
 [monolith → microservice](../getting-started/shop/part-9-monolith-to-microservices.md).
