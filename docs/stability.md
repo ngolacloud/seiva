@@ -75,10 +75,10 @@ the guarantees above.
 `seiva project new` scaffolds **sqlx** unless you ask for something else, which
 is the production-proven path.
 
-**Thirteen of the fifty-seven crates in the tree have never been published** — the tree
-measured 2026-12-23, the registry on 2026-12-15, when it held 35 of them at
-`0.4.0`; nine more only wait for the next release — and they carry no compatibility promise at all. What keeps each one off is not the same
-thing:
+**Twenty-two of the fifty-seven crates in the tree have never been published** (tree and
+registry measured 2026-12-23), and they carry no compatibility promise at all.
+[ADR 0061](adr/0061-four-published-crates.md) adds no new name to crates.io, so none of
+them will be published under its own:
 
 - `seiva-mcp` and `seiva-rag-worker` depend on DORM by **git revision**, which
   crates.io refuses outright.
@@ -86,13 +86,9 @@ thing:
   `seiva-controller-test` carry `publish = false`. The first two are the DORM
   boundary; the last is a proof crate for the `#[seiva::controller]` macro, not a
   product.
-- `seiva-auth-webauthn`, `seiva-llm-reqwest`, `seiva-rag-pgvector`,
-  `seiva-jobs-sqlx`, `seiva-mail-smtp`, `seiva-mail-dns` and `seiva-duckdb` could be published and simply have not
-  been. They sit outside the default workspace (an MPL-2.0 dependency and Rust
-  1.89 for the first, a heavy HTTP/TLS stack for the second, a Postgres client
-  for the next two, `lettre` with its own TLS stack, `hickory-resolver`, and a C++
-  build for the last), and each
-  builds in a CI job of its own.
+- `seiva-duckdb` and `seiva-auth-webauthn` stay in the repository: the first compiles a C++
+  library, the second needs Rust 1.89 and an MPL-2.0 dependency.
+- The other fourteen become modules of `seiva` or `seiva-core`.
 
 One consequence is worth spelling out. `seiva project new --data seaorm` works
 and the project builds, because the scaffold only records the layer in

@@ -8,6 +8,8 @@
 [package]
 name = "seiva-auth-mfa"
 version = "0.5.1"
+# Its name does not go to crates.io (ADR 0061).
+publish = false
 edition = "2021"
 rust-version.workspace = true
 license = "MIT OR Apache-2.0"

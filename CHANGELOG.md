@@ -8,6 +8,11 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ## [Unreleased]
 
+### Changed
+
+- **Twelve crates that were never on crates.io are marked `publish = false`** (ADR 0061).
+  Nothing changes for a project: they were not installable from the registry before.
+
 ## [0.5.1] - 2026-12-23
 
 For a CLI installed from git. Like 0.5.0, it is not on crates.io.
