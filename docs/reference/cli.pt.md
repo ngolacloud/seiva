@@ -363,9 +363,10 @@ contém:
 - um `Client` com um método por operação (`pollsCreate`), cujo comentário diz a
   permissão que a rota exige.
 
-Uma resposta fora de 2xx lança um `ApiError` com o problem detail. Os inteiros de
-64 e 128 bits (os ids gerados são `u128`) ficam tipados como `number`, e o
-comentário avisa: o `JSON.parse` só os mantém exactos até 2^53. Regenera o
+Uma resposta fora de 2xx lança um `ApiError` com o problem detail. Os ids de
+um módulo gerado são `WireId`, por isso chegam como `string` com todos os dígitos. Um
+inteiro de 64 ou 128 bits que acrescentes fica tipado como `number`, e o comentário
+avisa: o `JSON.parse` só o mantém exacto até 2^53. Regenera o
 ficheiro quando as fachadas mudam; não é para editar à mão.
 
 ## 6. A camada de dados — `seiva db …`

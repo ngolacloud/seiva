@@ -50,6 +50,7 @@ const TEMPLATE_TYPES: &[&str] = &[
     "validate",
     "validation_error",
     "vec",
+    "wire_id",
 ];
 
 /// Crates a lite module links; its own crate is named after the module.

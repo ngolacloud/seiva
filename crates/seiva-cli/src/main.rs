@@ -13,6 +13,10 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+// First: its macros replace the standard ones in everything below.
+#[macro_use]
+mod out;
+
 /// `-q`: seiva's own progress notes are not printed (errors still are).
 static QUIET: AtomicBool = AtomicBool::new(false);
 /// `-v`: every external command is echoed (`+ cargo run ...`) before it runs.
@@ -59,6 +63,27 @@ impl Traced for std::process::Command {
         }
         self
     }
+}
+
+/// Ends this command by becoming `command`, for a program that runs until it is stopped.
+/// As a parent, seiva would take the SIGTERM of a supervisor (or of `docker stop`) for
+/// itself and leave the server running, holding its port. Returns only when `command`
+/// cannot start.
+#[cfg(unix)]
+fn hand_over(command: &mut std::process::Command) -> std::io::Result<ExitCode> {
+    use std::io::Write;
+    use std::os::unix::process::CommandExt;
+    let _ = std::io::stdout().flush();
+    Err(command.exec())
+}
+
+/// Without `exec`, wait for `command` and answer with its status.
+#[cfg(not(unix))]
+fn hand_over(command: &mut std::process::Command) -> std::io::Result<ExitCode> {
+    let status = command.status()?;
+    Ok(ExitCode::from(
+        u8::try_from(status.code().unwrap_or(1)).unwrap_or(1),
+    ))
 }
 
 /// The self-contained demonstration facade and user-create, compiled only when
@@ -2884,9 +2909,8 @@ fn start(watch: bool, no_watch: bool, port: Option<u16>, service: Option<&str>) 
             kind.as_str()
         );
     }
-    match command.traced().status() {
-        Ok(status) if status.success() => ExitCode::SUCCESS,
-        Ok(status) => ExitCode::from(u8::try_from(status.code().unwrap_or(1)).unwrap_or(1)),
+    match hand_over(command.traced()) {
+        Ok(code) => code,
         Err(error) => {
             eprintln!("seiva: failed to launch `{program}`: {error}");
             ExitCode::FAILURE
@@ -2966,19 +2990,47 @@ fn task(name: Option<&str>, args: &[String]) -> ExitCode {
         line.push_str(&sh_quote(arg));
     }
     eprintln!("seiva task {name}: {}", dsn::redact(&line));
-    match std::process::Command::new("sh")
-        .arg("-c")
-        .arg(&line)
-        .traced()
-        .status()
-    {
-        Ok(status) if status.success() => ExitCode::SUCCESS,
-        Ok(status) => ExitCode::from(u8::try_from(status.code().unwrap_or(1)).unwrap_or(1)),
+    match hand_over(
+        std::process::Command::new("sh")
+            .arg("-c")
+            .arg(task_script(&line, on_path))
+            .traced(),
+    ) {
+        Ok(code) => code,
         Err(err) => {
             eprintln!("seiva: failed to run `sh`: {err}");
             ExitCode::FAILURE
         }
     }
+}
+
+/// What `sh -c` is given for a task. A line that is one program is run with `exec`, so
+/// that the program, and not a shell above it, gets the signal that stops the task: some
+/// shells do that by themselves, and `sh` on Ubuntu does not. Any other line is left alone,
+/// because there `exec` would drop the rest of it or fail.
+fn task_script(line: &str, is_program: impl Fn(&str) -> bool) -> String {
+    /// Built into the shell, where they may differ from the program of the same name.
+    const BUILTINS: &[&str] = &[
+        "[", "cd", "command", "echo", "exec", "false", "kill", "printf", "pwd", "test", "time",
+        "true", "umask", "wait",
+    ];
+    let program = line.split_whitespace().next().unwrap_or_default();
+    let one_command = !line.contains([';', '&', '|', '(', ')', '`', '\n']);
+    if one_command && !BUILTINS.contains(&program) && is_program(program) {
+        format!("exec {line}")
+    } else {
+        line.to_owned()
+    }
+}
+
+/// Whether `program` is a file the shell would find: a path, or a name on `PATH`.
+fn on_path(program: &str) -> bool {
+    if program.contains('/') {
+        return Path::new(program).is_file();
+    }
+    !program.is_empty()
+        && std::env::var_os("PATH")
+            .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(program).is_file()))
 }
 
 /// `seiva expand [ARGS]`: runs `cargo expand ARGS`, so a developer sees the code
@@ -3252,13 +3304,8 @@ fn db_studio(port: Option<u16>, write: bool, dsn: Option<String>) -> ExitCode {
             " (read-only)"
         }
     );
-    match dorm_command_for(&dorm, dsn.as_deref())
-        .args(&args)
-        .traced()
-        .status()
-    {
-        Ok(status) if status.success() => ExitCode::SUCCESS,
-        Ok(status) => ExitCode::from(u8::try_from(status.code().unwrap_or(1)).unwrap_or(1)),
+    match hand_over(dorm_command_for(&dorm, dsn.as_deref()).args(&args).traced()) {
+        Ok(code) => code,
         Err(error) => {
             eprintln!(
                 "seiva: could not run `{dorm}`: {error}\n\
@@ -5692,7 +5739,7 @@ mod tests {
         let asks = body
             .find("addr_in_use(")
             .expect("start measures the address");
-        for later in ["start_banner(", ".status()"] {
+        for later in ["start_banner(", "hand_over("] {
             let at = body
                 .find(later)
                 .unwrap_or_else(|| panic!("start reaches `{later}`"));
@@ -5700,6 +5747,26 @@ mod tests {
                 asks < at,
                 "start must measure before `{later}`: ask at {asks}, it at {at}"
             );
+        }
+    }
+
+    #[test]
+    fn only_a_task_that_is_one_program_replaces_the_shell() {
+        let known = |program: &str| ["cargo", "echo", "seiva"].contains(&program);
+        for (line, expected) in [
+            ("cargo run", "exec cargo run"),
+            (
+                "seiva openapi > openapi.json",
+                "exec seiva openapi > openapi.json",
+            ),
+            ("cargo build && cargo run", "cargo build && cargo run"),
+            ("cargo run | tee log", "cargo run | tee log"),
+            ("PORT=1 cargo run", "PORT=1 cargo run"),
+            ("cd apps", "cd apps"),
+            ("echo hi", "echo hi"),
+            ("", ""),
+        ] {
+            assert_eq!(task_script(line, known), expected);
         }
     }
 
