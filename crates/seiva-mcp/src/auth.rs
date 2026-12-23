@@ -2,7 +2,7 @@
 //!
 //! The identity model is the framework's **single** one: [`Principal`],
 //! [`Authenticator`], [`AuthError`] and [`TokenAuthenticator`] are re-exported
-//! from [`seiva_identity`] — the very types `seiva::http`'s middleware
+//! from [`seiva::identity`] — the very types `seiva::http`'s middleware
 //! authenticates against (ADR 0006). There is no MCP-private `Principal` any
 //! more: a token minted for the HTTP edge means exactly the same thing here,
 //! and a future OIDC/JWT or `X-API-Key` authenticator slots in behind the same
@@ -19,11 +19,11 @@
 //!   [`dorm_mcp::parse_tokens`]) into a [`TokenAuthenticator`], so a deployment
 //!   already configured with a `DELONIX_ORM_MCP_TOKENS`-style list can be served
 //!   here while the authentication *decision* stays Seiva's. This is DORM-coupled
-//!   glue, which is why it lives here and not in `seiva-identity`.
+//!   glue, which is why it lives here and not in `seiva::identity`.
 
 use dorm_mcp::HttpToken;
 
-pub use seiva_identity::{AuthError, Authenticator, Principal, TokenAuthenticator};
+pub use seiva::identity::{AuthError, Authenticator, Principal, TokenAuthenticator};
 
 /// The permission a [`Principal`] must hold for its MCP requests to be allowed to
 /// write. The shared [`Principal`] has no `can_write` field — it carries a

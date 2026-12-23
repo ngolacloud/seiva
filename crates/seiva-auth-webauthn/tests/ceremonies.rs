@@ -503,8 +503,8 @@ async fn an_authenticator_that_always_reports_zero_is_not_taken_for_a_clone() {
 
 #[tokio::test]
 async fn a_real_assertion_satisfies_a_real_step_up_challenge() {
-    use seiva_auth_mfa::testing::{InMemoryBackupCodeStore, InMemoryMfaSecretStore, NotSealed};
-    use seiva_auth_mfa::{FactorKind, Mfa, MfaPolicy};
+    use seiva::mfa::testing::{InMemoryBackupCodeStore, InMemoryMfaSecretStore, NotSealed};
+    use seiva::mfa::{FactorKind, Mfa, MfaPolicy};
     use seiva_auth_webauthn::step_up::{step_up_subject, verified};
     use seiva_core::ports::Clock as _;
 
@@ -549,7 +549,7 @@ async fn a_real_assertion_satisfies_a_real_step_up_challenge() {
 
 #[tokio::test]
 async fn the_directory_counts_a_registered_passkey_and_stops_counting_a_removed_one() {
-    use seiva_auth_mfa::EnrolledFactor;
+    use seiva::mfa::EnrolledFactor;
     use seiva_auth_webauthn::step_up::step_up_subject;
 
     let (passkeys, _) = service();

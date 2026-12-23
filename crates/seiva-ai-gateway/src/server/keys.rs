@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use seiva_identity::{AuthError, Authenticator, Principal};
+use seiva::identity::{AuthError, Authenticator, Principal};
 use sha2::{Digest, Sha256};
 
 /// One key, as configured.

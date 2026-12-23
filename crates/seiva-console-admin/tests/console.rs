@@ -125,7 +125,7 @@ fn between<'a>(haystack: &'a str, open: &str, close: &str) -> &'a str {
 
 use seiva::admin::{AdminPermissions, AdminResource};
 use seiva::register_admin;
-use seiva_identity::Principal;
+use seiva::identity::Principal;
 
 // A real registration in THIS test binary's inventory (non-conflicting).
 register_admin!(AdminResource {

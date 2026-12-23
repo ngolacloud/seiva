@@ -78,7 +78,7 @@ Um *módulo* é um módulo de **negócio**, e só um projecto `api` aloja um
 - **Cabeçalhos de segurança** por omissão (CSP, HSTS, `nosniff`,
   `X-Frame-Options`) e **CORS** por allowlist explícita.
 - **Rate limiting** por cliente, com `Retry-After`.
-- **Lockout de autenticação** (`seiva_auth::LoginThrottle`) e hashing
+- **Lockout de autenticação** (`seiva::auth::LoginThrottle`) e hashing
   **Argon2id**.
 - **Health** como `Starting / Ready / Draining`, mapeável ao `liveness` e ao
   `readiness` do Kubernetes, com **graceful shutdown** (o SIGTERM drena o que

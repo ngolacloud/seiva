@@ -32,8 +32,8 @@ use seiva_data_dorm::{
     connect, delivery_migrations, idempotency_migrations, DormConfig, DormDeliveryLedger,
     DormIdempotencyStore, DormUnitOfWork,
 };
-use seiva_egress::resolve::StaticResolver;
-use seiva_egress::EgressPolicy;
+use seiva::egress::resolve::StaticResolver;
+use seiva::egress::EgressPolicy;
 use seiva_events::{dispatch, SubscriberRegistry};
 use seiva_messaging::CloudEvent;
 use seiva_webhook_delivery::{

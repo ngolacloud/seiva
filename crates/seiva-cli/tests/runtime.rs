@@ -154,7 +154,7 @@ fn a_generated_module_sends_its_ids_as_strings() {
 
 #[test]
 fn start_trusts_the_token_seiva_prints_unless_a_provider_is_configured() {
-    use seiva_identity::{Authenticator, JwtAuthenticator};
+    use seiva::identity::{Authenticator, JwtAuthenticator};
 
     let root = project("token");
     let bin = root.join("fake-bin");

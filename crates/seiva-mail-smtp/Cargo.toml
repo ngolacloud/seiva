@@ -48,7 +48,7 @@ seiva-core = { version = "0.5.1", path = "../seiva-core" }
 # `check_host` is used, which is in its default build: no HTTP client, no DNS, no
 # runtime comes in with it — `cargo tree` proves that, and it is why a guard crate
 # with no dependencies of its own was worth having.
-seiva-egress = { version = "0.5.1", path = "../seiva-egress" }
+seiva = { path = "../seiva", default-features = false, features = ["egress"] }
 async-trait = "0.1"
 # One `warn!` at start-up, and nothing else. The crate had no logging at all
 # until 2026-12-19, which was defensible for a transport that returns its errors

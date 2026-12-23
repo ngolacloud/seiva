@@ -16,7 +16,7 @@
 // `with_default`'s thread-local default holds across it.
 use std::sync::{Arc, Mutex};
 
-use seiva_egress::EgressError;
+use seiva::egress::EgressError;
 use seiva_mail_smtp::{relay_host_warning, SmtpMailer};
 use tracing::field::{Field, Visit};
 use tracing::subscriber::with_default;
@@ -136,7 +136,7 @@ async fn the_warning_fires_once_at_start_up_and_not_per_message() {
 
 #[test]
 fn every_spelling_of_a_blocked_relay_is_news() {
-    // The reason this calls into `seiva-egress` instead of checking the string:
+    // The reason this calls into `seiva::egress` instead of checking the string:
     // these all name 127.0.0.1, and a hand-rolled check in a mailer would catch
     // the first and miss the rest.
     for spelling in [

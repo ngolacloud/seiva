@@ -25,15 +25,29 @@ pub mod ports {
 }
 
 pub mod admin;
+#[cfg(feature = "auth")]
+pub mod auth;
 #[cfg(feature = "client")]
 pub mod client;
 pub mod config;
+#[cfg(feature = "egress")]
+pub mod egress;
 #[cfg(feature = "http")]
 pub mod http;
+#[cfg(feature = "identity")]
+pub mod identity;
+#[cfg(feature = "kms")]
+pub mod kms;
+#[cfg(feature = "mfa")]
+pub mod mfa;
+#[cfg(feature = "oauth")]
+pub mod oauth;
 pub mod observability;
 pub mod openapi;
 #[cfg(feature = "resilience")]
 pub mod resilience;
+#[cfg(feature = "scim")]
+pub mod scim;
 pub mod seed;
 #[cfg(feature = "server")]
 pub mod server;

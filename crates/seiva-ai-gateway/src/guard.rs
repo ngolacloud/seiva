@@ -6,7 +6,7 @@
 //! [`Verdict::Allow`] or [`Verdict::Block`]; an error counts as a block.
 
 use async_trait::async_trait;
-use seiva_identity::Principal;
+use seiva::identity::Principal;
 use seiva_llm::{ChatRequest, ChatResponse, Content, StopReason};
 use serde_json::Value;
 

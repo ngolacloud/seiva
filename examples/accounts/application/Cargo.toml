@@ -1,6 +1,6 @@
 # Application layer of the `accounts` example: the service (facade impl), the
 # outbound port, and the use cases. Depends on domain, its own facade (DTOs +
-# trait), seiva-core and seiva-auth (for Argon2id hashing). Not on
+# trait) and seiva-core, whose `PasswordHasher` port does the hashing. Not on
 # infrastructure, interface, or seiva directly (ADR 0003).
 #
 # NOTE (temp isolated workspace): framework crates are declared by explicit path
@@ -18,7 +18,6 @@ publish = false
 accounts-domain = { path = "../domain" }
 accounts-facade = { path = "../facade" }
 seiva-core = { path = "../../../crates/seiva-core" }
-seiva-auth = { path = "../../../crates/seiva-auth" }
 # The domain event is published as a JSON envelope (the DORM outbox publisher
 # parses the payload as JSON).
 serde_json = "1"

@@ -11,7 +11,7 @@ use seiva_ai_gateway::{
 };
 use seiva_core::ports::{AuditEntry, AuditSink, PortResult};
 use seiva_core::testing::{FixedClock, RecordingAuditSink};
-use seiva_identity::Principal;
+use seiva::identity::Principal;
 use seiva_llm::testing::{HashEmbedder, ScriptedModel};
 use seiva_llm::{
     ChatProvider, ChatRequest, Embedder, Embeddings, LlmError, Residency, Route, RouteKind, Router,

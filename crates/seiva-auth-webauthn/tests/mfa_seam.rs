@@ -14,8 +14,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use async_trait::async_trait;
 use uuid::Uuid;
 
-use seiva_auth_mfa::testing::{InMemoryBackupCodeStore, InMemoryMfaSecretStore, NotSealed};
-use seiva_auth_mfa::{EnrolledFactor, FactorKind, Mfa, MfaError, MfaPolicy};
+use seiva::mfa::testing::{InMemoryBackupCodeStore, InMemoryMfaSecretStore, NotSealed};
+use seiva::mfa::{EnrolledFactor, FactorKind, Mfa, MfaError, MfaPolicy};
 use seiva_auth_webauthn::memory::{InMemoryChallengeStore, InMemoryCredentialStore};
 use seiva_auth_webauthn::step_up::{step_up_subject, verified};
 use seiva_auth_webauthn::{

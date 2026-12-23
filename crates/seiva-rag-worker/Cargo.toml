@@ -43,6 +43,6 @@ tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros"] }
 dorm-derive = { git = "https://github.com/ngolacloud/dorm", rev = "eb7fcfbd646b6b579b71864a5edc5d46599097f8" }
 dorm-migrations = { git = "https://github.com/ngolacloud/dorm", rev = "eb7fcfbd646b6b579b71864a5edc5d46599097f8" }
 seiva-ai-gateway = { path = "../seiva-ai-gateway" }
-seiva-identity = { path = "../seiva-identity" }
+seiva = { path = "../seiva", default-features = false, features = ["identity"] }
 seiva-core = { path = "../seiva-core", features = ["testing"] }
 seiva-llm = { path = "../seiva-llm", features = ["testing"] }

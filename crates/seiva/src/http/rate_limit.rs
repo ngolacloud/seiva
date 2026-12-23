@@ -51,7 +51,7 @@ use axum::http::{HeaderMap, HeaderValue};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use seiva_core::ports::Clock;
-use seiva_identity::Principal;
+use crate::identity::Principal;
 
 use crate::http::problem::{problem_type, Problem, ProblemResponse};
 use crate::http::request_id::RequestIdExt;

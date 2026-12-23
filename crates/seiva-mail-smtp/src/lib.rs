@@ -153,7 +153,7 @@ use lettre::transport::smtp::client::{Certificate, Tls, TlsParameters};
 use lettre::transport::smtp::PoolConfig;
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 use seiva_core::ports::{Scope, TenantId};
-use seiva_egress::{EgressError, EgressPolicy};
+use seiva::egress::{EgressError, EgressPolicy};
 use seiva_mail::{Address, Mail, MailError, MailResult, Mailer};
 
 /// How many connections a mailer keeps when nothing says otherwise.
@@ -458,7 +458,7 @@ impl std::fmt::Debug for SigningIdentity {
 /// permitted scheme list plays no part: `check_host` takes a bare host.
 ///
 /// Public so a composition root can ask the same question without building a
-/// mailer, and get the same answer — it is one call into `seiva-egress`, not a
+/// mailer, and get the same answer — it is one call into `seiva::egress`, not a
 /// second copy of the range list.
 #[must_use]
 pub fn relay_host_warning(host: &str) -> Option<EgressError> {

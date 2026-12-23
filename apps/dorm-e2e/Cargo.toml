@@ -31,7 +31,7 @@ seiva-data-dorm = { path = "../../crates/seiva-data-dorm" }
 # The transactional-outbox → broker relay worker (the headline path).
 seiva-outbox-relay = { path = "../../crates/seiva-outbox-relay" }
 # The DORM-free HTTP server (health endpoints, graceful drain).
-seiva = { path = "../../crates/seiva", default-features = false, features = ["server"] }
+seiva = { path = "../../crates/seiva", default-features = false, features = ["server", "auth"] }
 # The CloudEvents envelope + the Publisher trait the relay forwards through.
 seiva-messaging = { path = "../../crates/seiva-messaging" }
 # The framework's worker runtime (WorkerConfig/WorkerReport). Data-layer-free,
@@ -57,12 +57,6 @@ tracing = "0.1"
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 serde_json = "1"
-# The Argon2id verifier the live-Postgres test checks the stored PHC hash with.
-seiva-auth = { path = "../../crates/seiva-auth" }
 # The accounts module's public DTO, used to prove the value crossing the boundary
 # carries no plaintext credential (it structurally has only id + username).
 accounts-facade = { path = "../../examples/accounts/facade" }
-# The request context (`Ctx`) + `Principal` the live test builds to drive the use
-# case under a tenant, exactly as the HTTP transport would (SG1 P0-2c). `Ctx`/
-# `Principal` are re-exported here from `seiva-identity`.
-seiva = { path = "../../crates/seiva", default-features = false, features = ["http"] }

@@ -19,7 +19,7 @@ O que se promete antes do 1.0 é mais estreito, e cumpre-se:
   passar de `0.3` para `0.4`, nunca de `0.3.0` para `0.3.1`. O cargo aceita
   patches dentro da mesma minor automaticamente, logo publicar uma quebra como
   patch partia compilações sem que os seus donos fizessem nada. A release 0.4.0
-  existe porque o `JwtAuthenticator::new` do `seiva-identity` recebe um
+  existe porque o `JwtAuthenticator::new` do `seiva::identity` recebe um
   `jsonwebtoken::jwk::JwkSet` e o crate não reexporta o `jsonwebtoken`: mover essa
   dependência para a 10.4 mudou o tipo que quem chama tem de construir. O
   `cargo-semver-checks` não acusa uma quebra desta forma — o caminho do tipo é o
@@ -114,7 +114,7 @@ integração, para que o número declarado não possa divergir do verdadeiro.
   release **minor**, com a razão no registo de alterações.
 - Subi-lo nunca é uma release de patch, e nunca é silencioso.
 - Excepções conhecidas acima do piso, por causa das dependências delas próprias:
-  a característica `aws` do `seiva-kms` e os seus testes (1.94.1), o
+  a característica `kms-aws` do `seiva` e os seus testes (1.94.1), o
   `seiva-data-sqlx`, o `seiva-jobs-sqlx` e o `seiva-rag-pgvector` (1.94), e o `seiva-auth-webauthn`
   (1.89).
 

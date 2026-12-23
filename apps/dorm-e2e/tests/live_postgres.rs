@@ -55,7 +55,7 @@ use dorm_e2e::{
     DormNoteRepository, LoggingPublisher, RelaySettings, NOTES_TABLE, USERS_TABLE,
 };
 use seiva::http::{Ctx, Principal};
-use seiva_auth::{hash_password, verify_password};
+use seiva::auth::{hash_password, verify_password};
 use seiva_core::ports::{IdGenerator, Scope};
 use seiva_data_dorm::{connect, scoped_session, DormConfig, UuidIdGenerator};
 use seiva_messaging::{CloudEvent, Publisher};
@@ -153,7 +153,7 @@ impl Publisher for SharedPublisher {
 /// two tests below.
 ///
 /// Steps: create `accounts_users`; hash a known password with the same
-/// `seiva-auth` the application layer uses; `save` the `User` inside a
+/// `seiva::auth` the application layer uses; `save` the `User` inside a
 /// transaction; read it back with `find_by_username`; assert the stored
 /// credential is an Argon2id PHC string that verifies the right password and
 /// rejects a wrong one, that the plaintext was never stored, and that the public

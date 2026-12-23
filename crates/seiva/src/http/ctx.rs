@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
-use seiva_identity::Principal;
+use crate::identity::Principal;
 
 pub use seiva_core::wire::Ctx;
 

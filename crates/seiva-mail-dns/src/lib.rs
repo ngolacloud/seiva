@@ -55,7 +55,7 @@ use hickory_resolver::net::{DnsError, NetError};
 use hickory_resolver::proto::op::ResponseCode;
 use hickory_resolver::proto::rr::{RData, Record};
 use hickory_resolver::{Resolver, TokioResolver};
-use seiva_egress::EgressPolicy;
+use seiva::egress::EgressPolicy;
 use seiva_mail::precheck::{normalise_domain, DomainVerdict, MxPreCheck};
 
 /// Why a DNS question came back with no usable answer.
@@ -184,7 +184,7 @@ fn usable_exchangers(hosts: Vec<String>, domain: &str) -> Option<Vec<String>> {
 /// The system configuration — `/etc/resolv.conf`, `/etc/hosts`, the search
 /// domains — is what answers, because a pre-check that resolved differently from
 /// the relay would refuse mail the relay could have sent. That is the same
-/// argument `seiva-egress` makes for using the client's own URL parser.
+/// argument `seiva::egress` makes for using the client's own URL parser.
 ///
 /// Cheap to clone: the resolver and the policy are behind one `Arc`, and the
 /// resolver carries its own cache, so a worker that checks a thousand messages
@@ -478,7 +478,7 @@ mod tests {
     #[tokio::test]
     async fn an_exchanger_resolving_into_a_blocked_range_makes_the_domain_undeliverable() {
         // The owner's decision, and the reason this crate depends on
-        // `seiva-egress` at all: otherwise a recipient domain whose DNS an
+        // `seiva::egress` at all: otherwise a recipient domain whose DNS an
         // attacker controls gets the framework to open SMTP to an address
         // inside the deployment.
         let zone = Zone::new()

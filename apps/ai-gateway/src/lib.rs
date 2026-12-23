@@ -60,7 +60,7 @@ use async_trait::async_trait;
 use seiva_ai_gateway::server::{router, GatewayKeys, KeyEntry, ServerOptions, ServerState};
 use seiva_ai_gateway::{BudgetScope, Gateway, InMemoryBudget, RevealPolicy};
 use seiva_core::ports::{AuditEntry, AuditSink, Clock, PortResult};
-use seiva_identity::Principal;
+use seiva::identity::Principal;
 use seiva_llm::providers::anthropic::Anthropic;
 use seiva_llm::providers::openai::OpenAiCompatible;
 use seiva_llm::{

@@ -65,7 +65,7 @@ Um módulo pequeno pode manter as cinco camadas num **só** crate (`seiva module
   (experimental) ou a tua própria fonte por escolha. O `seiva db` conduz as migrações.
 - **Geração de projecto** — `seiva project new` / `seiva module new`.
 - **Autenticação incorporada** — JWT/OIDC verificado, chaves de API e sessões
-  rotativas via `seiva-identity`, negação por omissão.
+  rotativas via `seiva::identity`, negação por omissão.
 - **Trabalho fora do pedido** — eventos, workers, jobs duráveis, mail, notificações.
 - **Ficheiros e actualizações ao vivo** — armazenamento de objectos (local ou S3), WebSocket e SSE.
 - **Build cloud-native** — distroless, não-root, `/health/live` e `/health/ready`.

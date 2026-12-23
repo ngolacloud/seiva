@@ -23,7 +23,6 @@ categories = ["web-programming::http-server", "asynchronous"]
 [dependencies]
 seiva = { workspace = true, features = ["http"] }
 seiva-core = { version = "0.5.1", path = "../seiva-core" }
-seiva-identity = { path = "../seiva-identity", version = "0.5.1" }
 axum = { version = "0.8", default-features = false, features = ["json", "tokio", "http1"] }
 serde = { workspace = true }
 serde_json = "1"

@@ -141,7 +141,7 @@ macro_rules! register_seed {
 /// A stable, deterministic 128-bit id for a textual key.
 ///
 /// The implementation moved to [`seiva_core::ports::external_id`] so a satellite crate
-/// can derive the same id without depending on this facade — `seiva-scim`'s
+/// can derive the same id without depending on this facade — `seiva::scim`'s
 /// idempotent sync by `externalId` needs exactly this, and a satellite depending
 /// on `seiva` would invert the dependency direction (ADR 0056).
 ///

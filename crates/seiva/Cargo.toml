@@ -28,13 +28,34 @@ serde_json = "1"
 # inventory the runtime collects, so `/openapi.json` lists every mounted facade
 # with no central registry to keep in sync (closes OWASP API9).
 inventory = "0.3"
-seiva-identity = { version = "0.5.1", path = "../seiva-identity", optional = true }
 
 # Everything below belongs to a feature; see `[features]`.
+# Opens dxstorage's `kms1:` values, never seals.
+aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc"], optional = true }
+argon2 = { version = "0.5", optional = true }
 async-trait = { workspace = true, optional = true }
+# The AWS SDK with rustls and `ring`: no default features, so no native-tls. It sets its
+# own MSRV, newer than the workspace's.
+aws-config = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest"], optional = true }
+aws-sdk-kms = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest"], optional = true }
+aws-smithy-http-client = { version = "1", default-features = false, features = ["rustls-ring"], optional = true }
 axum = { version = "0.8", optional = true }
+base64 = { version = "0.23", optional = true }
+# No default features: that drops aead's `OsRng`, because nonces come from `getrandom`.
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"], optional = true }
+data-encoding = { version = "2", optional = true }
+# The operating system's CSPRNG and nothing else: no `rand`.
+getrandom = { version = "0.3", optional = true }
+hex = { version = "0.4", optional = true }
+hmac = { version = "0.12", optional = true }
 hyper = { version = "1", features = ["server", "http1"], optional = true }
 hyper-util = { version = "0.1", features = ["server-auto", "http1", "service", "tokio"], optional = true }
+# 10.4 is a floor: 9.3.1 carries GHSA-h395-gr6q-cpjc, a type confusion that can bypass
+# authorization, fixed in 10.3.0. RustSec has no entry for it, so `cargo deny` does not
+# see it. From 10.x the crypto backend is a required choice, and without one the first
+# verification panics. `rust_crypto` pulls `rsa 0.9`, with RUSTSEC-2023-0071 (Marvin)
+# and RUSTSEC-2026-0387 on the RSA path the allowlist uses; hence `aws_lc_rs`.
+jsonwebtoken = { version = "10.4", default-features = false, features = ["aws_lc_rs", "use_pem"], optional = true }
 metrics = { version = "0.24", optional = true }
 # `default-features = false` drops the push-gateway and its hyper client: this
 # exporter only renders, on the bind the server opens.
@@ -42,12 +63,22 @@ metrics-exporter-prometheus = { version = "0.17", default-features = false, opti
 opentelemetry = { version = "0.32", optional = true }
 opentelemetry_sdk = { version = "0.32", optional = true }
 opentelemetry-otlp = { version = "0.32", default-features = false, features = ["grpc-tonic", "trace"], optional = true }
+# argon2's own line of `password-hash`, named to turn on the feature that gives `OsRng`.
+password-hash = { version = "0.5", features = ["getrandom"], optional = true }
 pin-project-lite = { version = "0.2", optional = true }
+# rustls and no default features: one TLS stack, no OpenSSL.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"], optional = true }
+# Signs the Google service-account JWT (RS256); rustls already links it.
+ring = { version = "0.17", optional = true }
+rpassword = { version = "7", optional = true }
 # The `ring` provider, as everywhere else in the workspace (ADR 0047).
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "logging"], optional = true }
 # Reports the unknown fields of a request body (ADR 0007).
 serde_ignored = { version = "0.1", optional = true }
+# TOTP's default hash (RFC 6238), inside an HMAC: what authenticator apps compute.
+sha1 = { version = "0.10", optional = true }
 sha2 = { version = "0.10", optional = true }
+subtle = { version = "2", optional = true }
 thiserror = { workspace = true, optional = true }
 tokio = { version = "1", default-features = false, optional = true }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "logging"], optional = true }
@@ -58,7 +89,11 @@ tower-service = { version = "0.3", optional = true }
 tracing = { version = "0.1", optional = true }
 tracing-opentelemetry = { version = "0.33", optional = true }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"], optional = true }
+# The WHATWG parser, the one `reqwest` uses. A guard that reads the host differently from
+# the client is the bypass: `https://2130706433/` is 127.0.0.1.
+url = { version = "2.5", optional = true }
 x509-parser = { version = "0.18", optional = true }
+zeroize = { version = "1", features = ["zeroize_derive"], optional = true }
 
 [features]
 # What a service needs to answer HTTP, and nothing else (ADR 0061, decision 3): no
@@ -67,7 +102,7 @@ default = ["server"]
 
 # `seiva::http`: the axum transport. What `#[seiva::controller]` generates names it.
 http = [
-    "dep:axum", "dep:metrics", "dep:pin-project-lite", "dep:seiva-identity",
+    "dep:axum", "dep:metrics", "dep:pin-project-lite", "identity",
     "dep:serde_ignored", "dep:sha2", "dep:tokio", "dep:tower-http", "dep:tower-layer",
     "dep:tower-service", "dep:tracing", "tokio/rt", "tokio/sync", "tokio/time",
 ]
@@ -99,6 +134,39 @@ worker = ["dep:metrics", "dep:tokio", "dep:tracing", "tokio/macros", "tokio/time
 resilience = ["dep:thiserror", "dep:tokio", "dep:tracing", "tokio/time"]
 # `seiva::client`: calls to another service, through `resilience`.
 client = ["resilience", "dep:async-trait"]
+# `seiva::identity`: who the caller is. Bearer tokens, JWT over JWKS, refresh sessions.
+identity = ["dep:getrandom", "dep:jsonwebtoken", "dep:sha2"]
+# `seiva::auth`: passwords (Argon2id), permissions and the login throttle.
+auth = ["identity", "dep:argon2", "dep:password-hash", "dep:rpassword"]
+# `seiva::mfa`: TOTP, recovery codes and step-up (ADR 0036). With `kms`, secrets are sealed.
+mfa = [
+    "dep:async-trait", "dep:data-encoding", "dep:getrandom", "dep:hmac", "dep:sha1",
+    "dep:sha2", "dep:subtle",
+]
+# `seiva::oauth`: the OAuth 2.1 authorization server (ADR 0038).
+oauth = ["dep:async-trait", "dep:base64", "dep:getrandom", "dep:sha2"]
+# `seiva::scim`: provisioning (ADR 0039). Its endpoints come with `http`.
+scim = ["dep:async-trait"]
+# `seiva::kms`: envelope encryption (ADR 0049), with the key in a file. Each remote
+# guardian is a feature of its own.
+kms = [
+    "dep:aes-gcm", "dep:async-trait", "dep:base64", "dep:chacha20poly1305",
+    "dep:getrandom", "dep:hex", "dep:sha2", "dep:thiserror", "dep:tokio", "dep:zeroize",
+    "tokio/time",
+]
+kms-vault = ["kms", "dep:reqwest", "reqwest/json"]
+kms-gcp = ["kms", "dep:reqwest", "reqwest/json", "dep:ring"]
+kms-azure = ["kms", "dep:reqwest", "reqwest/json"]
+kms-aws = ["kms", "dep:aws-config", "dep:aws-sdk-kms", "dep:aws-smithy-http-client"]
+# `seiva::egress`: the SSRF guard (ADR 0045). Alone it judges a URL and links no runtime.
+egress = ["dep:thiserror", "dep:url"]
+# Resolve the host once, judge the address and pin it.
+egress-resolve = ["egress", "resilience", "dep:async-trait", "tokio/net", "tokio/rt"]
+# The guarded outbound client.
+egress-client = ["egress-resolve", "dep:reqwest"]
+# The in-memory doubles, `seiva-core`'s included. For tests: some of them do not protect
+# what they hold.
+testing = ["seiva-core/testing"]
 # The DORM boundary as a flag: code written against DORM is compiled. It pulls in
 # nothing (ADR 0001, decision 5).
 dorm = []
@@ -109,13 +177,21 @@ accounts-interface = { path = "../../examples/accounts/interface" }
 accounts-infrastructure = { path = "../../examples/accounts/infrastructure" }
 notes-facade = { path = "../../examples/notes/facade" }
 async-trait = { workspace = true }
+aws-smithy-http-client = { version = "1", default-features = false, features = ["rustls-ring"] }
+axum = "0.8"
+base64 = "0.23"
 futures-util = { version = "0.3", default-features = false }
+# `reqwest::Response` is `From` an `http::Response`, so the redirect rules are proved
+# without a socket. Keep it on reqwest's own major.
+http = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http2"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 opentelemetry = "0.32"
 opentelemetry_sdk = { version = "0.32", features = ["testing"] }
 rcgen = "0.13"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+ring = "0.17"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "net", "io-util", "sync", "time", "test-util"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }

@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime};
 use aws_lc_rs::rand::SystemRandom;
 use aws_lc_rs::signature::{EcdsaKeyPair, ECDSA_P256_SHA256_FIXED_SIGNING};
 use base64::Engine;
-use seiva_identity::{AccessTokenIssuer, IssuedPair};
+use seiva::identity::{AccessTokenIssuer, IssuedPair};
 
 /// Under `target/`, which every project already keeps out of git and out of its image.
 const DIR: &str = "target/seiva";
@@ -111,7 +111,7 @@ fn create_key(path: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use seiva_identity::{Authenticator, JwtAuthenticator};
+    use seiva::identity::{Authenticator, JwtAuthenticator};
 
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("seiva-token-{name}-{}", std::process::id()));

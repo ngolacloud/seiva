@@ -10,7 +10,7 @@ runs. The design is recorded in [ADR 0006](../adr/0006-identity-and-authenticati
 
 ## One `Principal`, one `Authenticator`
 
-A single transport-free crate, `seiva-identity`, owns the model so HTTP and MCP
+A single transport-free module, `seiva::identity`, owns the model so HTTP and MCP
 cannot drift into incompatible auth:
 
 ```rust
@@ -101,11 +101,11 @@ These crates are optional, and each one keeps the policy in your product:
 
 | Crate | What it adds |
 | --- | --- |
-| `seiva-auth` | Argon2id password hashing |
-| `seiva-auth-mfa` | TOTP codes, recovery codes and step-up |
+| `seiva::auth` | Argon2id password hashing |
+| `seiva::mfa` | TOTP codes, recovery codes and step-up |
 | `seiva-auth-webauthn` | Passkeys: registration and authentication ceremonies |
-| `seiva-oauth` | An OAuth 2.1 authorization server's logic: clients, PKCE, codes. You write the HTTP endpoints |
-| `seiva-scim` | SCIM 2.0 `/Users` and `/Groups`, pushed by an identity provider (feature `http`) |
+| `seiva::oauth` | An OAuth 2.1 authorization server's logic: clients, PKCE, codes. You write the HTTP endpoints |
+| `seiva::scim` | SCIM 2.0 `/Users` and `/Groups`, pushed by an identity provider (features `scim` and `http`) |
 
 ## Related
 

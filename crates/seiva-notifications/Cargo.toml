@@ -66,11 +66,10 @@ seiva-mail = { version = "0.5.1", path = "../seiva-mail", features = ["testing"]
 # drives BOTH handlers through the REAL `run_worker` — the notification job and
 # the mail job it enqueues, drained by one pass, which is what a product's worker
 # actually looks like.
-seiva = { workspace = true, features = ["worker"] }
+seiva = { workspace = true, features = ["worker", "identity"] }
 seiva-core = { workspace = true, features = ["testing"] }
 # One test drives the live push over the REAL ADR 0031 hub, with two tenants
 # registered and sockets open, rather than only over the recording double: a
 # double cannot prove that a tenant-scoped hub files two tenants apart.
 seiva-realtime = { version = "0.5.1", path = "../seiva-realtime" }
-seiva-identity = { version = "0.5.1", path = "../seiva-identity" }
 tokio = { workspace = true, features = ["rt", "macros", "time", "test-util"] }

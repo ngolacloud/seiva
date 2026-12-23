@@ -31,7 +31,7 @@ use seiva::http::{Ctx, IdempotencyKey, Problem, RequiredPermission};
 use seiva_core::cqrs::{Command, CommandHandler, Mediator, Transactional, Validate, Validated};
 use seiva_core::ports::{PortResult, Scope};
 use seiva_core::testing::{InMemoryIdempotencyStore, InMemoryUnitOfWork, TxOutcome};
-use seiva_identity::Principal;
+use seiva::identity::Principal;
 
 // ----- The use case under test ---------------------------------------------
 

@@ -51,8 +51,9 @@ use seiva::{controller, register_admin};
 
 use accounts_application::{AccountsService, CredentialRepository};
 use accounts_facade::{Accounts, AccountsFacade, CreateUser, GetUser, UserDto, UserError};
+use seiva::auth::Argon2idHasher;
 use seiva::http::Ctx;
-use seiva_core::ports::{EventPublisher, IdGenerator, Scope, UnitOfWork};
+use seiva_core::ports::{EventPublisher, IdGenerator, PasswordHasher, Scope, UnitOfWork};
 
 // Make `accounts` visible to the optional admin console (ADR 0009). This couples
 // the module only to the framework contract (`seiva`), NOT to the admin
@@ -145,7 +146,8 @@ mod runtime {
 /// depends only on `application` — the layering rule forbids
 /// `interface -> infrastructure`. The composition root supplies the concrete
 /// repository (in-memory, or a DORM-backed one).
-type Service<R> = AccountsService<R, SystemIds, DirectUnitOfWork, NoopEventPublisher>;
+type Service<R> =
+    AccountsService<R, SystemIds, DirectUnitOfWork, NoopEventPublisher, Argon2idHasher>;
 
 /// Transport adapter: a concrete `Accounts` service exposed over HTTP, generic
 /// over the repository port `R`.
@@ -173,6 +175,7 @@ impl<R: CredentialRepository> AccountsController<R> {
             ids: SystemIds,
             uow: DirectUnitOfWork,
             events: NoopEventPublisher,
+            hasher: Argon2idHasher,
         }))
     }
 }
@@ -220,20 +223,21 @@ where
 /// a tenant for a per-tenant call, or [`Scope::Global`] for genuine cross-tenant
 /// admin work. It returns the facade's typed [`UserError`], so a caller matches
 /// on the failure (`NotFound`, `UsernameTaken`, …) instead of parsing a message.
-pub struct AccountsApi<R, G, U, E> {
+pub struct AccountsApi<R, G, U, E, H> {
     /// The wrapped application service.
-    pub service: AccountsService<R, G, U, E>,
+    pub service: AccountsService<R, G, U, E, H>,
 }
 
-impl<R, G, U, E> AccountsApi<R, G, U, E>
+impl<R, G, U, E, H> AccountsApi<R, G, U, E, H>
 where
     R: CredentialRepository + Sync,
     G: IdGenerator,
     U: UnitOfWork,
     E: EventPublisher,
+    H: PasswordHasher,
 {
     /// Wraps the given service.
-    pub fn new(service: AccountsService<R, G, U, E>) -> Self {
+    pub fn new(service: AccountsService<R, G, U, E, H>) -> Self {
         Self { service }
     }
 
@@ -265,7 +269,7 @@ mod tests {
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
     use seiva::http::{Principal, PROBLEM_JSON};
-    use seiva_auth::verify_password;
+    use seiva::auth::verify_password;
     use seiva_core::testing::{InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator};
     use serde_json::Value;
     use tower::ServiceExt;
@@ -294,12 +298,14 @@ mod tests {
         SequenceIdGenerator,
         InMemoryUnitOfWork,
         RecordingEventPublisher,
+        Argon2idHasher,
     > {
         AccountsApi::new(AccountsService {
             repository: InMemoryCredentialRepository::new(),
             ids: SequenceIdGenerator::new(),
             uow: InMemoryUnitOfWork::new(),
             events: RecordingEventPublisher::new(),
+            hasher: Argon2idHasher,
         })
     }
 

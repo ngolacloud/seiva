@@ -21,7 +21,7 @@ use seiva::http::mtls::{
 use seiva::http::{
     permission_guard, router_with_modules, AuthConfig, Health, HttpSecurity, RequiredPermission,
 };
-use seiva_identity::{AuthError, Authenticator, Principal, TokenAuthenticator};
+use seiva::identity::{AuthError, Authenticator, Principal, TokenAuthenticator};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::TlsConnector;

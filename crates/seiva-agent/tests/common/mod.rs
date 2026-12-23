@@ -12,7 +12,7 @@ use seiva::{facade, tools, WireSchema};
 use seiva_ai_gateway::{BudgetScope, Caller, Gateway, InMemoryBudget};
 use seiva_core::testing::{FixedClock, RecordingAuditSink};
 use seiva_core::wire::Problem;
-use seiva_identity::Principal;
+use seiva::identity::Principal;
 use seiva_llm::testing::ScriptedModel;
 use seiva_llm::{
     HttpRequest, HttpResponse, HttpTransport, LlmError, Method, Residency, Route, Router,

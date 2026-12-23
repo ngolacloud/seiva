@@ -34,9 +34,9 @@ use async_trait::async_trait;
 use reqwest::header::{HeaderName, HeaderValue};
 use seiva::worker::{WorkerConfig, WorkerReport};
 use seiva_data_dorm::{connect, delivery_migrations, DormConfig, DormDeliveryLedger};
-use seiva_egress::client::{ClientError, GuardedClient, GuardedClientBuilder};
-use seiva_egress::resolve::{HostResolver, SystemResolver};
-use seiva_egress::EgressPolicy;
+use seiva::egress::client::{ClientError, GuardedClient, GuardedClientBuilder};
+use seiva::egress::resolve::{HostResolver, SystemResolver};
+use seiva::egress::EgressPolicy;
 use seiva_webhook_delivery::run_delivery_worker;
 use seiva_webhooks::delivery::{
     DeliveryConfig, DeliveryEngine, HttpRequest, HttpResponse, HttpSender, SendError,
@@ -89,7 +89,7 @@ impl ReqwestSender {
     /// [`delivery_http_client_with`] when the deployment needs its own policy or
     /// its own lookup. The redirect behaviour is not this adapter's to choose:
     /// the delivery ledger records what the endpoint answered, so the client is
-    /// built with [`never_follow`](seiva_egress::client::GuardedClientBuilder::never_follow)
+    /// built with [`never_follow`](seiva::egress::client::GuardedClientBuilder::never_follow)
     /// and a `302` arrives here as a `302`.
     #[must_use]
     pub fn new(client: GuardedClient) -> Self {
@@ -359,7 +359,7 @@ pub async fn ensure_schema(db: Arc<dorm_core::db::Database>) -> Result<(), RunEr
 /// runs the policy over every address it got, and dials the one it approved.
 ///
 /// It is built with
-/// [`never_follow`](seiva_egress::client::GuardedClientBuilder::never_follow): a
+/// [`never_follow`](seiva::egress::client::GuardedClientBuilder::never_follow): a
 /// `3xx` is recorded as the endpoint's own answer and nothing is followed, which
 /// is what `redirect(Policy::none())` gave this sender before the guarded client
 /// existed. The engine reads a `302` as a permanent rejection and writes it to
@@ -381,7 +381,7 @@ pub fn delivery_http_client() -> Result<GuardedClient, RunError> {
 ///
 /// Two deployments need this seam, for opposite reasons. One runs its receivers
 /// on a private network and must widen the policy with
-/// [`permit_blocked_cidr`](seiva_egress::EgressPolicy::permit_blocked_cidr) —
+/// [`permit_blocked_cidr`](seiva::egress::EgressPolicy::permit_blocked_cidr) —
 /// deliberately, by range, in its own composition root. The other is a test: the
 /// end-to-end suite serves its receiver on `127.0.0.1` under a name, so it binds
 /// a static lookup and permits exactly `127.0.0.1/32`, which is the whole of the
@@ -407,7 +407,7 @@ pub fn delivery_http_client_with(
 /// The one thing, so far, is a certificate: a receiver behind a private PKI, and
 /// the end-to-end suites, which serve their receiver under a self-signed
 /// certificate and pass it in with
-/// [`add_root_certificate`](seiva_egress::client::GuardedClientBuilder::add_root_certificate)
+/// [`add_root_certificate`](seiva::egress::client::GuardedClientBuilder::add_root_certificate)
 /// rather than turning verification off.
 ///
 /// This exists so that `never_follow` is decided in ONE place. A test that built

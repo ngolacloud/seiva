@@ -20,13 +20,13 @@ use axum::http::{HeaderValue, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
-use seiva_identity::Principal;
+use crate::identity::Principal;
 
 use crate::http::problem::{problem_type, Problem, ProblemResponse};
 use crate::http::request_id::RequestIdExt;
 
 /// HTTP-flavoured object-level authorization helpers on the transport-free
-/// [`Principal`] (which lives in `seiva-identity`). These return a `403`
+/// [`Principal`] (which lives in `seiva::identity`). These return a `403`
 /// [`Problem`], so they stay in the HTTP crate rather than in the identity crate.
 ///
 /// # Function-level vs object-level authorization

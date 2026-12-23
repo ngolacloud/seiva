@@ -27,9 +27,9 @@ use axum::routing::post;
 use axum::Router;
 use seiva_core::ports::Scope;
 use seiva_core::testing::InMemoryIdempotencyStore;
-use seiva_egress::client::GuardedClient;
-use seiva_egress::resolve::StaticResolver;
-use seiva_egress::EgressPolicy;
+use seiva::egress::client::GuardedClient;
+use seiva::egress::resolve::StaticResolver;
+use seiva::egress::EgressPolicy;
 use seiva_events::{dispatch, SubscriberRegistry};
 use seiva_messaging::CloudEvent;
 use seiva_webhook_delivery::{

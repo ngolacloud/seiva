@@ -13,7 +13,7 @@ use seiva_agent::{
     HookDecision, Limits, StopCause, Tool, ToolCall, ToolOutput,
 };
 use seiva_ai_gateway::{Caller, GatewayError};
-use seiva_identity::Principal;
+use seiva::identity::Principal;
 use seiva_llm::testing::ScriptedModel;
 use seiva_llm::{ChatResponse, Content, StopReason, Usage};
 use seiva_mcp_server::ToolSet;

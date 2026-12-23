@@ -50,6 +50,7 @@ use std::time::Duration;
 
 use accounts_application::{AccountsService, CredentialRepository, RepositoryError};
 use accounts_domain::User;
+use seiva::auth::Argon2idHasher;
 use seiva::worker::{WorkerConfig, WorkerReport};
 // The typed ORM surface for the tenant-scoped `AccountRow` model (SG1 P0-2b):
 // `Model` brings `objects()`; `.filter()`/`.first()`/`.create()`/`.eq()` are
@@ -255,10 +256,15 @@ impl CredentialRepository for DormCredentialRepository {
 ///
 /// That this type names concrete DORM ports and still satisfies
 /// [`AccountsService`]'s bounds (`R: CredentialRepository + Sync`,
-/// `G: IdGenerator`, `U: UnitOfWork`, `E: EventPublisher`) is the type-level proof
+/// `G: IdGenerator`, `U: UnitOfWork`, `E: EventPublisher`, `H: PasswordHasher`) is the type-level proof
 /// the gateway is a drop-in data layer for the use case.
-pub type DormAccountsService =
-    AccountsService<DormCredentialRepository, UuidIdGenerator, DormUnitOfWork, DormOutboxPublisher>;
+pub type DormAccountsService = AccountsService<
+    DormCredentialRepository,
+    UuidIdGenerator,
+    DormUnitOfWork,
+    DormOutboxPublisher,
+    Argon2idHasher,
+>;
 
 /// Builds the DORM-backed [`AccountsService`] over `db`.
 ///
@@ -273,6 +279,7 @@ pub fn accounts_service(db: dorm_core::db::Database) -> DormAccountsService {
         ids: UuidIdGenerator,
         uow: DormUnitOfWork::new(db),
         events: DormOutboxPublisher,
+        hasher: Argon2idHasher,
     }
 }
 

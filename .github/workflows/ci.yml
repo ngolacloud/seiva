@@ -36,7 +36,9 @@ jobs:
       - name: Each feature of seiva alone
         run: |
           set -euo pipefail
-          for feature in "" http server http2 mtls metrics tracing-otlp worker resilience client dorm; do
+          for feature in "" http server http2 mtls metrics tracing-otlp worker resilience client dorm \
+                         identity auth mfa oauth scim kms kms-vault kms-gcp kms-azure kms-aws \
+                         egress egress-resolve egress-client testing; do
             echo "::group::seiva --features '$feature'"
             cargo clippy -p seiva --no-default-features --features "$feature" -- -D warnings
             echo "::endgroup::"
@@ -70,15 +72,11 @@ jobs:
       # The gateway's server shape (ADR 0048 G3) sits behind its `server` feature.
       - name: Test (seiva-ai-gateway feature server)
         run: cargo test -p seiva-ai-gateway --features server
-      # Resolve-and-pin (ADR 0045) sits behind seiva-egress's `resolve`, its
-      # double behind `testing`, and the guarded client behind `client`. Without
-      # this step `cargo test --workspace` compiles tests/resolve.rs and
-      # tests/client.rs out and reports a green suite that ran none of them —
-      # and, since the redirect loop landed, it also skips the 21 UNIT tests in
-      # src/redirect.rs, which are where that loop's rules are actually proved.
-      # Both features in ONE step, so the PR check count does not move.
-      - name: Test (seiva-egress features testing + client)
-        run: cargo test -p seiva-egress --features testing,client
+      # The auth group (ADR 0061, slice 4). `testing` holds the doubles its tests drive;
+      # without it the redirect loop and the resolve-and-pin tests of `egress` are compiled
+      # out. The remote guardians of `kms` run in the `kms-vault` job.
+      - name: Test (auth features)
+        run: cargo test -p seiva --features auth,mfa,oauth,scim,kms,egress-client,testing
       # Every other workspace member whose manifest declares a feature that is
       # NOT on by default. `cargo test --workspace` builds each of them with
       # default features only, so a test behind such a feature is compiled out
@@ -95,9 +93,9 @@ jobs:
       - name: Test (every non-default feature of a workspace member)
         run: |
           set -euo pipefail
-          for crate in seiva-auth-mfa seiva-cli seiva-grpc seiva-messaging \
+          for crate in seiva-cli seiva-grpc seiva-messaging \
                        seiva-notifications seiva-realtime \
-                       seiva-scim seiva-storage; do
+                       seiva-storage; do
             echo "::group::$crate --all-features"
             cargo test -p "$crate" --all-features
             echo "::endgroup::"
@@ -108,7 +106,7 @@ jobs:
   # The MSRV gate: the workspace (libraries and binaries, default features)
   # compiles with the `rust-version` the root Cargo.toml declares, read from the
   # manifest so the gate always tests the published promise and never a copy of
-  # it. Tests are not built: dev-dependencies (the AWS SDK under seiva-kms) may
+  # it. Tests are not built: dev-dependencies (the AWS SDK under `seiva::kms`) may
   # need a newer toolchain, and they do not reach a downstream crate. A
   # `cargo update` that raises the dependencies' floor turns this job red.
   msrv:
@@ -131,7 +129,7 @@ jobs:
       - name: cargo check on the MSRV
         run: cargo +${{ steps.msrv.outputs.version }} check --workspace --locked
 
-  # The Vault adapter of seiva-kms (ADR 0049) against a REAL Vault: transit
+  # The Vault adapter of `seiva::kms` (ADR 0049) against a REAL Vault: transit
   # wrapping, a transit key rotation and the re-wrap of the ring, a data-key
   # rotation with re-sealing and retirement, AppRole with a re-login. The official
   # image runs `vault server -dev` with no arguments; `REQUIRED=1` turns "Vault is
@@ -162,8 +160,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       # Every adapter: live Vault, and the cloud KMSs against in-process fakes
       # (the GCP test makes its service-account key with openssl).
-      - name: Test seiva-kms (all adapters, live Vault)
-        run: cargo test -p seiva-kms --all-features
+      - name: Test seiva::kms (all adapters, live Vault)
+        run: cargo test -p seiva --no-default-features --features mfa,kms-vault,kms-gcp,kms-azure,kms-aws,testing
 
   # The S3 adapter of seiva-storage (ADR 0032) against a REAL S3 API: signatures,
   # multipart, ranges and presigned URLs, none of which a mock would check. The

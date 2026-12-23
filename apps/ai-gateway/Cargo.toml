@@ -24,7 +24,6 @@ path = "src/main.rs"
 seiva-ai-gateway = { path = "../../crates/seiva-ai-gateway", features = ["server"] }
 seiva-llm = { path = "../../crates/seiva-llm" }
 seiva-llm-reqwest = { path = "../../crates/seiva-llm-reqwest" }
-seiva-identity = { path = "../../crates/seiva-identity" }
 seiva-core = { path = "../../crates/seiva-core" }
 seiva = { path = "../../crates/seiva", default-features = false, features = ["server"] }
 axum = "0.8"

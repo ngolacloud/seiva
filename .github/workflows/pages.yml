@@ -48,7 +48,7 @@ jobs:
       # `--all-features` because this build is what readers get at /api/. Without
       # it rustdoc documents each member with its DEFAULT features, and measured
       # on 2026-12-21 the published site was missing 209 pages: `AwsKms`,
-      # `AzureKms`, the whole `seiva_scim::http` module, all three messaging
+      # `AzureKms`, the whole `seiva::scim::http` module, all three messaging
       # publishers, `seiva_grpc::status`, and every other item behind an optional
       # feature. It still needs no credentials — the optional features pull
       # crates, not secrets.

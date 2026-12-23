@@ -3,12 +3,12 @@
 //! [`Scope`]), the `CredentialRepository` outbound port, and the create/get use
 //! cases.
 //!
-//! Depends on `domain`, its own `facade` (DTOs + trait), `seiva-core` and
-//! `seiva-auth`. It names no `seiva::` item — the framework coupling is
+//! Depends on `domain`, its own `facade` (DTOs + trait) and `seiva-core`. It names no
+//! `seiva::` item — the framework coupling is
 //! the facade's concern (ADR 0003). The service consumes the framework's
-//! cross-cutting ports (`UnitOfWork`, `IdGenerator`, `EventPublisher`) through
-//! `seiva-core`, and hashes the plaintext password with `seiva-auth`
-//! (Argon2id) so the domain and the repository only ever see the PHC hash.
+//! cross-cutting ports (`UnitOfWork`, `IdGenerator`, `EventPublisher`,
+//! `PasswordHasher`) through `seiva-core`. It hashes the plaintext password through that
+//! last port, which the composition fills with Argon2id (`seiva::auth`), so the domain and the repository only ever see the PHC hash.
 
 #![forbid(unsafe_code)]
 #![allow(async_fn_in_trait)]
@@ -19,8 +19,9 @@ use accounts_domain::{DomainError, User};
 // importing it from the application.
 pub use accounts_domain::{CredentialRepository, RepositoryError};
 use accounts_facade::{CreateUser, GetUser, UserDto, UserError};
-use seiva_auth::hash_password;
-use seiva_core::ports::{BoxError, EventPublisher, IdGenerator, PortResult, Scope, UnitOfWork};
+use seiva_core::ports::{
+    BoxError, EventPublisher, IdGenerator, PasswordHasher, PortResult, Scope, UnitOfWork,
+};
 
 /// An application-level failure that is not a domain-rule violation.
 ///
@@ -52,7 +53,7 @@ impl std::error::Error for AccountsError {}
 /// HTTP `&Ctx`, which this layer must not name (it is transport-free, ADR 0003).
 /// The interface implements the facade, derives the `Scope` from the `&Ctx`, and
 /// delegates here.
-pub struct AccountsService<R, G, U, E> {
+pub struct AccountsService<R, G, U, E, H> {
     /// The credential repository (outbound port).
     pub repository: R,
     /// The identifier generator.
@@ -61,19 +62,22 @@ pub struct AccountsService<R, G, U, E> {
     pub uow: U,
     /// The domain-event publisher.
     pub events: E,
+    /// The password hasher: Argon2id outside a test.
+    pub hasher: H,
 }
 
-impl<R, G, U, E> AccountsService<R, G, U, E>
+impl<R, G, U, E, H> AccountsService<R, G, U, E, H>
 where
     R: CredentialRepository + Sync,
     G: IdGenerator,
     U: UnitOfWork,
     E: EventPublisher,
+    H: PasswordHasher,
 {
     async fn create_user_uc(&self, scope: Scope, cmd: CreateUser) -> PortResult<UserDto> {
         // Hash the plaintext BEFORE building the entity: the domain and the
-        // repository only ever see the Argon2id PHC string, never the password.
-        let password_hash = hash_password(&cmd.password).map_err(BoxError::from)?;
+        // repository only ever see the PHC string, never the password.
+        let password_hash = self.hasher.hash(&cmd.password).map_err(BoxError::from)?;
 
         // Validate in the domain (non-empty/bounded username, present
         // credential) before opening a transaction.
@@ -189,9 +193,8 @@ pub fn to_user_error(err: BoxError) -> UserError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use seiva_auth::verify_password;
     use seiva_core::testing::{
-        InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator, TxOutcome,
+        FakePasswordHasher, InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator, TxOutcome,
     };
     use std::collections::HashMap;
     use std::sync::Mutex;
@@ -225,14 +228,19 @@ mod tests {
         }
     }
 
-    fn service(
-    ) -> AccountsService<FakeRepo, SequenceIdGenerator, InMemoryUnitOfWork, RecordingEventPublisher>
-    {
+    fn service() -> AccountsService<
+        FakeRepo,
+        SequenceIdGenerator,
+        InMemoryUnitOfWork,
+        RecordingEventPublisher,
+        FakePasswordHasher,
+    > {
         AccountsService {
             repository: FakeRepo::default(),
             ids: SequenceIdGenerator::new(),
             uow: InMemoryUnitOfWork::new(),
             events: RecordingEventPublisher::new(),
+            hasher: FakePasswordHasher,
         }
     }
 
@@ -266,24 +274,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn stored_credential_is_a_phc_hash_never_the_plaintext() {
+    async fn stored_credential_is_what_the_hasher_made_never_the_plaintext() {
         let svc = service();
         svc.create_user(scope(), cmd("alice", "hunter2"))
             .await
             .unwrap();
 
         let stored = svc.repository.get("alice").expect("user was saved");
-        // The plaintext was never persisted: the stored credential is an
-        // Argon2id PHC string, not the password itself.
+        // The plaintext was never persisted: the stored credential is what the hasher
+        // port returned. That the real one is Argon2id is proved in `interface`, which
+        // binds it.
         assert_ne!(stored.password_hash, "hunter2");
-        assert!(
-            stored.password_hash.starts_with("$argon2id$"),
-            "expected a PHC argon2id string, got: {}",
-            stored.password_hash
-        );
         // The stored hash verifies the right password and rejects a wrong one.
-        assert!(verify_password("hunter2", &stored.password_hash).unwrap());
-        assert!(!verify_password("wrong-password", &stored.password_hash).unwrap());
+        let hasher = FakePasswordHasher;
+        assert!(hasher.verify("hunter2", &stored.password_hash).unwrap());
+        assert!(!hasher
+            .verify("wrong-password", &stored.password_hash)
+            .unwrap());
     }
 
     #[tokio::test]

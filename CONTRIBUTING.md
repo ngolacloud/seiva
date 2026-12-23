@@ -28,8 +28,8 @@ cargo build --workspace            # DORM-free; needs no database or credentials
 cargo run -p seiva-cli --bin seiva -- doctor
 ```
 
-Rust **1.88 or newer** (the MSRV, which the `msrv` CI job checks; the `aws`
-feature of `seiva-kms` and its tests need 1.94.1). The default build is
+Rust **1.88 or newer** (the MSRV, which the `msrv` CI job checks; the
+`kms-aws` feature of `seiva` and its tests need 1.94.1). The default build is
 DORM-free, so you need no PostgreSQL instance and no DORM to work on the core.
 
 ## The checks that must pass
@@ -62,7 +62,7 @@ check then reports the break instead of failing) and describe the migration unde
 ships a break bumps the minor version (`0.2.x` → `0.3.0`), never the patch.
 
 If you change `seiva::http`, `seiva::openapi` or the CLI, also run the
-developer-experience parity checklist; if you touch `seiva::http`, `seiva-auth`
+developer-experience parity checklist; if you touch `seiva::http`, `seiva::auth`
 or `seiva-webhooks`, run the OWASP security review. Both live as project skills
 in `.claude/skills/`.
 

@@ -9,7 +9,7 @@ use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::Router;
 use seiva_core::ports::Scope;
-use seiva_identity::Principal;
+use seiva::identity::Principal;
 use seiva_realtime::{serve_sse, serve_ws, Authenticated, Frame, Hub, WsConfig};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};

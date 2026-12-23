@@ -175,7 +175,7 @@ impl ToolSet {
     pub async fn invoke(
         &self,
         name: &str,
-        principal: &seiva_identity::Principal,
+        principal: &seiva::identity::Principal,
         args: Value,
     ) -> Result<Value, ToolFailure> {
         let permitted = self

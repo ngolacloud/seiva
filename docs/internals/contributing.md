@@ -35,7 +35,7 @@ checklist covers this.
 
 ## Secure by default, measured
 
-Changes to `seiva::http`, `seiva-auth`, `seiva-webhooks` or the security gate run
+Changes to `seiva::http`, `seiva::auth`, `seiva-webhooks` or the security gate run
 through the OWASP API Top 10 checklist (`seiva-security-review`). Prove behaviour
 by driving it, not only by unit tests — the live round-trips in this repo (auth,
 the Postgres data path, the admin) are the model.

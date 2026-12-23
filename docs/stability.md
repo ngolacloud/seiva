@@ -19,7 +19,7 @@ What is promised pre-1.0 is narrower, and kept:
   by going `0.3 → 0.4`, never `0.3.0 → 0.3.1`. Cargo takes patch upgrades within
   a minor automatically, so shipping a break as a patch would break builds with
   no action by their owners. The 0.4.0 release exists because `JwtAuthenticator::new`
-  in `seiva-identity` takes a `jsonwebtoken::jwk::JwkSet` and the crate does not
+  in `seiva::identity` takes a `jsonwebtoken::jwk::JwkSet` and the crate does not
   re-export `jsonwebtoken`, so moving that dependency to 10.4 changed the type a
   caller has to build. `cargo-semver-checks` reports nothing for a break of that
   shape — the type path is unchanged and only its origin moved — so the minor was
@@ -110,7 +110,7 @@ request, so the declared number cannot drift from the real one.
   moves in a **minor** release, with the reason in the changelog.
 - Raising it is never a patch release, and never silent.
 - Known exceptions above the floor, because of their own dependencies:
-  `seiva-kms`'s `aws` feature and its tests (1.94.1), `seiva-data-sqlx`,
+  the `kms-aws` feature of `seiva` and its tests (1.94.1), `seiva-data-sqlx`,
   `seiva-jobs-sqlx` and `seiva-rag-pgvector` (1.94), `seiva-auth-webauthn` (1.89).
 
 Seiva tracks stable Rust. There is no commitment to a fixed number of releases

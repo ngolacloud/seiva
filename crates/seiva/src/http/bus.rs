@@ -88,7 +88,7 @@ use serde::Serialize;
 
 use seiva_core::cqrs::{Command, CommandHandler, Query, QueryHandler};
 use seiva_core::ports::{BoxError, IdempotencyOutcome, IdempotencyStore, PortResult};
-use seiva_identity::Principal;
+use crate::identity::Principal;
 
 use crate::http::ctx::Ctx;
 use crate::http::guard::require_permission;

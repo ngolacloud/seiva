@@ -21,7 +21,7 @@ use axum::http::Method;
 use axum::middleware::Next;
 use axum::response::Response;
 use seiva_core::ports::{AuditEntry, AuditSink};
-use seiva_identity::Principal;
+use crate::identity::Principal;
 
 use crate::http::request_id::RequestIdExt;
 

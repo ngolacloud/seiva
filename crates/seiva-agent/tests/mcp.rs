@@ -17,7 +17,7 @@ use seiva_agent::mcp::{
 };
 use seiva_agent::{Agent, CallOutcome, Cancel};
 use seiva_core::testing::RecordingAuditSink;
-use seiva_identity::{Principal, TokenAuthenticator};
+use seiva::identity::{Principal, TokenAuthenticator};
 use seiva_llm::testing::ScriptedModel;
 use seiva_llm::{Endpoint, StaticCredentials};
 use seiva_mcp_server::{McpServer, ToolSet};

@@ -45,6 +45,25 @@ While the project is pre-1.0, the public API may change in a minor release.
 
   Features: `trace-context` of `seiva-http` and `tracing` of `seiva-observability` are now
   `tracing-otlp`; `mtls`, `http2` and `metrics` keep their names.
+- **The authentication crates are modules of `seiva`** (ADR 0061). Replace each one with its
+  feature, on the same `seiva` line:
+
+  | before | after | feature of `seiva` |
+  | --- | --- | --- |
+  | `seiva_identity::X` | `seiva::identity::X` | `identity`, on with `http` |
+  | `seiva_auth::X` | `seiva::auth::X` | `auth` |
+  | `seiva_auth_mfa::X` | `seiva::mfa::X` | `mfa` |
+  | `seiva_oauth::X` | `seiva::oauth::X` | `oauth` |
+  | `seiva_scim::X` | `seiva::scim::X` | `scim`; the endpoints also need `http` |
+  | `seiva_kms::X` | `seiva::kms::X` | `kms`, and `kms-vault`, `kms-gcp`, `kms-azure`, `kms-aws` |
+  | `seiva_egress::X` | `seiva::egress::X` | `egress`, `egress-resolve`, `egress-client` |
+
+  The in-memory doubles of all of them are behind `testing`. Values sealed by `seiva-kms`
+  open as before.
+- **An `application` that hashes a password takes a hasher as a port.** It may not name
+  `seiva`, so `PasswordHasher` is now in `seiva_core::ports`; the composition passes
+  `seiva::auth::Argon2idHasher`, and a test passes `seiva_core::testing::FakePasswordHasher`.
+  `examples/accounts` shows it.
 - **The default features of `seiva` changed** from `dorm` and `worker` to `server`. Code
   behind `cfg(feature = "dorm")` of `seiva` has to ask for `dorm`.
 - **`seiva lint` refuses a `facade` that depends on `seiva`.** Everything it needs is in

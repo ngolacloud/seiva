@@ -100,7 +100,7 @@ pub trait MxPreCheck: Send + Sync {
 /// A domain as DNS reads it: lowercased, with the root dot trimmed.
 ///
 /// `EXAMPLE.COM.` and `example.com` are one name, so they are one lookup. The
-/// same normalisation `seiva-egress` applies to a host.
+/// same normalisation `seiva::egress` applies to a host.
 #[must_use]
 pub fn normalise_domain(domain: &str) -> String {
     domain.trim_end_matches('.').to_ascii_lowercase()
