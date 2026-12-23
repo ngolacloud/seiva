@@ -32,7 +32,7 @@ $ seiva check                         # before a pull request
 | `seiva module reshape <name> --to layered` | Convert a module between `lite` and `layered` |
 | `seiva generate operation <module> <name>` | Add an operation, through every layer |
 | `seiva service add <module>` | Also deploy the module as its own microservice |
-| `seiva service remove <module>` | Remove that service; the module stays in the monolith |
+| `seiva service remove <module>` | Remove that service; the module stays in the monolith. Uncommitted changes need `--allow-dirty` |
 | `seiva ext add seiva-console-admin` | Mount the admin console |
 | `seiva upgrade` | Bring an older project up to this version's conventions |
 
@@ -64,9 +64,11 @@ $ seiva check                         # before a pull request
 | `seiva db studio` | Browse the database, read-only; `--write` allows edits |
 | `seiva db pull --dsn <dsn>` | Write a schema file from an existing database |
 | `seiva db reset --yes` | Drop the schema and apply every migration again |
+| `seiva db reset --yes --confirm-target <host/database>` | The same, for a database on another machine |
 
 !!! danger "`seiva db reset` deletes every table and row"
-    Never run it against a production database.
+    Never run it against a production database. It refuses when `APP_ENV` means
+    production, but it cannot know what a database is for: read the address it prints.
 
 ## Contract
 
@@ -100,7 +102,8 @@ $ seiva check                         # before a pull request
 | `--dry-run` | List the files a generator would write, and write nothing |
 
 `--dry-run` belongs to the commands that generate code: `new`, `module new`,
-`module reshape`, `generate operation`, `service add` and `upgrade`.
+`module reshape`, `generate operation`, `service add` and `upgrade`. On
+`service remove` it lists what would be deleted.
 
 | Exit status | Meaning |
 |---|---|
@@ -144,6 +147,10 @@ On `main`, not published yet. The
 | Jobs | Failures did not appear in the logs |
 | Storage | A new upload could inherit parts of an unfinished one |
 | AI | Smaller models did not cite their sources |
+| CLI | A typo in `seiva.toml` could change the project's data layer |
+| CLI | A generator that failed left half a module behind |
+| CLI | Some module names generated code that did not compile |
+| CLI | A database password could appear in the output |
 | CLI | `seiva db` failed on SeaORM projects |
 | CLI | `seiva proto` wrote invalid files with several modules |
 | Configuration | The documented name of the permissions claim setting was ignored |
@@ -158,6 +165,11 @@ On `main`, not published yet. The
 | A facade whose name ends in `ch`, `sh`, `x` or `z` | Move its clients to the new address, such as `/v1/searches` |
 | `SEIVA_TLS_*` set, and a proxy that terminates TLS | Unset the variables, or the service refuses to start |
 | Several facades, and a script that runs `seiva proto` | Add `--out` or `--facade` |
+| An unknown value in `seiva.toml` | Correct it: every command stops with exit status `64` |
+| A script that runs `seiva lint` outside a project | Run it inside one, or it fails |
+| A module directory that `seiva.toml` does not register | Register it or delete it, or `seiva lint` fails |
+| A script that resets a database on another machine | Add `--confirm-target <host/database>` |
+| A script that removes a service with uncommitted changes | Commit them first, or add `--allow-dirty` |
 | A facade that depends on `seiva-http` | Depend on `seiva-contract` |
 | Hand-written handlers that take `Ctx` | Take `RequestCtx(ctx): RequestCtx` |
 | Code that uses `seiva::worker` with `default-features = false` | Add `features = ["worker"]` |

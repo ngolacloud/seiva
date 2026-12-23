@@ -32,7 +32,7 @@ $ seiva check                         # antes de um pull request
 | `seiva module reshape <nome> --to layered` | Converte um módulo entre `lite` e `layered` |
 | `seiva generate operation <módulo> <nome>` | Acrescenta uma operação, em todas as camadas |
 | `seiva service add <módulo>` | Põe o módulo também como microserviço |
-| `seiva service remove <módulo>` | Remove esse serviço; o módulo fica no monólito |
+| `seiva service remove <módulo>` | Remove esse serviço; o módulo fica no monólito. Alterações por gravar no git pedem `--allow-dirty` |
 | `seiva ext add seiva-console-admin` | Monta a consola de administração |
 | `seiva upgrade` | Traz um projecto antigo para as convenções desta versão |
 
@@ -64,9 +64,12 @@ $ seiva check                         # antes de um pull request
 | `seiva db studio` | Abre a base de dados no browser, só de leitura; `--write` permite editar |
 | `seiva db pull --dsn <dsn>` | Escreve um ficheiro de esquema a partir de uma base existente |
 | `seiva db reset --yes` | Apaga o esquema e volta a aplicar todas as migrações |
+| `seiva db reset --yes --confirm-target <host/base>` | O mesmo, para uma base de dados noutra máquina |
 
 !!! danger "O `seiva db reset` apaga todas as tabelas e linhas"
-    Nunca o corras contra uma base de dados de produção.
+    Nunca o corras contra uma base de dados de produção. Recusa quando o `APP_ENV`
+    significa produção, mas não sabe para que serve cada base de dados: lê o endereço
+    que ele mostra.
 
 ## Contrato
 
@@ -100,7 +103,8 @@ $ seiva check                         # antes de um pull request
 | `--dry-run` | Lista os ficheiros que um gerador escreveria, sem escrever nada |
 
 O `--dry-run` é dos comandos que geram código: `new`, `module new`, `module reshape`,
-`generate operation`, `service add` e `upgrade`.
+`generate operation`, `service add` e `upgrade`. No `service remove`, lista o que
+seria apagado.
 
 | Código de saída | Significado |
 |---|---|
@@ -144,6 +148,10 @@ Está no `main`, ainda por publicar. O
 | Trabalhos | As falhas não apareciam nos registos |
 | Armazenamento | Um envio novo podia herdar partes de outro inacabado |
 | IA | Os modelos mais pequenos não citavam as fontes |
+| CLI | Um erro de escrita no `seiva.toml` podia mudar a camada de dados do projecto |
+| CLI | Um gerador que falhava deixava meio módulo para trás |
+| CLI | Alguns nomes de módulo geravam código que não compilava |
+| CLI | A palavra-passe da base de dados podia aparecer na saída |
 | CLI | O `seiva db` falhava em projectos SeaORM |
 | CLI | O `seiva proto` escrevia ficheiros inválidos com vários módulos |
 | Configuração | O nome documentado da definição de permissões era ignorado |
@@ -158,6 +166,11 @@ Está no `main`, ainda por publicar. O
 | Um facade com nome terminado em `ch`, `sh`, `x` ou `z` | Muda os clientes para o novo endereço, como `/v1/searches` |
 | `SEIVA_TLS_*` definido, e um proxy que termina o TLS | Retira as variáveis, ou o serviço recusa arrancar |
 | Vários facades, e um script que corre `seiva proto` | Junta `--out` ou `--facade` |
+| Um valor desconhecido no `seiva.toml` | Corrige-o: todos os comandos param com o código de saída `64` |
+| Um script que corre `seiva lint` fora de um projecto | Corre-o dentro de um, ou falha |
+| Uma pasta de módulo que o `seiva.toml` não regista | Regista-a ou apaga-a, ou o `seiva lint` falha |
+| Um script que repõe uma base de dados noutra máquina | Junta `--confirm-target <host/base>` |
+| Um script que remove um serviço com alterações por gravar no git | Grava-as primeiro, ou junta `--allow-dirty` |
 | Um facade que depende de `seiva-http` | Passa a depender de `seiva-contract` |
 | Handlers escritos à mão que recebem `Ctx` | Recebe `RequestCtx(ctx): RequestCtx` |
 | Código que usa `seiva::worker` com `default-features = false` | Junta `features = ["worker"]` |

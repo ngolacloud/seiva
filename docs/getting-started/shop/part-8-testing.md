@@ -60,7 +60,8 @@ $ seiva lint
 It fails the build if a module's `interface` depends on its `infrastructure`, if an
 `application` names `seiva` directly, or — the one that matters most with
 several modules — if one module imports another module's crate. For a lite module it reads
-the same rules from the source, since there the compiler cannot. The boundary from
+the same rules from the source, since there the compiler cannot. It also fails on a
+module directory that `seiva.toml` does not register, because nothing serves it. The boundary from
 Part 2 is enforced, not hoped for.
 
 ## Next

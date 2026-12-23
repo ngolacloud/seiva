@@ -19,7 +19,8 @@ de composição (`apps/payments-service`), a sua própria imagem, o seu próprio
 sua própria base de dados (`PAYMENTS_DATABASE_URL`), enquanto os **exactamente mesmos**
 crates `modules/payments/` compilam para dentro dele. O monólito não é tocado: continua
 a servir também o `payments`, para mudares o tráfego quando estiveres pronto. O
-`seiva service remove payments` desfaz tudo.
+`seiva service remove payments` desfaz tudo; se alteraste o serviço, faz primeiro o
+commit, ou o comando recusa apagá-lo.
 
 Nada dentro de `modules/payments/` mudou — nem a fachada, nem a regra de domínio,
 nem o caso de uso. É esse todo o objectivo de programar a camada de aplicação
