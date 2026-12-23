@@ -4,6 +4,7 @@ Information-oriented, exhaustive descriptions. Reach for these when you know wha
 you want and need the exact shape.
 
 - [The `seiva` CLI](cli.md) — every command and flag
+- [CLI cheatsheet](cheatsheet.md) — every command on one page, and what changed since 0.4.0
 - [Settings and environment](settings.md) — every configuration variable
 - [The contract descriptor](contract-descriptor.md) — `Facade`, `FacadeDescriptor`,
   `MethodDescriptor`, `Param`, and the link-time inventory

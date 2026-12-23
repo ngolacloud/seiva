@@ -167,6 +167,7 @@ plugins:
             Using dx with Seiva: Usar o dx com o Seiva
             Reference: Referência
             The seiva CLI: O CLI seiva
+            CLI cheatsheet: Cheatsheet do CLI
             Settings and environment: Definições e ambiente
             Contract descriptor: Descritor do contrato
             Wire schema: Wire schema
@@ -285,6 +286,7 @@ nav:
   - Reference:
       - reference/index.md
       - The seiva CLI: reference/cli.md
+      - CLI cheatsheet: reference/cheatsheet.md
       - Settings and environment: reference/settings.md
       - Contract descriptor: reference/contract-descriptor.md
       - Wire schema: reference/wire-schema.md
