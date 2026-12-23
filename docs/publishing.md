@@ -67,23 +67,25 @@ a derivation reported as a cycle and a reader took for a complete list. The 43
 publishable members, in an order that holds today:
 
 ```
-seiva-auth → seiva-config → seiva-egress → seiva-git → seiva-kms →
-seiva-macros →
-seiva-messaging → seiva-observability → seiva-ports → seiva-resilience →
-seiva-client → seiva-contract → seiva-llm → seiva-ratelimit-redis →
-seiva-sql-ambient-tx → seiva-storage → seiva-webhooks → seiva-worker →
-seiva-testing → seiva → seiva-auth-mfa → seiva-cqrs → seiva-identity →
-seiva-jobs → seiva-oauth → cargo-seiva → seiva-ai-gateway → seiva-events →
-seiva-grpc → seiva-mail → seiva-openapi → seiva-realtime → seiva-cli →
-seiva-http → seiva-mail-templates → seiva-notifications →
-seiva-webhook-delivery → seiva-console-admin → seiva-mcp-server → seiva-scim →
-seiva-server → seiva-agent → seiva-rag
+seiva-auth → seiva-config → seiva-git → seiva-kms → seiva-macros →
+seiva-messaging → seiva-observability → seiva-ports → seiva-contract →
+seiva-ratelimit-redis → seiva-resilience → seiva-client → seiva-egress →
+seiva-llm → seiva-sql-ambient-tx → seiva-storage → seiva-testing →
+seiva-auth-mfa → seiva-cqrs → seiva-identity → seiva-ai-gateway →
+seiva-oauth → seiva-realtime → seiva-webhooks → seiva-worker → seiva →
+cargo-seiva → seiva-events → seiva-grpc → seiva-jobs → seiva-mail →
+seiva-mail-templates → seiva-notifications → seiva-openapi → seiva-cli →
+seiva-http → seiva-console-admin → seiva-mcp-server → seiva-agent →
+seiva-rag → seiva-scim → seiva-server → seiva-webhook-delivery
 ```
 
 `seiva-data-sqlx` is outside the workspace,
 so it is published by path — `cargo publish --manifest-path crates/seiva-data-sqlx/Cargo.toml` —
 once `seiva-ports`, `seiva-sql-ambient-tx`, `seiva-messaging`,
-`seiva-events` and `seiva-notifications` of the same version are in the index.
+`seiva-events` and `seiva-notifications` of the same version are in the index. The other seven publishable crates outside the
+workspace go last, the same way: `seiva-duckdb`, `seiva-llm-reqwest`,
+`seiva-auth-webauthn`, `seiva-jobs-sqlx`, `seiva-mail-dns`, `seiva-mail-smtp` and
+`seiva-rag-pgvector`. With them a full release is 51 crates.
 
 ## What a version bump has to touch
 

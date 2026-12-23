@@ -8,10 +8,10 @@ edition = "2021"
 # depends on the framework by version (`seiva = "0.3"`); until those
 # crates are published, the workspace root's `[patch.crates-io]` redirects
 # them to a local checkout. The data layer is off here — the facade needs none.
-seiva = { version = "0.4", default-features = false }
+seiva = { version = "0.5", default-features = false }
 # The write DTO's `Validate` AND the RFC 9457 `Problem` the error maps to are
 # transport-neutral contract types, so they come from `seiva-contract` (no
 # axum) — the facade declares its contract WITHOUT naming any transport crate
 # (ADR 0003). The HTTP edge wraps `Problem` in `seiva_http::ProblemResponse`.
-seiva-contract = "0.4"
+seiva-contract = "0.5"
 serde = { version = "1", features = ["derive"] }

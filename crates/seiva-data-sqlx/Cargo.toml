@@ -15,7 +15,7 @@
 # client. CI builds it in the dedicated `adapters` matrix job.
 [package]
 name = "seiva-data-sqlx"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 authors = ["NgolaCloud <angolar.devops@gmail.com>"]
@@ -35,16 +35,16 @@ sqlx = ["dep:sqlx", "dep:seiva-sql-ambient-tx", "dep:seiva-events", "dep:seiva-m
 notifications = ["sqlx", "dep:seiva-notifications"]
 
 [dependencies]
-seiva-ports = { version = "0.4.0", path = "../seiva-ports" }
+seiva-ports = { version = "0.5.0", path = "../seiva-ports" }
 # The ambient-transaction read-seam shared with the SeaORM adapter (ADR 0030): the
 # generic `TxState<T>`, the task-local lookup and `current_scope`. Gated with the
 # adapter so a feature-off build links neither it nor sqlx.
-seiva-sql-ambient-tx = { version = "0.4.0", path = "../seiva-sql-ambient-tx", optional = true }
+seiva-sql-ambient-tx = { version = "0.5.0", path = "../seiva-sql-ambient-tx", optional = true }
 # The outbox relay dispatches to the subscribers of `seiva-events`, in the CloudEvents
 # envelope every other path carries. Neither links a database or a broker.
-seiva-events = { version = "0.4.0", path = "../seiva-events", optional = true }
-seiva-messaging = { version = "0.4.0", path = "../seiva-messaging", optional = true }
-seiva-notifications = { version = "0.4.0", path = "../seiva-notifications", optional = true }
+seiva-events = { version = "0.5.0", path = "../seiva-events", optional = true }
+seiva-messaging = { version = "0.5.0", path = "../seiva-messaging", optional = true }
+seiva-notifications = { version = "0.5.0", path = "../seiva-notifications", optional = true }
 tracing = { version = "0.1", optional = true }
 async-trait = "0.1"
 # task_local! for the ambient transaction (the key stays per adapter; a `static`

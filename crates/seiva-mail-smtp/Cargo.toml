@@ -25,7 +25,7 @@
 # strictly this way, not less.
 [package]
 name = "seiva-mail-smtp"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 authors = ["NgolaCloud <angolar.devops@gmail.com>"]
@@ -40,13 +40,13 @@ categories = ["email", "network-programming"]
 # The port, the validated message and the error this crate speaks. `seiva-ports`
 # is here for `Scope`: the DKIM identity is chosen per tenant, and that is the
 # only thing in this transport that reads the message's scope.
-seiva-mail = { version = "0.4.0", path = "../seiva-mail" }
-seiva-ports = { version = "0.4.0", path = "../seiva-ports" }
+seiva-mail = { version = "0.5.0", path = "../seiva-mail" }
+seiva-ports = { version = "0.5.0", path = "../seiva-ports" }
 # The shared egress guard (ADR 0045), for the relay host check at start-up. Only
 # `check_host` is used, which is in its default build: no HTTP client, no DNS, no
 # runtime comes in with it — `cargo tree` proves that, and it is why a guard crate
 # with no dependencies of its own was worth having.
-seiva-egress = { version = "0.4.0", path = "../seiva-egress" }
+seiva-egress = { version = "0.5.0", path = "../seiva-egress" }
 async-trait = "0.1"
 # One `warn!` at start-up, and nothing else. The crate had no logging at all
 # until 2026-12-19, which was defensible for a transport that returns its errors
@@ -83,7 +83,7 @@ lettre = { version = "0.11", default-features = false, features = [
 rsa = { version = "0.9", default-features = false, features = ["std", "pem"] }
 
 [dev-dependencies]
-seiva-mail = { version = "0.4.0", path = "../seiva-mail", features = ["testing"] }
+seiva-mail = { version = "0.5.0", path = "../seiva-mail", features = ["testing"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time"] }
 # The DKIM keys are minted per run, like the TLS certificate, so no private key
 # is committed anywhere — not even a throwaway one, which is how a throwaway key
@@ -108,9 +108,9 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 # sends. They are here so ONE test drives the whole chain a deployment composes —
 # enqueue, claim, send over TLS, and the retry decision the relay's own reply
 # produced.
-seiva-jobs = { version = "0.4.0", path = "../seiva-jobs", features = ["testing"] }
-seiva-worker = { version = "0.4.0", path = "../seiva-worker" }
-seiva-testing = { version = "0.4.0", path = "../seiva-testing" }
+seiva-jobs = { version = "0.5.0", path = "../seiva-jobs", features = ["testing"] }
+seiva-worker = { version = "0.5.0", path = "../seiva-worker" }
+seiva-testing = { version = "0.5.0", path = "../seiva-testing" }
 # So the start-up warning is proved by reading it, not by claiming it. A test
 # that asserted only "the mailer still builds" would pass just as well with the
 # `warn!` deleted, which is the whole point of the slice gone.

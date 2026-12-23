@@ -2775,7 +2775,7 @@ fn module_toml(module: &str) -> String {
 /// framework by version, so a project compiles standalone once the crates are
 /// published; it is not tied to a local framework checkout. Public so the CLI's
 /// `--version` card can say what a scaffold emits.
-pub const FRAMEWORK_VERSION: &str = "0.4";
+pub const FRAMEWORK_VERSION: &str = "0.5";
 
 /// The framework crates a generated project names as dependencies
 /// (`seiva = "0.3"`, …). Every other framework crate they pull in is

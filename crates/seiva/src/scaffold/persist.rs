@@ -8,9 +8,14 @@
 //! are exactly those of a module in memory.
 
 use super::fields::{self, Field, Kind};
-use super::{for_shape, parse_fields, GeneratedFile, ModuleShape, ScaffoldError};
+use super::{
+    for_shape, parse_fields, GeneratedFile, ModuleShape, ScaffoldError, FRAMEWORK_VERSION,
+};
 
-const SQLX: &str = "seiva-data-sqlx = \"0.4\"\n";
+/// A framework crate, at the version the rest of the project asks for.
+fn framework(name: &str) -> String {
+    format!("{name} = \"{FRAMEWORK_VERSION}\"\n")
+}
 
 /// Columns every PostgreSQL table already has.
 const SYSTEM_COLUMNS: [&str; 6] = ["tableoid", "xmin", "cmin", "xmax", "cmax", "ctid"];
@@ -289,10 +294,11 @@ pub fn persist_module(
                 file,
                 "async-trait = \"0.1\"\n",
                 &format!(
-                    "async-trait = \"0.1\"\n# PostgreSQL: `SqlxRecordRepository` (ADR 0060).\n{SQLX}\
+                    "async-trait = \"0.1\"\n# PostgreSQL: `SqlxRecordRepository` (ADR 0060).\n{}\
                      sqlx = {{ version = \"0.9\", default-features = false, features = \
                      [\"runtime-tokio\", \"postgres\", \"uuid\"] }}\n\
-                     uuid = {{ version = \"1\", features = [\"v7\"] }}\n"
+                     uuid = {{ version = \"1\", features = [\"v7\"] }}\n",
+                    framework("seiva-data-sqlx")
                 ),
             )?;
         } else if file.path.ends_with("/facade/src/lib.rs") || file.path.ends_with("/src/facade.rs")
@@ -383,11 +389,7 @@ pub fn persist_in_app_manifest(cargo: &str) -> Result<String, ScaffoldError> {
         }
         out = replaced(&out, &line, &with_worker, what)?;
     }
-    for (name, dependency) in [
-        ("seiva-ports", "seiva-ports = \"0.4\"\n"),
-        ("seiva-events", "seiva-events = \"0.4\"\n"),
-        ("seiva-data-sqlx", SQLX),
-    ] {
+    for name in ["seiva-ports", "seiva-events", "seiva-data-sqlx"] {
         let present = |line: &str| {
             line.strip_prefix(name)
                 .is_some_and(|rest| rest.starts_with([' ', '=', '.']))
@@ -396,7 +398,7 @@ pub fn persist_in_app_manifest(cargo: &str) -> Result<String, ScaffoldError> {
             out = replaced(
                 &out,
                 "serde_json = ",
-                &format!("{dependency}serde_json = "),
+                &format!("{}serde_json = ", framework(name)),
                 what,
             )?;
         }
