@@ -44,6 +44,8 @@ mod adapter;
 #[cfg(feature = "sqlx")]
 mod audit_chain;
 #[cfg(feature = "sqlx")]
+mod outbox;
+#[cfg(feature = "sqlx")]
 mod refresh_tokens;
 #[cfg(feature = "sqlx")]
 pub mod rls;
@@ -56,6 +58,8 @@ pub use adapter::{
 };
 #[cfg(feature = "sqlx")]
 pub use audit_chain::{chained_audit_migrations, SqlxAuditChain, SqlxChainedAuditSink};
+#[cfg(feature = "sqlx")]
+pub use outbox::{DeadEvent, SqlxOutboxRelay};
 #[cfg(feature = "sqlx")]
 pub use refresh_tokens::{refresh_token_migrations, SqlxRefreshTokenStore};
 #[cfg(feature = "sqlx")]

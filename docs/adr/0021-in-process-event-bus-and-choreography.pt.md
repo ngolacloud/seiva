@@ -126,3 +126,24 @@ garantias.** O outbox mantém-se o ponto único de publicação nos dois modos.
 ---
 
 *Parte da [documentação do Seiva](../index.md).*
+
+## Nota de implementação (2026-12-22): a outbox em sqlx
+
+O despachante em processo deste ADR só existia sobre a outbox da DORM, por isso um
+projecto em sqlx, a predefinição do scaffold desde 2026-12-08, escrevia eventos que nada
+entregava. O `SqlxOutboxRelay`, no `seiva-data-sqlx`, fecha essa falha. Reutiliza o
+`dispatch`, o registo de subscritores, a inbox e a `RelayPolicy`, e difere do caminho da
+DORM em dois pontos:
+
+- **Marca as linhas e não guarda um cursor.** O Postgres atribui os valores de uma
+  sequência antes de as transacções serem confirmadas, por isso um cursor salta um
+  evento confirmado tarde. Pela mesma razão não implementa o `OutboxReader`, cujo
+  `advance` é um cursor.
+- **Um evento é uma transacção**, tomada com `FOR UPDATE SKIP LOCKED`. A reserva na
+  inbox, as escritas do subscritor e a marca de entrega são confirmadas em conjunto, e um
+  evento que falha espera pela nova tentativa enquanto os seguintes avançam. A entrega
+  não é, portanto, estritamente ordenada.
+
+O `seiva-data-seaorm` escreve na mesma tabela e continua sem relay. O contexto de trace
+não é guardado na `seiva_outbox`, por isso, neste caminho, o span de um subscritor não
+continua o trace de quem publicou.

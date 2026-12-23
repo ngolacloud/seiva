@@ -54,6 +54,11 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Added
 
+- **`SqlxOutboxRelay` in `seiva-data-sqlx` delivers the events of `seiva_outbox`.**
+  Several replicas can run it, an effect a subscriber writes through the ambient
+  transaction happens exactly once, and an event out of attempts is kept with its error
+  and can be replayed. Run `outbox_migrations()` again: it adds the columns the relay
+  needs.
 - **A job may take longer than its lease (ADR 0034).** `job_pass` renews the lease while
   the handler runs and stops a handler whose job another worker took. A short lease now
   only decides how soon the jobs of a worker that died are taken up again.
@@ -102,6 +107,9 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Fixed
 
+- **`seiva-data-sqlx`: events were written to the outbox and nothing delivered them.** The
+  only relay read DORM's table, so on sqlx, the default data layer, no subscriber ever
+  ran. See `SqlxOutboxRelay` above. `seiva-data-seaorm` still has no relay.
 - **`seiva-storage`: a local multipart upload started after a restart could inherit the
   parts of an unfinished one.** Upload ids were a per-process counter; they are now
   random, and an id the store did not mint is refused.

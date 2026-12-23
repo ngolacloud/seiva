@@ -83,7 +83,8 @@ seiva-server → seiva-agent → seiva-rag
 O `seiva-data-sqlx` está fora do workspace
 ([ADR 0030](adr/0030-pluggable-data-layer.md)), por isso publica-se por caminho —
 `cargo publish --manifest-path crates/seiva-data-sqlx/Cargo.toml` — depois de o
-`seiva-ports` e o `seiva-sql-ambient-tx` da mesma versão estarem no índice.
+`seiva-ports`, o `seiva-sql-ambient-tx`, o `seiva-messaging` e o `seiva-events` da mesma
+versão estarem no índice.
 
 ## O que um bump de versão tem de tocar
 
