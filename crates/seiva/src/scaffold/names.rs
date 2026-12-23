@@ -65,10 +65,30 @@ const CRATES: &[&str] = &[
     "tracing",
 ];
 
-fn reserved(name: &str, why: &'static str) -> ScaffoldError {
-    ScaffoldError::ReservedName {
-        name: name.to_owned(),
-        why,
+/// Why a well-spelt `name` cannot be a module's, or `None` when it can.
+fn reserved(name: &str) -> Option<&'static str> {
+    if KEYWORDS.contains(&name) {
+        Some("it is a Rust keyword")
+    } else if TEMPLATE_TYPES.contains(&name) {
+        Some("the facade trait would collide with a type the generated code uses")
+    } else if CRATES.contains(&name) || name.starts_with("seiva_") {
+        Some("a crate the generated code depends on has that name")
+    } else {
+        None
+    }
+}
+
+/// The message of [`ScaffoldError::InvalidName`]. A reserved name is spelt correctly, so
+/// advising `snake_case` for it would send the reader the wrong way.
+pub(super) fn invalid_name_message(name: &str) -> String {
+    match reserved(name) {
+        Some(why) if validate_name(name).is_ok() => format!(
+            "`{name}` cannot be used here: {why}. Pick another name (e.g. a plural, or a \
+             more specific word)"
+        ),
+        _ => format!(
+            "`{name}` is not a valid name: use lowercase ASCII snake_case (e.g. `order_items`)"
+        ),
     }
 }
 
@@ -78,36 +98,24 @@ fn reserved(name: &str, why: &'static str) -> ScaffoldError {
 ///
 /// # Errors
 ///
-/// [`ScaffoldError::InvalidName`] or [`ScaffoldError::ReservedName`].
+/// [`ScaffoldError::InvalidName`], whose message says which of the two it was.
 pub fn validate_new_module_name(name: &str) -> Result<(), ScaffoldError> {
     validate_name(name)?;
-    if KEYWORDS.contains(&name) {
-        return Err(reserved(name, "it is a Rust keyword"));
+    match reserved(name) {
+        Some(_) => Err(ScaffoldError::InvalidName(name.to_owned())),
+        None => Ok(()),
     }
-    if TEMPLATE_TYPES.contains(&name) {
-        return Err(reserved(
-            name,
-            "the facade trait would collide with a type the generated code uses",
-        ));
-    }
-    if CRATES.contains(&name) || name.starts_with("seiva_") {
-        return Err(reserved(
-            name,
-            "a crate the generated code depends on has that name",
-        ));
-    }
-    Ok(())
 }
 
 /// Checks the name of an operation about to be generated: it becomes a method.
 ///
 /// # Errors
 ///
-/// [`ScaffoldError::InvalidName`] or [`ScaffoldError::ReservedName`].
+/// [`ScaffoldError::InvalidName`], for its spelling or because it is a Rust keyword.
 pub fn validate_operation_name(name: &str) -> Result<(), ScaffoldError> {
     validate_name(name)?;
     if KEYWORDS.contains(&name) {
-        return Err(reserved(name, "it is a Rust keyword"));
+        return Err(ScaffoldError::InvalidName(name.to_owned()));
     }
     Ok(())
 }
@@ -191,19 +199,17 @@ mod tests {
             "kernel",
             "seiva_http",
         ] {
-            assert!(
-                matches!(
-                    validate_new_module_name(name),
-                    Err(ScaffoldError::ReservedName { .. })
-                ),
-                "`{name}` must be refused"
-            );
+            let error = validate_new_module_name(name).expect_err(name).to_string();
+            assert!(error.contains("cannot be used here"), "{error}");
+            assert!(!error.contains("snake_case"), "it is spelt right: {error}");
             assert!(scaffold::module_files(name, false).is_err(), "{name}");
             assert!(scaffold::lite_module_files(name, false).is_err(), "{name}");
         }
         for name in ["orders", "event", "option", "test", "health", "results"] {
             assert!(validate_new_module_name(name).is_ok(), "`{name}` is fine");
         }
+        let misspelt = validate_new_module_name("Self").expect_err("misspelt");
+        assert!(misspelt.to_string().contains("snake_case"), "{misspelt}");
         assert!(validate_operation_name("type").is_err());
         assert!(validate_operation_name("send").is_ok(), "only a method");
     }

@@ -18,7 +18,6 @@ While the project is pre-1.0, the public API may change in a minor release.
   `--confirm-target <host/database>`, and every spelling of production is refused.
 - **`seiva service remove` keeps uncommitted work.** A service you changed must be
   committed first, or removed with `--allow-dirty`. A script that removes one needs the flag.
-- **`ScaffoldError` gains `ReservedName`.** A `match` over it needs the new arm.
 - **A facade whose name ends in `ch`, `sh`, `x` or `z` is served at a new address.** The
   plural takes `es`: `Search` answers at `/v1/searches`, not `/v1/searchs`. Clients of
   such a facade must change; every other address stays.

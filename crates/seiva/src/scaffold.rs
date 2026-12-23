@@ -44,11 +44,10 @@ pub struct GeneratedFile {
 /// could not find its anchor.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum ScaffoldError {
-    #[error("`{0}` is not a valid name: use lowercase ASCII snake_case (e.g. `order_items`)")]
+    /// Misspelt, or well spelt but the generated code would not compile under it; the
+    /// message says which.
+    #[error("{}", names::invalid_name_message(.0))]
     InvalidName(String),
-    /// Well spelt, but the generated code does not compile under it.
-    #[error("`{name}` cannot be used here: {why}. Pick another name (e.g. a plural, or a more specific word)")]
-    ReservedName { name: String, why: &'static str },
     #[error("already present: {0}")]
     AlreadyPresent(String),
     #[error("could not find `{anchor}` in {what}")]
