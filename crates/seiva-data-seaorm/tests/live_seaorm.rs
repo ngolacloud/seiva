@@ -6,14 +6,14 @@
 #![cfg(feature = "seaorm")]
 
 use sea_orm::{ConnectionTrait, DatabaseBackend, DatabaseConnection, Statement, Value};
+use seiva_core::ports::{
+    AuditEntry, AuditLog, AuditQuery, AuditSink, BoxError, EventPublisher, IdempotencyOutcome,
+    IdempotencyStore, Scope, UnitOfWork,
+};
 use seiva_data_seaorm::{
     audit_migrations, connect, current_scope, idempotency_migrations, outbox_migrations,
     with_current_tx, SeaOrmAuditLog, SeaOrmAuditSink, SeaOrmConfig, SeaOrmIdempotencyStore,
     SeaOrmOutboxPublisher, SeaOrmUnitOfWork,
-};
-use seiva_core::ports::{
-    AuditEntry, AuditLog, AuditQuery, AuditSink, BoxError, EventPublisher, IdempotencyOutcome,
-    IdempotencyStore, Scope, UnitOfWork,
 };
 use std::sync::Arc;
 use std::time::Duration;

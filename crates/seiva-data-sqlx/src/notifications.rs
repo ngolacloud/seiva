@@ -4,10 +4,10 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
+use seiva_core::ports::{BoxError, Id, PortResult, Scope};
 use seiva_notifications::{
     Channel, InboxQuery, NewNotification, Notification, NotificationPreferences, NotificationStore,
 };
-use seiva_core::ports::{BoxError, Id, PortResult, Scope};
 use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Row};
 

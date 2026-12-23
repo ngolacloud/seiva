@@ -6,6 +6,7 @@
 use std::hash::{BuildHasher, RandomState};
 use std::time::{Duration, SystemTime};
 
+use seiva_core::ports::{Id, Scope};
 use seiva_data_sqlx::{
     connect, notification_migrations, SqlxConfig, SqlxNotificationPreferences,
     SqlxNotificationStore,
@@ -14,7 +15,6 @@ use seiva_notifications::{
     resolve_channels, Channel, ChannelDefaults, InboxQuery, NewNotification, Notification,
     NotificationPreferences, NotificationStore,
 };
-use seiva_core::ports::{Id, Scope};
 use sqlx::PgPool;
 
 async fn pool() -> Option<PgPool> {

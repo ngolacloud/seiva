@@ -27,13 +27,13 @@ use dorm_core::value::Value;
 use dorm_core::{db, Error, Result};
 use dorm_outbox::{RelayConfig, CURSOR, DEAD, OUTBOX};
 use seiva::worker::{run_worker, WorkerConfig, WorkerReport};
+use seiva_core::ports::{BoxError, IdempotencyStore, PortResult};
 use seiva_events::{
     drain_in_process_with, DeadLetterSink, OutboxReader, OutboxRecord, RelayPolicy,
     SubscriberRegistry,
 };
 use seiva_messaging::{CloudEvent, Publisher};
 use seiva_observability::trace_context::{self, TraceContext};
-use seiva_core::ports::{BoxError, IdempotencyStore, PortResult};
 use tracing::Instrument;
 
 /// Parse a [`CloudEvent`] from an outbox payload, mapping the messaging error to
@@ -668,11 +668,11 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
 
+    use seiva_core::testing::InMemoryIdempotencyStore;
     use seiva_events::{
         drain_in_process, run_in_process_dispatch_worker, EventSubscriber, SubscriberRegistry,
         WorkerConfig,
     };
-    use seiva_core::testing::InMemoryIdempotencyStore;
 
     /// A test subscriber that "reserves stock" by counting its runs.
     struct Counting(Arc<AtomicUsize>);

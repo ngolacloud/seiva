@@ -59,6 +59,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use async_trait::async_trait;
 use seiva_ai_gateway::server::{router, GatewayKeys, KeyEntry, ServerOptions, ServerState};
 use seiva_ai_gateway::{BudgetScope, Gateway, InMemoryBudget, RevealPolicy};
+use seiva_core::ports::{AuditEntry, AuditSink, Clock, PortResult};
 use seiva_identity::Principal;
 use seiva_llm::providers::anthropic::Anthropic;
 use seiva_llm::providers::openai::OpenAiCompatible;
@@ -66,7 +67,6 @@ use seiva_llm::{
     ChatProvider, CredentialSource, Embedder, Endpoint, HttpTransport, Residency, Route, RouteKind,
     Router,
 };
-use seiva_core::ports::{AuditEntry, AuditSink, Clock, PortResult};
 use serde::Deserialize;
 
 /// The whole configuration file.
