@@ -2,13 +2,14 @@
 //! channel — and the email channel carried all the way to a delivered message.
 //!
 //! "Producers stay ignorant of channels." These prove that by driving the fan-out
-//! and then the **real** `seiva_worker::run_worker` over both handlers, so the
+//! and then the **real** `seiva::worker::run_worker` over both handlers, so the
 //! notification job and the mail job it enqueues are both drained by the loop a
 //! product already runs.
 
 use std::sync::Arc;
 use std::time::Duration;
 
+use seiva::worker::{run_worker, WorkerConfig};
 use seiva_core::ports::Scope;
 use seiva_core::testing::FixedClock;
 use seiva_jobs::testing::InMemoryJobQueue;
@@ -26,7 +27,6 @@ use seiva_notifications::{
     Notification, NotificationError, NotificationPreferences, NotificationStore, SupportedChannels,
     DELIVERY_JOB_KIND,
 };
-use seiva_worker::{run_worker, WorkerConfig};
 
 fn acme() -> Scope {
     Scope::tenant("acme").expect("acme is a valid tenant id")

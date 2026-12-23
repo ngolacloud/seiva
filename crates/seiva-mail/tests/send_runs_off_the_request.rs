@@ -8,6 +8,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use seiva::worker::{run_worker, WorkerConfig};
 use seiva_core::ports::Scope;
 use seiva_core::testing::FixedClock;
 use seiva_jobs::testing::InMemoryJobQueue;
@@ -19,7 +20,6 @@ use seiva_mail::testing::{ConsoleMailer, MemoryMailer};
 use seiva_mail::{
     enqueue_mail, Address, Attachment, Mail, MailJobHandler, MailWire, Mailer, MAIL_JOB_KIND,
 };
-use seiva_worker::{run_worker, WorkerConfig};
 
 fn scope() -> Scope {
     Scope::tenant("acme").expect("acme is a valid tenant id")

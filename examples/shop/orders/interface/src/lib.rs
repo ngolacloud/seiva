@@ -28,10 +28,10 @@ use std::sync::Arc;
 
 use axum::http::StatusCode;
 use seiva::admin::{AdminPermissions, AdminResource};
+use seiva::http::{Ctx, Idempotent, Problem, DEFAULT_IDEMPOTENCY_TTL};
 use seiva::{controller, register_admin};
+use seiva_core::cqrs::{CommandHandler, Mediator, Transactional, Validate};
 use seiva_core::ports::{BoxError, EventPublisher, IdempotencyStore, PortResult};
-use seiva_cqrs::{CommandHandler, Mediator, Transactional, Validate};
-use seiva_http::{Ctx, Idempotent, Problem, DEFAULT_IDEMPOTENCY_TTL};
 
 use shop_orders_application::cqrs::PlaceOrderCommand;
 use shop_orders_application::{OrderRepository, OrdersService};
@@ -350,8 +350,8 @@ mod tests {
     use super::*;
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
+    use seiva::http::{IdempotencyKey, Principal, PROBLEM_JSON};
     use seiva_core::testing::InMemoryIdempotencyStore;
-    use seiva_http::{IdempotencyKey, Principal, PROBLEM_JSON};
     use serde_json::Value;
     use shop_orders_domain::{Order, RepositoryError};
     use shop_orders_facade::LineDto;

@@ -4,7 +4,7 @@ Uma escrita que coloca uma encomenda e uma leitura que lista encomendas têm
 formatos diferentes, custos diferentes e regras de cache diferentes. **CQRS**
 (Command/Query Responsibility Segregation) torna essa separação explícita: um
 **comando** muda o estado, uma **query** lê-o, e um **mediator** encaminha cada
-mensagem para o seu handler. O Seiva entrega-o como `seiva-cqrs` — tipado
+mensagem para o seu handler. O Seiva entrega-o como `seiva::cqrs` — tipado
 estaticamente e de custo zero (o mediator é monomorfizado sobre o handler que
 contém, por isso não há dispatch dinâmico).
 
@@ -19,7 +19,7 @@ Em `examples/shop/orders/application/src/cqrs.rs` o módulo orders expõe um com
 `PlaceOrderCommand` e uma query `GetOrder`, cada um realizado por um handler:
 
 ```rust
-use seiva_cqrs::{Command, Query, Mediator, Instrument, CacheQueries};
+use seiva_core::cqrs::{Command, Query, Mediator, Instrument, CacheQueries};
 
 // A command changes state; its Output is what the handler returns.
 pub struct PlaceOrderCommand(pub PlaceOrder);
@@ -66,7 +66,7 @@ modules/orders/
 │   └── src/cqrs.rs         # ← PlaceOrderCommand, GetOrder, OrdersHandler, the mediator
 ```
 
-O CQRS fica na camada de **aplicação**; `seiva-cqrs` é uma dependência de
+O CQRS fica na camada de **aplicação**; `seiva::cqrs` é uma dependência de
 aplicação, e a camada continua a não nomear nenhum ponto de entrada de transporte
 ou framework (`seiva lint` impõe isto).
 

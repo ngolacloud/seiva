@@ -3,7 +3,7 @@
 Para um projecto gerado pelo `seiva project new` compilar **standalone** — fora da
 árvore do próprio framework — cada crate `seiva-*` que ele nomeia tem de resolver
 por versão a partir do crates.io. O scaffold emite requisitos por versão
-(`seiva = "0.4"`, `seiva-http = "0.4"`, …; as camadas do próprio projecto ficam
+(`seiva = "0.5"`, `seiva-core = "0.5"`, …; as camadas do próprio projecto ficam
 `path`), por isso o que conta é se o registo os tem.
 
 ## Estado, medido a 2026-12-15
@@ -31,9 +31,9 @@ um projecto, afirma que o manifesto não traz secção de patch, e compila-o.
 
 ## Fora do crates.io
 
-Vinte e dois dos 53 crates da árvore não estão no crates.io (medido a 2026-12-23), e a
+Vinte e um dos 43 crates da árvore não estão no crates.io (medido a 2026-12-23), e a
 [ADR 0061](adr/0061-four-published-crates.md) mantém-nos assim: o Seiva publica quatro
-crates, e não se acrescenta nenhum nome. Dezassete levam `publish = false`, por isso o cargo
+crates, e não se acrescenta nenhum nome. Dezasseis levam `publish = false`, por isso o cargo
 recusa enviá-los:
 
 | Crate | Porquê |
@@ -41,11 +41,13 @@ recusa enviá-los:
 | `seiva-mcp`, `seiva-rag-worker` | Dependem do DORM por **revisão de git**, e o crates.io recusa isso à partida |
 | `seiva-data-dorm`, `seiva-outbox-relay` | `publish = false`: a fronteira do DORM, mantida fora da superfície publicada ([ADR 0004](adr/0004-dorm-data-layer-gateway.md)) |
 | `seiva-data-seaorm` | `publish = false`, ao contrário do irmão de sqlx. O `--data seaorm` regista a camada e o projecto compila, mas o adaptador de referência não se instala a partir do registo |
-| `seiva-controller-test` | `publish = false`: um crate de prova para a macro `#[seiva::controller]`, não um produto |
 | `seiva-auth-mfa`, `seiva-auth-webauthn`, `seiva-duckdb`, `seiva-jobs-sqlx`, `seiva-llm-reqwest`, `seiva-mail-dns`, `seiva-mail-smtp`, `seiva-mail-templates`, `seiva-oauth`, `seiva-rag-pgvector`, `seiva-scim` | `publish = false`: nunca publicados. Todos menos o `seiva-duckdb` e o `seiva-auth-webauthn` passam a fazer parte de um dos quatro |
 
 O `seiva-core` é um dos quatro e espera pela `0.6.0`. Substitui o `seiva-ports`, o
-`seiva-contract` e o `seiva-testing`, que ficam no registo na `0.4.0`. Os outros quatro são o
+`seiva-contract`, o `seiva-testing` e o `seiva-cqrs`; o `seiva` substitui o `seiva-http`, o
+`seiva-openapi`, o `seiva-server`, o `seiva-config`, o `seiva-worker`, o
+`seiva-observability`, o `seiva-client` e o `seiva-resilience`. Os nomes antigos ficam no
+registo na `0.4.0`. Os outros quatro são o
 `seiva-egress`, o `seiva-jobs`, o `seiva-mail` e o
 `seiva-notifications`. Há crates no crates.io que dependem deles, por isso continuam
 publicáveis até serem integrados. Não os publiques. O portão `published_names` falha quando

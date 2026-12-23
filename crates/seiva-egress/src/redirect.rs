@@ -22,7 +22,7 @@ use std::future::Future;
 use reqwest::header::{HeaderMap, AUTHORIZATION, COOKIE, LOCATION, PROXY_AUTHORIZATION};
 use reqwest::{Method, Request, Response, StatusCode};
 
-use seiva_resilience::BreakerError;
+use seiva::resilience::BreakerError;
 
 use crate::breaker::Breakers;
 use crate::client::{Redirects, SendError};
@@ -251,8 +251,8 @@ mod tests {
     use reqwest::header::{HeaderName, HeaderValue, AUTHORIZATION, COOKIE, PROXY_AUTHORIZATION};
     use reqwest::Url;
 
-    use seiva_resilience::time::{ManualTimeSource, TimeSource};
-    use seiva_resilience::{BreakerConfig, BreakerState};
+    use seiva::resilience::time::{ManualTimeSource, TimeSource};
+    use seiva::resilience::{BreakerConfig, BreakerState};
 
     use super::*;
     use crate::{Cidr, EgressPolicy};

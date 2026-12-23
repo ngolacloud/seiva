@@ -157,7 +157,7 @@ mod tests {
     use super::*;
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
-    use seiva_http::{Principal, PROBLEM_JSON};
+    use seiva::http::{Principal, PROBLEM_JSON};
     use serde_json::Value;
     use shop_catalog_infrastructure::InMemoryProductRepository;
     use tower::ServiceExt;

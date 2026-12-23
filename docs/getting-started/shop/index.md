@@ -34,7 +34,7 @@ contract; the flow is wiring, not coupling.
 3. [Events between modules](part-3-events-between-modules.md) — one module reacts to another's event.
 4. [The data layer](part-4-the-data-layer.md) — give the shop real tables, with sqlx.
 5. [Authorization across modules](part-5-authorization.md) — who may do what, enforced by the contract.
-6. [CQRS](part-6-cqrs.md) — separate reads from writes with `seiva-cqrs`.
+6. [CQRS](part-6-cqrs.md) — separate reads from writes with `seiva::cqrs`.
 7. [Auto-generated API docs & Swagger](part-7-api-docs-and-swagger.md) — every flow documented, no spec written.
 8. [Testing the shop](part-8-testing.md) — unit tests, the event flow, fitness functions.
 9. [Monolith to microservices](part-9-monolith-to-microservices.md) — give `payments` and `notifications` their own services.

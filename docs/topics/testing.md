@@ -32,7 +32,7 @@ the whole point of the [layering](../architecture.md).
 
 ## Controller / HTTP tests
 
-`seiva-controller-test` proves a `#[seiva::controller]` generates a working,
+`crates/seiva/tests/controller` proves a `#[seiva::controller]` generates a working,
 facade-driven router end to end: guarded routes, versioned paths, RFC 9457 errors,
 and that authentication actually applies to merged module routes.
 

@@ -14,7 +14,7 @@
 //! - **manifests**: layered → lite is the union of the five; lite → layered gives
 //!   each layer the crates its source names (the scanner `seiva lint` uses), its
 //!   sibling layers by path, and every crate no layer names — the ones only a
-//!   macro expansion reaches, like `seiva-http` behind `#[seiva::controller]` — to
+//!   macro expansion reaches, like `axum` behind `#[seiva::controller]` — to
 //!   `interface`, the transport shell. A feature goes to the one layer that holds
 //!   its dependencies and names it in `cfg(feature = ..)`;
 //! - **consumers**: the app, a split service, another module — their dependency

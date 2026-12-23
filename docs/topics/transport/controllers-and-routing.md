@@ -46,7 +46,7 @@ that names both.
 For each route the handler pulls the injected service from axum state, extracts
 the request, calls the facade method, and maps the result:
 
-- **write** methods read the single body parameter with `seiva_http::Valid<T>` —
+- **write** methods read the single body parameter with `seiva::http::Valid<T>` —
   a validated JSON body (see [Validation](../validation.md)); the body **is** the
   DTO, so the OpenAPI documents it directly (no `{cmd: …}` envelope).
 - **`get`** reads the id with `axum::extract::Path<T>`; **`list`** an optional
@@ -58,7 +58,7 @@ the request, calls the facade method, and maps the result:
 ## Per-route permission
 
 Each route's required permission is the method's `#[requires("…")]`, read from the
-descriptor at run time and enforced by `seiva_http::permission_guard` — never
+descriptor at run time and enforced by `seiva::http::permission_guard` — never
 hard-coded. A route anyone may call says so with `#[public]` in place of `#[requires]`.
 A caller with no credential gets `401`; one without the permission gets `403`.
 

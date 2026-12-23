@@ -996,6 +996,9 @@ dependencies = [
  "seiva-macros",
  "serde",
  "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -1047,7 +1050,7 @@ dependencies = [
  "async-trait",
  "futures-core",
  "futures-util",
- "seiva-resilience",
+ "seiva",
  "serde",
  "serde_json",
  "thiserror",
@@ -1089,15 +1092,6 @@ dependencies = [
  "seiva-rag",
  "sqlx",
  "tokio",
-]
-
-[[package]]
-name = "seiva-resilience"
-version = "0.5.1"
-dependencies = [
- "thiserror",
- "tokio",
- "tracing",
 ]
 
 [[package]]

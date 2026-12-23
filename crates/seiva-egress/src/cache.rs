@@ -65,7 +65,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use seiva_resilience::time::{SystemTimeSource, TimeSource};
+use seiva::resilience::time::{SystemTimeSource, TimeSource};
 
 use crate::resolve::{HostResolver, ResolveError};
 

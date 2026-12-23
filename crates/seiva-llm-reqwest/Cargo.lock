@@ -469,6 +469,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "inventory"
+version = "0.3.27"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5e1441be27a32db5bbd5cc938e6f105fb6b3b89a00b89640c85faed43d1287fe"
+dependencies = [
+ "rustversion",
+]
+
+[[package]]
 name = "ipnet"
 version = "2.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -786,13 +795,40 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
+name = "seiva"
+version = "0.5.1"
+dependencies = [
+ "inventory",
+ "seiva-core",
+ "seiva-macros",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "seiva-core"
+version = "0.5.1"
+dependencies = [
+ "async-trait",
+ "http",
+ "inventory",
+ "seiva-macros",
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
 name = "seiva-llm"
 version = "0.5.1"
 dependencies = [
  "async-trait",
  "futures-core",
  "futures-util",
- "seiva-resilience",
+ "seiva",
  "serde",
  "serde_json",
  "thiserror",
@@ -813,12 +849,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-resilience"
+name = "seiva-macros"
 version = "0.5.1"
 dependencies = [
- "thiserror",
- "tokio",
- "tracing",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]

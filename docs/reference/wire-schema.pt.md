@@ -33,7 +33,7 @@ nome→forma).
 
 Um gerador que detém uma string de nome-de-tipo resolve o esquema real via
 `seiva::schema::registered_schema(name)`. O `schema_for_rust_type` do
-`seiva-openapi` verifica primeiro os escalares, depois o inventário, e só então
+`seiva::openapi` verifica primeiro os escalares, depois o inventário, e só então
 recorre ao placeholder honesto `{"type":"string","x-seiva-rust-type":"<ty>"}`
 para um tipo nomeado que não derivou `WireSchema`.
 

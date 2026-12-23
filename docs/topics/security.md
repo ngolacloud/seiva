@@ -68,11 +68,11 @@ the router with `router_with_modules_distributed` over the store in
   through the guarded client: [Outbound HTTP & webhooks](outbound-http.md).
 - **Secrets at rest** — `seiva-kms` encrypts them with keys held by Vault, a cloud KMS
   or a local file (ADR 0049).
-- **Service to service** — mutual TLS, feature `mtls` of `seiva-server` (ADR 0047).
+- **Service to service** — mutual TLS, feature `mtls` of `seiva::server` (ADR 0047).
 - **Audit** — `SqlxAuditSink` appends who changed what; `SqlxChainedAuditSink` also
   makes tampering show (ADR 0043).
 
-Run the checklist before any PR touching `seiva-http`, `seiva-auth`,
+Run the checklist before any PR touching `seiva::http`, `seiva-auth`,
 `seiva-webhooks` or the CI security gate — see the `seiva-security-review` skill.
 
 ## Related

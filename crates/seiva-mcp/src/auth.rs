@@ -2,7 +2,7 @@
 //!
 //! The identity model is the framework's **single** one: [`Principal`],
 //! [`Authenticator`], [`AuthError`] and [`TokenAuthenticator`] are re-exported
-//! from [`seiva_identity`] — the very types `seiva-http`'s middleware
+//! from [`seiva_identity`] — the very types `seiva::http`'s middleware
 //! authenticates against (ADR 0006). There is no MCP-private `Principal` any
 //! more: a token minted for the HTTP edge means exactly the same thing here,
 //! and a future OIDC/JWT or `X-API-Key` authenticator slots in behind the same

@@ -25,7 +25,7 @@ The modules cooperate through **events**, not calls.
 3. [Events between modules](shop/part-3-events-between-modules.md) — one module reacts to another's event
 4. [The data layer](shop/part-4-the-data-layer.md) — real tables per module, with sqlx
 5. [Authorization across modules](shop/part-5-authorization.md) — who may do what, enforced by the contract
-6. [CQRS](shop/part-6-cqrs.md) — separate reads from writes with `seiva-cqrs`
+6. [CQRS](shop/part-6-cqrs.md) — separate reads from writes with `seiva::cqrs`
 7. [Auto-generated API docs & Swagger](shop/part-7-api-docs-and-swagger.md) — every flow documented, no spec written
 8. [Testing the shop](shop/part-8-testing.md) — fakes, the event flow, fitness functions
 9. [Monolith to microservices](shop/part-9-monolith-to-microservices.md) — give `payments` + `notifications` their own services, the same code

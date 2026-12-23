@@ -25,15 +25,22 @@ pub mod ports {
 }
 
 pub mod admin;
+#[cfg(feature = "client")]
+pub mod client;
+pub mod config;
+#[cfg(feature = "http")]
+pub mod http;
+pub mod observability;
+pub mod openapi;
+#[cfg(feature = "resilience")]
+pub mod resilience;
 pub mod seed;
-
-pub use seiva_core::{contract, event, id, register_event, schema};
-
-/// The framework worker runtime (the loop half of the data-layer boundary),
-/// re-exported from the standalone [`seiva_worker`] crate so downstream code and
-/// the composition root keep naming it `seiva::worker::{run_worker, WorkerConfig}`.
+#[cfg(feature = "server")]
+pub mod server;
 #[cfg(feature = "worker")]
-pub use seiva_worker as worker;
+pub mod worker;
+
+pub use seiva_core::{contract, cqrs, event, id, register_event, schema};
 
 /// A 128-bit identifier that crosses the wire as a JSON string (ADR 0018), so no
 /// client loses precision above 2^53. Use it for id fields on wire DTOs.
@@ -66,7 +73,7 @@ pub use seiva_core::WireSchema;
 /// Generates a facade-driven axum router from an `impl <Facade> for <Service>`
 /// block: one route per method, its path version and required permission read
 /// from the facade descriptor (never hard-coded). Applied as
-/// `#[seiva::controller]`; the HTTP primitives it emits live in `seiva-http`.
+/// `#[seiva::controller]`; the HTTP primitives it emits live in `seiva::http`.
 pub use seiva_macros::controller;
 
 /// Generates the agent tools of a facade from an `impl <Facade> for <Service>`

@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use futures_util::StreamExt;
+use seiva::resilience::RetryPolicy;
 use seiva_llm::providers::anthropic::Anthropic;
 use seiva_llm::providers::openai::OpenAiCompatible;
 use seiva_llm::{
@@ -14,7 +15,6 @@ use seiva_llm::{
     HttpTransport, LlmError, Residency, Route, Router, StaticCredentials, StopReason, StreamEvent,
     ToolSpec, Usage,
 };
-use seiva_resilience::RetryPolicy;
 use serde_json::{json, Value};
 
 const KEY: &str = "sk-test-0123456789-very-secret";

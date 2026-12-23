@@ -105,7 +105,7 @@ impl Default for SendBudget {
 
 /// What to do when the shared limiter cannot be reached.
 ///
-/// Mirrors the decision `seiva-http` records as `StoreErrorPolicy`; kept local
+/// Mirrors the decision `seiva::http` records as `StoreErrorPolicy`; kept local
 /// because `seiva-mail` must not depend on a transport crate. When a fourth call
 /// site needs it, the type belongs in `seiva-core` next to the port itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

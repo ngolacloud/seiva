@@ -2580,7 +2580,7 @@ fn check(no_test: bool, fix: bool) -> ExitCode {
 /// contract tracks the installed `seiva`.
 #[cfg(feature = "demo")]
 fn builtin_openapi_json(compact: bool) -> String {
-    use seiva_openapi::{openapi_document, ApiInfo};
+    use seiva::openapi::{openapi_document, ApiInfo};
     let info = ApiInfo {
         title: "Seiva API (built-in demonstration facade)".to_string(),
         version: seiva::VERSION.to_string(),
@@ -4115,13 +4115,13 @@ fn db_reset(yes: bool, confirm_target: Option<&str>) -> ExitCode {
 }
 
 /// Whether `seiva db reset` may run: `--yes` given and no `APP_ENV` in `app_envs`
-/// meaning production, by the server's own rule ([`seiva_config::AppEnv`]), which also
+/// meaning production, by the server's own rule ([`seiva::config::AppEnv`]), which also
 /// reads `prod`, `prd` and `live`. A value that rule does not know is refused too: the
 /// server would not boot with it, and nobody can say it is not production. Pure.
 fn reset_guard<'a>(yes: bool, app_envs: impl Iterator<Item = &'a str>) -> Result<(), String> {
     for raw in app_envs.filter(|raw| !raw.trim().is_empty()) {
-        match raw.parse::<seiva_config::AppEnv>() {
-            Ok(seiva_config::AppEnv::Production) => {
+        match raw.parse::<seiva::config::AppEnv>() {
+            Ok(seiva::config::AppEnv::Production) => {
                 return Err(format!("refusing to reset a database with APP_ENV={raw}."));
             }
             Ok(_) => {}

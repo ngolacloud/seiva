@@ -2,7 +2,7 @@
 #
 # Reads one TOML file (providers, routes, gateway keys stored as SHA-256, budget,
 # residency, tools) and serves the OpenAI- and Anthropic-compatible endpoints of
-# `seiva-ai-gateway`'s `server` feature on `seiva-server`, with `/health/live` and
+# `seiva-ai-gateway`'s `server` feature on `seiva::server`, with `/health/live` and
 # `/health/ready`. Model calls go out through `seiva-llm-reqwest`.
 #
 # reqwest + rustls are heavy, so — like `webhook-delivery-e2e` and
@@ -26,8 +26,7 @@ seiva-llm = { path = "../../crates/seiva-llm" }
 seiva-llm-reqwest = { path = "../../crates/seiva-llm-reqwest" }
 seiva-identity = { path = "../../crates/seiva-identity" }
 seiva-core = { path = "../../crates/seiva-core" }
-seiva-http = { path = "../../crates/seiva-http" }
-seiva-server = { path = "../../crates/seiva-server" }
+seiva = { path = "../../crates/seiva", default-features = false, features = ["server"] }
 axum = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "io-std", "io-util"] }
 serde = { version = "1", features = ["derive"] }

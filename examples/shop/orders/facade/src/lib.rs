@@ -6,7 +6,7 @@
 //!
 //! `PlaceOrder` carries a `Vec<LineDto>`: `WireSchema` supports `Vec<T>` of
 //! nested structs, so `LineDto` derives `WireSchema` too. The generated
-//! `#[seiva_core::controller]` (wired in `shop-orders-interface`) uses these DTOs as
+//! `#[seiva::controller]` (wired in `shop-orders-interface`) uses these DTOs as
 //! the wire types: the write DTO derives `serde` and implements
 //! [`seiva_core::wire::Validate`], the response DTO derives [`serde::Serialize`], and
 //! the error maps to an RFC 9457 [`Problem`] here.
@@ -17,7 +17,7 @@ use http::StatusCode;
 use seiva_core::wire::{Problem, Validate, ValidationError};
 use seiva_core::{facade, WireId, WireSchema};
 // `Ctx` (the request context: principal, tenant, idempotency key) is a transport
-// concept and stays in `seiva-http`; a facade opts into it only when the use case
+// concept and stays in `seiva::http`; a facade opts into it only when the use case
 // needs the request context. The error/validation contract is neutral (F1).
 use seiva_core::wire::Ctx;
 use serde::{Deserialize, Serialize};

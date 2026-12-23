@@ -15,7 +15,7 @@
 //!    parent, so the trace survived the hop.
 //!
 //! The facade's real runtime is on because this crate's dev-dependency enables
-//! `seiva-observability/tracing`; a plain `cargo build -p seiva-events` still links
+//! `seiva/tracing-otlp`; a plain `cargo build -p seiva-events` still links
 //! nothing and both facade calls stay no-ops.
 //!
 //! [`drain_in_process`]: seiva_events::drain_in_process
@@ -69,7 +69,7 @@ async fn the_emitting_span_is_the_parent_of_the_handling_span() {
     let tracer = provider.tracer("seiva-events-trace-test");
 
     // The single global W3C propagator the facade injects/extracts through — the
-    // same type `seiva_observability::tracing::init` installs at a real root.
+    // same type `seiva::observability::tracing::init` installs at a real root.
     global::set_text_map_propagator(TraceContextPropagator::new());
 
     // Bridge `tracing` spans to the OTel tracer. `#[tokio::test]` runs on a

@@ -4,7 +4,7 @@ A write that places an order and a read that lists orders have different shapes,
 different costs and different caching rules. **CQRS** (Command/Query Responsibility
 Segregation) makes that split explicit: a **command** changes state, a **query**
 reads it, and a **mediator** routes each message to its handler. Seiva ships it as
-`seiva-cqrs` — statically typed and zero-cost (the mediator is monomorphised over
+`seiva::cqrs` — statically typed and zero-cost (the mediator is monomorphised over
 the handler it holds, so there is no dynamic dispatch).
 
 You do not need CQRS for simple CRUD. Reach for it when the read and write paths
@@ -17,7 +17,7 @@ In `examples/shop/orders/application/src/cqrs.rs` the orders module exposes a
 `PlaceOrderCommand` and a `GetOrder` query, each carried out by one handler:
 
 ```rust
-use seiva_cqrs::{Command, Query, Mediator, Instrument, CacheQueries};
+use seiva_core::cqrs::{Command, Query, Mediator, Instrument, CacheQueries};
 
 // A command changes state; its Output is what the handler returns.
 pub struct PlaceOrderCommand(pub PlaceOrder);
@@ -62,7 +62,7 @@ modules/orders/
 │   └── src/cqrs.rs         # ← PlaceOrderCommand, GetOrder, OrdersHandler, the mediator
 ```
 
-CQRS stays in the **application** layer; `seiva-cqrs` is an application dependency,
+CQRS stays in the **application** layer; `seiva::cqrs` is an application dependency,
 and the layer still names no transport or framework entrypoint (`seiva lint`
 enforces this).
 

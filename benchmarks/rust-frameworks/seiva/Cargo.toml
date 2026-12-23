@@ -21,10 +21,6 @@ members = [
 [patch.crates-io]
 seiva = { path = "../../../crates/seiva" }
 seiva-core = { path = "../../../crates/seiva-core" }
-seiva-http = { path = "../../../crates/seiva-http" }
-seiva-openapi = { path = "../../../crates/seiva-openapi" }
 seiva-grpc = { path = "../../../crates/seiva-grpc" }
-seiva-server = { path = "../../../crates/seiva-server" }
-seiva-config = { path = "../../../crates/seiva-config" }
 seiva-events = { path = "../../../crates/seiva-events" }
 seiva-messaging = { path = "../../../crates/seiva-messaging" }

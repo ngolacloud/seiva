@@ -5,33 +5,38 @@ página diz o que cada um detém. A API ao nível dos tipos está na
 [referência da API](https://ngolacloud.github.io/seiva/api/), e o `cargo doc --no-deps`
 gera-a para a tua versão.
 
-Um projecto novo começa com `seiva`, `seiva-core`, `seiva-http`,
-`seiva-server`, `seiva-openapi` e `seiva-grpc`. Tudo o resto se acrescenta quando um
-módulo precisa.
+Um projecto novo começa com `seiva`, `seiva-core` e `seiva-grpc`. Tudo o resto se
+acrescenta quando um módulo precisa: uma feature do `seiva`, ou um dos crates abaixo.
 
 ## O contrato
 
 | Crate | Detém |
 | --- | --- |
-| `seiva` | O ponto de entrada de que os teus módulos dependem: as macros `facade`, `controller` e `WireSchema`, o descritor `contract`, os dados de seed, e o runtime de workers (feature `worker`). |
-| `seiva-core` | Aquilo contra que se escrevem uma fachada e um caso de uso, sem transporte: as portas (`UnitOfWork`, `EventPublisher`, `Clock`, `IdGenerator`), os tipos do contrato (`Problem`, `Validate`, `Ctx`), as macros do contrato, o git como porta, e os doubles em memória na feature `testing`. |
+| `seiva` | O ponto de entrada de que os teus módulos dependem: as macros `facade`, `controller` e `WireSchema`, os dados de seed, o documento OpenAPI 3.1 (`seiva::openapi`), e os módulos listados em [Servir](#servir). |
+| `seiva-core` | Aquilo contra que se escrevem uma fachada e um caso de uso, sem transporte: as portas (`UnitOfWork`, `EventPublisher`, `Clock`, `IdGenerator`), os tipos do contrato (`Problem`, `Validate`, `Ctx`), as macros do contrato, o mediador de comandos e consultas (`cqrs`), o git como porta, e os doubles em memória na feature `testing`. |
 | `seiva-macros` | As macros procedurais, reexportadas pelo `seiva`. |
-| `seiva-openapi` | O documento OpenAPI 3.1, a partir das fachadas. |
 | `seiva-grpc` | Os documentos proto3, a partir das fachadas; conversão de erros para um `Status` gRPC (feature `tonic`). |
-| `seiva-cqrs` | Um mediador de comandos e consultas com middleware tipado. |
 
 ## Servir
 
+Estes são módulos do `seiva`. As features predefinidas são `server`, que traz `http` e
+`worker`; `config` e `openapi` estão sempre lá.
+
+| Módulo | Feature | Detém |
+| --- | --- | --- |
+| `seiva::http` | `http` | O transporte HTTP: `router_with_modules`, a pilha de camadas, `Valid<T>`, a guarda de permissões, `Scoped<T>`, `RequestCtx`, saúde e `/docs`. |
+| `seiva::server` | `server` | O runtime: configuração a partir do ambiente, o ciclo de serviço, encerramento gracioso. HTTP/2 é a feature `http2`, TLS mútuo é a `mtls`. |
+| `seiva::config` | nenhuma | Variáveis de ambiente tipadas, todas verificadas no arranque, e a guarda de produção `AppEnv`. |
+| `seiva::worker` | `worker` | O ciclo de um worker: intervalo, encerramento gracioso, métricas. |
+| `seiva::observability` | `metrics`, `tracing-otlp` | Métricas Prometheus e traces OpenTelemetry, opcionais. |
+| `seiva::client` | `client` | Chamadas ao serviço de outro módulo, com breaker, novas tentativas e limite de tempo. |
+| `seiva::resilience` | `resilience` | Circuit breaker, política de novas tentativas e limite de tempo, para qualquer chamada. |
+
+E estes são crates:
+
 | Crate | Detém |
 | --- | --- |
-| `seiva-http` | O transporte HTTP: `router_with_modules`, a pilha de camadas, `Valid<T>`, a guarda de permissões, `Scoped<T>`, `RequestCtx`, saúde e `/docs`. |
-| `seiva-server` | O runtime: configuração a partir do ambiente, o ciclo de serviço, encerramento gracioso, TLS mútuo (feature `mtls`). |
-| `seiva-config` | Variáveis de ambiente tipadas, todas verificadas no arranque, e a guarda de produção `AppEnv`. |
-| `seiva-worker` | O ciclo de um worker: intervalo, encerramento gracioso, métricas. Reexportado como `seiva::worker`. |
-| `seiva-observability` | Métricas Prometheus e traces OpenTelemetry, opcionais. |
 | `seiva-ratelimit-redis` | Um limite de taxa partilhado por todas as réplicas, em Redis. |
-| `seiva-client` | Chamadas ao serviço de outro módulo, com breaker, novas tentativas e limite de tempo. |
-| `seiva-resilience` | Circuit breaker, política de novas tentativas e limite de tempo, para qualquer chamada. |
 | `seiva-console-admin` | A consola de administração opcional em `/admin`. Um serviço sem ela responde `404` aí. |
 
 ## Dados
@@ -102,7 +107,6 @@ O sqlx é o predefinido. Os adaptadores marcados *não publicado* só se compila
 | Crate | Detém |
 | --- | --- |
 | `seiva-cli` | O comando `seiva`: `cargo install seiva-cli`. |
-| `seiva-controller-test` | A prova da macro de controlador, deste repositório. *Não publicado.* |
 
 ## Relacionado
 

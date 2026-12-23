@@ -151,7 +151,9 @@ pub const LAYERS: [&str; 5] = [
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModuleLayers {
     pub module: String,
-    /// Layer name (`"domain"`, …) → the dependency crate names in its Cargo.toml.
+    /// Layer name (`"domain"`, …) → the dependency crate names in its Cargo.toml and,
+    /// for a layer that may depend on `seiva`, the framework modules its source names
+    /// (`seiva::http`), which the manifest cannot tell apart (ADR 0061, decision 5).
     pub layers: BTreeMap<String, Vec<String>>,
 }
 
@@ -212,17 +214,18 @@ fn is_data_layer_dep(dep: &str) -> bool {
 fn is_transport_dep(dep: &str) -> bool {
     matches!(
         dep,
-        "seiva-http"
-            | "seiva-grpc"
-            | "seiva-server"
-            | "seiva-mcp-server"
-            | "axum"
-            | "axum-core"
-            | "hyper"
-            | "tonic"
-            | "tower"
+        "seiva-grpc" | "seiva-mcp-server" | "axum" | "axum-core" | "hyper" | "tonic" | "tower"
     )
 }
+
+/// The modules of `seiva` that are the data layer: `infrastructure` binds them, and no
+/// other layer names one (ADR 0061, decision 5). `seiva_modules_are_classified` fails
+/// when `seiva` gains a module nobody has placed on one side or the other.
+pub const DATA_MODULES: [&str; 2] = ["sqlx", "orm"];
+
+/// The layers that depend on `seiva`, so that only their source says which part of it
+/// they use.
+const FRAMEWORK_LAYERS: [&str; 2] = ["infrastructure", "interface"];
 
 /// The reason, if any, that `layer` of `module` may not depend on `dep`
 /// (Clean-Architecture dependency rule; ADR 0003 of the Seiva repo).
@@ -232,13 +235,19 @@ fn forbidden_layer_dep(module: &str, layer: &str, dep: &str) -> Option<String> {
         // Depends only on shared kernel types.
         "domain" => (dep == "seiva" || dep == "seiva-core" || is_dorm(dep) || suffix.is_some())
             .then(|| format!("`domain` depends only on shared kernel types, not `{dep}`")),
-        // The public contract: shared kernel + the Seiva macros only, and no
+        // The public contract: shared kernel + `seiva-core` only, and no
         // transport — the same contract drives HTTP, gRPC and MCP, so naming one
         // of them would drag it into every caller. The request context `Ctx`,
         // `Problem` and `Validate` live in `seiva-core` (ADR 0003, amended
         // 2026-12-22), so a facade never needs the HTTP crate to name them.
         "facade" => {
-            if is_transport_dep(dep) {
+            if dep == "seiva" {
+                Some(
+                    "`facade` is the public contract and must not depend on `seiva`: \
+                     `#[facade]`, `WireSchema`, `Ctx` and `Problem` are in `seiva-core`"
+                        .to_owned(),
+                )
+            } else if is_transport_dep(dep) {
                 Some(format!(
                     "`facade` is the public contract and must name no transport, not `{dep}`: \
                      take `Ctx`, `Problem` and `Validate` from `seiva-core`"
@@ -279,13 +288,22 @@ fn forbidden_layer_dep(module: &str, layer: &str, dep: &str) -> Option<String> {
         "infrastructure" => matches!(suffix, Some("interface")).then(|| {
             format!("`infrastructure` must not depend on the `interface` layer (`{dep}`)")
         }),
-        // Transport: application + facade; never infrastructure or domain.
-        "interface" => matches!(suffix, Some("infrastructure" | "domain")).then(|| {
-            format!(
-                "`interface` must not depend on `{dep}` (the {} layer)",
-                suffix.unwrap()
-            )
-        }),
+        // Transport: application + facade; never infrastructure or domain, nor the
+        // data layer inside the framework crate.
+        "interface" => match suffix {
+            Some(lower @ ("infrastructure" | "domain")) => Some(format!(
+                "`interface` must not depend on `{dep}` (the {lower} layer)"
+            )),
+            _ => dep
+                .strip_prefix("seiva::")
+                .is_some_and(|m| DATA_MODULES.contains(&m))
+                .then(|| {
+                    format!(
+                        "`interface` must not name the data layer (`{dep}`): bind it in \
+                         `infrastructure` and reach it through `application`"
+                    )
+                }),
+        },
         _ => None,
     }
 }
@@ -601,7 +619,17 @@ fn scan_one_module(dir: &Path) -> Result<Option<ModuleLayers>, LintError> {
             if identity.is_none() {
                 identity = crate_name_prefix(&text, layer);
             }
-            layers.insert(layer.to_owned(), cargo_dependency_names(&text));
+            let mut names = cargo_dependency_names(&text);
+            let src = dir.join(layer).join("src");
+            if FRAMEWORK_LAYERS.contains(&layer) && src.is_dir() {
+                let mut modules = std::collections::BTreeSet::new();
+                for file in lite::rust_files(&src)? {
+                    let source = std::fs::read_to_string(&file).map_err(read_err(&file))?;
+                    modules.extend(lite::framework_modules(&source));
+                }
+                names.extend(modules);
+            }
+            layers.insert(layer.to_owned(), names);
         }
     }
     if layers.is_empty() {
@@ -804,7 +832,7 @@ mod tests {
         let m = layers(
             "notes",
             &[
-                ("facade", &["seiva"]),
+                ("facade", &["seiva-core"]),
                 ("domain", &["kernel"]),
                 (
                     "application",
@@ -831,7 +859,7 @@ mod tests {
             "notes",
             &[(
                 "facade",
-                &["seiva", "seiva-core", "seiva-http", "axum", "http"],
+                &["seiva", "seiva-core", "seiva-grpc", "axum", "http"],
             )],
         );
         let violations = check_layers(&[m]);
@@ -844,8 +872,54 @@ mod tests {
                     .expect("the message names the dependency")
             })
             .collect();
-        assert_eq!(flagged, ["seiva-http", "axum"], "{violations:?}");
+        assert_eq!(flagged, ["seiva", "seiva-grpc", "axum"], "{violations:?}");
         assert!(violations.iter().all(|v| v.message.contains("seiva-core")));
+    }
+
+    /// ADR 0061, decision 5: with one framework crate the manifest of an `interface`
+    /// reads the same whether it serves HTTP or opens a database, so the source decides.
+    #[test]
+    fn an_interface_that_names_the_data_layer_is_refused_by_its_source() {
+        let root = std::env::temp_dir().join(format!("seiva-lint-paths-{}", std::process::id()));
+        let write = |path: &str, text: &str| {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().expect("a parent")).expect("mkdir");
+            std::fs::write(path, text).expect("write");
+        };
+        let manifest = |layer: &str| {
+            format!("[package]\nname = \"notes-{layer}\"\n[dependencies]\nseiva = \"0.6\"\n")
+        };
+        let flagged = || -> Vec<(String, String)> {
+            check_layers(&scan_module_layers(&root).expect("scan"))
+                .into_iter()
+                .map(|v| (v.module, v.message))
+                .collect()
+        };
+        write("notes/interface/Cargo.toml", &manifest("interface"));
+        write(
+            "notes/infrastructure/Cargo.toml",
+            &manifest("infrastructure"),
+        );
+        write("notes/interface/src/lib.rs", "use seiva::http::Valid;\n");
+        write(
+            "notes/infrastructure/src/lib.rs",
+            "use seiva::sqlx::Pool;\n",
+        );
+        assert_eq!(
+            flagged(),
+            [],
+            "HTTP in one and data in the other is the rule"
+        );
+
+        write(
+            "notes/interface/src/routes/list.rs",
+            "use seiva::{http::Valid, sqlx::Pool};\n",
+        );
+        let found = flagged();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].0, "notes::interface");
+        assert!(found[0].1.contains("`seiva::sqlx`"), "{found:?}");
+        std::fs::remove_dir_all(&root).expect("clean up");
     }
 
     #[test]
@@ -1486,7 +1560,7 @@ impl CrateLayering {
 /// both halves of this gate wrong: a multi-line `default = [...]` makes every
 /// feature it turns on look optional, and a multi-line `testing = ["resolve"]`
 /// loses the arrow that covers `resolve`. Neither shape was in this workspace
-/// when the rule was written — `seiva-observability`'s `tracing` is multi-line
+/// when the rule was written — `seiva::observability`'s `tracing` is multi-line
 /// but implies nothing — which is exactly why it is read properly here instead
 /// of waiting for the first false positive to teach somebody to ignore the gate.
 fn features_table(manifest: &str) -> Vec<(String, Vec<String>)> {

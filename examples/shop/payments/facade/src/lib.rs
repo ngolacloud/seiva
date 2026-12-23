@@ -6,7 +6,7 @@
 //! shares no crate with `orders`. The charge outcome (captured or declined) is
 //! decided in the use case — for the demo a zero amount is declined.
 //!
-//! The generated `#[seiva_core::controller]` (wired in `shop-payments-interface`) uses
+//! The generated `#[seiva::controller]` (wired in `shop-payments-interface`) uses
 //! these DTOs as the wire types: the write DTO derives `serde` and implements
 //! [`seiva_core::wire::Validate`], the response DTO derives [`serde::Serialize`], and
 //! the error maps to an RFC 9457 [`Problem`] here.

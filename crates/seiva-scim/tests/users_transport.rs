@@ -2,7 +2,7 @@
 //!
 //! Driven through the `Router` itself with `oneshot`, so nothing binds a port and
 //! no two tests race a listener. The authenticated `Principal` is put into the
-//! request extensions the way `seiva_http::authn` puts it there, which is what the
+//! request extensions the way `seiva::http::authn` puts it there, which is what the
 //! `Ctx` extractor reads: these tests exercise the handlers over the real
 //! extractor, not a hand-rolled stand-in for it.
 
@@ -291,7 +291,7 @@ async fn a_router_mounted_without_the_authn_middleware_serves_nobody() {
     let (sink, router) = app();
 
     // No principal in the extensions at all, which is what a product gets if it
-    // mounts the router and forgets `seiva_http::authn`. `Ctx` yields the
+    // mounts the router and forgets `seiva::http::authn`. `Ctx` yields the
     // anonymous principal, which holds no permission and no tenant.
     let response = router
         .clone()

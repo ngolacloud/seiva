@@ -822,11 +822,14 @@ name = "seiva"
 version = "0.5.1"
 dependencies = [
  "inventory",
+ "metrics",
  "seiva-core",
  "seiva-macros",
- "seiva-worker",
  "serde",
  "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -870,8 +873,6 @@ dependencies = [
  "seiva",
  "seiva-core",
  "seiva-messaging",
- "seiva-observability",
- "seiva-resilience",
  "serde_json",
  "tokio",
  "tracing",
@@ -916,34 +917,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-observability"
-version = "0.5.1"
-
-[[package]]
-name = "seiva-resilience"
-version = "0.5.1"
-dependencies = [
- "thiserror",
- "tokio",
- "tracing",
-]
-
-[[package]]
 name = "seiva-sql-ambient-tx"
 version = "0.5.1"
 dependencies = [
  "seiva-core",
  "tokio",
-]
-
-[[package]]
-name = "seiva-worker"
-version = "0.5.1"
-dependencies = [
- "metrics",
- "seiva-core",
- "tokio",
- "tracing",
 ]
 
 [[package]]

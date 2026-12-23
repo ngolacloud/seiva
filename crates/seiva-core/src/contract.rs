@@ -99,7 +99,7 @@ impl FacadeDescriptor {
 
     /// The URL path segment this facade's routes are mounted under: its name,
     /// lowercased and pluralised. This is the single source of truth for the rule
-    /// `#[seiva_core::controller]` applies, so route generation and collision detection
+    /// `#[seiva::controller]` applies, so route generation and collision detection
     /// never drift apart.
     ///
     /// - a name already ending in `s` is taken as already plural;

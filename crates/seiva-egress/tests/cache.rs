@@ -11,10 +11,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use seiva::resilience::time::ManualTimeSource;
 use seiva_egress::cache::{CachingResolver, DEFAULT_MAX_NAMES};
 use seiva_egress::resolve::{check_host_resolved, HostResolver, ResolveError};
 use seiva_egress::{Cidr, EgressError, EgressPolicy};
-use seiva_resilience::time::ManualTimeSource;
 
 /// A resolver that counts the lookups it was asked for and answers from a
 /// script. The script is a `Mutex<Vec<...>>` so a test can change the answer
@@ -103,7 +103,7 @@ async fn a_lookup_after_the_ttl_reaches_the_resolver_again() {
     let inner = Counting::always(&["93.184.216.34"]);
     let clock = Arc::new(ManualTimeSource::new());
     let cache = CachingResolver::new(inner.clone(), Duration::from_secs(5))
-        .with_clock(Arc::clone(&clock) as Arc<dyn seiva_resilience::time::TimeSource>);
+        .with_clock(Arc::clone(&clock) as Arc<dyn seiva::resilience::time::TimeSource>);
 
     cache.resolve("example.com").await.expect("resolves");
     clock.advance_millis(4_999);
@@ -244,7 +244,7 @@ async fn a_name_already_held_is_refreshed_even_when_full() {
     let clock = Arc::new(ManualTimeSource::new());
     let cache = CachingResolver::new(inner.clone(), Duration::from_secs(5))
         .max_names(1)
-        .with_clock(Arc::clone(&clock) as Arc<dyn seiva_resilience::time::TimeSource>);
+        .with_clock(Arc::clone(&clock) as Arc<dyn seiva::resilience::time::TimeSource>);
 
     cache.resolve("a.example.com").await.expect("resolves");
     clock.advance_millis(5_000);

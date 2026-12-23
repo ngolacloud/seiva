@@ -17,7 +17,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use seiva_resilience::BreakerConfig;
+use seiva::resilience::BreakerConfig;
 
 use seiva_egress::client::{GuardedClient, GuardedResolver};
 use seiva_egress::resolve::StaticResolver;

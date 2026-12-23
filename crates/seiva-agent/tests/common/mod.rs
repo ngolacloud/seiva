@@ -7,11 +7,11 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use futures_util::StreamExt;
+use seiva::http::Ctx;
 use seiva::{facade, tools, WireSchema};
 use seiva_ai_gateway::{BudgetScope, Caller, Gateway, InMemoryBudget};
 use seiva_core::testing::{FixedClock, RecordingAuditSink};
 use seiva_core::wire::Problem;
-use seiva_http::Ctx;
 use seiva_identity::Principal;
 use seiva_llm::testing::ScriptedModel;
 use seiva_llm::{

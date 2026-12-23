@@ -21,7 +21,7 @@ this page is about what the handler reads and returns.
 The `#[seiva::controller]` handler extracts exactly what the method needs:
 
 - a **write** body is deserialised and validated as the facade's DTO
-  (`seiva_http::Valid<T>`) — the body **is** the DTO (see [Validation](../validation.md));
+  (`seiva::http::Valid<T>`) — the body **is** the DTO (see [Validation](../validation.md));
 - a **`get`** reads the id from the path; a **`list`** reads an optional query.
 
 An oversized body (over the 1 MiB default) is rejected with `413` before the handler

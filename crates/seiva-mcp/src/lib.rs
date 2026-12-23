@@ -21,7 +21,7 @@
 //!
 //! * [`auth`] — the authentication boundary: the framework's single identity
 //!   model ([`Principal`] / [`Authenticator`], re-exported from `seiva-identity`,
-//!   the same types `seiva-http` uses — ADR 0006) plus MCP-specific glue. An
+//!   the same types `seiva::http` uses — ADR 0006) plus MCP-specific glue. An
 //!   [`Authenticator`] turns a bearer token into a [`Principal`] and **denies by
 //!   default**; the first-cut implementation is [`TokenAuthenticator`], a static
 //!   token → principal map (optionally bridged from DORM's token spec via

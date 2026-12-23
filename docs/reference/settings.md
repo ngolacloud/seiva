@@ -36,8 +36,8 @@ generated `main` does not until you add the call named here.
 
 | Variable | Meaning |
 | --- | --- |
-| `SEIVA_EXPOSE_ERROR_DETAILS` | `true` puts the real error text in `500` answers, for development; production refuses it at boot. In your own `main`, pass `config.expose_error_details` to `seiva_http::problem::set_expose_error_details`. |
-| `SEIVA_METRICS_ADDR` | Address of the Prometheus `/metrics` server, apart from the public port (feature `metrics`). In your own `main`, start `seiva_observability::metrics::serve_metrics` on it. |
+| `SEIVA_EXPOSE_ERROR_DETAILS` | `true` puts the real error text in `500` answers, for development; production refuses it at boot. In your own `main`, pass `config.expose_error_details` to `seiva::http::problem::set_expose_error_details`. |
+| `SEIVA_METRICS_ADDR` | Address of the Prometheus `/metrics` server, apart from the public port (feature `metrics`). In your own `main`, start `seiva::observability::metrics::serve_metrics` on it. |
 
 ## Authentication (OIDC/JWT)
 

@@ -38,7 +38,7 @@ proxy de confiança, os docs públicos e os limites de tempo. O `main` gerado pa
 ## As tuas próprias definições
 
 Lê as variáveis do teu módulo com o mesmo crate. Implementa `FromEnv` para uma struct, e
-o `seiva_config::load()` indica todas as variáveis em falta ou erradas de uma vez, no
+o `seiva::config::load()` indica todas as variáveis em falta ou erradas de uma vez, no
 arranque:
 
 ```rust

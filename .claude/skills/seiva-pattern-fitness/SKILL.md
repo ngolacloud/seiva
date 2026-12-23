@@ -35,7 +35,7 @@ against the backlog `docs/audits/2026-11-architecture-review.md`.
 
 ## 2. Anti-pattern catalogue (reject with a reason)
 
-- **CQRS forced on trivial CRUD.** `seiva-cqrs` is opt-in. A module with a single
+- **CQRS forced on trivial CRUD.** `seiva::cqrs` is opt-in. A module with a single
   create/read path does not need a `Mediator`; adding one is ceremony. Only reach
   for CQRS when commands and queries genuinely diverge (separate models,
   read-side caching, independent scaling).

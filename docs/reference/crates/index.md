@@ -5,33 +5,38 @@ page says what each one owns. The type-level API is in the
 [API reference](https://ngolacloud.github.io/seiva/api/), and `cargo doc --no-deps` builds
 it for your version.
 
-A new project starts with `seiva`, `seiva-core`, `seiva-http`,
-`seiva-server`, `seiva-openapi` and `seiva-grpc`. Everything else is added when a
-module needs it.
+A new project starts with `seiva`, `seiva-core` and `seiva-grpc`. Everything else is
+added when a module needs it: a feature of `seiva`, or one of the crates below.
 
 ## The contract
 
 | Crate | Owns |
 | --- | --- |
-| `seiva` | The entrypoint your modules depend on: the `facade`, `controller` and `WireSchema` macros, the `contract` descriptor, seed data, and the worker runtime (feature `worker`). |
-| `seiva-core` | What a facade and a use case are written against, with no transport: the ports (`UnitOfWork`, `EventPublisher`, `Clock`, `IdGenerator`), the wire types (`Problem`, `Validate`, `Ctx`), the contract macros, git as a port, and in-memory doubles behind the feature `testing`. |
+| `seiva` | The entrypoint your modules depend on: the `facade`, `controller` and `WireSchema` macros, seed data, the OpenAPI 3.1 document (`seiva::openapi`), and the modules listed under [Serving](#serving). |
+| `seiva-core` | What a facade and a use case are written against, with no transport: the ports (`UnitOfWork`, `EventPublisher`, `Clock`, `IdGenerator`), the wire types (`Problem`, `Validate`, `Ctx`), the contract macros, the command/query mediator (`cqrs`), git as a port, and in-memory doubles behind the feature `testing`. |
 | `seiva-macros` | The procedural macros, re-exported by `seiva`. |
-| `seiva-openapi` | The OpenAPI 3.1 document, from the facades. |
 | `seiva-grpc` | The proto3 documents, from the facades; error mapping to a gRPC `Status` (feature `tonic`). |
-| `seiva-cqrs` | A command/query mediator with typed middleware. |
 
 ## Serving
 
+These are modules of `seiva`. The default features are `server`, which brings `http` and
+`worker`; `config` and `openapi` are always there.
+
+| Module | Feature | Owns |
+| --- | --- | --- |
+| `seiva::http` | `http` | The HTTP transport: `router_with_modules`, the layer stack, `Valid<T>`, the permission guard, `Scoped<T>`, `RequestCtx`, health and `/docs`. |
+| `seiva::server` | `server` | The runtime: configuration from the environment, the serve loop, graceful shutdown. HTTP/2 is the feature `http2`, mutual TLS is `mtls`. |
+| `seiva::config` | none | Typed environment variables, all checked at startup, and the `AppEnv` production guard. |
+| `seiva::worker` | `worker` | The worker loop: interval, graceful shutdown, metrics. |
+| `seiva::observability` | `metrics`, `tracing-otlp` | Opt-in Prometheus metrics and OpenTelemetry traces. |
+| `seiva::client` | `client` | Calls to another module's service, with breaker, retries and timeout. |
+| `seiva::resilience` | `resilience` | Circuit breaker, retry policy and timeout, for any call. |
+
+And these are crates:
+
 | Crate | Owns |
 | --- | --- |
-| `seiva-http` | The HTTP transport: `router_with_modules`, the layer stack, `Valid<T>`, the permission guard, `Scoped<T>`, `RequestCtx`, health and `/docs`. |
-| `seiva-server` | The runtime: configuration from the environment, the serve loop, graceful shutdown, mutual TLS (feature `mtls`). |
-| `seiva-config` | Typed environment variables, all checked at startup, and the `AppEnv` production guard. |
-| `seiva-worker` | The worker loop: interval, graceful shutdown, metrics. Re-exported as `seiva::worker`. |
-| `seiva-observability` | Opt-in Prometheus metrics and OpenTelemetry traces. |
 | `seiva-ratelimit-redis` | One rate limit shared by every replica, in Redis. |
-| `seiva-client` | Calls to another module's service, with breaker, retries and timeout. |
-| `seiva-resilience` | Circuit breaker, retry policy and timeout, for any call. |
 | `seiva-console-admin` | The optional admin console at `/admin`. A service without it answers `404` there. |
 
 ## Data
@@ -102,7 +107,6 @@ sqlx is the default. The adapters marked *not published* are built from this rep
 | Crate | Owns |
 | --- | --- |
 | `seiva-cli` | The `seiva` command: `cargo install seiva-cli`. |
-| `seiva-controller-test` | This repository's own proof of the controller macro. *Not published.* |
 
 ## Related
 

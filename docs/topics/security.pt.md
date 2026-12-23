@@ -70,11 +70,11 @@ o router com `router_with_modules_distributed` sobre o armazém do
   rede. Chama-o pelo cliente guardado: [HTTP de saída e webhooks](outbound-http.md).
 - **Segredos guardados** — o `seiva-kms` cifra-os com chaves detidas pelo Vault, por um KMS
   de cloud ou por um ficheiro local (ADR 0049).
-- **Serviço a serviço** — TLS mútuo, feature `mtls` do `seiva-server` (ADR 0047).
+- **Serviço a serviço** — TLS mútuo, feature `mtls` do `seiva::server` (ADR 0047).
 - **Auditoria** — o `SqlxAuditSink` acrescenta quem mudou o quê; o `SqlxChainedAuditSink` faz também
   com que uma adulteração se note (ADR 0043).
 
-Corre a checklist antes de qualquer PR que toque em `seiva-http`, `seiva-auth`,
+Corre a checklist antes de qualquer PR que toque em `seiva::http`, `seiva-auth`,
 `seiva-webhooks` ou o portão de segurança da CI — ver a skill `seiva-security-review`.
 
 ## Relacionado

@@ -4,20 +4,11 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-# The service runtime: the serve loop, 12-factor config, structured
-# logging and the shutdown signal. The composition root reuses it instead
-# of writing its own `main`.
-seiva-server = "0.5"
-# The HTTP application builder (`router_with_modules` + health +
-# /openapi.json + /docs); merge your modules' routers through it below.
-seiva-http = "0.5"
+# The framework. Its default features are the HTTP server.
+seiva = "0.5"
 # The composition root holds the merged module routes as an `axum::Router`.
 axum = "0.8"
-# Emitting THIS project's contract (`seiva openapi`/`proto`, via SEIVA_EMIT):
-# the facade registry and the OpenAPI/proto generators, driven by the
-# linked modules.
-seiva = { version = "0.5", default-features = false }
-seiva-openapi = "0.5"
+# Emitting THIS project's proto (`seiva proto`, via SEIVA_EMIT).
 seiva-grpc = "0.5"
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }

@@ -64,7 +64,7 @@ async fn serve(path: &str, check_only: bool) -> Result<(), String> {
     let config = Config::load(std::path::Path::new(path))?;
     let transport = Arc::new(ReqwestTransport::with_defaults().map_err(|e| e.to_string())?);
     let audit = Arc::new(JsonLinesAudit::open(&config.audit)?);
-    let health = seiva_http::Health::starting();
+    let health = seiva::http::Health::starting();
     let app = build(
         &config,
         transport,
@@ -83,7 +83,7 @@ async fn serve(path: &str, check_only: bool) -> Result<(), String> {
         return Ok(());
     }
     eprintln!("seiva-ai-gateway: listening on {}", config.listen);
-    seiva_server::serve_router(config.listen, app, health, shutdown())
+    seiva::server::serve_router(config.listen, app, health, shutdown())
         .await
         .map_err(|e| e.to_string())
 }

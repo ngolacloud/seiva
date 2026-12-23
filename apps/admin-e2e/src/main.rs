@@ -12,10 +12,10 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use seiva_http::{
+use seiva::http::{
     router_with_modules, Authenticator, Health, HttpSecurity, Principal, TokenAuthenticator,
 };
-use seiva_server::serve_router;
+use seiva::server::serve_router;
 
 #[tokio::main]
 async fn main() {

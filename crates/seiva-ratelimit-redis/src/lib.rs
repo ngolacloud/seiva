@@ -19,8 +19,8 @@
 //!
 //! let store = Arc::new(RedisRateLimitStore::connect("redis://127.0.0.1:6379").await?);
 //! // `store` satisfies `seiva_core::ports::RateLimitStore`; hand it to
-//! // `seiva_http::DistributedRateLimit::new(store, limit)` and mount
-//! // `seiva_http::rate_limit_with_store`. Used directly:
+//! // `seiva::http::DistributedRateLimit::new(store, limit)` and mount
+//! // `seiva::http::rate_limit_with_store`. Used directly:
 //! let _ = store.check("client-1.2.3.4", 300, Duration::from_secs(60)).await?;
 //! # Ok(()) }
 //! ```

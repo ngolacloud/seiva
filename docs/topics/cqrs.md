@@ -1,6 +1,6 @@
 # CQRS dispatch
 
-Seiva offers a statically-wired command/query mediator (`seiva-cqrs`) for the
+Seiva offers a statically-wired command/query mediator (`seiva::cqrs`) for the
 application layer — with typed middleware — **when a module's complexity earns
 it**. It is a tool, not a mandate.
 
@@ -37,7 +37,7 @@ A middleware is a handler that wraps another, so you nest the ones the module ne
 - **`Transactional`** runs the handler inside one transaction;
 - **`Instrument`** counts what is dispatched;
 - **`CacheQueries`** remembers a query's result ([Caching](caching.md) has its limits);
-- **`Authorize`** and **`Idempotent`**, in `seiva-http`, need the request: `Idempotent`
+- **`Authorize`** and **`Idempotent`**, in `seiva::http`, need the request: `Idempotent`
   answers a repeated `Idempotency-Key` with the first result.
 
 The shop's `orders` module chains `Validate → Transactional → Idempotent → handler`:

@@ -49,7 +49,6 @@ dependencies = [
  "seiva",
  "seiva-auth",
  "seiva-core",
- "seiva-http",
  "serde_json",
  "tokio",
  "tower",
@@ -67,9 +66,8 @@ version = "0.5.1"
 dependencies = [
  "accounts-infrastructure",
  "accounts-interface",
+ "seiva",
  "seiva-console-admin",
- "seiva-http",
- "seiva-server",
  "tokio",
 ]
 
@@ -1020,8 +1018,6 @@ dependencies = [
  "axum",
  "seiva",
  "seiva-core",
- "seiva-http",
- "seiva-openapi",
  "serde",
  "serde_json",
  "tokio",
@@ -2734,8 +2730,8 @@ version = "0.5.1"
 dependencies = [
  "notes-application",
  "notes-facade",
+ "seiva",
  "seiva-core",
- "seiva-http",
 ]
 
 [[package]]
@@ -3846,13 +3842,42 @@ dependencies = [
 name = "seiva"
 version = "0.5.1"
 dependencies = [
+ "accounts-infrastructure",
+ "accounts-interface",
+ "async-trait",
+ "axum",
+ "futures-util",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "inventory",
+ "metrics",
+ "metrics-exporter-prometheus",
+ "notes-facade",
+ "opentelemetry",
+ "opentelemetry-otlp",
+ "opentelemetry_sdk",
+ "pin-project-lite",
+ "rcgen",
+ "rustls",
  "seiva-core",
+ "seiva-identity",
  "seiva-macros",
- "seiva-worker",
  "serde",
+ "serde_ignored",
  "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
  "tokio",
+ "tokio-rustls",
+ "tower",
+ "tower-http",
+ "tower-layer",
+ "tower-service",
+ "tracing",
+ "tracing-opentelemetry",
+ "tracing-subscriber",
+ "x509-parser",
 ]
 
 [[package]]
@@ -3865,7 +3890,6 @@ dependencies = [
  "seiva",
  "seiva-ai-gateway",
  "seiva-core",
- "seiva-http",
  "seiva-identity",
  "seiva-llm",
  "seiva-mcp-server",
@@ -3934,30 +3958,13 @@ dependencies = [
  "clap_complete",
  "seiva",
  "seiva-auth",
- "seiva-config",
  "seiva-core",
  "seiva-identity",
- "seiva-openapi",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "toml",
 ]
-
-[[package]]
-name = "seiva-client"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "seiva-resilience",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "seiva-config"
-version = "0.5.1"
 
 [[package]]
 name = "seiva-console-admin"
@@ -3969,7 +3976,6 @@ dependencies = [
  "seiva",
  "seiva-cli",
  "seiva-core",
- "seiva-http",
  "seiva-identity",
  "serde",
  "serde_json",
@@ -3977,20 +3983,6 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
-]
-
-[[package]]
-name = "seiva-controller-test"
-version = "0.5.1"
-dependencies = [
- "axum",
- "seiva",
- "seiva-core",
- "seiva-http",
- "serde",
- "serde_json",
- "tokio",
- "tower",
 ]
 
 [[package]]
@@ -4009,21 +4001,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-cqrs"
-version = "0.5.1"
-dependencies = [
- "seiva-core",
- "tokio",
-]
-
-[[package]]
 name = "seiva-egress"
 version = "0.5.1"
 dependencies = [
  "async-trait",
  "http",
  "reqwest",
- "seiva-resilience",
+ "seiva",
  "thiserror 2.0.21",
  "tokio",
  "url",
@@ -4039,8 +4023,6 @@ dependencies = [
  "seiva",
  "seiva-core",
  "seiva-messaging",
- "seiva-observability",
- "seiva-resilience",
  "serde_json",
  "tokio",
  "tracing",
@@ -4058,44 +4040,6 @@ dependencies = [
  "seiva-core",
  "tonic 0.12.3",
  "tracing",
-]
-
-[[package]]
-name = "seiva-http"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "axum",
- "futures-util",
- "http-body-util",
- "hyper",
- "hyper-util",
- "metrics",
- "opentelemetry",
- "opentelemetry_sdk",
- "pin-project-lite",
- "rcgen",
- "rustls",
- "seiva",
- "seiva-core",
- "seiva-cqrs",
- "seiva-identity",
- "seiva-observability",
- "seiva-openapi",
- "serde",
- "serde_ignored",
- "serde_json",
- "sha2 0.10.9",
- "tokio",
- "tokio-rustls",
- "tower",
- "tower-http",
- "tower-layer",
- "tower-service",
- "tracing",
- "tracing-opentelemetry",
- "tracing-subscriber",
- "x509-parser",
 ]
 
 [[package]]
@@ -4117,9 +4061,9 @@ name = "seiva-jobs"
 version = "0.5.1"
 dependencies = [
  "async-trait",
+ "seiva",
  "seiva-core",
  "seiva-jobs",
- "seiva-worker",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -4156,7 +4100,7 @@ dependencies = [
  "async-trait",
  "futures-core",
  "futures-util",
- "seiva-resilience",
+ "seiva",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -4178,10 +4122,10 @@ name = "seiva-mail"
 version = "0.5.1"
 dependencies = [
  "async-trait",
+ "seiva",
  "seiva-core",
  "seiva-jobs",
  "seiva-mail",
- "seiva-worker",
  "serde",
  "serde_json",
  "tokio",
@@ -4207,7 +4151,6 @@ dependencies = [
  "axum",
  "seiva",
  "seiva-core",
- "seiva-http",
  "seiva-identity",
  "serde",
  "serde_json",
@@ -4235,13 +4178,13 @@ name = "seiva-notifications"
 version = "0.5.1"
 dependencies = [
  "async-trait",
+ "seiva",
  "seiva-core",
  "seiva-identity",
  "seiva-jobs",
  "seiva-mail",
  "seiva-notifications",
  "seiva-realtime",
- "seiva-worker",
  "serde",
  "serde_json",
  "tokio",
@@ -4259,32 +4202,6 @@ dependencies = [
  "serde",
  "sha2 0.10.9",
  "tokio",
-]
-
-[[package]]
-name = "seiva-observability"
-version = "0.5.1"
-dependencies = [
- "axum",
- "metrics",
- "metrics-exporter-prometheus",
- "opentelemetry",
- "opentelemetry-otlp",
- "opentelemetry_sdk",
- "tokio",
- "tracing",
- "tracing-opentelemetry",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "seiva-openapi"
-version = "0.5.1"
-dependencies = [
- "notes-facade",
- "seiva",
- "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -4334,23 +4251,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-resilience"
-version = "0.5.1"
-dependencies = [
- "thiserror 2.0.21",
- "tokio",
- "tracing",
-]
-
-[[package]]
 name = "seiva-scim"
 version = "0.5.1"
 dependencies = [
  "async-trait",
  "axum",
  "http-body-util",
+ "seiva",
  "seiva-core",
- "seiva-http",
  "seiva-identity",
  "seiva-scim",
  "serde",
@@ -4363,24 +4271,9 @@ dependencies = [
 name = "seiva-server"
 version = "0.5.1"
 dependencies = [
- "accounts-infrastructure",
- "accounts-interface",
- "axum",
- "hyper",
- "hyper-util",
- "rcgen",
- "rustls",
  "seiva",
- "seiva-config",
- "seiva-core",
- "seiva-http",
- "seiva-observability",
- "serde_json",
  "tokio",
- "tokio-rustls",
- "tower",
  "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -4401,8 +4294,8 @@ dependencies = [
  "aws-smithy-http-client",
  "axum",
  "getrandom 0.3.4",
+ "seiva",
  "seiva-core",
- "seiva-resilience",
  "sha2 0.10.9",
  "tokio",
  "tokio-util",
@@ -4431,21 +4324,11 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "hmac 0.12.1",
+ "seiva",
  "seiva-core",
  "seiva-egress",
- "seiva-resilience",
  "sha2 0.10.9",
  "thiserror 2.0.21",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "seiva-worker"
-version = "0.5.1"
-dependencies = [
- "metrics",
- "seiva-core",
  "tokio",
  "tracing",
 ]
@@ -4632,12 +4515,11 @@ version = "0.5.1"
 dependencies = [
  "async-trait",
  "axum",
+ "seiva",
  "seiva-console-admin",
  "seiva-core",
  "seiva-events",
- "seiva-http",
  "seiva-messaging",
- "seiva-server",
  "serde_json",
  "shop-catalog-infrastructure",
  "shop-catalog-interface",
@@ -4698,7 +4580,6 @@ dependencies = [
  "axum",
  "seiva",
  "seiva-core",
- "seiva-http",
  "serde_json",
  "shop-catalog-application",
  "shop-catalog-facade",
@@ -4749,7 +4630,6 @@ dependencies = [
  "axum",
  "seiva",
  "seiva-core",
- "seiva-http",
  "serde_json",
  "shop-inventory-application",
  "shop-inventory-facade",
@@ -4800,7 +4680,6 @@ dependencies = [
  "axum",
  "seiva",
  "seiva-core",
- "seiva-http",
  "serde_json",
  "shop-notifications-application",
  "shop-notifications-facade",
@@ -4814,7 +4693,6 @@ name = "shop-orders-application"
 version = "0.5.1"
 dependencies = [
  "seiva-core",
- "seiva-cqrs",
  "serde_json",
  "shop-orders-domain",
  "shop-orders-facade",
@@ -4855,8 +4733,6 @@ dependencies = [
  "axum",
  "seiva",
  "seiva-core",
- "seiva-cqrs",
- "seiva-http",
  "serde_json",
  "shop-orders-application",
  "shop-orders-domain",
@@ -4908,7 +4784,6 @@ dependencies = [
  "axum",
  "seiva",
  "seiva-core",
- "seiva-http",
  "serde_json",
  "shop-payments-application",
  "shop-payments-facade",

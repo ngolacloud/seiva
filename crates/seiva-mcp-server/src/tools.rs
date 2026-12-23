@@ -7,8 +7,8 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use seiva::contract::{FacadeDescriptor, Param, ToolDescriptor, ToolEffect};
+use seiva::http::Ctx;
 use seiva_core::wire::Problem;
-use seiva_http::Ctx;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -307,7 +307,7 @@ mod tests {
     #[test]
     fn names_are_snake_case_and_ctx_is_not_an_argument() {
         assert_eq!(snake("PaymentMethods"), "payment_methods");
-        assert!(is_ctx("&Ctx") && is_ctx("& seiva_http :: Ctx") && !is_ctx("RefundPayment"));
+        assert!(is_ctx("&Ctx") && is_ctx("& seiva::http :: Ctx") && !is_ctx("RefundPayment"));
         let params = [
             Param {
                 name: "ctx",

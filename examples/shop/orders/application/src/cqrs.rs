@@ -1,7 +1,7 @@
 //! CQRS surface for the `orders` module.
 //!
-//! A small command/query mediator built on `seiva-cqrs`, living in the
-//! application layer (where CQRS belongs — `seiva-cqrs` is allowed here, the
+//! A small command/query mediator built on `seiva_core::cqrs`, living in the
+//! application layer (where CQRS belongs — `seiva_core::cqrs` is allowed here, the
 //! framework runtime `seiva` is not). It demonstrates the hexagonal
 //! read/write split the shop tutorial teaches:
 //!
@@ -11,13 +11,13 @@
 //!   `CacheQueries` it is memoised, so a repeated read for the same order id hits
 //!   the cache instead of the repository.
 //!
-//! Both are dispatched through one [`Mediator`](seiva_cqrs::Mediator) so the
+//! Both are dispatched through one [`Mediator`](seiva_core::cqrs::Mediator) so the
 //! caller depends on the mediator, never on the concrete handler.
 
 use std::sync::Arc;
 
+use seiva_core::cqrs::{Command, CommandHandler, Query, QueryHandler, Validated};
 use seiva_core::ports::{BoxError, EventPublisher, IdGenerator, PortResult, UnitOfWork};
-use seiva_cqrs::{Command, CommandHandler, Query, QueryHandler, Validated};
 use shop_orders_facade::{OrderDto, OrderId, PlaceOrder};
 
 use crate::{OrderRepository, OrdersService};
@@ -32,7 +32,7 @@ impl Command for PlaceOrderCommand {
 /// The command validates itself against the same structural rules the facade's
 /// HTTP `Validate` extractor enforces (non-empty customer, at least one line,
 /// every quantity positive). This is what the bus's
-/// [`Validate`](seiva_cqrs::Validate) behavior keys off, so the chain rejects a
+/// [`Validate`](seiva_core::cqrs::Validate) behavior keys off, so the chain rejects a
 /// malformed command *before* the handler and the transaction — the pre-transaction
 /// link of ADR 0020. It is a pure, cheap check (no port, no I/O), and it lives in
 /// the application layer because the orphan rule binds the foreign `Validated`
@@ -112,8 +112,8 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use seiva_core::cqrs::{CacheQueries, Instrument, Mediator};
     use seiva_core::testing::{InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator};
-    use seiva_cqrs::{CacheQueries, Instrument, Mediator};
     use shop_orders_domain::{Order, RepositoryError};
     use shop_orders_facade::LineDto;
     use std::sync::Mutex;

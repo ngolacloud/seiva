@@ -15,8 +15,7 @@ publish = false
 [dependencies]
 shop-catalog-facade = { path = "../facade" }
 shop-catalog-application = { path = "../application" }
-seiva = { workspace = true }
-seiva-http = { path = "../../../../crates/seiva-http" }
+seiva = { workspace = true, features = ["http"] }
 seiva-core = { workspace = true }
 async-trait = { workspace = true }
 axum = "0.8"

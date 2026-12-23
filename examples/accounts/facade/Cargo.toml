@@ -15,7 +15,7 @@ publish = false
 # `seiva_core::wire::Problem` here (matching the scaffold-generated facade). The
 # request context `&Ctx` on the write methods (the macro skips it from the wire,
 # ADR 0006) comes from here too: transport-neutral data, so the contract names no
-# transport — `seiva lint` refuses `seiva-http` (and axum) in a facade.
+# transport — `seiva lint` refuses `seiva::http` (and axum) in a facade.
 seiva-core = { path = "../../../crates/seiva-core" }
 serde = { workspace = true }
 # The error enum derives its `Display` with `thiserror` (one variant per failure).

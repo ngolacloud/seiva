@@ -46,7 +46,7 @@ promised here by implication: until this page says otherwise, plan around the
 | Raising the MSRV | minor | minor (see below) |
 
 The crates version and release **together** on one line. A fix in one crate
-bumps them all, so `seiva-http = "0.4"` and `seiva-server = "0.4"` are always a
+bumps them all, so `seiva-http = "0.4"` and `seiva-events = "0.4"` are always a
 matched set and never resolve to a pair that was not tested together.
 
 ## The surface that is held stable on purpose
@@ -75,17 +75,15 @@ the guarantees above.
 `seiva project new` scaffolds **sqlx** unless you ask for something else, which
 is the production-proven path.
 
-**Twenty-two of the fifty-three crates in the tree have never been published** (tree and
+**Twenty-one of the forty-three crates in the tree have never been published** (tree and
 registry measured 2026-12-23), and they carry no compatibility promise at all.
 [ADR 0061](adr/0061-four-published-crates.md) adds no new name to crates.io, so none of
 them will be published under its own:
 
 - `seiva-mcp` and `seiva-rag-worker` depend on DORM by **git revision**, which
   crates.io refuses outright.
-- `seiva-data-dorm`, `seiva-outbox-relay`, `seiva-data-seaorm` and
-  `seiva-controller-test` carry `publish = false`. The first two are the DORM
-  boundary; the last is a proof crate for the `#[seiva::controller]` macro, not a
-  product.
+- `seiva-data-dorm`, `seiva-outbox-relay` and `seiva-data-seaorm` carry
+  `publish = false`. The first two are the DORM boundary.
 - `seiva-duckdb` and `seiva-auth-webauthn` stay in the repository: the first compiles a C++
   library, the second needs Rust 1.89 and an MPL-2.0 dependency.
 - The other fourteen become modules of `seiva` or `seiva-core`.

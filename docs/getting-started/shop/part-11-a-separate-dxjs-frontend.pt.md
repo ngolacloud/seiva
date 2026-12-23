@@ -27,7 +27,7 @@ let security = HttpSecurity::with_cors_origins(["http://localhost:5173", "https:
 let app = router_with_modules(health, &security, Some(auth), modules);
 ```
 
-Com isso definido, `seiva-http` responde ao preflight CORS (`OPTIONS`) e adiciona os
+Com isso definido, `seiva::http` responde ao preflight CORS (`OPTIONS`) e adiciona os
 cabeçalhos `Access-Control-Allow-Origin` para exactamente essas origens — sem
 wildcard, sem exposição acidental. Nada mais acerca dos módulos muda; o mesmo
 contrato, agora alcançável a partir de outra origem.

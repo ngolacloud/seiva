@@ -7,8 +7,8 @@
 //! Three things the handlers here do **not** decide, because the layers below
 //! already decided them:
 //!
-//! - **Who the caller is.** The authenticated [`Principal`](seiva_http::Principal) arrives in the request
-//!   extensions, put there by `seiva_http::authn`. A router mounted without that
+//! - **Who the caller is.** The authenticated [`Principal`](seiva::http::Principal) arrives in the request
+//!   extensions, put there by `seiva::http::authn`. A router mounted without that
 //!   middleware sees the anonymous principal, which holds no permission and no
 //!   tenant, so every route answers `403` rather than serving a stranger: the
 //!   mistake of forgetting the middleware fails closed.
@@ -22,7 +22,7 @@
 //! ## SCIM errors are not RFC 9457 problems
 //!
 //! The rest of this framework answers errors as RFC 9457 `application/problem+json`
-//! (`seiva_http::Problem`). A SCIM client must not be told that: RFC 7644 §3.12
+//! (`seiva::http::Problem`). A SCIM client must not be told that: RFC 7644 §3.12
 //! defines its own envelope, carried as `application/scim+json`, with `status` as
 //! a **string** and an optional `scimType` the provider is expected to branch on.
 //! Microsoft Entra and Okta both read `scimType` to decide whether to retry, to
@@ -38,7 +38,7 @@ use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use seiva_http::{require_permission, Ctx, RequestCtx, Scoped};
+use seiva::http::{require_permission, Ctx, RequestCtx, Scoped};
 use serde::{Deserialize, Serialize};
 
 use crate::patch::PatchOp;
@@ -164,7 +164,7 @@ pub struct ListParams {
 /// The `/Users` routes, over `sink`.
 ///
 /// Mount it under the provisioning prefix the identity provider was given, behind
-/// `seiva_http::authn` and whatever rate limiting the deployment wants:
+/// `seiva::http::authn` and whatever rate limiting the deployment wants:
 ///
 /// ```no_run
 /// # use std::sync::Arc;

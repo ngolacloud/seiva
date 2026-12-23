@@ -16,7 +16,7 @@ authenticator.
    # optional: SEIVA_OIDC_TENANT_CLAIM, SEIVA_OIDC_PERMISSION_CLAIM
    ```
 
-   `seiva-server` builds a `JwtAuthenticator` from the JWKS and mounts it ahead of
+   `seiva::server` builds a `JwtAuthenticator` from the JWKS and mounts it ahead of
    every route's permission check.
 
 3. **Guard your facade methods** with the permissions callers must hold:

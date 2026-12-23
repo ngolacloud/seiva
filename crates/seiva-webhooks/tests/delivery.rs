@@ -16,8 +16,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
+use seiva::resilience::{BreakerConfig, RetryPolicy};
 use seiva_core::ports::Scope;
-use seiva_resilience::{BreakerConfig, RetryPolicy};
 use seiva_webhooks::delivery::{
     ClaimToken, Delivery, DeliveryConfig, DeliveryEngine, DeliveryId, DeliveryLedger,
     DeliveryStatus, DeliveryUpdate, HttpRequest, HttpResponse, InMemoryLedger, LedgerError,

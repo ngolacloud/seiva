@@ -14,7 +14,7 @@
 //!
 //! The macro generates an `accounts_router(service)` builder whose route version
 //! and per-route permission come from the `AccountsFacade` descriptor at run
-//! time. The COMPOSITION ROOT (e.g. `seiva-server`) picks the concrete repository
+//! time. The COMPOSITION ROOT (e.g. `seiva::server`) picks the concrete repository
 //! — `AccountsController::new(InMemoryCredentialRepository::new())` — and merges
 //! `accounts_router(controller)` into its application.
 //!
@@ -51,8 +51,8 @@ use seiva::{controller, register_admin};
 
 use accounts_application::{AccountsService, CredentialRepository};
 use accounts_facade::{Accounts, AccountsFacade, CreateUser, GetUser, UserDto, UserError};
+use seiva::http::Ctx;
 use seiva_core::ports::{EventPublisher, IdGenerator, Scope, UnitOfWork};
-use seiva_http::Ctx;
 
 // Make `accounts` visible to the optional admin console (ADR 0009). This couples
 // the module only to the framework contract (`seiva`), NOT to the admin
@@ -264,9 +264,9 @@ mod tests {
     use accounts_infrastructure::InMemoryCredentialRepository;
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
+    use seiva::http::{Principal, PROBLEM_JSON};
     use seiva_auth::verify_password;
     use seiva_core::testing::{InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator};
-    use seiva_http::{Principal, PROBLEM_JSON};
     use serde_json::Value;
     use tower::ServiceExt;
 

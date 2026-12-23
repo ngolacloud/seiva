@@ -53,10 +53,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use seiva::observability::trace_context::{self, TraceContext};
 use seiva::worker::run_worker;
 use seiva_core::ports::{inbox_key, IdempotencyOutcome, IdempotencyStore, PortResult};
 use seiva_messaging::CloudEvent;
-use seiva_observability::trace_context::{self, TraceContext};
 use tracing::Instrument;
 
 // The worker runtime (interval loop + graceful shutdown + metrics) is the
@@ -203,7 +203,7 @@ pub async fn dispatch<S: IdempotencyStore>(
     // Open a handling span and parent it to the trace context the publisher injected
     // onto the envelope, so the emitting use case's span is the parent of this one
     // (ADR 0027) — the trace survives the outbox→broker→subscriber hop. Both are
-    // no-ops until a service enables `seiva-observability/tracing` at its root, so
+    // no-ops until a service enables `seiva/tracing-otlp` at its root, so
     // the default build pays nothing (`set_parent` does not even touch the span).
     let span =
         tracing::info_span!("seiva.event.dispatch", event_type = %event.ty, event_id = %event.id);
@@ -423,9 +423,9 @@ pub const DRAIN_BATCH: usize = 128;
 /// drive both paths, so the shared policy is the single source of truth.
 ///
 /// The backoff **formula** is not duplicated here: [`backoff`](Self::backoff)
-/// delegates to [`seiva_resilience::RetryPolicy`] (see [`retry_policy`](Self::retry_policy)),
+/// delegates to [`seiva::resilience::RetryPolicy`] (see [`retry_policy`](Self::retry_policy)),
 /// so the exponential schedule lives in exactly one crate and the in-process
-/// drain, the broker relay and a `seiva-client` inter-service call all pace a
+/// drain, the broker relay and a `seiva::client` inter-service call all pace a
 /// transient failure identically — one source, not three drifting copies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RelayPolicy {
@@ -452,13 +452,13 @@ impl Default for RelayPolicy {
 }
 
 impl RelayPolicy {
-    /// This failure policy's [`seiva_resilience::RetryPolicy`] — the same
+    /// This failure policy's [`seiva::resilience::RetryPolicy`] — the same
     /// `max_attempts` and `backoff_base_ms`, so the shared resilience crate owns
     /// the retry schedule and this policy carries only the extra `batch` knob the
     /// drain pass needs. One place defines the backoff; everything derives from it.
     #[must_use]
-    pub fn retry_policy(&self) -> seiva_resilience::RetryPolicy {
-        seiva_resilience::RetryPolicy {
+    pub fn retry_policy(&self) -> seiva::resilience::RetryPolicy {
+        seiva::resilience::RetryPolicy {
             max_attempts: self.max_attempts,
             backoff_base_ms: self.backoff_base_ms,
         }
@@ -469,9 +469,9 @@ impl RelayPolicy {
     /// uses, so a transient failure is paced identically in-process and over the
     /// broker.
     ///
-    /// Delegates to [`seiva_resilience::RetryPolicy::backoff`]: the formula lives
+    /// Delegates to [`seiva::resilience::RetryPolicy::backoff`]: the formula lives
     /// in the resilience crate, not duplicated here, so the drain, the relay and a
-    /// `seiva-client` call share one schedule by construction.
+    /// `seiva::client` call share one schedule by construction.
     #[must_use]
     pub fn backoff(&self, attempt: u32) -> Duration {
         self.retry_policy().backoff(attempt)

@@ -1,6 +1,6 @@
 # seiva-identity — the caller (`Principal`) and how a transport authenticates it
 # (`Authenticator`). Transport-free: it holds no axum/HTTP type, so both
-# `seiva-http` and `seiva-mcp` build the same identity model on it (ADR 0006).
+# `seiva::http` and `seiva-mcp` build the same identity model on it (ADR 0006).
 # DORM-free and data-layer-free.
 [package]
 name = "seiva-identity"

@@ -7,7 +7,7 @@
 #   * This crate owns the INBOX and the ROUTING: the `Notification`, the
 #     `NotificationStore` port, the per-user/per-type/per-channel preferences, and
 #     the fan-out that consults them.
-#   * `seiva-jobs` (ADR 0034) owns the queue and `seiva-worker` the loop. A
+#   * `seiva-jobs` (ADR 0034) owns the queue and `seiva::worker` the loop. A
 #     delivery is a job, so a push service that is down does not take the
 #     producer's transaction with it.
 #   * Each CHANNEL is an adapter. The email channel is real here, over
@@ -66,7 +66,7 @@ seiva-mail = { version = "0.5.1", path = "../seiva-mail", features = ["testing"]
 # drives BOTH handlers through the REAL `run_worker` — the notification job and
 # the mail job it enqueues, drained by one pass, which is what a product's worker
 # actually looks like.
-seiva-worker = { workspace = true }
+seiva = { workspace = true, features = ["worker"] }
 seiva-core = { workspace = true, features = ["testing"] }
 # One test drives the live push over the REAL ADR 0031 hub, with two tenants
 # registered and sockets open, rather than only over the recording double: a

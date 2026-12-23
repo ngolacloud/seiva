@@ -66,7 +66,8 @@ fn members() -> Vec<(String, String)> {
             }
         }
     }
-    assert!(out.len() > 40, "the workspace has members: {}", out.len());
+    // ADR 0061 folds crates into `seiva`, so this floor falls with each slice.
+    assert!(out.len() > 20, "the workspace has members: {}", out.len());
     out
 }
 

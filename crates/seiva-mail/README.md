@@ -52,7 +52,7 @@ admission — but only a product that goes through `Outbox` pays it; `enqueue_ma
 is still public and bypasses it.
 
 No loop either: `MailJobHandler` is a plain `seiva_jobs::JobHandler`, registered
-in the pass a product already runs under `seiva_worker::run_worker`.
+in the pass a product already runs under `seiva::worker::run_worker`.
 
 ## Sending
 

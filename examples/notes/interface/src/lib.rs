@@ -17,8 +17,8 @@
 // application so the interface imports it from there and never names `domain`.
 use notes_application::{NoteRepository, NotesService};
 use notes_facade::{CreateNote, NoteDto, Notes};
+use seiva::http::Ctx;
 use seiva_core::ports::{EventPublisher, IdGenerator, Scope, UnitOfWork};
-use seiva_http::Ctx;
 
 /// Derives the caller's tenant [`Scope`] from the request context, **fail-closed**
 /// (SG1): an untenanted or anonymous caller gets an error, never a global/unscoped

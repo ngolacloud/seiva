@@ -12,7 +12,7 @@
 //!
 //! # This is an extension, not the base
 //!
-//! The framework base (`seiva-http`) carries **no** admin code and answers `404`
+//! The framework base (`seiva::http`) carries **no** admin code and answers `404`
 //! for `/admin`. A composition root opts the console in explicitly and must
 //! recompile for it to appear:
 //!
@@ -24,7 +24,7 @@
 //! // headers and the rate limit like any module route.
 //! let modules: Router = module_routers();
 //! let modules = seiva_console_admin::mount(modules); // adds GET /admin (+ registry)
-//! // let app = seiva_http::router_with_modules(health, &security, auth, modules);
+//! // let app = seiva::http::router_with_modules(health, &security, auth, modules);
 //! ```
 //!
 //! The dependency is one-way: this crate depends on `axum::Router` (Seiva's
@@ -515,7 +515,7 @@ impl<S: Sync> FromRequestParts<S> for Caller {
 
     async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
         // The `authn` middleware stores the caller as `Arc<Principal>` (shared, not
-        // deep-cloned — panel finding E2), exactly as `seiva_http::permission_guard`
+        // deep-cloned — panel finding E2), exactly as `seiva::http::permission_guard`
         // and the `Ctx` extractor read it. Reading a bare `Principal` here would miss
         // the authenticated caller entirely and always fail closed to anonymous.
         Ok(Caller(
@@ -637,7 +637,7 @@ pub fn admin_router() -> Router {
 /// composition root calls; without it the backend has no admin route.
 ///
 /// Call it on the **pre-layer `modules` router**, before
-/// `seiva_http::router_with_modules` wraps it — the console's routes then get
+/// `seiva::http::router_with_modules` wraps it — the console's routes then get
 /// authn (so `/admin/registry.json` sees the caller's `Principal`), the security
 /// headers and the rate limit like any module route. Mounting onto the
 /// already-layered application router would leave `/admin` outside every
@@ -745,7 +745,7 @@ pub fn audit_router(log: Arc<dyn AuditLog>) -> Router {
 /// one in tests).
 ///
 /// Mount it on the **pre-layer `modules` router**, before
-/// `seiva_http::router_with_modules` wraps it — exactly like [`mount`] — so the
+/// `seiva::http::router_with_modules` wraps it — exactly like [`mount`] — so the
 /// route gets authn (the `Principal` the handler reads for its tenant scope and
 /// permission), the security headers and the rate limit. Mounting onto the
 /// already-layered application router would leave `/admin/audit` outside authn, so

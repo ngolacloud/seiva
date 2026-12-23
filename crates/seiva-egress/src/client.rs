@@ -63,7 +63,7 @@ use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::{Method, RequestBuilder, Response};
 
-use seiva_resilience::BreakerConfig;
+use seiva::resilience::BreakerConfig;
 
 use crate::breaker::Breakers;
 use crate::resolve::{check_host_resolved, HostResolver};

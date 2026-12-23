@@ -14,7 +14,7 @@ facade trait (#[seiva_core::facade])            ← the single source of truth
       │
 composition root (apps/<name>-api)         → router_with_modules(health, &security, auth, modules)
       ▼
-seiva-server serve loop                     → the running service (+ /health/live, /health/ready, /openapi.json, /docs)
+seiva::server serve loop                     → the running service (+ /health/live, /health/ready, /openapi.json, /docs)
 ```
 
 ## In this section

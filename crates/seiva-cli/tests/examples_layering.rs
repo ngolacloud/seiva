@@ -49,6 +49,46 @@ fn examples_obey_the_layer_dependency_rule() {
     );
 }
 
+/// `DATA_MODULES` is a list, and a list goes stale: a data module added to `seiva` and
+/// not to it would be open to every `interface`. So each public module of `seiva` is
+/// placed here by hand, and a new one fails until it is.
+#[test]
+fn seiva_modules_are_classified() {
+    const NOT_DATA: [&str; 13] = [
+        "admin",
+        "client",
+        "config",
+        "contract",
+        "http",
+        "observability",
+        "openapi",
+        "ports",
+        "resilience",
+        "seed",
+        "server",
+        "wire",
+        "worker",
+    ];
+    let lib = Path::new(env!("CARGO_MANIFEST_DIR")).join("../seiva/src/lib.rs");
+    let text = std::fs::read_to_string(lib).expect("read crates/seiva/src/lib.rs");
+    let modules: Vec<&str> = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("pub mod "))
+        .map(|rest| rest.trim_end_matches([';', '{', ' ']))
+        .collect();
+    assert!(modules.contains(&"http"), "found only {modules:?}");
+    let unplaced: Vec<&&str> = modules
+        .iter()
+        .filter(|m| !NOT_DATA.contains(m) && !seiva_cli::lint::DATA_MODULES.contains(m))
+        .collect();
+    assert!(
+        unplaced.is_empty(),
+        "new modules of `seiva`: {unplaced:?}. Add each to `DATA_MODULES` in \
+         crates/seiva-cli/src/lint/mod.rs if only `infrastructure` may name it, or to \
+         `NOT_DATA` here (ADR 0061, decision 5)"
+    );
+}
+
 /// CI gate for the tenant-scope policy (ADR 0029 BOLA): no `application`/`domain`
 /// layer of a reference module may pass a literal `Scope::Global` without the
 /// audited `seiva:allow-global` opt-out. The tenant-scoped modules (`notes`,
@@ -172,7 +212,7 @@ fn the_lite_example_is_read_layer_by_layer_from_its_source() {
     assert_eq!(siblings("infrastructure"), vec!["domain"]);
     assert_eq!(siblings("interface"), vec!["application", "facade"]);
     // Crates are read too. Note what is NOT seen: the interface never spells
-    // `seiva_http` — `#[seiva::controller]` names it in its expansion — so a
+    // `seiva::http` — `#[seiva::controller]` names it in its expansion — so a
     // source scan sees `seiva` and `seiva-core` there, not the transport. That
     // is the macro blind spot ADR 0058 records.
     assert_eq!(
@@ -182,7 +222,11 @@ fn the_lite_example_is_read_layer_by_layer_from_its_source() {
             "bookmarks-facade",
             "seiva",
             "seiva-core",
-            "seiva-openapi",
+            "seiva::contract",
+            "seiva::controller",
+            "seiva::openapi",
+            "seiva::register_seed",
+            "seiva::seed",
             "serde-json",
         ]
     );

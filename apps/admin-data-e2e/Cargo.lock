@@ -13,10 +13,7 @@ dependencies = [
  "seiva-console-admin",
  "seiva-core",
  "seiva-data-dorm",
- "seiva-http",
- "seiva-openapi",
  "seiva-ratelimit-redis",
- "seiva-server",
  "serde",
  "serde_json",
  "tokio",
@@ -1660,17 +1657,28 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 name = "seiva"
 version = "0.5.1"
 dependencies = [
+ "axum",
+ "hyper",
+ "hyper-util",
  "inventory",
+ "metrics",
+ "pin-project-lite",
  "seiva-core",
+ "seiva-identity",
  "seiva-macros",
- "seiva-worker",
  "serde",
+ "serde_ignored",
  "serde_json",
+ "sha2 0.10.9",
+ "thiserror",
+ "tokio",
+ "tower",
+ "tower-http",
+ "tower-layer",
+ "tower-service",
+ "tracing",
+ "tracing-subscriber",
 ]
-
-[[package]]
-name = "seiva-config"
-version = "0.5.1"
 
 [[package]]
 name = "seiva-console-admin"
@@ -1701,13 +1709,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-cqrs"
-version = "0.5.1"
-dependencies = [
- "seiva-core",
-]
-
-[[package]]
 name = "seiva-data-dorm"
 version = "0.5.1"
 dependencies = [
@@ -1715,9 +1716,9 @@ dependencies = [
  "chrono",
  "dorm-core",
  "dorm-outbox",
+ "seiva",
  "seiva-core",
  "seiva-messaging",
- "seiva-observability",
  "seiva-webhooks",
  "serde_json",
  "uuid",
@@ -1729,29 +1730,6 @@ version = "0.5.1"
 dependencies = [
  "thiserror",
  "url",
-]
-
-[[package]]
-name = "seiva-http"
-version = "0.5.1"
-dependencies = [
- "axum",
- "metrics",
- "pin-project-lite",
- "seiva",
- "seiva-core",
- "seiva-cqrs",
- "seiva-identity",
- "seiva-openapi",
- "serde",
- "serde_ignored",
- "serde_json",
- "sha2 0.10.9",
- "tokio",
- "tower-http",
- "tower-layer",
- "tower-service",
- "tracing",
 ]
 
 [[package]]
@@ -1784,19 +1762,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-observability"
-version = "0.5.1"
-
-[[package]]
-name = "seiva-openapi"
-version = "0.5.1"
-dependencies = [
- "seiva",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "seiva-ratelimit-redis"
 version = "0.5.1"
 dependencies = [
@@ -1806,52 +1771,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-resilience"
-version = "0.5.1"
-dependencies = [
- "thiserror",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "seiva-server"
-version = "0.5.1"
-dependencies = [
- "axum",
- "hyper",
- "hyper-util",
- "seiva",
- "seiva-config",
- "seiva-http",
- "tokio",
- "tower",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
 name = "seiva-webhooks"
 version = "0.5.1"
 dependencies = [
  "async-trait",
  "base64",
  "hmac 0.12.1",
+ "seiva",
  "seiva-core",
  "seiva-egress",
- "seiva-resilience",
  "sha2 0.10.9",
  "thiserror",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "seiva-worker"
-version = "0.5.1"
-dependencies = [
- "metrics",
- "seiva-core",
  "tokio",
  "tracing",
 ]

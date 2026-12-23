@@ -23,7 +23,7 @@
 
 use std::net::SocketAddr;
 
-use seiva_server::serve_router;
+use seiva::server::serve_router;
 use shop_api::build_app;
 
 #[tokio::main]

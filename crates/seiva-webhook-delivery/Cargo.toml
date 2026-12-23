@@ -9,7 +9,7 @@
 #     the handler, i.e. in the SAME transaction as the event is consumed in the
 #     integrated driver (exactly like the idempotency reservation of ADR 0011);
 #   * the delivery *job* (ADR 0034): a one-pass `DeliveryEngine::tick` the shared
-#     `seiva-worker` loop drives, so delivery is durable, leased and N-replica safe
+#     `seiva::worker` loop drives, so delivery is durable, leased and N-replica safe
 #     by construction — no new loop is written.
 #
 # It links NO http client and NO data layer: the real `HttpSender` adapter
@@ -50,7 +50,7 @@ seiva-core = { workspace = true }
 # delivery job loops on — the SAME loop the outbox relay and the in-process
 # dispatcher use. `default-features = false` keeps the DORM toggle off; no data
 # layer rides in.
-seiva = { workspace = true, default-features = false, features = ["worker"] }
+seiva = { workspace = true, features = ["worker"] }
 # The subscriber trait is object-safe (`Arc<dyn EventSubscriber>` at the
 # composition edge), so its async method is erased with `async-trait`.
 async-trait = { workspace = true }

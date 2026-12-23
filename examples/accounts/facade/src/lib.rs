@@ -7,12 +7,12 @@
 //! carry **no secrets**: neither the plaintext password nor the stored hash ever
 //! appears in a response type.
 //!
-//! The generated `#[seiva_core::controller]` (wired in `accounts-interface`) uses the
+//! The generated `#[seiva::controller]` (wired in `accounts-interface`) uses the
 //! facade's OWN DTOs as the wire types, so — mirroring the scaffold-generated
 //! module and `examples/notes` — the write DTOs derive `serde` and implement
 //! [`seiva_core::wire::Validate`], the response DTO derives [`serde::Serialize`], and
 //! the error maps to an RFC 9457 [`Problem`] here. Hence this layer depends on
-//! `seiva`, `serde` and `seiva-http`.
+//! `seiva-core` and `serde`.
 
 #![forbid(unsafe_code)]
 #![allow(async_fn_in_trait)]
@@ -131,7 +131,7 @@ impl From<UserError> for Problem {
 /// The `accounts` module's public contract.
 ///
 /// Each method takes the framework request context `&Ctx` (the authenticated
-/// caller: tenant + permissions). The `#[seiva_core::controller]` macro **skips it from
+/// caller: tenant + permissions). The `#[seiva::controller]` macro **skips it from
 /// the wire** (ADR 0006) and injects it from the request, so it never appears in a
 /// DTO; the interface derives the tenant [`Scope`](seiva_core::wire::Ctx::scope) from it **server-side**
 /// — the tenant is never read from the request body (OWASP API1). The application

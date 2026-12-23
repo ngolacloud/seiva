@@ -1,7 +1,7 @@
 # seiva-console-admin — the optional admin console, an EXTENSION of the Seiva
 # base (Seiva ADR 0008).
 #
-# This crate is NOT a dependency of the framework base: `seiva-http` carries no
+# This crate is NOT a dependency of the framework base: `seiva::http` carries no
 # admin code and serves 404 for `/admin`. A composition root opts the console in
 # explicitly — `seiva_console_admin::mount(router)` — and must recompile for it
 # to appear. The dependency is one-way: this crate depends on Seiva's public
@@ -21,7 +21,7 @@ categories = ["web-programming"]
 
 [dependencies]
 # The transport type the console mounts onto — the single, public, one-way edge
-# to the Seiva base (axum is Seiva's HTTP transport, re-exported by seiva-http).
+# to the Seiva base (axum is Seiva's HTTP transport, re-exported by seiva::http).
 axum = "0.8"
 # The admin registry (`AdminResource`, `registered_admin_resources`) the console
 # reads to decide what to surface. Default features OFF (no DORM): the console
@@ -56,9 +56,9 @@ http-body-util = "0.1"
 # For the end-to-end composition test ONLY (a dev-dependency, never a normal one —
 # the base must not depend on this crate): proves the console, mounted into the
 # `modules` router and wrapped by `router_with_modules`, sees the authenticated
-# `Principal` through the authn layer. No dependency cycle: seiva-http does not
+# `Principal` through the authn layer. No dependency cycle: seiva::http does not
 # depend on seiva-console-admin.
-seiva-http = { version = "0.5.1", path = "../seiva-http" }
+seiva = { version = "0.5.1", path = "../seiva", default-features = false, features = ["http"] }
 # The in-memory audit double (`RecordingAuditSink` also `impl AuditLog`): the
 # `GET /admin/audit` controller test writes through it and reads back the page,
 # with no database. A dev-dependency only.

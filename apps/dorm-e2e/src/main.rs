@@ -1,13 +1,13 @@
 //! The `dorm-e2e` binary: the runnable end-to-end proof of Seiva's `dorm` path.
 //!
-//! It reads a [`ServerConfig`](seiva_server::ServerConfig) and a
+//! It reads a [`ServerConfig`](seiva::server::ServerConfig) and a
 //! [`DormConfig`](seiva_data_dorm::DormConfig) from the environment, installs a
 //! Ctrl-C + `SIGTERM` shutdown, and runs the HTTP server and the transactional-
 //! outbox → broker relay worker concurrently under that one shutdown.
 //!
 //! # Environment
 //!
-//! HTTP (from [`seiva_server::ServerConfig::from_process_env`]):
+//! HTTP (from [`seiva::server::ServerConfig::from_process_env`]):
 //! `SEIVA_HTTP_ADDR` or `PORT`, `APP_ENV`, `SEIVA_EXPOSE_ERROR_DETAILS`.
 //!
 //! DORM (from [`dorm_e2e::dorm_config_from_env`]):
@@ -24,7 +24,7 @@
 #![forbid(unsafe_code)]
 
 use dorm_e2e::{dorm_config_from_env, os_shutdown, relay_settings_from_env, run, LoggingPublisher};
-use seiva_server::ServerConfig;
+use seiva::server::ServerConfig;
 
 #[tokio::main(flavor = "multi_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {

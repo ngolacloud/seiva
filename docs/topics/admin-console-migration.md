@@ -7,7 +7,7 @@ and how to restore it.
 ## What changed
 
 - **Before:** every Seiva backend served `/admin` (the console lived in
-  `seiva-http`).
+  `seiva::http`).
 - **After:** the base framework carries no admin code. `GET /admin` is `404`.
   The console ships as the optional crate **`seiva-console-admin`**, mounted
   explicitly by your composition root.
@@ -37,7 +37,7 @@ compose it, then recompile.
    ```rust
    let modules = /* your merged module routers */;
    let modules = seiva_console_admin::mount(modules); // adds GET /admin (+ registry)
-   let app = seiva_http::router_with_modules(health, &security, auth, modules);
+   let app = seiva::http::router_with_modules(health, &security, auth, modules);
    ```
 
    Mounting onto the already-layered `app` (after `router_with_modules`) would

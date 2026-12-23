@@ -159,7 +159,7 @@ pub fn registered_schema(name: &str) -> Option<Value> {
 
 // --- scalar and std impls ----------------------------------------------------
 //
-// The mappings mirror `seiva_openapi::schema_for_rust_type` so a field's schema
+// The mappings mirror `seiva::openapi::schema_for_rust_type` so a field's schema
 // is identical whether the generator reaches it by name (the string mapper) or
 // by composition (this trait). Owning `WireSchema` here means no orphan-rule
 // trouble for the std types.
