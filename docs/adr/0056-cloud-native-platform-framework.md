@@ -4,6 +4,7 @@
 - Date: 2026-12-16
 - Deciders: NgolaCloud
 - Supersedes: ADR 0030 (the pluggable data layer)
+- Amendment proposed: [ADR 0061](0061-four-published-crates.md) (2026-12-23; the ORM and the git adapter as features, not published crates)
 - Follows: ADR 0004 (the DORM data-layer gateway), ADR 0055 (the project schema, independent of the ORM)
 
 ## Context

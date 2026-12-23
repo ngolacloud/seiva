@@ -1,0 +1,199 @@
+# ADR 0061 — Four published crates: `seiva` is the framework, its capabilities are features, and the crate split stops being public
+
+- Status: Proposed (2026-12-23; nothing built — see "Implementation status")
+- Date: 2026-12-23
+- Deciders: NgolaCloud
+- Amends: ADR 0056 (D1's `seiva-orm*` family and D5's git adapter become modules and features, not published crates)
+- Follows: ADR 0003 (the layer rule), ADR 0056 (`seiva-core` and the no-I/O rule), ADR 0058 (the layer rule read from the source)
+
+## Context
+
+Seiva is one framework. On crates.io it looks like thirty-five products. Measured on
+2026-12-23:
+
+| what was measured | number |
+| --- | --- |
+| crates under `crates/` | 57 |
+| of those, already on crates.io (`0.4.0`) | 35 |
+| of those, publishable but never published | 16 |
+| versions those crates move on | 1, all together |
+| lines of `seiva` that are the CLI's scaffold | about 7 800 of 10 500 |
+
+Splitting a library into published crates buys independent versions. Seiva does not use
+that: every crate is released at the same number on the same day. What is left is the
+cost. A newcomer has to learn which of thirty-five names to add, a release is an ordered
+sequence of irreversible uploads, and every internal boundary is a public API that
+SemVer then protects.
+
+Other Rust frameworks answer this in a consistent way. The table counts the crates of the
+same family reached from the main crate, optional ones included and CLIs left out, read
+from the crates.io index on 2026-12-23:
+
+| framework | crates in the family |
+| --- | --- |
+| poem, loco | 2 |
+| axum, rocket | 3 |
+| cot | 4 |
+| sqlx | 7 |
+| actix-web | 11 |
+| salvo | 23 |
+| dioxus | 33 |
+| bevy | 69 |
+
+The number varies; the entry point does not. Each of them asks the user to depend on
+**one** crate and choose features. Seiva asks for `seiva`, `seiva-http`, `seiva-server`,
+`seiva-openapi`, `seiva-ports`, `seiva-contract` and more in one generated project.
+
+Two facts of the toolchain set the floor. A procedural macro must live in a crate of its
+own. And `cargo publish` refuses a dependency that is not in the registry, so a published
+crate cannot hide an unpublished one: a boundary that should not be public has to be a
+module.
+
+## Decision
+
+**Seiva publishes four crates: `seiva`, `seiva-core`, `seiva-macros` and `seiva-cli`.
+Every capability is a module of `seiva` behind a cargo feature. No other crate name is
+published.**
+
+1. **What each crate is.**
+
+    | crate | holds | who names it |
+    | --- | --- | --- |
+    | `seiva` | the framework: transport, server, data, events, auth, mail, AI | the composition root, `interface`, `infrastructure` |
+    | `seiva-core` | the ports, the wire contract, the facade and event descriptors, the git port, and the in-memory doubles behind `testing` | `facade`, `application`, and any other layer |
+    | `seiva-macros` | the procedural macros | nobody: re-exported |
+    | `seiva-cli` | the `seiva` binary, `cargo seiva lint`, the scaffold | the developer's machine |
+
+    `seiva` re-exports `seiva-core`. `seiva-core` is ADR 0056's D2, with its no-I/O rule
+    and its gate unchanged.
+
+2. **Where the fifty-seven go.**
+
+    | destination | crates |
+    | --- | --- |
+    | `seiva-core` (4) | `seiva-ports`, `seiva-contract`, `seiva-testing`, `seiva-git` |
+    | `seiva-macros` (1) | itself |
+    | `seiva-cli` (2) | itself, `cargo-seiva`; and the scaffold that lives in `seiva` today |
+    | `seiva` (1 + 41) | itself, and the 41 grouped below |
+    | not published (8) | see decision 4 |
+
+    The LLM double of `seiva-testing` goes to `seiva`, beside the LLM port it implements.
+
+3. **The features of `seiva`** are capabilities a reader recognises, not the old crate
+    names. The groups below fix where the code goes; the final feature names are settled
+    in the slice that moves each group.
+
+    | group | crates that become modules |
+    | --- | --- |
+    | http and server (9) | `seiva-http`, `seiva-openapi`, `seiva-cqrs`, `seiva-server`, `seiva-config`, `seiva-worker`, `seiva-observability`, `seiva-client`, `seiva-resilience` |
+    | data (4) | `seiva-data-sqlx`, `seiva-sql-ambient-tx`, `seiva-jobs-sqlx`, `seiva-rag-pgvector` |
+    | events (7) | `seiva-events`, `seiva-messaging`, `seiva-webhooks`, `seiva-webhook-delivery`, `seiva-jobs`, `seiva-realtime`, `seiva-notifications` |
+    | auth (7) | `seiva-identity`, `seiva-auth`, `seiva-auth-mfa`, `seiva-oauth`, `seiva-scim`, `seiva-kms`, `seiva-egress` |
+    | mail (4) | `seiva-mail`, `seiva-mail-smtp`, `seiva-mail-dns`, `seiva-mail-templates` |
+    | AI (6) | `seiva-llm`, `seiva-llm-reqwest`, `seiva-ai-gateway`, `seiva-agent`, `seiva-rag`, `seiva-mcp-server` |
+    | other (4) | `seiva-grpc`, `seiva-storage`, `seiva-console-admin`, `seiva-ratelimit-redis` |
+
+    The default features serve HTTP and nothing else. They link no database client, no
+    outbound HTTP client and no broker. A project writes one line:
+
+    ```toml
+    seiva = { version = "0.6", features = ["sqlx", "auth", "mail"] }
+    ```
+
+4. **What stays in the repository and is not published.** `seiva-data-dorm`,
+    `seiva-outbox-relay`, `seiva-mcp` and `seiva-rag-worker`, because they are the DORM
+    boundary. `seiva-data-seaorm`, as today. `seiva-duckdb`, because one feature would put
+    a C++ build of about 24 minutes into every `--all-features` run. `seiva-auth-webauthn`,
+    because it needs Rust 1.89 and brings an MPL-2.0 dependency. `seiva-controller-test`
+    becomes a test of `seiva`. Publishing any of them needs an amendment to this ADR.
+
+5. **The layer rule keeps its meaning and changes its reading.** Today the lint judges
+    crate names, so `seiva-http` in a `facade` is a violation. With one framework crate the
+    name says nothing: `seiva::http` and `seiva::sqlx` are the same dependency. So:
+    - `facade` and `application` depend on `seiva-core` and may not name `seiva`. The crate
+      graph still enforces this in a layered module.
+    - `domain` may name neither, as today.
+    - `infrastructure` and `interface` depend on `seiva`, and the lint judges the **module
+      path** in their source, with the scanner ADR 0058 built for the lite shape.
+
+6. **No new name reaches crates.io from now on.** A new capability is a module and a
+    feature. A gate fails when a crate outside the four is publishable, so a fifth name is
+    a decision in a diff.
+
+7. **The consolidated tree ships as `0.6.0`, and `0.5.0` does not go to crates.io.** `0.5.0`
+    was tagged on GitHub on 2026-12-23 and, measured the same day, no crate of it was in the
+    registry. Publishing it means 51 crates, 16 of them for the first time. Restricting it to
+    the 35 existing names does not work: `seiva-webhooks` and `seiva-data-sqlx` pull
+    `seiva-egress`, `seiva-jobs`, `seiva-mail` and `seiva-notifications` with them. The tag
+    stays where it is, so the consolidation takes the next number. A fix that cannot wait goes
+    to crates.io as a `0.4.x` patch.
+
+8. **The published crates are retired, not removed.** `0.4.0` stays installable and is not
+    yanked, because generated projects depend on it. After `0.6.0`, each retired crate gets
+    one last patch whose description and README point to `seiva`. Deleting one is a separate,
+    later choice; crates.io allows it only while a crate has one owner, few downloads and no
+    dependent crate.
+
+## Alternatives considered
+
+- **Publish `seiva` alone.** The literal goal, and not possible: the macros need their own
+  crate. The CLI could be a binary of `seiva`, but its dependencies would then be optional
+  dependencies of every service.
+- **Three crates, with the core inside `seiva`.** One name fewer. The price is the
+  strongest guarantee the framework has: an `application` crate that lists `seiva` can reach
+  axum and sqlx, and cargo unifies features across a workspace, so turning them off in one
+  manifest does not turn them off in the build. axum keeps `axum-core` for a similar reason.
+- **Keep the crates and add a facade over them,** as bevy and dioxus do. The user gets one
+  line, at almost no cost in code. The registry keeps every name, the release keeps its
+  ordered uploads and every internal boundary stays public. It suits a project whose parts
+  are used on their own; nothing measured says Seiva's are.
+- **Merge everything, exceptions included.** Uniform, and it makes DuckDB's build and
+  WebAuthn's compiler version a cost of every contributor's `--all-features`.
+- **Publish 0.5.0 to crates.io as tagged, and consolidate in 0.6.0.** The fixes reach users sooner.
+  It adds 16 names to retire a release later, and asks users to migrate twice.
+
+## Consequences
+
+**Easier.** One dependency and one version to learn. A release is four uploads. Moving code
+between two capabilities stops being a breaking change. Heavy clients are chosen by feature
+instead of by finding the right crate.
+
+**Harder.**
+
+- **`0.5.0` exists on GitHub and not on crates.io.** A project generated by a CLI built from
+  that tag asks for `"0.5"`, which only a `[patch.crates-io]` provides. The one that CLI writes
+  names a path on the installer's machine; it has to name the git revision. Going back to
+  `"0.4"` is not an option: a `--persist` module needs a feature `0.4.0` does not have.
+- **Every user changes imports.** `seiva_http::Ctx` becomes a path under `seiva` or
+  `seiva_core`. The CHANGELOG carries the full table of old and new names, and the paths the
+  macros emit (`::seiva_http`, `::seiva_mcp_server`) change with it.
+- **One guarantee moves from the compiler to the lint.** In `interface`, the crate graph no
+  longer stops a use of the data layer. `seiva lint` has to, so the new rule is proved by a
+  fixture that breaks it.
+- **Features have to be tested apart.** `--all-features` proves the union and hides a module
+  that forgot to declare one. A monolith hides it too, because cargo unifies features across
+  modules, and it appears when `seiva service add` builds the module on its own. CI checks
+  each feature alone, and builds each generated service with `-p`.
+- **The minimum Rust version depends on the features.** The default stays at 1.88; sqlx asks
+  for 1.94. The documentation of each feature says so.
+- **A breaking change in one capability is a breaking change in `seiva`.** This is already
+  true in practice, since all crates share a version.
+- **Build times are not measured.** A larger crate rebuilds as a unit when the framework
+  itself changes. The first merge (slice 3) measures it before the rest follow.
+
+**ADR 0056.** Its D1 planned a published family of `seiva-orm*` crates. Under this ADR the
+ORM is a module of `seiva` behind a feature, and its derive lives in `seiva-macros`. D5's git
+library adapter serves the CLI, so it is a feature of `seiva-cli`. The rest of ADR 0056 stands.
+
+**Order of work.** Each slice leaves `main` green and publishes nothing.
+
+1. The gate of decision 6, with a list of today's names that may only shrink.
+2. `seiva-core`; the scaffold and the lint move to `seiva-cli`.
+3. http and server, with the build time measured before and after, and the lint of decision 5.
+4. data, events, auth, mail, AI and the rest, one group for each pull request.
+5. The scaffold, the examples, the documentation and the adoption canary; then `0.6.0`.
+
+## Implementation status (2026-12-23)
+
+Nothing in this Decision is built. The figures in Context were measured on this date, over
+the tree at `7af1ce7`, the crates.io API and its index.
