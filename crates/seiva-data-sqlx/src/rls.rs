@@ -436,6 +436,10 @@ pub async fn refuse_rls_bypassing_login(pool: &PgPool) -> Result<(), RlsError> {
     Ok(())
 }
 
+/// The advisory lock [`ensure_role`] holds while it creates and grants: every
+/// caller on one database takes the same key ("SEIVA_RL" in ASCII).
+const ENSURE_ROLE_LOCK: i64 = 0x5345_4956_415f_524c;
+
 /// Makes sure `role` exists as `NOLOGIN NOSUPERUSER NOBYPASSRLS` and that the
 /// login may switch to it. Creating it needs `CREATEROLE` (or a superuser) the
 /// first time; afterwards the call only checks. An existing role that is a
@@ -443,9 +447,23 @@ pub async fn refuse_rls_bypassing_login(pool: &PgPool) -> Result<(), RlsError> {
 ///
 /// From PostgreSQL 16 membership and the right to `SET ROLE` are separate, so the
 /// grant names `WITH SET TRUE` there; before 16 membership is enough.
+///
+/// The whole of it runs in one transaction, behind an advisory lock: callers on
+/// the same database go one at a time. Without it, a connection that checked its
+/// membership while another was granting could keep believing it may not switch
+/// to the role, for as long as it lived, with the grant already in the catalogue
+/// (measured on PostgreSQL 17.12, when the login owns the database: about 2 in
+/// 100 rounds of twelve concurrent first calls; never on another's). The lock
+/// belongs to the database and the role to the server, so two databases of one
+/// server that call this for the first time at the same instant are not covered.
 pub async fn ensure_role(pool: &PgPool, role: &str) -> Result<(), RlsError> {
     let role = ident(role)?;
-    // Roles belong to the server: two databases may create it at once, hence
+    let mut tx = pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(ENSURE_ROLE_LOCK)
+        .execute(&mut *tx)
+        .await?;
+    // Roles belong to the server: another database may create it at once, hence
     // the duplicate guard. `role` is a checked identifier.
     let create = format!(
         "DO $$ BEGIN \
@@ -456,17 +474,17 @@ pub async fn ensure_role(pool: &PgPool, role: &str) -> Result<(), RlsError> {
          END $$"
     );
     sqlx::query(sqlx::AssertSqlSafe(create))
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
     let row = sqlx::query("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = $1")
         .bind(role)
-        .fetch_one(pool)
+        .fetch_one(&mut *tx)
         .await?;
     if row.try_get::<bool, _>("rolsuper")? || row.try_get::<bool, _>("rolbypassrls")? {
         return Err(RlsError::RoleBypassesRls(role.to_owned()));
     }
     let version: i32 = sqlx::query_scalar("SELECT current_setting('server_version_num')::int")
-        .fetch_one(pool)
+        .fetch_one(&mut *tx)
         .await?;
     let grant = if version >= 160_000 {
         format!(
@@ -486,8 +504,9 @@ pub async fn ensure_role(pool: &PgPool, role: &str) -> Result<(), RlsError> {
         )
     };
     sqlx::query(sqlx::AssertSqlSafe(grant))
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
     Ok(())
 }
 
