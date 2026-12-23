@@ -8,7 +8,7 @@
 # `deny.toml` allows MPL-2.0 for the webauthn-rs crates only.
 [package]
 name = "seiva-auth-webauthn"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 authors = ["NgolaCloud <angolar.devops@gmail.com>"]
@@ -42,12 +42,12 @@ redis = ["dep:redis"]
 postgres = ["dep:sqlx"]
 
 [dependencies]
-seiva-ports = { version = "0.4.0", path = "../seiva-ports" }
+seiva-ports = { version = "0.5.0", path = "../seiva-ports" }
 # ADR 0036's step-up and mandatory policy. The dependency can only run this way
 # round: that crate is on the workspace MSRV, this one asks 1.89, so it cannot
 # depend on this. Nothing of `webauthn-rs` crosses over — only `FactorKind`,
 # `VerifiedElsewhere` and the `EnrolledFactor` port travel.
-seiva-auth-mfa = { version = "0.4.0", path = "../seiva-auth-mfa" }
+seiva-auth-mfa = { version = "0.5.0", path = "../seiva-auth-mfa" }
 # `danger-allow-state-serialisation`: the ceremony state must be stored to finish
 # on another pod (ADR 0037). It is kept SERVER-side, in the `ChallengeStore`, and
 # never sent to the browser, which is what the "danger" warns about.

@@ -8,6 +8,8 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-23
+
 ### Upgrading
 
 - **The CLI refuses what it used to guess.** A `seiva.toml` with an unknown `kind` or
@@ -1089,7 +1091,8 @@ dual MIT/Apache licence.
   store, in-process event choreography.
 - Two reference five-layer modules (`notes`, `accounts`) and a shop tutorial.
 
-[Unreleased]: https://github.com/ngolacloud/seiva/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/ngolacloud/seiva/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/ngolacloud/seiva/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/ngolacloud/seiva/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/ngolacloud/seiva/compare/v0.2.6...v0.3.0
 [0.2.6]: https://github.com/ngolacloud/seiva/compare/v0.2.5...v0.2.6
