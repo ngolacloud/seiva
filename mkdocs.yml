@@ -143,6 +143,11 @@ plugins:
             Caching: Cache
             Pagination: Paginação
             Sending email: Enviar email
+            Durable jobs: Tarefas duráveis
+            Notifications: Notificações
+            Real time: Tempo real
+            Object storage: Armazenamento de objectos
+            Outbound HTTP and webhooks: HTTP de saída e webhooks
             Language models: Modelos de linguagem
             Agent tools (MCP): Ferramentas para agentes (MCP)
             Agents: Agentes
@@ -167,12 +172,14 @@ plugins:
             Using dx with Seiva: Usar o dx com o Seiva
             Reference: Referência
             The seiva CLI: O CLI seiva
+            CLI cheatsheet: Cheatsheet do CLI
             Settings and environment: Definições e ambiente
             Contract descriptor: Descritor do contrato
             Wire schema: Wire schema
             The crates: Os crates
             How-to guides: Guias how-to
             Add a module: Adicionar um módulo
+            Persist a module: Persistir um módulo
             Add authentication: Adicionar autenticação
             Switch to DORM: Mudar para o DORM
             Deploy distroless: Fazer deploy distroless
@@ -249,10 +256,15 @@ nav:
       - Observability: topics/observability.md
       - Messaging and events: topics/messaging-and-events.md
       - Background workers: topics/background-workers.md
+      - Durable jobs: topics/durable-jobs.md
+      - Real time: topics/real-time.md
       - CQRS dispatch: topics/cqrs.md
       - Caching: topics/caching.md
       - Pagination: topics/pagination.md
       - Sending email: topics/sending-email.md
+      - Notifications: topics/notifications.md
+      - Object storage: topics/object-storage.md
+      - Outbound HTTP and webhooks: topics/outbound-http.md
       - Language models: topics/language-models.md
       - Agent tools (MCP): topics/agent-tools.md
       - Agents: topics/agents.md
@@ -285,6 +297,7 @@ nav:
   - Reference:
       - reference/index.md
       - The seiva CLI: reference/cli.md
+      - CLI cheatsheet: reference/cheatsheet.md
       - Settings and environment: reference/settings.md
       - Contract descriptor: reference/contract-descriptor.md
       - Wire schema: reference/wire-schema.md
@@ -293,6 +306,7 @@ nav:
   - How-to guides:
       - howto/index.md
       - Add a module: howto/add-a-module.md
+      - Persist a module: howto/persist-a-module.md
       - Add authentication: howto/add-authentication.md
       - Switch to DORM: howto/switch-to-dorm.md
       - Deploy distroless: howto/deploy-distroless.md

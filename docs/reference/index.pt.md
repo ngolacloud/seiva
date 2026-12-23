@@ -4,6 +4,7 @@ Descrições orientadas à informação, exaustivas. Recorre a estas quando sabe
 que queres e precisas da forma exacta.
 
 - [A CLI `seiva`](cli.md) — cada comando e flag
+- [Cheatsheet do CLI](cheatsheet.md) — todos os comandos numa página, e o que mudou desde a 0.4.0
 - [Definições e ambiente](settings.md) — cada variável de configuração
 - [O descritor de contrato](contract-descriptor.md) — `Facade`, `FacadeDescriptor`,
   `MethodDescriptor`, `Param`, e o inventário em tempo de link
