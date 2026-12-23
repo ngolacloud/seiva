@@ -1,6 +1,6 @@
 # ADR 0061 — Quatro crates publicados: o `seiva` é o framework, as capacidades são features, e a divisão em crates deixa de ser pública
 
-- Estado: Proposto (2026-12-23; nada construído — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-23; nada construído — ver «Estado da implementação»)
 - Data: 2026-12-23
 - Decisores: NgolaCloud
 - Emenda: ADR 0056 (a família `seiva-orm*` do D1 e o adaptador de git do D5 passam a módulos e features, não a crates publicados)

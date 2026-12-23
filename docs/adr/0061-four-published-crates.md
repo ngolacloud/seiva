@@ -1,6 +1,6 @@
 # ADR 0061 — Four published crates: `seiva` is the framework, its capabilities are features, and the crate split stops being public
 
-- Status: Proposed (2026-12-23; nothing built — see "Implementation status")
+- Status: Accepted (2026-12-23; nothing built — see "Implementation status")
 - Date: 2026-12-23
 - Deciders: NgolaCloud
 - Amends: ADR 0056 (D1's `seiva-orm*` family and D5's git adapter become modules and features, not published crates)
