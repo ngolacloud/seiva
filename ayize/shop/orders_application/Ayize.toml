@@ -1,0 +1,9 @@
+[package]
+name = "orders_application"
+version = "0.1.0"
+edition = "2026"
+lib = "src/orders_application.az"
+
+[dependencies]
+orders_domain = { path = "../orders_domain" }
+orders_facade = { path = "../orders_facade" }

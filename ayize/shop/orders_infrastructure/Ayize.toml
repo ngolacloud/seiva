@@ -1,0 +1,8 @@
+[package]
+name = "orders_infrastructure"
+version = "0.1.0"
+edition = "2026"
+lib = "src/orders_infrastructure.az"
+
+[dependencies]
+orders_domain = { path = "../orders_domain" }

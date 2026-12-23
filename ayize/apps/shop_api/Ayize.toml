@@ -1,0 +1,21 @@
+[package]
+name = "shop_api"
+version = "0.1.0"
+edition = "2026"
+entry = "src/main.az"
+
+[dependencies]
+seiva_contract = { path = "../../pkgs/seiva_contract" }
+seiva_store = { path = "../../pkgs/seiva_store" }
+seiva_openapi = { path = "../../pkgs/seiva_openapi" }
+seiva_http = { path = "../../pkgs/seiva_http" }
+inventory_facade = { path = "../../shop/inventory_facade" }
+inventory_domain = { path = "../../shop/inventory_domain" }
+inventory_application = { path = "../../shop/inventory_application" }
+inventory_infrastructure = { path = "../../shop/inventory_infrastructure" }
+inventory_interface = { path = "../../shop/inventory_interface" }
+orders_facade = { path = "../../shop/orders_facade" }
+orders_domain = { path = "../../shop/orders_domain" }
+orders_application = { path = "../../shop/orders_application" }
+orders_infrastructure = { path = "../../shop/orders_infrastructure" }
+orders_interface = { path = "../../shop/orders_interface" }

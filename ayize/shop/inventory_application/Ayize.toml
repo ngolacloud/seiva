@@ -1,0 +1,9 @@
+[package]
+name = "inventory_application"
+version = "0.1.0"
+edition = "2026"
+lib = "src/inventory_application.az"
+
+[dependencies]
+inventory_domain = { path = "../inventory_domain" }
+inventory_facade = { path = "../inventory_facade" }

@@ -1,0 +1,31 @@
+// Domain of `orders`: the order, its rules and the repository port. Imports nothing.
+struct Order {
+    id: string
+    customer: string
+    lines: any
+    status: string
+}
+
+/// Places an order. `lines` is a list of `(product_id, qty)`.
+fn place(id: string, customer: string, lines) {
+    if len(lines) == 0 {
+        return Err("an order must have at least one line")
+    }
+    for (_product, qty) in lines {
+        if qty <= 0 {
+            return Err("every order line must have a quantity greater than zero")
+        }
+    }
+    return Ok(Order { id: id, customer: customer, lines: lines, status: "placed" })
+}
+
+/// Rebuilds an order the repository stored.
+fn restore(id: string, customer: string, lines, status: string) -> Order {
+    return Order { id: id, customer: customer, lines: lines, status: status }
+}
+
+contract OrderRepository {
+    fn save_order(self, tx, order)
+    fn get_order(self, tx, id: string)
+    fn list_orders(self, tx)
+}

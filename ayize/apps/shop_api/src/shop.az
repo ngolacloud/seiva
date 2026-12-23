@@ -1,0 +1,40 @@
+// The shop composition, shared by the binary and the tests. Only this file knows that
+// an order placed reserves stock: the modules never import each other.
+import seiva_contract
+import seiva_http
+import seiva_store
+import inventory_application
+import inventory_infrastructure
+import inventory_interface
+import orders_facade
+import orders_infrastructure
+import orders_interface
+
+fn tokens() {
+    let known = {}
+    known[seiva_http.token_key("shop-token")] = seiva_contract.in_tenant("shopkeeper", "demo", ["inventory.read", "inventory.manage", "orders.read", "orders.manage"])
+    return known
+}
+
+/// Composes the service over `store`: the owner itself in a test, a `Remote` in a
+/// connection task.
+fn compose(store, known_tokens) {
+    let uow = seiva_store.unit_of_work(store)
+    return seiva_http.app("Delonix Seiva service", "0.4.0", [seiva_http.mount("v1", "Inventory", fn() => inventory_interface.module(inventory_infrastructure.stock_repository(), uow, seiva_store.global_scope())), seiva_http.mount("v1", "Orders", fn() => orders_interface.module(orders_infrastructure.order_repository(), uow, seiva_store.tenant))], known_tokens)
+}
+
+/// `orders.placed.v1` → reserve every line, all of them or none.
+fn reserve_stock(uow, event) {
+    let service = inventory_application.service(inventory_infrastructure.stock_repository(), uow, seiva_store.global_scope())
+    for line in event["data"]["lines"] {
+        let outcome = service.reserve(line)
+        if is_err(outcome) {
+            return outcome
+        }
+    }
+    return Ok(nil)
+}
+
+fn subscribers() {
+    return [seiva_store.subscriber("inventory", orders_facade.placed_topic(), reserve_stock)]
+}

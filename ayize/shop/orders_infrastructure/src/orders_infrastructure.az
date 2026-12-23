@@ -1,0 +1,30 @@
+// Infrastructure of `orders`: the repository port over the transactional store.
+import orders_domain
+
+struct TxOrderRepository {
+    table: string
+}
+
+fn order_repository() {
+    return TxOrderRepository { table: "orders" }
+}
+
+fn from_row(row) {
+    return orders_domain.restore(row["id"], row["customer"], row["lines"], row["status"])
+}
+
+impl TxOrderRepository {
+    fn save_order(self, tx, order) {
+        tx.put(self.table, order.id, {"id": order.id, "customer": order.customer, "lines": order.lines, "status": order.status})
+    }
+    fn get_order(self, tx, id: string) {
+        let row = tx.get(self.table, id)
+        if row == nil {
+            return nil
+        }
+        return from_row(row)
+    }
+    fn list_orders(self, tx) {
+        return tx.scan(self.table).map(from_row)
+    }
+}

@@ -1,0 +1,342 @@
+// seiva_store — the data port, the unit of work, the transactional outbox and its
+// relay, over an in-memory adapter.
+//
+// WHY AN ACTOR. `http.serve` runs each connection in its own task with its own
+// environment, and only data crosses a channel. Shared state therefore lives in ONE
+// task that owns it. That task runs no module code: an uncaught error there would
+// take the whole service down (Ayize has no `recover`), while an error in a
+// connection task becomes a 500 for that request alone.
+//
+// WHY OPTIMISTIC. A transaction buffers its writes and events and sends them in one
+// `commit` message, with the revision of every row it read. The owner applies all of
+// it or none. There is no lock to leak if the task running the use case dies.
+import time
+import log
+
+/// A port to the store: `call(op, arg)`.
+contract Store {
+    fn call(self, op: string, arg)
+}
+
+// ── The in-memory store (the state owner) ──────────────────────────────────
+struct Memory {
+    tables: any
+    outbox: any
+    dead: any
+    position: int
+    last_id: int
+}
+
+fn memory() {
+    return Memory { tables: {}, outbox: [], dead: [], position: 0, last_id: 0 }
+}
+
+impl Memory {
+    fn table(self, name) {
+        if !(name in self.tables) {
+            self.tables[name] = {"rev": 0, "rows": {}}
+        }
+        return self.tables[name]
+    }
+    fn rev_of(self, name, key) -> int {
+        let t = self.table(name)
+        if key == nil {
+            return t["rev"]
+        }
+        if key in t["rows"] {
+            return t["rows"][key]["rev"]
+        }
+        return 0
+    }
+    fn commit(self, tx) -> string {
+        for (name, key, rev) in tx["reads"] {
+            if self.rev_of(name, key) != rev {
+                return "conflict"
+            }
+        }
+        for (name, key, row) in tx["writes"] {
+            let t = self.table(name)
+            t["rev"] += 1
+            t["rows"][key] = {"rev": t["rev"], "row": row}
+        }
+        for (topic, data) in tx["events"] {
+            self.position += 1
+            self.outbox.push({"position": self.position, "id": "evt-${self.position}", "topic": topic, "data": data})
+        }
+        return "ok"
+    }
+    /// Unique and increasing: microseconds since the epoch, bumped on a tie.
+    fn next_id(self) -> string {
+        let now = time.unix_millis() * 1000
+        self.last_id = if now > self.last_id { now } else { self.last_id + 1 }
+        return str(self.last_id)
+    }
+    fn call(self, op: string, arg) {
+        match op {
+            "get" => {
+                let (name, key) = arg
+                let rows = self.table(name)["rows"]
+                if key in rows {
+                    return (rows[key]["rev"], rows[key]["row"])
+                }
+                return (0, nil)
+            }
+            "scan" => {
+                let t = self.table(arg)
+                return (t["rev"], t["rows"].values().map(fn(r) => r["row"]))
+            }
+            "commit" => {
+                return self.commit(arg)
+            }
+            "next_id" => {
+                return self.next_id()
+            }
+            "outbox" => {
+                return self.outbox.take(arg)
+            }
+            "settle" => {
+                let (position, reason) = arg
+                // The relay settles in order, so this is the first entry.
+                let i = self.outbox.position(fn(e) => e["position"] == position)
+                if i == nil || i < 0 {
+                    return nil
+                }
+                let event = self.outbox.remove_at(i)
+                if reason != nil {
+                    self.dead.push({"event": event, "reason": reason})
+                }
+                return nil
+            }
+            "dead_letters" => {
+                return self.dead
+            }
+            _ => {
+                return nil
+            }
+        }
+    }
+}
+
+/// Runs the owner loop until a `stop`. Call it from `main`: `spawn` only reaches the
+/// functions of the main program.
+fn serve(store: Store, inbox) {
+    for (op, arg, reply) in inbox {
+        if op == "stop" {
+            return nil
+        }
+        reply <- store.call(op, arg)
+    }
+    return nil
+}
+
+/// The client side of `serve`, for any other task.
+struct Remote {
+    inbox: any
+}
+
+impl Remote {
+    fn call(self, op: string, arg) {
+        let reply = chan(1)
+        self.inbox <- (op, arg, reply)
+        return <- reply
+    }
+}
+
+fn remote(inbox) {
+    return Remote { inbox: inbox }
+}
+
+fn stop(inbox) {
+    inbox <- ("stop", nil, nil)
+}
+
+// ── Unit of work ───────────────────────────────────────────────────────────
+/// Where a transaction runs. Built by `tenant` or, for data that belongs to no
+/// tenant, by an explicit `global_scope`.
+struct Scope {
+    tenant: any
+}
+
+/// Fails closed: a caller with no tenant gets an error, never the global scope.
+fn tenant(name) {
+    if name == nil || name == "" {
+        return Err("caller has no tenant")
+    }
+    return Ok(Scope { tenant: name })
+}
+
+fn global_scope() {
+    return Scope { tenant: nil }
+}
+
+struct Tx {
+    store: any
+    reads: any
+    writes: any
+    events: any
+}
+
+fn begin(store: Store) {
+    return Tx { store: store, reads: [], writes: [], events: [] }
+}
+
+impl Tx {
+    /// The row under `key`, or nil. A transaction sees its own writes.
+    fn get(self, name: string, key: string) {
+        for (n, k, row) in self.writes.reverse() {
+            if n == name && k == key {
+                return row
+            }
+        }
+        let (rev, row) = self.store.call("get", (name, key))
+        self.reads.push((name, key, rev))
+        return row
+    }
+    /// Every committed row, in insertion order.
+    fn scan(self, name: string) {
+        let (rev, rows) = self.store.call("scan", name)
+        self.reads.push((name, nil, rev))
+        return rows
+    }
+    fn put(self, name: string, key: string, row) {
+        self.writes.push((name, key, row))
+        return nil
+    }
+    /// Queues an event; it reaches the outbox only if the transaction commits.
+    fn publish(self, topic: string, data) {
+        self.events.push((topic, data))
+        return nil
+    }
+    fn commit(self) -> string {
+        if len(self.writes) == 0 && len(self.events) == 0 {
+            return "ok"
+        }
+        return self.store.call("commit", {"reads": self.reads, "writes": self.writes, "events": self.events})
+    }
+}
+
+struct UnitOfWork {
+    store: any
+    attempts: int
+}
+
+fn unit_of_work(store: Store) {
+    return UnitOfWork { store: store, attempts: 50 }
+}
+
+impl UnitOfWork {
+    /// Runs `work(tx)` and commits when it returns `Ok`. On `Err` nothing is written.
+    /// A concurrent commit over a row this one read makes it run again.
+    fn transaction(self, _scope: Scope, work) {
+        for attempt in 0..self.attempts {
+            // Many writers on one row: step back, longer each time, so that all finish.
+            if attempt > 2 {
+                time.sleep(0.0005 * attempt)
+            }
+            let tx = begin(self.store)
+            let result = work(tx)
+            if is_err(result) {
+                return result
+            }
+            if tx.commit() == "ok" {
+                return result
+            }
+        }
+        return Err("the transaction kept conflicting with concurrent writes")
+    }
+    /// A read outside a transaction.
+    fn read(self, work) {
+        return work(begin(self.store))
+    }
+    fn new_id(self) -> string {
+        return self.store.call("next_id", nil)
+    }
+}
+
+/// A unit of work that joins an open transaction: how a subscriber runs a use case in
+/// the SAME transaction as its inbox entry.
+struct Joined {
+    tx: any
+}
+
+impl Joined {
+    fn transaction(self, _scope: Scope, work) {
+        return work(self.tx)
+    }
+    fn read(self, work) {
+        return work(self.tx)
+    }
+    fn new_id(self) -> string {
+        return self.tx.store.call("next_id", nil)
+    }
+}
+
+fn joined(tx) {
+    return Joined { tx: tx }
+}
+
+// ── Outbox relay ───────────────────────────────────────────────────────────
+struct Subscriber {
+    id: string
+    topic: string
+    handle: any
+}
+
+/// `handle` is `fn(uow, event) -> Result`; `uow` joins the delivery's transaction.
+fn subscriber(id: string, topic: string, handle) {
+    return Subscriber { id: id, topic: topic, handle: handle }
+}
+
+fn deliver(store: Store, sub, event) {
+    let handle = sub.handle
+    return unit_of_work(store).transaction(global_scope(), fn(tx) {
+    let key = "${sub.id}:${event["id"]}"
+    if tx.get("seiva_inbox", key) != nil {
+        return Ok("duplicate")
+    }
+    let done = handle(joined(tx), event)
+    if is_err(done) {
+        return done
+    }
+    tx.put("seiva_inbox", key, {"done": true})
+    return Ok("delivered")
+})
+}
+
+/// Delivers one batch. An event whose subscriber keeps failing goes to the dead
+/// letters after `attempts`, so it does not hold up the ones behind it. The inbox
+/// entry commits with the effect, so a redelivery has none.
+fn drain(store: Store, subscribers, attempts: int, backoff_secs: float) -> int {
+    let batch = store.call("outbox", 100)
+    for event in batch {
+        let mut reason = nil
+        for sub in subscribers.filter(fn(s) => s.topic == event["topic"]) {
+            let mut outcome = deliver(store, sub, event)
+            let mut attempt = 1
+            while is_err(outcome) && attempt < attempts {
+                time.sleep(backoff_secs * attempt)
+                outcome = deliver(store, sub, event)
+                attempt += 1
+            }
+            match outcome {
+                Ok(_) => {
+                }
+                Err(e) => {
+                    reason = "${sub.id}: ${e}"
+                    log.error("outbox: event dead-lettered", [("event", event["id"]), ("reason", str(reason))])
+                }
+            }
+        }
+        store.call("settle", (event["position"], reason))
+    }
+    return len(batch)
+}
+
+/// Drains for ever, sleeping `idle_secs` when there is nothing to do.
+fn run_relay(store: Store, subscribers, idle_secs: float) {
+    while true {
+        if drain(store, subscribers, 3, 0.05) == 0 {
+            time.sleep(idle_secs)
+        }
+    }
+}

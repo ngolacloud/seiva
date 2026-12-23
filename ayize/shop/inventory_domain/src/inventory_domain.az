@@ -1,0 +1,41 @@
+// Domain of `inventory`: the stock item, its rules and the repository port.
+// Imports nothing.
+struct StockItem {
+    product_id: string
+    available: int
+}
+
+fn empty_stock(product_id: string) -> StockItem {
+    return StockItem { product_id: product_id, available: 0 }
+}
+
+/// Rebuilds an item the repository stored.
+fn restore(product_id: string, available: int) -> StockItem {
+    return StockItem { product_id: product_id, available: available }
+}
+
+impl StockItem {
+    fn receive(self, qty: int) {
+        if qty <= 0 {
+            return Err("quantity must be greater than zero")
+        }
+        self.available += qty
+        return Ok(nil)
+    }
+    fn reserve(self, qty: int) {
+        if qty <= 0 {
+            return Err("quantity must be greater than zero")
+        }
+        if self.available < qty {
+            return Err("insufficient stock: requested ${qty}, only ${self.available} available")
+        }
+        self.available -= qty
+        return Ok(nil)
+    }
+}
+
+/// Outbound port. `tx` is the open transaction, opaque to the domain.
+contract StockRepository {
+    fn get_stock(self, tx, product_id: string)
+    fn save_stock(self, tx, item)
+}

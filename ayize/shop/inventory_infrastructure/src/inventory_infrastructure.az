@@ -1,0 +1,23 @@
+// Infrastructure of `inventory`: the repository port over the transactional store.
+import inventory_domain
+
+struct TxStockRepository {
+    table: string
+}
+
+fn stock_repository() {
+    return TxStockRepository { table: "inventory_stock" }
+}
+
+impl TxStockRepository {
+    fn get_stock(self, tx, product_id: string) {
+        let row = tx.get(self.table, product_id)
+        if row == nil {
+            return nil
+        }
+        return inventory_domain.restore(row["product_id"], row["available"])
+    }
+    fn save_stock(self, tx, item) {
+        tx.put(self.table, item.product_id, {"product_id": item.product_id, "available": item.available})
+    }
+}

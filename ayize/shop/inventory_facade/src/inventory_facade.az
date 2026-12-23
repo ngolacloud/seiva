@@ -1,0 +1,62 @@
+// Facade of `inventory`: the versioned contract, its DTO schemas and its errors.
+// DTOs are maps decoded against these schemas; no domain type crosses this layer.
+import seiva_contract
+
+fn stock_movement(name: string) {
+    return seiva_contract.t_record(name, [("product_id", seiva_contract.t_wire_id()), ("qty", seiva_contract.t_u64())])
+}
+
+fn positive_quantity(cmd) {
+    if cmd["qty"] == 0 {
+        return Err("quantity must be greater than zero")
+    }
+    return Ok(nil)
+}
+
+fn stock_dto() {
+    return seiva_contract.t_record("StockDto", [("product_id", seiva_contract.t_wire_id()), ("available", seiva_contract.t_u64())])
+}
+
+/// One variant per way the contract can fail: the type decides the HTTP status.
+enum InventoryError {
+    Invalid(string)
+    NotFound(string)
+}
+
+// Another module cannot name a variant to build it, only to match it.
+fn invalid(message: string) {
+    return Invalid(message)
+}
+
+fn not_found(message: string) {
+    return NotFound(message)
+}
+
+fn to_problem(error) {
+    match error {
+        Invalid(m) => {
+            return seiva_contract.unprocessable(m)
+        }
+        NotFound(m) => {
+            return seiva_contract.not_found(m)
+        }
+    }
+}
+
+/// What the service behind this facade must offer.
+contract Inventory {
+    fn receive(self, cmd)
+    fn reserve(self, cmd)
+    fn available(self, query)
+}
+
+fn descriptor() {
+    let query = seiva_contract.t_record("ProductId", [("id", seiva_contract.t_u128())])
+    return seiva_contract.facade("Inventory", "v1", [seiva_contract.method("receive", "inventory.manage", stock_movement("ReceiveStock"), stock_dto(), positive_quantity), seiva_contract.method("reserve", "inventory.manage", stock_movement("Reserve"), stock_dto(), positive_quantity), seiva_contract.method("available", "inventory.read", query, stock_dto(), nil)])
+}
+
+/// Binds a service to the contract. The annotation makes Ayize check the methods.
+fn bind(service: Inventory) {
+    let mapped = fn(r) => match r { Ok(v) => { Ok(v) }, Err(e) => { Err(to_problem(e)) } }
+    return seiva_contract.bind(descriptor(), {"receive": fn(_ctx, cmd) => mapped(service.receive(cmd)), "reserve": fn(_ctx, cmd) => mapped(service.reserve(cmd)), "available": fn(_ctx, query) => mapped(service.available(query))})
+}

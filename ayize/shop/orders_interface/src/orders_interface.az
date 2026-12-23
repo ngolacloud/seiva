@@ -1,0 +1,66 @@
+// Interface of `orders`: derives the tenant scope and the idempotency guard from the
+// request context, then delegates. Names neither `domain` nor `infrastructure`.
+import orders_application
+import orders_facade
+import hash
+import json
+import time
+
+/// Idempotency for one request, keyed by tenant, subject, operation and client key.
+struct Replay {
+    key: string
+    fingerprint: string
+}
+
+fn digest(parts) -> string {
+    // Length-prefixed, so ("ab", "c") and ("a", "bc") do not collide.
+    return hash.sha256_hex(parts.map(fn(p) => "${len(p)}:${p}").join("|").to_bytes())
+}
+
+impl Replay {
+    fn find(self, tx) {
+        let row = tx.get("seiva_idempotency", self.key)
+        if row == nil || row["expires"] < time.unix_secs() {
+            return Ok(nil)
+        }
+        if row["fingerprint"] != self.fingerprint {
+            return Err("this Idempotency-Key was already used for a request with different content")
+        }
+        return Ok(row["response"])
+    }
+    fn store(self, tx, response) {
+        tx.put("seiva_idempotency", self.key, {"fingerprint": self.fingerprint, "response": response, "expires": time.unix_secs() + 86400})
+    }
+}
+
+fn replay_of(ctx, cmd) {
+    if ctx.idempotency_key == nil {
+        return nil
+    }
+    let who = ctx.principal
+    return Replay { key: digest([who.tenant, who.subject, ctx.method, ctx.path, ctx.idempotency_key]), fingerprint: digest([ctx.method, ctx.path, json.to_string(cmd)]) }
+}
+
+struct OrdersApi {
+    service: any
+    scope_of: any
+}
+
+impl OrdersApi {
+    fn place(self, ctx, cmd) {
+        let scope_of = self.scope_of
+        let scope = match scope_of(ctx.tenant()) { Ok(s) => { Ok(s) }, Err(e) => { Err(orders_facade.invalid(e)) } }?
+        return self.service.place(scope, cmd, replay_of(ctx, cmd))
+    }
+    fn get(self, id: string) {
+        return self.service.get(id)
+    }
+    fn list_all(self) {
+        return self.service.list_all()
+    }
+}
+
+/// `scope_of(tenant) -> Result<Scope>` comes from the root, which owns the store.
+fn module(orders, uow, scope_of) {
+    return orders_facade.bind(OrdersApi { service: orders_application.service(orders, uow), scope_of: scope_of })
+}

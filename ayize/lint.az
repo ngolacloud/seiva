@@ -1,0 +1,74 @@
+// Layer rule of the Ayize port (ADR 0003), read from the imports.
+//
+// ayize run lint.az            (from ayize/)
+//
+// Ayize resolves an import from any package the APPLICATION declares, so an undeclared
+// dependency still runs: this is what refuses it.
+import fs
+import io
+import os
+
+fn may_import(layer) {
+    match layer {
+        "domain" => {
+            return []
+        }
+        "facade" => {
+            return ["seiva_contract"]
+        }
+        "application" => {
+            return ["domain", "facade"]
+        }
+        "infrastructure" => {
+            return ["domain"]
+        }
+        "interface" => {
+            return ["seiva_contract", "facade", "application"]
+        }
+        _ => {
+            return nil
+        }
+    }
+}
+
+fn stdlib_allowed(layer) -> bool {
+    return layer == "interface" || layer == "infrastructure"
+}
+
+fn imports_of(path) {
+    return io.read_to_string(path)?.lines().filter(fn(l) => l.starts_with("import ")).map(fn(l) => l.slice(7, len(l)).trim())
+}
+
+fn main() {
+    let problems = []
+    let packages = fs.read_dir("shop")?.sort()
+    for package in packages {
+        let cut = package.rfind("_")
+        let module = package.slice(0, cut)
+        let layer = package.slice(cut + 1, len(package))
+        let allowed = may_import(layer)
+        if allowed == nil {
+            problems.push("${package}: `${layer}` is not a layer")
+            continue
+        }
+        let names = allowed.map(fn(a) => if a == "seiva_contract" { a } else { "${module}_${a}" })
+        let manifest = io.read_to_string("shop/${package}/Ayize.toml")?
+        for name in imports_of("shop/${package}/src/${package}.az") {
+            let ours = packages.contains(name) || name.starts_with("seiva_")
+            if ours && !names.contains(name) {
+                problems.push("${package}: must not import `${name}`")
+            }
+            if ours && !manifest.contains("\n${name} = ") {
+                problems.push("${package}: `${name}` is not in Ayize.toml")
+            }
+            if !ours && !stdlib_allowed(layer) {
+                problems.push("${package}: `${layer}` must not import the stdlib (`${name}`)")
+            }
+        }
+    }
+    for p in problems {
+        print("FAIL ${p}")
+    }
+    print("${len(packages)} packages, ${len(problems)} problem(s)")
+    os.exit(if len(problems) == 0 && len(packages) > 0 { 0 } else { 1 })
+}

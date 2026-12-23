@@ -1,0 +1,8 @@
+[package]
+name = "seiva_openapi"
+version = "0.1.0"
+edition = "2026"
+lib = "src/seiva_openapi.az"
+
+[dependencies]
+seiva_contract = { path = "../seiva_contract" }

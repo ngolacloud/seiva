@@ -1,0 +1,55 @@
+// seiva_openapi — the OpenAPI 3.1 document, generated from the facade descriptors.
+// Same shape as the Rust crate; `parity/check.py` compares the two documents.
+import seiva_contract
+
+fn media(kind: string, schema) {
+    let out = {}
+    out[kind] = {"schema": schema}
+    return out
+}
+
+fn failure(description: string) {
+    return {"description": description, "content": media("application/problem+json", {"$ref": "#/components/schemas/Problem"})}
+}
+
+fn operation(f, m, route) {
+    let op = {"operationId": "${f.name.lower()}_${m.name}"}
+    let responses = {}
+    responses[str(route["status"])] = {"description": if route["status"] == 201 { "Created" } else { "OK" }, "content": media("application/json", seiva_contract.json_schema(m.output))}
+    if m.requires != "" {
+        responses["401"] = failure("Unauthorized — missing or invalid bearer credential")
+        responses["403"] = failure("Forbidden — the caller lacks the required permission")
+        op["security"] = [{"bearerAuth": []}]
+        op["x-seiva-requires"] = m.requires
+    }
+    if route["param"] != nil {
+        op["parameters"] = [{"name": route["param"], "in": "path", "required": true, "schema": seiva_contract.json_schema(m.input)}]
+    } else if m.input != nil {
+        op["requestBody"] = {"required": true, "content": media("application/json", seiva_contract.json_schema(m.input))}
+        responses["422"] = failure("Unprocessable Entity — the request body failed to parse or validate")
+    }
+    op["responses"] = responses
+    return op
+}
+
+fn document(title: string, version: string, facades) {
+    let paths = {}
+    let mut guarded = false
+    for f in facades {
+        for m in f.methods {
+            let route = seiva_contract.route_of(f, m)
+            if m.requires != "" {
+                guarded = true
+            }
+            if !(route["path"] in paths) {
+                paths[route["path"]] = {}
+            }
+            paths[route["path"]][route["verb"].lower()] = operation(f, m, route)
+        }
+    }
+    let components = {"schemas": {"Problem": {"type": "object", "description": "RFC 9457 problem detail (application/problem+json).", "properties": {"type": {"type": "string", "format": "uri-reference"}, "title": {"type": "string"}, "status": {"type": "integer"}, "detail": {"type": "string"}, "instance": {"type": "string"}, "request_id": {"type": "string"}}, "required": ["title", "status"]}}}
+    if guarded {
+        components["securitySchemes"] = {"bearerAuth": {"type": "http", "scheme": "bearer"}}
+    }
+    return {"openapi": "3.1.0", "info": {"title": title, "version": version}, "paths": paths, "components": components}
+}

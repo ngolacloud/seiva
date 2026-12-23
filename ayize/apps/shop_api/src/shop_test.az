@@ -1,0 +1,168 @@
+// The composition without a socket: requests go straight to `seiva_http.handle`, over
+// the in-memory store. The twin of `apps/shop-api/tests/*_e2e.rs`.
+import shop
+import seiva_contract
+import seiva_http
+import seiva_store
+import inventory_domain
+import inventory_facade
+import orders_domain
+
+fn send(store, verb, path, body, headers) {
+    let h = {"authorization": "Bearer shop-token"}
+    for (k, v) in headers {
+        h[k] = v
+    }
+    let app = shop.compose(store, shop.tokens())
+    return seiva_http.handle(app, {"method": verb, "path": path, "headers": h, "body": body})
+}
+
+fn post(store, path, body) {
+    return send(store, "POST", path, body, {})
+}
+
+fn available(store) {
+    return post(store, "/v1/inventories/available", "{\"id\":42}")["body"]["available"]
+}
+
+fn order(qty) {
+    return "{\"customer\":\"Ada\",\"lines\":[{\"product_id\":\"42\",\"qty\":${qty}}]}"
+}
+
+fn stocked(qty) {
+    let store = seiva_store.memory()
+    let r = post(store, "/v1/inventories/receive", "{\"product_id\":\"42\",\"qty\":${qty}}")
+    assert(r["status"] == 200, "stock seeded")
+    return store
+}
+
+fn relay(store) {
+    // The stock movements are events too, with nobody listening: count the orders.
+    let orders = store.call("outbox", 100).filter(fn(e) => e["topic"] == "orders.placed.v1").len()
+    seiva_store.drain(store, shop.subscribers(), 3, 0.0)
+    return orders
+}
+
+// ── domain ──
+fn test_domain_stock_rules() {
+    let s = inventory_domain.empty_stock("1")
+    assert(is_err(s.receive(0)), "zero is refused")
+    assert(is_ok(s.receive(5)), "five come in")
+    assert(is_err(s.reserve(6)), "more than there is")
+    assert(s.available == 5, "a refused reservation changes nothing")
+    assert(is_ok(s.reserve(5)) && s.available == 0, "all of it")
+}
+
+fn test_domain_order_rules() {
+    assert(is_err(orders_domain.place("1", "a", [])), "no lines")
+    assert(is_err(orders_domain.place("1", "a", [("7", 0)])), "zero quantity")
+    assert(is_ok(orders_domain.place("1", "a", [("7", 1)])), "valid")
+}
+
+// ── contract ──
+fn test_bind_refuses_a_missing_and_an_extra_handler() {
+    let f = inventory_facade.descriptor()
+    let h = fn(_c, _q) => Ok(nil)
+    assert(is_err(seiva_contract.bind(f, {"receive": h, "reserve": h})), "`available` is missing")
+    assert(is_err(seiva_contract.bind(f, {"receive": h, "reserve": h, "available": h, "drop": h})), "`drop` is extra")
+    assert(is_ok(seiva_contract.bind(f, {"receive": h, "reserve": h, "available": h})), "exact")
+}
+
+fn test_a_type_name_sent_as_text_does_not_pass_for_that_type() {
+    for name in ["integer", "map", "list", "nil"] {
+        assert(is_err(seiva_contract.decode(seiva_contract.t_u64(), name, "", [])), name)
+        assert(is_ok(seiva_contract.decode(seiva_contract.t_string(), name, "", [])), name)
+    }
+}
+
+fn test_u128_bounds() {
+    assert(seiva_contract.is_u128("340282366920938463463374607431768211455"), "max")
+    assert(!seiva_contract.is_u128("340282366920938463463374607431768211456"), "max + 1")
+    assert(seiva_contract.is_u128("000000000000000000000000000000000000000000001"), "leading zeros")
+    assert(!seiva_contract.is_u128("") && !seiva_contract.is_u128("-1") && !seiva_contract.is_u128("1a"), "not digits")
+}
+
+fn test_a_mount_that_disagrees_with_its_facade_fails_at_boot() {
+    let build = fn() => seiva_contract.bind(inventory_facade.descriptor(), {})
+    assert(is_err(seiva_http.app("t", "1", [seiva_http.mount("v1", "Inventory", build)], {}).build_all()), "no handlers")
+    assert(is_ok(shop.compose(seiva_store.memory(), {}).build_all()), "the real one is complete")
+}
+
+// ── guard and tenancy ──
+fn test_permission_and_tenant_fail_closed() {
+    let store = stocked(1)
+    let known = {}
+    known[seiva_http.token_key("reader")] = seiva_contract.in_tenant("r", "demo", ["orders.read"])
+    known[seiva_http.token_key("homeless")] = seiva_contract.without_tenant("h", ["orders.manage"])
+    let app = shop.compose(store, known)
+    let place = fn(token) => seiva_http.handle(app, {"method": "POST", "path": "/v1/orders/place", "body": order(1), "headers": {"authorization": "Bearer ${token}"}})
+    assert(place("reader")["status"] == 403, "no permission")
+    assert(place("reader")["body"]["type"] == "urn:seiva:permission-required", "says which failure")
+    let r = place("homeless")
+    assert(r["status"] == 422 && r["body"]["detail"] == "caller has no tenant", "no tenant, no global scope")
+    assert(relay(store) == 0, "neither published")
+}
+
+// ── unit of work ──
+fn test_a_failed_transaction_writes_nothing() {
+    let store = seiva_store.memory()
+    let r = seiva_store.unit_of_work(store).transaction(seiva_store.global_scope(), fn(tx) {
+    tx.put("t", "k", {"n": 1})
+    tx.publish("x", {})
+    return Err("no")
+})
+    assert(is_err(r), "the error comes back")
+    assert(seiva_store.begin(store).get("t", "k") == nil, "no row")
+    assert(len(store.call("outbox", 10)) == 0, "no event")
+}
+
+fn test_a_concurrent_write_makes_the_transaction_run_again() {
+    let store = seiva_store.memory()
+    let runs = []
+    let r = seiva_store.unit_of_work(store).transaction(seiva_store.global_scope(), fn(tx) {
+    let row = tx.get("t", "k")
+    let n = if row == nil { 0 } else { row["n"] }
+    runs.push(n)
+    if len(runs) == 1 {
+        let other = seiva_store.begin(store)
+        other.put("t", "k", {"n": 10})
+        assert(other.commit() == "ok", "the other one commits first")
+    }
+    tx.put("t", "k", {"n": n + 1})
+    return Ok(n + 1)
+})
+    assert(r == Ok(11), "no lost update")
+    assert(runs == [0, 10], "ran twice")
+}
+
+// ── choreography ──
+fn test_placing_an_order_reserves_stock_once() {
+    let store = stocked(10)
+    assert(post(store, "/v1/orders/place", order(3))["status"] == 200, "placed")
+    assert(available(store) == 10, "nothing until the relay runs")
+    let event = store.call("outbox", 100).filter(fn(e) => e["topic"] == "orders.placed.v1")[0]
+    assert(relay(store) == 1, "one order event")
+    assert(available(store) == 7, "three reserved")
+    // Redelivery of the very same event.
+    let again = seiva_store.deliver(store, shop.subscribers()[0], event)
+    assert(again == Ok("duplicate") && available(store) == 7, "no second effect")
+}
+
+fn test_an_order_beyond_the_stock_is_dead_lettered_whole() {
+    let store = stocked(5)
+    let body = "{\"customer\":\"Ada\",\"lines\":[{\"product_id\":\"42\",\"qty\":2},{\"product_id\":\"42\",\"qty\":9}]}"
+    assert(post(store, "/v1/orders/place", body)["status"] == 200, "placed")
+    relay(store)
+    assert(available(store) == 5, "the first line is not reserved on its own")
+    assert(len(store.call("dead_letters", nil)) == 1, "kept for an operator")
+}
+
+fn test_the_same_idempotency_key_places_one_order() {
+    let store = stocked(10)
+    let key = {"idempotency-key": "k1"}
+    let a = send(store, "POST", "/v1/orders/place", order(1), key)
+    let b = send(store, "POST", "/v1/orders/place", order(1), key)
+    assert(a["body"] == b["body"], "same answer")
+    assert(send(store, "POST", "/v1/orders/place", order(2), key)["status"] == 409, "other content")
+    assert(relay(store) == 1, "one event")
+}

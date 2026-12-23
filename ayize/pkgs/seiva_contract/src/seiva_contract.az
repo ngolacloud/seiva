@@ -1,0 +1,437 @@
+// seiva_contract — the transport-neutral contract: Problem (RFC 9457), Principal,
+// Ctx, the wire schema and the facade descriptor.
+//
+// In Rust the descriptor comes out of `#[seiva::facade]` and the schema out of
+// `#[derive(WireSchema)]`. Ayize has no macros, and `reflect` gives field names
+// without types, so here both are DATA: one schema value drives the decoder and the
+// OpenAPI document, and `bind` refuses a service that does not match its facade.
+// ── Problem ────────────────────────────────────────────────────────────────
+struct Problem {
+    status: int
+    title: string
+    kind: string
+    detail: string
+    instance: any
+    request_id: any
+}
+
+impl Problem {
+    fn with_type(self, kind: string) {
+        self.kind = kind
+        return self
+    }
+    /// Stamps where the problem happened (only the transport knows it).
+    fn at(self, instance: string, request_id: string) {
+        self.instance = instance
+        self.request_id = request_id
+        return self
+    }
+    fn to_map(self) {
+        let out = {"type": self.kind, "title": self.title, "status": self.status, "detail": self.detail}
+        if self.instance != nil {
+            out["instance"] = self.instance
+        }
+        if self.request_id != nil {
+            out["request_id"] = self.request_id
+        }
+        return out
+    }
+}
+
+fn problem(status: int, title: string, kind: string, detail: string) {
+    return Problem { status: status, title: title, kind: kind, detail: detail, instance: nil, request_id: nil }
+}
+
+fn unauthorized(detail: string) {
+    return problem(401, "Unauthorized", "urn:seiva:unauthorized", detail)
+}
+
+fn forbidden(detail: string) {
+    return problem(403, "Forbidden", "urn:seiva:forbidden", detail)
+}
+
+fn not_found(detail: string) {
+    return problem(404, "Not Found", "urn:seiva:not-found", detail)
+}
+
+fn conflict(detail: string) {
+    return problem(409, "Conflict", "about:blank", detail)
+}
+
+fn unprocessable(detail: string) {
+    return problem(422, "Unprocessable Entity", "urn:seiva:unprocessable-entity", detail)
+}
+
+fn internal() {
+    return problem(500, "Internal Server Error", "urn:seiva:internal", "an internal error occurred")
+}
+
+// ── Principal and Ctx ──────────────────────────────────────────────────────
+struct Principal {
+    subject: string
+    tenant: any
+    permissions: any
+}
+
+impl Principal {
+    fn is_anonymous(self) -> bool {
+        return self.subject == "" && self.tenant == nil && len(self.permissions) == 0
+    }
+    fn has(self, permission: string) -> bool {
+        return self.permissions.contains(permission)
+    }
+}
+
+fn anonymous() {
+    return Principal { subject: "", tenant: nil, permissions: [] }
+}
+
+fn in_tenant(subject: string, tenant: string, permissions) {
+    return Principal { subject: subject, tenant: tenant, permissions: permissions }
+}
+
+fn without_tenant(subject: string, permissions) {
+    return Principal { subject: subject, tenant: nil, permissions: permissions }
+}
+
+struct Ctx {
+    principal: any
+    method: string
+    path: string
+    idempotency_key: any
+}
+
+impl Ctx {
+    /// The caller's tenant, or nil. Never read from the request body (OWASP API1).
+    fn tenant(self) {
+        return self.principal.tenant
+    }
+}
+
+fn ctx(principal, method: string, path: string, idempotency_key) {
+    return Ctx { principal: principal, method: method, path: path, idempotency_key: valid_idempotency_key(idempotency_key) }
+}
+
+/// 1 to 255 visible ASCII characters, or nil. As in the Rust controller, a key that
+/// does not validate is treated as absent.
+fn valid_idempotency_key(raw) {
+    if raw == nil {
+        return nil
+    }
+    let b = raw.to_bytes()
+    if len(b) == 0 || len(b) > 255 {
+        return nil
+    }
+    for x in b {
+        if x < 33 || x > 126 {
+            return nil
+        }
+    }
+    return raw
+}
+
+fn require_permission(principal, required: string) {
+    if required == "" || principal.has(required) {
+        return Ok(nil)
+    }
+    if principal.is_anonymous() {
+        return Err(unauthorized("no credential was presented and permission `${required}` is required").with_type("urn:seiva:authentication-required"))
+    }
+    return Err(forbidden("permission `${required}` is required").with_type("urn:seiva:permission-required"))
+}
+
+// ── Wire schema ────────────────────────────────────────────────────────────
+fn t_string() {
+    return {"kind": "string"}
+}
+
+fn t_u64() {
+    return {"kind": "u64"}
+}
+
+/// A 128-bit id carried as a JSON number (legacy query DTOs).
+fn t_u128() {
+    return {"kind": "u128"}
+}
+
+/// A 128-bit id carried as a decimal string; a JSON number is accepted too.
+fn t_wire_id() {
+    return {"kind": "wire_id"}
+}
+
+fn t_list(items) {
+    return {"kind": "list", "items": items}
+}
+
+/// `fields` is a list of `(name, schema)` pairs; every field is required.
+fn t_record(name: string, fields) {
+    return {"kind": "record", "name": name, "fields": fields}
+}
+
+/// The JSON Schema of a wire schema.
+fn json_schema(s) {
+    match s["kind"] {
+        "string" => {
+            return {"type": "string"}
+        }
+        "u64" => {
+            return {"type": "integer", "format": "u64"}
+        }
+        "u128" => {
+            return {"type": "integer", "format": "u128"}
+        }
+        "wire_id" => {
+            return {"type": "string", "format": "uint128", "description": "A 128-bit identifier, carried as a decimal string so it survives clients whose numbers lose precision above 2^53."}
+        }
+        "list" => {
+            return {"type": "array", "items": json_schema(s["items"])}
+        }
+        "record" => {
+            let props = {}
+            let required = []
+            for (name, field) in s["fields"] {
+                props[name] = json_schema(field)
+                required.push(name)
+            }
+            return {"type": "object", "properties": props, "required": required}
+        }
+    }
+}
+
+/// The JSON type of a decoded value. `reflect` alone cannot answer: for a string it
+/// returns the string's own VALUE as the type name, so the client could send
+/// "integer" and pass for a number. A string is the only value equal to its `str`.
+fn json_type(v) -> string {
+    if v == str(v) {
+        return "string"
+    }
+    return reflect(v).name
+}
+
+fn describe(v) -> string {
+    let t = json_type(v)
+    if t == "string" {
+        return "string \"${v}\""
+    }
+    if t == "integer" {
+        return "integer `${v}`"
+    }
+    if t == "boolean" {
+        return "boolean `${v}`"
+    }
+    if t == "float" {
+        return "floating point `${v}`"
+    }
+    if t == "nil" {
+        return "null"
+    }
+    if t == "list" {
+        return "sequence"
+    }
+    return t
+}
+
+fn is_digits(text: string) -> bool {
+    for x in text.to_bytes() {
+        if x < 48 || x > 57 {
+            return false
+        }
+    }
+    return text != ""
+}
+
+/// A decimal string in the range of a Rust `u128`.
+fn is_u128(text: string) -> bool {
+    if !is_digits(text) {
+        return false
+    }
+    let digits = strip_zeros(text)
+    if len(digits) != 39 {
+        return len(digits) < 39
+    }
+    // Same length as u128::MAX: compare digit by digit (Ayize has no `<` on strings
+    // and no integer wider than 64 bits).
+    let max = "340282366920938463463374607431768211455".to_bytes()
+    let mine = digits.to_bytes()
+    for i in 0..39 {
+        if mine[i] != max[i] {
+            return mine[i] < max[i]
+        }
+    }
+    return true
+}
+
+fn strip_zeros(text: string) -> string {
+    let n = len(text)
+    let mut i = 0
+    while i < n - 1 && text[i] == "0" {
+        i += 1
+    }
+    return text.slice(i, n)
+}
+
+/// Decodes a parsed JSON value against `s`. `Err` is the reason; fields the schema
+/// does not declare are pushed to `unknown` as dotted paths. An id decodes to its
+/// canonical decimal string, whatever form it arrived in.
+fn decode(s, v, path: string, unknown) {
+    let kind = s["kind"]
+    let t = json_type(v)
+    if kind == "string" {
+        if t != "string" {
+            return Err("invalid type: ${describe(v)}, expected a string")
+        }
+        return Ok(v)
+    }
+    if kind == "u64" {
+        if t != "integer" {
+            return Err("invalid type: ${describe(v)}, expected u64")
+        }
+        if v < 0 {
+            return Err("invalid value: integer `${v}`, expected u64")
+        }
+        return Ok(v)
+    }
+    if kind == "u128" {
+        if t != "integer" {
+            return Err("invalid number")
+        }
+        if v < 0 {
+            return Err("number out of range")
+        }
+        return Ok(str(v))
+    }
+    if kind == "wire_id" {
+        if t == "integer" && v >= 0 {
+            return Ok(str(v))
+        }
+        if t != "string" {
+            return Err("invalid type: ${describe(v)}, expected a 128-bit id as a decimal string (a JSON number is also accepted)")
+        }
+        if v == "" {
+            return Err("cannot parse integer from empty string")
+        }
+        if !is_digits(v) {
+            return Err("invalid digit found in string")
+        }
+        if !is_u128(v) {
+            return Err("number too large to fit in target type")
+        }
+        return Ok(strip_zeros(v))
+    }
+    if kind == "list" {
+        if t != "list" {
+            return Err("invalid type: ${describe(v)}, expected a sequence")
+        }
+        let out = []
+        for (i, item) in v.enumerate() {
+            out.push(decode(s["items"], item, "${path}${i}.", unknown)?)
+        }
+        return Ok(out)
+    }
+    // record
+    if t != "map" {
+        return Err("invalid type: ${describe(v)}, expected struct ${s["name"]}")
+    }
+    let out = {}
+    for (name, field) in s["fields"] {
+        if name in v {
+            out[name] = decode(field, v[name], "${path}${name}.", unknown)?
+        }
+    }
+    for (name, _field) in s["fields"] {
+        if !(name in out) {
+            return Err("missing field `${name}`")
+        }
+    }
+    for k in v.keys() {
+        if !(k in out) {
+            unknown.push("${path}${k}")
+        }
+    }
+    return Ok(out)
+}
+
+// ── Facade descriptor ──────────────────────────────────────────────────────
+struct Method {
+    name: string
+    requires: string
+    input: any
+    output: any
+    validate: any
+}
+
+struct Facade {
+    name: string
+    version: string
+    methods: any
+}
+
+/// One contract method. `validate` is `fn(cmd) -> Result<nil, string>`, or nil.
+fn method(name: string, requires: string, input, output, validate) {
+    return Method { name: name, requires: requires, input: input, output: output, validate: validate }
+}
+
+fn facade(name: string, version: string, methods) {
+    return Facade { name: name, version: version, methods: methods }
+}
+
+/// A facade bound to its implementation: what the transport mounts.
+struct Bound {
+    facade: any
+    handlers: any
+}
+
+/// Binds `handlers` (`name -> fn(ctx, cmd) -> Result<map, Problem>`) to `f`. A missing
+/// or an extra handler is an error at composition, the nearest thing here to the
+/// compile error the Rust trait gives.
+fn bind(f, handlers) {
+    let declared = f.methods.map(fn(m) => m.name)
+    for name in declared {
+        if !(name in handlers) {
+            return Err("facade ${f.name}: method `${name}` has no handler")
+        }
+    }
+    for name in handlers.keys() {
+        if !declared.contains(name) {
+            return Err("facade ${f.name}: handler `${name}` is not in the contract")
+        }
+    }
+    return Ok(Bound { facade: f, handlers: handlers })
+}
+
+/// Pluralised resource segment, the same rule as `seiva_openapi::resource_of`.
+fn resource_of(name: string) -> string {
+    let l = name.lower()
+    if l.ends_with("s") {
+        return l
+    }
+    if l.ends_with("y") && len(l) >= 2 && !"aeiou".contains(l[len(l) - 2]) {
+        return "${l.slice(0, len(l) - 1)}ies"
+    }
+    for end in ["ch", "sh", "x", "z"] {
+        if l.ends_with(end) {
+            return "${l}es"
+        }
+    }
+    return "${l}s"
+}
+
+/// `{verb, path, status, param}` for a method. The router and the OpenAPI document
+/// both read this, so they cannot disagree.
+fn route_of(f, m) {
+    let base = "/${f.version}/${resource_of(f.name)}"
+    match m.name {
+        "create" => {
+            return {"verb": "POST", "path": base, "status": 201, "param": nil}
+        }
+        "list" => {
+            return {"verb": "GET", "path": base, "status": 200, "param": nil}
+        }
+        "get" => {
+            return {"verb": "GET", "path": "${base}/{id}", "status": 200, "param": "id"}
+        }
+        _ => {
+            return {"verb": "POST", "path": "${base}/${m.name}", "status": 200, "param": nil}
+        }
+    }
+}

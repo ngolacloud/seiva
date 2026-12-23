@@ -1,0 +1,11 @@
+{
+  "body is a list": {"differs": ["body"], "why": "same status and type; serde also decodes a struct from a JSON array, so its message differs"},
+  "body is not JSON": {"differs": ["body"], "why": "same status and type; the JSON parser's own wording"},
+  "body is empty": {"differs": ["body"], "why": "same status and type; the JSON parser's own wording"},
+  "body is not UTF-8": {"differs": ["body"], "why": "same status and type; http.serve hands over a nil body, so the message says so"},
+  "duplicate field": {"differs": ["body", "content-type", "request-id-matches", "status"], "why": "GAP: json.parse keeps the last duplicate key silently; serde refuses the body"},
+  "qty above i64": {"differs": ["body", "content-type", "request-id-matches", "status"], "why": "GAP: Ayize has no u64 or u128, so a quantity above i64::MAX is refused"},
+  "unknown path": {"differs": ["content-type"], "why": "GAP: http.serve always sends a Content-Type, even with an empty body"},
+  "unknown nested path": {"differs": ["content-type"], "why": "GAP: http.serve always sends a Content-Type, even with an empty body"},
+  "wrong verb": {"differs": ["content-type"], "why": "GAP: http.serve always sends a Content-Type, even with an empty body"}
+}

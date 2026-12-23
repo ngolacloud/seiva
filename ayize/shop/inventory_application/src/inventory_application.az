@@ -1,0 +1,64 @@
+// Application of `inventory`: the use cases, over ports. No transport and no store:
+// `uow` is whatever offers `transaction(scope, work)` and `read(work)`.
+import inventory_domain
+import inventory_facade
+
+contract UnitOfWork {
+    fn transaction(self, scope, work)
+    fn read(self, work)
+}
+
+struct InventoryService {
+    stock: any
+    uow: any
+    scope: any
+}
+
+/// `scope` is chosen by the composition root: this module is single-tenant.
+fn service(stock, uow: UnitOfWork, scope) {
+    return InventoryService { stock: stock, uow: uow, scope: scope }
+}
+
+fn to_dto(item) {
+    return {"product_id": item.product_id, "available": item.available}
+}
+
+fn moved(item, qty) {
+    return {"product_id": item.product_id, "qty": qty, "available": item.available}
+}
+
+fn as_invalid(result) {
+    return match result { Ok(v) => { Ok(v) }, Err(e) => { Err(inventory_facade.invalid(e)) } }
+}
+
+impl InventoryService {
+    fn receive(self, cmd) {
+        return as_invalid(self.uow.transaction(self.scope, fn(tx) {
+        let found = self.stock.get_stock(tx, cmd["product_id"])
+        let item = if found == nil { inventory_domain.empty_stock(cmd["product_id"]) } else { found }
+        item.receive(cmd["qty"])?
+        self.stock.save_stock(tx, item)
+        tx.publish("inventory.received", moved(item, cmd["qty"]))
+        return Ok(to_dto(item))
+    }))
+    }
+    fn reserve(self, cmd) {
+        return as_invalid(self.uow.transaction(self.scope, fn(tx) {
+        let item = self.stock.get_stock(tx, cmd["product_id"])
+        if item == nil {
+            return Err("no stock for product ${cmd["product_id"]}")
+        }
+        item.reserve(cmd["qty"])?
+        self.stock.save_stock(tx, item)
+        tx.publish("inventory.reserved", moved(item, cmd["qty"]))
+        return Ok(to_dto(item))
+    }))
+    }
+    fn available(self, query) {
+        let item = self.uow.read(fn(tx) => self.stock.get_stock(tx, query["id"]))
+        if item == nil {
+            return Ok({"product_id": query["id"], "available": 0})
+        }
+        return Ok(to_dto(item))
+    }
+}

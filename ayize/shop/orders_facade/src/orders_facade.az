@@ -1,0 +1,80 @@
+// Facade of `orders`: the versioned contract, its DTO schemas, its errors and the
+// event it publishes.
+import seiva_contract
+
+/// Topic of the event `place` publishes: `{id, customer, lines}`.
+fn placed_topic() -> string {
+    return "orders.placed.v1"
+}
+
+fn line_dto() {
+    return seiva_contract.t_record("LineDto", [("product_id", seiva_contract.t_wire_id()), ("qty", seiva_contract.t_u64())])
+}
+
+fn order_dto() {
+    return seiva_contract.t_record("OrderDto", [("id", seiva_contract.t_wire_id()), ("customer", seiva_contract.t_string()), ("lines", seiva_contract.t_list(line_dto())), ("status", seiva_contract.t_string())])
+}
+
+fn validate_place(cmd) {
+    if cmd["customer"].trim() == "" {
+        return Err("customer must not be empty")
+    }
+    if len(cmd["lines"]) == 0 {
+        return Err("an order must have at least one line")
+    }
+    for line in cmd["lines"] {
+        if line["qty"] == 0 {
+            return Err("every order line must have a quantity greater than zero")
+        }
+    }
+    return Ok(nil)
+}
+
+enum OrdersError {
+    Invalid(string)
+    NotFound(string)
+    Conflict(string)
+}
+
+fn invalid(message: string) {
+    return Invalid(message)
+}
+
+fn not_found(message: string) {
+    return NotFound(message)
+}
+
+fn conflict(message: string) {
+    return Conflict(message)
+}
+
+fn to_problem(error) {
+    match error {
+        Invalid(m) => {
+            return seiva_contract.unprocessable(m)
+        }
+        NotFound(m) => {
+            return seiva_contract.not_found(m)
+        }
+        Conflict(m) => {
+            return seiva_contract.conflict(m)
+        }
+    }
+}
+
+contract Orders {
+    fn place(self, ctx, cmd)
+    fn get(self, id: string)
+    fn list_all(self)
+}
+
+fn descriptor() {
+    let place = seiva_contract.t_record("PlaceOrder", [("customer", seiva_contract.t_string()), ("lines", seiva_contract.t_list(line_dto()))])
+    let id = seiva_contract.t_record("OrderId", [("id", seiva_contract.t_u128())])
+    return seiva_contract.facade("Orders", "v1", [seiva_contract.method("place", "orders.manage", place, order_dto(), validate_place), seiva_contract.method("get", "orders.read", id, order_dto(), nil), seiva_contract.method("list", "orders.read", nil, seiva_contract.t_list(order_dto()), nil)])
+}
+
+fn bind(service: Orders) {
+    let mapped = fn(r) => match r { Ok(v) => { Ok(v) }, Err(e) => { Err(to_problem(e)) } }
+    return seiva_contract.bind(descriptor(), {"place": fn(ctx, cmd) => mapped(service.place(ctx, cmd)), "get": fn(_ctx, id) => mapped(service.get(id)), "list": fn(_ctx, _cmd) => mapped(service.list_all())})
+}

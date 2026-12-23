@@ -1,0 +1,67 @@
+// Application of `orders`: the use cases, over ports.
+import orders_domain
+import orders_facade
+
+contract UnitOfWork {
+    fn transaction(self, scope, work)
+    fn read(self, work)
+    fn new_id(self) -> string
+}
+
+struct OrdersService {
+    orders: any
+    uow: any
+}
+
+fn service(orders, uow: UnitOfWork) {
+    return OrdersService { orders: orders, uow: uow }
+}
+
+fn line_dtos(order) {
+    return order.lines.map(fn(l) {
+    let (product_id, qty) = l
+    return {"product_id": product_id, "qty": qty}
+})
+}
+
+fn to_dto(order) {
+    return {"id": order.id, "customer": order.customer, "lines": line_dtos(order), "status": order.status}
+}
+
+impl OrdersService {
+    /// Saves the order and publishes `orders.placed.v1` in one transaction.
+    /// 
+    /// `replay` is nil, or a guard with `find(tx)` and `store(tx, dto)`. It runs in the
+    /// SAME transaction, so a retried request yields one order and one event.
+    fn place(self, scope, cmd, replay) {
+        let id = self.uow.new_id()
+        let lines = cmd["lines"].map(fn(l) => (l["product_id"], l["qty"]))
+        let order = match orders_domain.place(id, cmd["customer"], lines) { Ok(o) => { Ok(o) }, Err(e) => { Err(orders_facade.invalid(e)) } }?
+        let result = self.uow.transaction(scope, fn(tx) {
+        if replay != nil {
+            let earlier = replay.find(tx)?
+            if earlier != nil {
+                return Ok(earlier)
+            }
+        }
+        self.orders.save_order(tx, order)
+        tx.publish(orders_facade.placed_topic(), {"id": order.id, "customer": order.customer, "lines": line_dtos(order)})
+        let dto = to_dto(order)
+        if replay != nil {
+            replay.store(tx, dto)
+        }
+        return Ok(dto)
+    })
+        return match result { Ok(dto) => { Ok(dto) }, Err(e) => { Err(orders_facade.conflict(e)) } }
+    }
+    fn get(self, id: string) {
+        let order = self.uow.read(fn(tx) => self.orders.get_order(tx, id))
+        if order == nil {
+            return Err(orders_facade.not_found("order ${id} not found"))
+        }
+        return Ok(to_dto(order))
+    }
+    fn list_all(self) {
+        return Ok(self.uow.read(fn(tx) => self.orders.list_orders(tx)).map(to_dto))
+    }
+}

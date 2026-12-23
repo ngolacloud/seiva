@@ -1,0 +1,39 @@
+// shop-api in Ayize: the same routes, token and environment as `apps/shop-api`.
+//
+// SHOP_API_ADDR   bind address (default 127.0.0.1:8090)
+// SHOP_API_RELAY  "off" leaves the outbox undelivered, as the Rust binary does
+import shop
+import seiva_http
+import seiva_store
+import context
+import os
+
+// These three must live here: `spawn` and `http.serve` only reach top-level functions
+// of the main program.
+fn on_request(req, inbox) {
+    return seiva_http.handle(shop.compose(seiva_store.remote(inbox), shop.tokens()), req)
+}
+
+fn relay(inbox) {
+    seiva_store.run_relay(seiva_store.remote(inbox), shop.subscribers(), 0.02)
+}
+
+fn listen(addr, inbox, ctx, done) {
+    done <- str(seiva_http.listen(addr, on_request, inbox, ctx))
+    seiva_store.stop(inbox)
+}
+
+fn main() {
+    shop.compose(seiva_store.memory(), {}).build_all()?
+    let addr = os.env("SHOP_API_ADDR")
+    let inbox = chan(1024)
+    let done = chan(1)
+    let ctx = context.with_signal(["INT", "TERM"])
+    spawn listen(if addr == nil { "127.0.0.1:8090" } else { addr }, inbox, ctx, done)
+    if os.env("SHOP_API_RELAY") != "off" {
+        spawn relay(inbox)
+    }
+    seiva_store.serve(seiva_store.memory(), inbox)
+    print("shop-api: stopped: ${<- done}")
+    os.exit(0)
+}

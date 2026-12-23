@@ -1,0 +1,8 @@
+// Interface of `inventory`: exposes the service through its facade. The root picks the
+// adapters; this layer names neither `domain` nor `infrastructure`.
+import inventory_application
+import inventory_facade
+
+fn module(stock, uow, scope) {
+    return inventory_facade.bind(inventory_application.service(stock, uow, scope))
+}
