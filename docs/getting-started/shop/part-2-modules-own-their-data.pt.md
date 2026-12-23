@@ -38,7 +38,7 @@ pub trait Inventory {
     async fn reserve(&self, cmd: Reserve) -> Result<StockDto, InventoryError>;       // inventory.reserved
 
     #[requires("inventory.read")]
-    async fn available(&self, id: ProductId) -> Result<StockDto, InventoryError>;
+    async fn available(&self, q: ProductId) -> Result<StockDto, InventoryError>;
 }
 // ReceiveStock { product_id, qty }   Reserve { product_id, qty }   StockDto { product_id, available }
 ```
@@ -53,7 +53,7 @@ dados.
 #[facade(version = "v1")]
 pub trait Orders {
     #[requires("orders.manage")]
-    async fn place(&self, cmd: PlaceOrder) -> Result<OrderDto, OrdersError>;  // orders.placed
+    async fn place(&self, ctx: &Ctx, cmd: PlaceOrder) -> Result<OrderDto, OrdersError>;  // orders.placed.v1
 
     #[requires("orders.read")]
     async fn get(&self, id: OrderId) -> Result<OrderDto, OrdersError>;
@@ -64,6 +64,9 @@ pub trait Orders {
 // PlaceOrder { customer, lines: Vec<LineDto> }   LineDto { product_id, qty }
 // OrderDto { id, customer, lines, status }   // status starts at "placed"
 ```
+
+O `&Ctx` é quem chama (principal, inquilino, `Idempotency-Key`). O controlador
+fornece-o a partir do pedido, por isso não faz parte do contrato de fio.
 
 Repara que `lines` é um `Vec<LineDto>` — um DTO de fio aninhado. Como `LineDto`
 deriva `WireSchema`, o formato real da encomenda (uma lista de itens de linha) é

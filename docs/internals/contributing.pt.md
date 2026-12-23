@@ -4,11 +4,13 @@ Como trabalhar no próprio framework.
 
 ## A regra de dependência é lei
 
-Um módulo são cinco crates de camada e o compilador impõe a direcção
+Um módulo são cinco camadas — um crate cada, por omissão — e o compilador impõe a direcção
 (`interface → application → domain`; `infrastructure → application`; a fachada é o
 contrato). Não consegues violar as camadas e ainda assim fazer build. Mantém-no
 assim: a camada de aplicação não nomeia nenhum item de transporte ou base de
-dados; a interface nunca depende de infraestrutura.
+dados; a interface nunca depende de infraestrutura. Um módulo **lite** mantém as
+cinco camadas num só crate, onde o `seiva lint` impõe a mesma direcção a partir do
+código-fonte.
 
 ## As funções de fitness guardam invariantes
 
@@ -17,6 +19,7 @@ As regras arquitecturais são testes, não convenções. Corre-as localmente:
 ```console
 $ seiva lint        # the architecture fitness functions + anti-pattern catalogue
 $ cargo test        # unit + integration tests
+$ cargo test -p cargo-seiva   # the documentation gates, among others
 ```
 
 Quando adicionas um invariante, adiciona-lhe uma função de fitness — uma que
@@ -37,7 +40,7 @@ As mudanças a `seiva-http`, `seiva-auth`, `seiva-webhooks` ou ao portão de
 segurança passam pela checklist do OWASP API Top 10 (`seiva-security-review`).
 Prova o comportamento conduzindo-o, não apenas com testes unitários — as
 viagens de ida-e-volta ao vivo neste repositório (autenticação, o caminho de
-dados DORM, a administração) são o modelo.
+dados Postgres, a administração) são o modelo.
 
 ## Formatação e estilo
 

@@ -4,11 +4,12 @@ How to work on the framework itself.
 
 ## The dependency rule is law
 
-A module is five layer crates and the compiler enforces the direction
+A module is five layers — a crate each by default — and the compiler enforces the direction
 (`interface → application → domain`; `infrastructure → application`; the facade is
 the contract). You cannot violate the layering and still build. Keep it that way:
 the application layer names no transport or database item; the interface never
-depends on infrastructure.
+depends on infrastructure. A **lite** module keeps the five layers in one crate, where
+`seiva lint` enforces the same direction from the source.
 
 ## Fitness functions guard invariants
 
@@ -17,6 +18,7 @@ Architectural rules are tests, not conventions. Run them locally:
 ```console
 $ seiva lint        # the architecture fitness functions + anti-pattern catalogue
 $ cargo test        # unit + integration tests
+$ cargo test -p cargo-seiva   # the documentation gates, among others
 ```
 
 When you add an invariant, add a fitness function for it — one that *exercises*
@@ -36,7 +38,7 @@ checklist covers this.
 Changes to `seiva-http`, `seiva-auth`, `seiva-webhooks` or the security gate run
 through the OWASP API Top 10 checklist (`seiva-security-review`). Prove behaviour
 by driving it, not only by unit tests — the live round-trips in this repo (auth,
-the DORM data path, the admin) are the model.
+the Postgres data path, the admin) are the model.
 
 ## Formatting and style
 

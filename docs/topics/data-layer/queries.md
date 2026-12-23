@@ -1,49 +1,90 @@
 # Making queries
 
-A module's `application` layer queries through its **repository port**, not a
-global database handle — so the use case stays testable and the SQL stays in the
-adapter (DORM).
+A module queries through its **repository port**, not a global database handle: the
+use case stays testable, and the SQL stays in the adapter.
 
-## Queries live behind a port
+## The port is the domain's
 
-The application declares what it needs as a trait; the `infrastructure` layer
-implements it (in-memory by default, DORM-backed with the `dorm` feature):
+The module's `domain` declares what it needs, framed in its own error:
 
 ```rust
 pub trait RecordRepository {
-    fn save(&self, record: &Record) -> impl Future<Output = PortResult<()>> + Send;
-    // add the reads the use case needs: find_by_id, list, …
+    fn save(&self, record: &Record) -> impl Future<Output = Result<(), RepositoryError>> + Send;
+    fn list(&self) -> impl Future<Output = Result<Vec<Record>, RepositoryError>> + Send;
 }
 ```
 
-The use case calls the port; it never names DORM. That is what lets Part 5's unit
-tests run with a fake repository and no database.
+Add the reads your use cases need, such as `find_by_id`. The use case calls the
+trait; `infrastructure` implements it.
 
-## Typed queries through DORM
+## Writes join the transaction
 
-The DORM-backed adapter builds its reads with DORM's typed `QuerySet` — a
-compile-time-checked query the pure compiler lowers to SQL for the active backend
-([multiple databases](multiple-databases.md)). You express the query in Rust;
-DORM produces the dialect.
+With sqlx, a write runs through `with_current_tx`, which finds the transaction the
+use case opened. Outside a `UnitOfWork::transaction` it returns an error instead of
+writing:
+
+```rust
+async fn save(&self, record: &Record) -> Result<(), RepositoryError> {
+    let (id, title) = (record.id.to_string(), record.title.clone());
+    seiva_data_sqlx::with_current_tx(move |tx| {
+        Box::pin(async move {
+            sqlx::query("INSERT INTO notes_records (id, title) VALUES ($1, $2)")
+                .bind(id)
+                .bind(title)
+                .execute(&mut **tx)
+                .await?;
+            Ok(())
+        })
+    })
+    .await
+    .map_err(|error| RepositoryError(error.to_string()))
+}
+```
+
+The closure owns what it uses, which is why the values are cloned before it.
+
+## Reads go through the pool
+
+A plain read needs no transaction, so it uses the `PgPool` the repository holds. A
+read that must see the use case's own uncommitted writes goes through
+`with_current_tx` as well.
 
 ## Pagination
 
-Prefer **keyset** pagination (a cursor over a stable ordering) to offset
-pagination for lists — it is stable under writes and does not degrade on deep
-pages. The `list` route convention (see
-[controllers and routing](../transport/controllers-and-routing.md)) carries the
-query parameters; the repository turns them into a bounded, ordered read.
+Prefer **keyset** pagination (a cursor over a stable order) to `OFFSET`: it is stable
+while rows are being written, and page 1000 costs the same as page 1.
 
-## No N+1
+```rust
+let rows: Vec<(String, String)> = sqlx::query_as(
+    "SELECT id, title FROM records \
+     WHERE tenant_id = $1 AND ($2::text IS NULL OR id > $2) \
+     ORDER BY id LIMIT $3",
+)
+.bind(tenant)
+.bind(after)
+.bind(limit)
+.fetch_all(&self.pool)
+.await?;
+```
 
-DORM resolves related data with SQL joins, not a query per row — so loading a
-collection with its relations is one round-trip, not N+1. (This is a point where
-DORM differs from ORMs that historically fetched relations separately.)
+The next page starts after the last `id` returned. [Pagination](../pagination.md)
+covers how the parameters travel in the request.
 
-## Raw SQL, when you need it
+## Filter by tenant
 
-For a query the typed layer does not express, drop to the parameterised raw-SQL
-valve — never string-concatenate values. See [raw SQL](raw-sql.md).
+Every query over tenants' data names the tenant, as above. The value comes from the
+caller's context, never from the request body (see
+[Authorization](../authorization.md)).
+
+## Avoid one query per row
+
+Load a collection and its children with a `JOIN`, or with a second query using
+`= ANY($1)`. A query inside a loop over rows is the N+1 problem.
+
+## On DORM
+
+The adapter builds typed queries with `QuerySet` instead of SQL. See
+[DORM's query page](../../dorm/queries.md).
 
 ## Related
 

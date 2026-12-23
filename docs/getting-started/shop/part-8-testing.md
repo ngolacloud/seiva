@@ -32,8 +32,8 @@ async fn reserve_more_than_available_is_refused() {
 }
 ```
 
-`examples/shop` ships **28 unit tests** across the five modules' domain and
-application layers, plus a **composition test per module** that drives the service
+`examples/shop` ships unit tests for the five modules' domain and application
+layers, plus a **composition test per module** that drives the service
 through its real in-memory adapter via the facade. Run them all:
 
 ```console
@@ -42,12 +42,11 @@ $ cargo test
 
 ## The event flow
 
-The payoff of the events design (Part 3) is that the order flow is testable as a
-sequence of recorded events. With a `RecordingEventPublisher` shared across the
-modules, a composition test asserts that placing an order produces
-`orders.placed`, then `inventory.reserved`, then `payments.captured`, then
-`notifications.sent` — in order, with nothing emitted when a step fails (an
-out-of-stock order never reaches `payments`).
+The payoff of the events design (Part 3) is that the flow between modules is testable
+in one process. `apps/shop-api/tests/choreography_e2e.rs` receives stock over HTTP,
+places an order, and checks that nothing is reserved until the outbox is drained; then
+that the stock drops by exactly the ordered quantity; and that delivering the same
+event again changes nothing.
 
 ## Architecture fitness functions
 
@@ -60,7 +59,8 @@ $ seiva lint
 
 It fails the build if a module's `interface` depends on its `infrastructure`, if an
 `application` names `seiva` directly, or — the one that matters most with
-several modules — if one module imports another module's crate. The boundary from
+several modules — if one module imports another module's crate. For a lite module it reads
+the same rules from the source, since there the compiler cannot. The boundary from
 Part 2 is enforced, not hoped for.
 
 ## Next

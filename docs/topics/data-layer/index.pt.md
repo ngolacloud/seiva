@@ -1,50 +1,73 @@
-# A camada de dados (DORM)
+# A camada de dados
 
 > Esta é a **camada de dados** do Seiva — onde vivem os modelos, as consultas e a persistência.
 
-A camada de dados por omissão do Seiva é o **sqlx**. O **DORM** (o ORM do Delonix) é
-uma opção experimental e um **produto independente** ligado ao Seiva apenas através do gateway opcional
-`seiva-data-dorm`, por detrás da feature `dorm`. Esta separação é deliberada
-(ADR 0001, ADR 0004):
-
-- O **core do framework nunca depende do DORM**. Um módulo cujos repositórios usem
-  todos uma fonte de dados externa não puxa ORM nenhum.
-- A camada de aplicação programa contra **portas só-trait** (`seiva-ports`:
-  `UnitOfWork`, `EventPublisher`, `Clock`, `IdGenerator` e o trait de repositório
-  do próprio módulo), nunca contra uma base de dados concreta. É isso que mantém um
-  caso de uso testável em unidade sem base de dados (ver [Testes](../testing.md)).
+Um caso de uso nunca nomeia uma base de dados. Programa contra **portas só-trait**
+(`seiva-ports`: `UnitOfWork`, `EventPublisher`, `Clock`, `IdGenerator`, e o trait de
+repositório que o seu próprio domínio define), e um adaptador em `infrastructure`
+implementa-as. É isso que mantém um caso de uso testável sem base de dados (ver
+[Testes](../testing.md)).
 
 ```
 application ──(RecordRepository port)──▶ infrastructure
-                                            ├─ InMemoryRecordRepository   (default, DORM-free)
-                                            └─ DormRecordRepository        (feature = "dorm")
+                                            ├─ InMemoryRecordRepository   (what the scaffold writes)
+                                            ├─ SqlxRecordRepository       (sqlx: you write the SQL)
+                                            └─ DormRecordRepository       (DORM, experimental)
 ```
 
-## Porquê o DORM (e porquê Rust)
+Um módulo novo começa em memória, por isso o projecto corre antes de haver uma base
+de dados. [Como persistir um módulo](../../howto/persist-a-module.md) leva-o para o
+PostgreSQL.
 
-O Prisma — o ORM de referência em TypeScript — passou anos a entregar um motor de
-consultas nativo em **Rust** e depois, no Prisma 7 (Nov 2025), substituiu-o por
-TypeScript/WASM, porque a **fronteira FFI Rust↔JavaScript** era o estrangulamento.
-O DORM não tem essa fronteira: é **nativo em Rust de ponta a ponta** — sem GC, sem
-FFI, segurança de tipos em tempo de compilação até ao binário e um deploy de
-binário único. A lição que o Prisma aprendeu à força é o ponto de partida do DORM.
+## Escolher a camada
 
-## Nesta página / nesta secção
+`seiva new <name> --data <layer>` regista a escolha no `seiva.toml` (`[data] layer`),
+e os comandos `seiva db` conduzem a ferramenta própria dessa camada.
 
-- [Modelos e esquema](models.md) — o DSL do esquema, os blocos `namespace`, `@version`
-- [Fazer consultas](queries.md) — consultas tipadas, paginação por keyset, joins (sem N+1)
-- [Migrações](migrations.md) — evoluir o esquema com segurança
+| Camada | O que é | Adaptador | `seiva db` conduz |
+|---|---|---|---|
+| `sqlx` (por omissão) | SQL escrito por ti, em PostgreSQL | `seiva-data-sqlx` | `sqlx` |
+| `seaorm` | Um ORM; adaptador de referência, não publicado e sem relay da outbox | `seiva-data-seaorm` | `sea-orm-cli` |
+| `dorm` | O ORM do Delonix; experimental | `seiva-data-dorm` | `dorm` |
+| `external` | A persistência é contigo | o teu | nada |
+
+## O que o `seiva-data-sqlx` te dá
+
+| Peça | O que faz |
+|---|---|
+| `SqlxUnitOfWork` | Uma transacção de base de dados por caso de uso |
+| `with_current_tx` | Corre uma consulta dentro dessa transacção, a partir do repositório |
+| `SqlxOutboxPublisher` | Escreve o evento na mesma transacção |
+| `SqlxOutboxRelay` | Entrega os eventos depois, com novas tentativas |
+| `SqlxIdempotencyStore` | Guarda a `Idempotency-Key` de um pedido |
+| `SqlxAuditSink` | Escreve o registo de auditoria |
+| `SqlxRefreshTokenStore` | Guarda as sessões de login |
+| `rls` | Segurança ao nível da linha, como segunda barreira entre inquilinos |
+
+Destina-se ao PostgreSQL e precisa do Rust 1.94 ou posterior.
+
+!!! warning "O filtro por inquilino é contigo"
+    O adaptador não acrescenta uma condição de inquilino às tuas consultas. Filtra por
+    inquilino em cada uma, e liga a
+    [segurança ao nível da linha](transactions.md#seguranca-ao-nivel-da-linha) como
+    salvaguarda.
+
+## Nesta secção
+
+- [Modelos e esquema](models.md) — o esquema do projecto, e de onde vêm as tabelas
+- [Fazer consultas](queries.md) — a porta de repositório, leituras, escritas, paginação
+- [Migrações](migrations.md) — redigir, aplicar, desfazer
 - [Transacções e a unidade de trabalho](transactions.md) — escritas atómicas, a outbox
-- [Múltiplas bases de dados e backends](multiple-databases.md) — encaminhamento, escolha de backend
-- [Válvula de escape de SQL cru](raw-sql.md) — consultas cruas tipadas e parametrizadas
+- [Múltiplas bases de dados](multiple-databases.md) — uma base de dados por serviço
+- [SQL cru](raw-sql.md) — parâmetros, sempre
 
-## Estado
+## DORM
 
-O DORM é um produto independente em funcionamento (repositório próprio, 130+
-testes). A migração Seiva ↔ DORM e o gateway protegido por feature estão em curso;
-os adaptadores em memória por omissão deixam-te construir e correr um serviço
-completo hoje sem base de dados. Acompanha no [registo de engenharia](../../progress.md) e
-na [ADR 0004](../../adr/0004-dorm-data-layer-gateway.md).
+O [DORM](../../dorm/index.md) é um produto separado. Entra apenas através do
+`seiva-data-dorm`, que está fora da compilação por omissão: um projecto noutra camada
+não o liga. A ADR 0056 decide trazê-lo para dentro do Seiva como `seiva-orm`; essa
+parte ainda não está construída. Para o usar hoje, vê
+[como mudar um módulo para DORM](../../howto/switch-to-dorm.md).
 
 ---
 

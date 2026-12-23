@@ -99,7 +99,7 @@ mantém os casos de uso testáveis (uma unidade de trabalho falsa apenas corre o
 corpo).
 
 ```rust
-unit_of_work.transaction(|| async {
+unit_of_work.transaction(scope, || async {     // the tenant, or Scope::Global
     repository.save(&record).await?;                 // business change
     events.publish("notes.created", &data).await?;   // event, same tx
     Ok(())

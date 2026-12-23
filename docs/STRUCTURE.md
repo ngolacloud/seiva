@@ -8,8 +8,7 @@ developer should find their way around Seiva's docs on instinct.
 
 This page maps the top-level sections and the thematic layers, and notes where
 Seiva's shape is distinctive (Seiva is API-first and compiled, so a few concerns —
-HTML templates, a GUI admin, i18n — map to different things or are out of scope
-for now).
+HTML templates, i18n — map to different things or are out of scope for now).
 
 ## Top-level sections
 
@@ -28,17 +27,18 @@ for now).
 
 | Concern | Seiva topic | Status |
 | --- | --- | --- |
-| The data layer | [The data layer (DORM)](topics/data-layer/index.md) | DORM is a separate product, wired via the `dorm` feature |
+| The data layer | [The data layer](topics/data-layer/index.md) | sqlx by default; SeaORM, an external source or [DORM](dorm/index.md) (experimental) by choice |
 | The transport layer | [The transport layer](topics/transport/index.md) | facades + controllers, generated — not hand-written views |
 | API documents | [API documents](topics/api-documents.md) | **distinctive:** Seiva is API-first → OpenAPI/docs UI/proto instead of HTML templates |
 | Validation | [Validation and DTOs](topics/validation.md) | `Valid<T>` + `Validate`, RFC 9457 errors |
 | The development process | [Testing](topics/testing.md), [Configuration](topics/configuration.md), [Packaging](topics/performance.md) | |
-| Admin | — | **out of scope (for now):** an auto-CRUD admin is a roadmap item; see the competitive analysis |
+| Admin | [An admin console](getting-started/shop/part-10-admin-console.md) | an opt-in extension, `seiva-console-admin`; the base serves no `/admin` |
 | Security | [Security](topics/security.md), [Authorization](topics/authorization.md) | deny-by-default, BOLA by construction |
 | Internationalization | — | out of scope for now |
 | Performance & optimization | [Performance & cloud-native](topics/performance.md) | single binary, distroless |
 | Common web app tools | [Authentication](topics/authentication.md), [Caching](topics/caching.md), [Observability](topics/observability.md), [Messaging](topics/messaging-and-events.md), [Pagination](topics/pagination.md), [Email](topics/sending-email.md), [Sessions](topics/sessions.md), [Serialization](topics/serialization.md) | |
-| Other core functionalities | [Signals/events](topics/messaging-and-events.md), [CQRS](topics/cqrs.md), [Background workers](topics/background-workers.md) | |
+| Other core functionalities | [Signals/events](topics/messaging-and-events.md), [CQRS](topics/cqrs.md), [Background workers](topics/background-workers.md), [Durable jobs](topics/durable-jobs.md), [Object storage](topics/object-storage.md), [Real time](topics/real-time.md), [Notifications](topics/notifications.md), [Outbound HTTP](topics/outbound-http.md) | |
+| Artificial intelligence | [Language models](topics/language-models.md), [Agent tools](topics/agent-tools.md), [Agents](topics/agents.md), [Retrieval](topics/retrieval.md) | |
 | The open-source project | [Internals](internals/index.md), [ADRs](internals/adrs.md), [Contributing](internals/contributing.md), [Release process](internals/release-process.md) | |
 
 ## How to navigate

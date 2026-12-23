@@ -27,16 +27,18 @@ pub trait Authenticator {
 ```
 
 - **`TokenAuthenticator`** — um mapa estático, para dev e testes.
+- **`ApiKeyAuthenticator`** — um `X-API-Key` opaco, para quem chama ser um programa.
+  Só se guarda o digest SHA-256 da chave.
 - **`JwtAuthenticator`** — verifica um OIDC/JWT com a crate auditada `jsonwebtoken`
-  (sobre `ring`). Os algoritmos são uma **allowlist apenas de RS256 e ES256** — sem
+  (sobre `aws_lc_rs`). Os algoritmos são uma **allowlist apenas de RS256 e ES256** — sem
   segredo partilhado HS\*, nunca `alg: none`. Valida `iss`, `aud`, `exp`, `nbf`
   contra um `JwkSet` injectado, e mapeia claims → `Principal` (`sub` → subject; uma
   claim de tenant configurável; permissões a partir de uma claim configurável, com
   suporte a `scope` delimitado por espaços).
 
 O material de chave é **injectado, não obtido** aqui — a crate mantém-se sem rede e
-deterministicamente testável; a obtenção/rotação de JWKS e a allowlist de issuers
-(SSRF, OWASP API7) pertencem à camada de ligação.
+deterministicamente testável. Ver [rotação de chaves](#rotacao-de-chaves) para
+substituir as chaves sem reiniciar.
 
 ## Como se comporta no fio
 
@@ -61,11 +63,55 @@ SEIVA_OIDC_AUDIENCE=my-api
 # optional: SEIVA_OIDC_TENANT_CLAIM, SEIVA_OIDC_PERMISSION_CLAIM
 ```
 
-Um trio parcial falha o arranque (fail-closed). Provado ao vivo: sem token → `200`
-(anónimo), bearer errado → `401`, um JWT RS256 válido → `200`.
+Um trio parcial falha o arranque (fail-closed). Um `main` gerado chama
+`auth_from_config(&config)`, por isso basta definir as variáveis.
+
+## Chaves de API
+
+Junta o caminho `X-API-Key` ao do bearer na raiz de composição. É consultado
+primeiro, e cada chave corresponde ao seu próprio `Principal`:
+
+```rust
+let keys = ApiKeyAuthenticator::new()
+    .with_key(key, Principal::in_tenant("billing-job", "acme", ["orders.read"]));
+let auth = auth_from_config(&config)?.with_api_key(Arc::new(keys));
+```
+
+O `ApiKeyAuthenticator` é um mapa em memória. Para procurar as chaves no teu próprio
+armazém, implementa `Authenticator` sobre ele.
+
+## Rotação de chaves
+
+A configuração por ambiente lê o ficheiro JWKS **uma vez, no arranque**: depois de o
+teu fornecedor de identidade rodar as chaves, reinicia o serviço com o ficheiro novo.
+Para rodar sem reiniciar, constrói tu o autenticador sobre uma `JwksCache`:
+
+```rust
+let auth = auth.with_jwks_cache(cache.clone());
+// from a worker pass, with your own JwksSource doing the fetch:
+let refreshed = cache.refresh_if_due(&source, SystemTime::now());
+```
+
+Um token assinado por uma chave desconhecida pede uma actualização, e a `JwksPolicy`
+limita a frequência com que ela pode acontecer. O primeiro pedido com uma chave nova é
+recusado e a repetição passa. Obtém o conjunto de chaves através da
+[guarda de egress](outbound-http.md).
+
+## Segundos factores, passkeys e aprovisionamento
+
+Estes crates são opcionais, e cada um deixa a política no teu produto:
+
+| Crate | O que acrescenta |
+| --- | --- |
+| `seiva-auth` | Hashing de palavras-passe com Argon2id |
+| `seiva-auth-mfa` | Códigos TOTP, códigos de recuperação e step-up |
+| `seiva-auth-webauthn` | Passkeys: cerimónias de registo e de autenticação |
+| `seiva-oauth` | A lógica de um servidor de autorização OAuth 2.1: clientes, PKCE, códigos. Os endpoints HTTP escreves tu |
+| `seiva-scim` | `/Users` e `/Groups` do SCIM 2.0, enviados por um fornecedor de identidade (feature `http`) |
 
 ## Relacionado
 
+- [Sessões](sessions.md) — emitir e rodar os teus próprios tokens
 - [Autorização](authorization.md) — ao nível do objecto, `Scoped<T>` fail-closed (BOLA)
 - [Segurança](security.md) — a postura mais ampla de segurança por omissão
 - [Referência de configuração](../reference/settings.md) — as variáveis OIDC

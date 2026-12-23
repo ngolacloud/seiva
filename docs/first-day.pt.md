@@ -71,6 +71,8 @@ Um *módulo* é um módulo de **negócio**, e só um projecto `api` aloja um
   rota guardada sem principal responde `401`, nunca admite.
 - **Posse por tenant** (`Principal::require_owns`) para autorização ao nível do
   objecto (BOLA).
+- **Dois formatos de módulo**: cinco crates, ou cinco camadas num só crate
+  (`--shape lite`, no `main` e não na 0.4.0).
 - **Cabeçalhos de segurança** por omissão (CSP, HSTS, `nosniff`,
   `X-Frame-Options`) e **CORS** por allowlist explícita.
 - **Rate limiting** por cliente, com `Retry-After`.
@@ -96,4 +98,5 @@ Um *módulo* é um módulo de **negócio**, e só um projecto `api` aloja um
 
 - [`quickstart.pt.md`](quickstart.md) — o arranque passo a passo.
 - [`architecture.pt.md`](architecture.md) — as cinco camadas, as portas e as fitness functions.
+- [`cheatsheet`](reference/cheatsheet.md) — todos os comandos, e o que mudou desde a 0.4.0.
 - [`progress.pt.md`](progress.md) — o diário de engenharia, fase a fase.

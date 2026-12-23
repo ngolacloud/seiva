@@ -1,15 +1,14 @@
 # Models and schema
 
-A Seiva project's data shape lives in one file, `schema/<project>.schema`, in the
-DORM schema DSL. Each in-process module owns a `namespace` block; the models
-inside it are that module's tables. The file describes the project's databases for
-every data layer, not only DORM (ADR 0055): DORM consumes it, sqlx and SeaORM
-projects keep it as the descriptor.
+Two files describe a module's data. `schema/<project>.schema` lists the project's
+databases and each module's models, on every data layer (ADR 0055). The **tables**
+come from the migrations: on sqlx and SeaORM you write them, on DORM they are
+generated from the schema.
 
 ## The schema file
 
-`seiva project new` creates the schema with a datasource; `seiva module new <m>`
-appends a `namespace <m>` block with a starter `Record` model:
+`seiva new` creates it with a datasource; `seiva module new <m>` appends a
+`namespace <m>` block with a starter `Record` model:
 
 ```
 datasource db {
@@ -30,37 +29,47 @@ namespace notes {
   datasource named like a module (`datasource notes`, read from
   `NOTES_DATABASE_URL`) is that module's own database once
   `seiva service add notes` gave it a service; `seiva service remove` undoes it.
-- **`namespace <module>`** — the module boundary. DORM supports namespaces
-  natively and forbids relations across them, so a module's data cannot entangle
-  with another's: only identifiers cross the boundary (the same rule the facade
-  layer enforces on the API side).
+- **`namespace <module>`** — the module boundary. Only identifiers cross it: a
+  module's data never relates to another module's tables.
 - **`model`** — a table. Fields are `name Type [@attr …]`. Types include `Uuid`,
   `String`, `Int`, `BigInt`, `Boolean`, `DateTime`, `Decimal`, `Json`.
-- **`@id`** — the primary key. **`@version`** marks the optimistic-concurrency
-  column (the framework's convention; see the note below). Other attributes:
-  `@unique`, `@index`, `@default(…)`, `@relation(…)`, `@db.VarChar(n)`.
 
-## From schema to tables
+## On sqlx: the table is in the migration
 
-`seiva db dev` rewrites `data/dorm.schema` from this file, generates the model
-code, and authors a migration from it (see [migrations](migrations.md)). So the
-schema is the single source of truth: edit it (or add a module), run
-`seiva db dev`, and the migration follows.
+The schema is a description here; nothing reads it to create tables, and nothing
+checks that the two agree. Write the table in a [migration](migrations.md):
 
-Model names map to tables by DORM's convention (pluralised snake_case): the
-`notes` module's `Record` becomes the `records` table, `id uuid`, `title text`,
-`version` an integer column.
+```sql
+CREATE TABLE notes_records (
+    id    text PRIMARY KEY,
+    title text NOT NULL
+);
+```
 
-> **Note on `@version`.** The scaffold marks the concurrency column with
-> `@version`. DORM's current schema parser does not accept that attribute, so the
-> data-layer sync drops it (the `version` column is still created); the
-> optimistic-concurrency *enforcement* arrives when DORM recognises the attribute.
+- **Prefix the table with the module's name.** Modules share the monolith's database,
+  and the prefix keeps each one's tables its own.
+- **Ids are `u128` in the scaffold's domain**, wider than a `bigint`. Store them as
+  `text`, or convert to `uuid`.
+- **Add `tenant_id text NOT NULL`** to tables that hold tenants' data, and index it.
 
-## Brownfield
+The domain type stays free of the database: the repository maps rows to it.
 
-Already have a database? `seiva db pull` introspects it into model blocks you fold
-into your modules' namespaces — see [introspection](../../reference/cli.md) and
-the [data layer overview](index.md).
+## On DORM: the table is generated
+
+`seiva db dev` rewrites `data/dorm.schema` from the project schema, generates the
+model code and authors the migration. Names follow DORM's convention: `Record`
+becomes the `records` table. The attributes and types are in
+[DORM's schema page](../../dorm/schema-and-models.md).
+
+> **Note on `@version`.** The scaffold marks the concurrency column with `@version`.
+> DORM's parser does not accept that attribute, so the sync drops it: the `version`
+> column is created, and nothing enforces it.
+
+## An existing database
+
+On DORM, `seiva db pull --dsn <dsn>` writes a schema file from a live database; on
+SeaORM it generates the entities. sqlx reads no schema back: dump it with your
+database's own tool (`pg_dump --schema-only`) into the first migration.
 
 ## Related
 

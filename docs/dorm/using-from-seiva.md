@@ -10,8 +10,9 @@ commands relate to the `dorm` CLI.
 
 Seiva's core never depends on DORM. The framework entrypoint reports it plainly:
 a build that does not enable the `dorm` feature carries no ORM, and
-`seiva doctor` surfaces a `DORM_ENABLED` flag so an operator can see at a glance
-which data layer a binary links.
+`seiva doctor` reports the project's data layer, and whether the CLI was built with
+the `dorm` feature. A new project uses sqlx; choose DORM with `seiva new <name> --data
+dorm`, or `layer = "dorm"` under `[data]` in `seiva.toml`.
 
 This is deliberate. A module whose every repository talks to an external data
 source should not drag in an ORM, and the default in-memory adapters let you
@@ -91,8 +92,8 @@ delivers afterward. See the framework's
 
 ## The `seiva db *` commands
 
-Day-to-day you do not call `dorm` directly; the `seiva` CLI wraps it. Each
-command delegates to the `dorm` CLI (found on `PATH`, or via `SEIVA_DORM_BIN`):
+Day-to-day you do not call `dorm` directly; the `seiva` CLI wraps it. In a project
+whose data layer is DORM, each command delegates to the `dorm` CLI (found on `PATH`, or via `SEIVA_DORM_BIN`):
 
 | Command | Delegates to | Does |
 |---|---|---|

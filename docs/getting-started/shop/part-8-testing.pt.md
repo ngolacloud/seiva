@@ -32,8 +32,8 @@ async fn reserve_more_than_available_is_refused() {
 }
 ```
 
-`examples/shop` entrega **28 testes unitários** através das camadas de domínio e
-aplicação dos cinco módulos, mais um **teste de composição por módulo** que conduz
+`examples/shop` traz testes unitários para as camadas de domínio e aplicação dos
+cinco módulos, mais um **teste de composição por módulo** que conduz
 o serviço através do seu adaptador real em memória via a fachada. Corre-os todos:
 
 ```console
@@ -42,12 +42,11 @@ $ cargo test
 
 ## O fluxo de eventos
 
-O proveito do desenho de eventos (Parte 3) é que o fluxo da encomenda é testável
-como uma sequência de eventos gravados. Com um `RecordingEventPublisher`
-partilhado pelos módulos, um teste de composição afirma que colocar uma encomenda
-produz `orders.placed`, depois `inventory.reserved`, depois `payments.captured`,
-depois `notifications.sent` — por ordem, com nada emitido quando um passo falha
-(uma encomenda sem stock nunca chega a `payments`).
+O proveito do desenho de eventos (Parte 3) é que o fluxo entre módulos é testável num
+só processo. O `apps/shop-api/tests/choreography_e2e.rs` recebe stock por HTTP, coloca
+uma encomenda, e verifica que nada é reservado até a outbox ser drenada; depois, que o
+stock desce exactamente a quantidade encomendada; e que voltar a entregar o mesmo
+evento não muda nada.
 
 ## Funções de fitness de arquitectura
 
@@ -60,7 +59,8 @@ $ seiva lint
 
 Falha a build se o `interface` de um módulo depende da sua `infrastructure`, se uma
 `application` nomeia `seiva` directamente, ou — o que mais importa com
-vários módulos — se um módulo importa o crate de outro módulo. A fronteira da
+vários módulos — se um módulo importa o crate de outro módulo. Num módulo lite lê as
+mesmas regras do código-fonte, porque aí o compilador não consegue. A fronteira da
 Parte 2 é imposta, não esperada.
 
 ## Seguinte

@@ -12,6 +12,11 @@ transactions, backends, the tooling, and exactly how Seiva wires it in.
 > [data-layer topic guide](../topics/data-layer/index.md) first. This section
 > goes one level deeper, into DORM itself.
 
+!!! note "Where this is going"
+    [ADR 0056](../adr/0056-cloud-native-platform-framework.md) decided to bring DORM into
+    Seiva as its native ORM, `seiva-orm`. None of that is built: this section describes
+    DORM as the separate, optional product it is today.
+
 ## What DORM is
 
 You describe your data once, in a declarative `.schema` file. DORM compiles that
@@ -65,7 +70,8 @@ gateway is the adapter that satisfies those ports with DORM.
 
 ```
 application ──(RecordRepository / UnitOfWork ports)──▶ infrastructure
-                                                         ├─ in-memory adapters   (default, DORM-free)
+                                                         ├─ in-memory adapters   (where a new module starts)
+                                                         ├─ sqlx adapters        (the default data layer)
                                                          └─ DORM-backed adapters  (feature = "dorm")
 ```
 

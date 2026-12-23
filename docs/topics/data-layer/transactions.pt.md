@@ -1,53 +1,81 @@
 # Transacções e a unidade de trabalho
 
-Um caso de uso que altera dados fá-lo dentro de uma **transacção**, através da
-porta `UnitOfWork` — por isso a camada de aplicação exprime a atomicidade sem
-nomear a base de dados.
+Um caso de uso que altera dados corre dentro de **uma transacção**, através da porta
+`UnitOfWork`, por isso a aplicação diz o que é atómico sem nomear uma base de dados.
 
 ## A porta `UnitOfWork`
 
-`seiva-ports` define uma unidade de trabalho baseada em âmbito: a aplicação corre
-as suas alterações dentro de `transaction(|| async { … })`. O corpo que devolve
-`Ok` faz commit; devolver `Err` faz rollback. A aplicação depende apenas do trait;
-o gateway do DORM implementa-o.
-
 ```rust
-unit_of_work.transaction(|| async {
-    repository.save(&record).await?;          // business change
-    events.publish("notes.created", &data).await?;  // event, same tx
-    Ok(())
-}).await?;
+unit_of_work
+    .transaction(scope, || async {
+        repository.save(&record).await?;                // the change
+        events.publish("notes.created", &data).await?;  // its event, same transaction
+        Ok(())
+    })
+    .await?;
 ```
 
-## A unidade de trabalho suportada por DORM
+`Ok` faz commit; `Err` desfaz tudo, incluindo o evento.
 
-O gateway mapeia a porta no executor de âmbito-de-closure do DORM: `with_session`
-(uma sessão por módulo — o modo estrito exige uma) mais `db::atomic` (uma
-transacção real de base de dados). O erro de fronteira é traduzido para um erro do
-DORM para que o `atomic` faça rollback e de volta para o `BoxError` da porta à
-saída (ADR 0004). Provado ao vivo: uma transacção que faz commit persiste; uma que
-falha não deixa nada para trás.
+## O âmbito
+
+O primeiro argumento diz de quem são os dados em que a transacção mexe:
+
+- `Scope::tenant("acme")` — um inquilino. Devolve `None` para um nome vazio.
+- `Scope::Global` — nenhum inquilino: uma tabela de sistema, um trabalho sobre tudo.
+
+Num pedido, tira-o de quem chama: `ctx.scope()` é o inquilino do principal autenticado,
+e `None` quando não há inquilino. Nesse caso recusa o pedido, em vez de recorrer a
+`Global`. O `seiva lint` rejeita um `Scope::Global` literal num caso de uso, a menos
+que a linha leve `// seiva:allow-global`.
+
+## Em sqlx
+
+O `SqlxUnitOfWork::new(pool)` abre uma transacção real e disponibiliza-a ao repositório
+por `with_current_tx` ([fazer consultas](queries.md)). O repositório não recebe nenhum
+handle de transacção, por isso a sua porta fica livre de tipos da base de dados.
 
 ## A outbox transaccional
 
-A porta `EventPublisher`, quando suportada por DORM, escreve o evento numa
-**outbox** transaccional *na mesma transacção* da alteração de negócio — para que o
-evento e a alteração façam commit juntos ou nenhum deles (sem eventos perdidos ou
-fantasma). Um worker de relay reencaminha os eventos da outbox para o broker depois.
-É por isto que `publish` tem de ser invocado dentro de `transaction`; ver
-[mensagens e eventos](../messaging-and-events.md).
+O `SqlxOutboxPublisher` escreve o evento na tabela `seiva_outbox` na mesma transacção: a
+alteração e o seu evento ficam guardados juntos, ou nenhum fica. Publicar fora de uma
+transacção é um erro. O `SqlxOutboxRelay` entrega os eventos depois; sem ele ficam na
+tabela. Ver [mensageria e eventos](../messaging-and-events.md).
 
-## Interactiva vs baseada em âmbito
+## Segurança ao nível da linha
 
-A porta é baseada em âmbito (uma closure) em vez de um handle que passas de um lado
-para o outro, o que é o que torna a camada de aplicação testável (uma unidade de
-trabalho falsa apenas corre o corpo) e mantém a fronteira da transacção explícita e
-lexical.
+Um `WHERE tenant_id` esquecido mostra as linhas de um inquilino a outro. O PostgreSQL
+pode recusá-lo por si:
+
+```rust
+use seiva_data_sqlx::rls::{tenant_policy_sql, BypassAccess, RlsConfig, RlsUnitOfWork};
+
+let config = RlsConfig::new();
+// paste these statements into a migration
+for statement in tenant_policy_sql("orders", "tenant_id", None, BypassAccess::None, &config)? {
+    println!("{statement};");
+}
+// and use this unit of work instead of `SqlxUnitOfWork`
+let unit_of_work = RlsUnitOfWork::new(pool, config)?;
+```
+
+O `RlsUnitOfWork` diz à base de dados a que inquilino pertence cada transacção, e a
+política esconde as linhas de todos os outros. Um superutilizador, ou um papel com
+`BYPASSRLS`, ignora as políticas: liga-te com um papel normal, ou nomeia um com `RlsConfig::role`. As
+leituras têm de passar
+também pela unidade de trabalho, porque uma leitura directa da pool não leva inquilino e
+não encontra nada.
+
+## Mantém a transacção curta
+
+Não chames outro serviço nem envies email dentro dela: os bloqueios de linha duram tanto
+como a chamada mais lenta. Publica um evento e reage a ele, ou
+[põe um trabalho na fila](../durable-jobs.md).
 
 ## Relacionado
 
-- [Fazer consultas](queries.md) · [Mensagens e eventos](../messaging-and-events.md)
-- [A camada de dados](index.md) · [ADR 0004 — gateway DORM](../../adr/0004-dorm-data-layer-gateway.md)
+- [Fazer consultas](queries.md) · [Mensageria e eventos](../messaging-and-events.md)
+- [A camada de dados](index.md) · [ADR 0044 — RLS nativo](../../adr/0044-native-rls.md)
 
 ---
 

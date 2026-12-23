@@ -8,9 +8,8 @@
 
 A Rust backend framework for robust, high-criticality systems — backend only,
 ergonomic and batteries-included, a production- and cluster-ready server, and a
-**data layer you choose**: [DORM](https://github.com/ngolacloud/dorm) by default,
-or sqlx / SeaORM if that is what you already run. Seiva is the full-stack Rust
-framework that does not wed you to an ORM.
+**data layer you choose**: sqlx by default, or SeaORM, or the experimental
+[DORM](https://github.com/ngolacloud/dorm). Seiva does not wed you to an ORM.
 
 Seiva is part of the Delonix family: **Delonix Engine** (containers and
 microVMs), **DORM** (the ORM), and **Delonix Seiva** (this framework).
@@ -21,9 +20,11 @@ microVMs), **DORM** (the ORM), and **Delonix Seiva** (this framework).
   code outside a module.
 - The **same code** runs as a modular monolith or as a microservice, by
   configuration alone — no rewrite.
-- **Clean Architecture enforced by the compiler**: five crates per module
-  (`domain`, `application`, `facade`, `infrastructure`, `interface`), with the
-  dependency rule imposed by the crate graph, not by convention.
+- **Clean Architecture that is checked, not hoped for**: every module has five
+  layers (`domain`, `application`, `facade`, `infrastructure`, `interface`). By
+  default each layer is a crate and the compiler imposes the dependency rule; the
+  *lite* shape keeps the five layers in one crate, and `seiva lint` checks the same
+  rule. `seiva module reshape` converts between the two.
 - One **machine-readable contract per module** (`#[seiva::facade]`): the HTTP
   controller, the gRPC `.proto` and the OpenAPI 3.1 document are all generated
   from it — no reflection, all known at compile time.
@@ -32,7 +33,7 @@ microVMs), **DORM** (the ORM), and **Delonix Seiva** (this framework).
 - **The data layer is pluggable, by contract, not by accident.** Your domain and
   application code target `seiva-ports`, never an ORM. sqlx is the default adapter
   (the production-proven path), SeaORM is a first-class reference adapter, and DORM
-  is an experimental option. Bring the data layer you already run (ADR 0030).
+  is an experimental option. Bring the data layer you already run.
 
 ## A taste
 
@@ -75,7 +76,8 @@ From that one trait, Seiva derives a descriptor that drives:
 ```console
 $ seiva project new shop && cd shop
 $ seiva module new catalog        # scaffolds the five layers, transport-wired
-$ seiva-server                    # boots the HTTP app + workers (12-factor)
+$ seiva start                     # boots the HTTP app, with hot-reload
+$ seiva service add catalog       # also deploy it as a microservice, same code
 ```
 
 See the **[Quickstart](docs/quickstart.md)** to go end to end, and the
@@ -117,16 +119,22 @@ for you:
 
 | Adapter | Feature | You get | You bring |
 |---------|---------|---------|-----------|
-| **sqlx** (default) | `sqlx` | the ports over `sqlx::Transaction` | your schema + `sqlx migrate` |
-| **SeaORM** | `seaorm` | the ports over SeaORM's `transaction()` | your entities + `sea-orm-cli` |
+| **sqlx** (default) | `sqlx` | the ports over `sqlx::Transaction`, a transactional outbox and its relay | your schema + `sqlx migrate` |
+| **SeaORM** | `seaorm` | the ports over SeaORM's `transaction()`; a reference adapter, not on crates.io | your entities + `sea-orm-cli` |
 | **DORM** (experimental) | `dorm` | migrations, transactional outbox, admin studio, per-module schema — batteries included | nothing; not yet proven in production |
 
 `seiva project new` scaffolds sqlx unless you pass `--data seaorm|dorm|external`.
 
+A scaffolded module starts on an in-memory adapter, so it runs with no database;
+[Persist a module](docs/howto/persist-a-module.md) puts it on Postgres.
+
 Already running sqlx or SeaORM in production? Adopting Seiva does not mean
-rewriting persistence — implement the ports, keep your schema and queries. The
-design is **ADR 0030**; `seiva-testing` ships an in-memory adapter that proves the
-same contract.
+rewriting persistence — implement the ports, keep your schema and queries.
+`seiva-testing` ships an in-memory adapter that proves the same contract.
+
+[ADR 0056](docs/adr/0056-cloud-native-platform-framework.md) changes where this is
+going: DORM is to become Seiva's native ORM, `seiva-orm`. That part is not built;
+what you read here is what the code does today.
 
 The framework **core never depends on DORM** — or on any ORM. DORM enters only
 through the `seiva-data-dorm` gateway behind the `dorm` feature, and the
@@ -138,23 +146,20 @@ separate build (see the architecture guide). DORM itself is public
 
 ## The workspace at a glance
 
-| Crate | Role |
-|-------|------|
-| `seiva-ports` | Trait-only boundary the application layer codes against (`UnitOfWork`, `IdGenerator`, `EventPublisher`, `Clock`). No deps. |
-| `seiva-macros` | The procedural macros: `#[seiva::facade]`, `#[seiva::controller]`. |
-| `seiva` | The framework entrypoint: the facade `contract`, the fitness `lint`, the `scaffold`, the worker runtime. |
-| `seiva-http` | HTTP transport (`axum`): RFC 9457 problems, validated bodies, the descriptor-driven permission guard, health, `/openapi.json`. |
-| `seiva-grpc` | proto3 + `tonic::Status` generation from a facade descriptor. |
-| `seiva-openapi` | OpenAPI 3.1 document generation from facade descriptors. |
-| `seiva-cqrs` | Application-layer command/query dispatch with typed middleware. |
-| `seiva-messaging` | CloudEvents envelope + broker backends (NATS/AMQP/Kafka). |
-| `seiva-auth` | Argon2id password hashing (PHC). |
-| `seiva-config` | 12-factor typed configuration + a production-safety guard. |
-| `seiva-webhooks` | Standard Webhooks signing/verification. |
-| `seiva-server` | The runtime that boots a service: HTTP app + worker host + graceful shutdown. |
-| `seiva-cli` | The installable CLI (`seiva`): scaffolds, lints, runs, generates docs. |
-| `seiva-testing` | In-memory doubles for the ports (dev-dependency). |
-| `examples/notes`, `examples/accounts` | Reference five-layer modules. |
+| Area | Crates |
+|------|--------|
+| Contract and core | `seiva` (entrypoint, lint, scaffold), `seiva-contract` (what a facade depends on), `seiva-ports`, `seiva-macros`, `seiva-cqrs`, `seiva-config` |
+| Transports | `seiva-http`, `seiva-grpc`, `seiva-openapi`, `seiva-realtime`, `seiva-client` |
+| Runtime | `seiva-server`, `seiva-worker`, `seiva-observability`, `seiva-resilience`, `seiva-ratelimit-redis` |
+| Data | `seiva-data-sqlx`, `seiva-data-seaorm`, `seiva-sql-ambient-tx`, `seiva-duckdb`, `seiva-storage` |
+| Events and jobs | `seiva-events`, `seiva-messaging`, `seiva-jobs`, `seiva-jobs-sqlx` |
+| Identity and security | `seiva-identity`, `seiva-auth`, `seiva-auth-mfa`, `seiva-auth-webauthn`, `seiva-oauth`, `seiva-scim`, `seiva-kms`, `seiva-egress` |
+| Mail, notifications, webhooks | `seiva-mail` and its `-smtp`, `-dns` and `-templates` companions, `seiva-notifications`, `seiva-webhooks`, `seiva-webhook-delivery` |
+| AI | `seiva-llm`, `seiva-llm-reqwest`, `seiva-ai-gateway`, `seiva-agent`, `seiva-mcp-server`, `seiva-rag`, `seiva-rag-pgvector` |
+| Tooling | `seiva-cli`, `cargo-seiva`, `seiva-console-admin`, `seiva-git`, `seiva-testing` |
+| Reference modules | `examples/notes`, `accounts`, `polls`, `shop/*` (one crate per layer) and `bookmarks` (lite) |
+
+[The crates](docs/reference/crates/index.md) describes each one.
 
 The DORM-coupled crates (`seiva-data-dorm`, `seiva-outbox-relay`,
 `seiva-rag-worker`, `seiva-mcp`) live in the tree but are excluded from the
@@ -172,9 +177,9 @@ Loco.rs. An honest comparison (for the FastAPI/Django angle, see
 | --- | --- | --- | --- |
 | Shape | routing + extractors library | Rails-style MVC monolith | modules that own their data |
 | Batteries (scaffold, auth, admin, migrations) | ✖ bring your own | ✅ generators, jobs, mailers | ✅ CLI scaffold, auth, admin, migrations |
-| Data layer | your choice (unopinionated) | SeaORM (coupled) | **pluggable by contract** — sqlx default, SeaORM adapter, DORM experimental (ADR 0030) |
-| Architecture enforcement | none | convention | **compiler-enforced** 5-layer crate graph + fitness lint |
-| Monolith ↔ microservice | manual | monolith | **same code, by composition** (`seiva module split`) |
+| Data layer | your choice (unopinionated) | SeaORM (coupled) | **pluggable by contract** — sqlx default, SeaORM adapter, DORM experimental |
+| Architecture enforcement | none | convention | **compiler-enforced** 5-layer crate graph, or one crate checked by the fitness lint |
+| Monolith ↔ microservice | manual | monolith | **same code, by composition** (`seiva service add`) |
 | One contract → HTTP + gRPC + OpenAPI | manual (Poem derives OpenAPI only) | partial | **one facade → all three**, no reflection |
 | Throughput on a trivial request ([measured](docs/benchmarks.md), vs bare axum) | Poem 91–102%, actix-web 106–117% | 48–55% | 58–62%; p99 ≈ 0.4 ms at equal load |
 | Maturity / ecosystem | ✅ large (axum, actix) | 🟡 growing | ✖ nascent |
@@ -183,16 +188,16 @@ Loco.rs. An honest comparison (for the FastAPI/Django angle, see
 Clean Architecture you cannot accidentally violate, module-level zero-trust, and
 the freedom to run one binary or many from the same code — without being wedded
 to a single ORM. **Reach for plain axum/actix** for a small service where a
-router plus a handful of crates is enough, or where five crates per module is
-more ceremony than the problem needs. Seiva trades a steeper start for structure
+router plus a handful of crates is enough. If five crates per module is more
+ceremony than a module needs, give that module the lite shape. Seiva trades a steeper start for structure
 that holds up in high-criticality systems.
 
 ## Status
 
 The framework is wired end to end and green in CI: the facade/controller/CQRS
 core, the three transports (HTTP, gRPC, OpenAPI) generated from one descriptor,
-the `seiva-server` runtime, the scaffolder, and two reference modules (`notes`,
-`accounts`). Persistence through DORM is proven end to end in CI by the
+the `seiva-server` runtime, the scaffolder, and the reference modules in
+`examples/`. Persistence through DORM is proven end to end in CI by the
 excluded DORM-coupled crates and `apps/dorm-e2e`; wiring it into the framework's
 `dorm` feature is still to come.
 
@@ -200,6 +205,11 @@ The library crates are **published on crates.io** (v0.4.0) under a dual
 MIT/Apache licence. This is an early release: the API may still change before
 1.0, and the ecosystem is nascent — feedback and contributions are welcome (see
 [CONTRIBUTING.md](CONTRIBUTING.md)).
+
+This README follows `main`. What the [CHANGELOG](CHANGELOG.md) lists under
+`[Unreleased]` — the lite shape and `seiva service add` among it — is not in 0.4.0:
+until the next release, install the CLI from a checkout with
+`cargo install --path crates/seiva-cli`.
 
 Before you bet on it, read what the version number does and does not promise:
 **[Stability and compatibility](docs/stability.md)** (what SemVer covers, the

@@ -19,10 +19,12 @@ How Seiva works under the hood, and how to work on it — the *internals* and
 2. **No hidden magic.** Every macro has a documented hand-written equivalent; run
    `seiva expand` to see it.
 3. **The compiler enforces the architecture.** The layering is the crate graph; you
-   cannot violate it and still build.
+   cannot violate it and still build. In a lite module, `seiva lint` enforces it.
 4. **Honest by default.** Generated contracts match what the server accepts;
    placeholders are labelled; capabilities are tracked in the log and the ADRs.
-5. **The core never depends on the data layer.** DORM enters only through a feature.
+5. **The core never depends on the data layer.** An adapter implements ports; the
+   composition root picks it. ([ADR 0056](../adr/0056-cloud-native-platform-framework.md)
+   plans a native ORM, still outside the core.)
 
 ---
 

@@ -10,7 +10,7 @@ rota de módulo, e o handler gerado corre o caso de uso:
 
 ```
 request → request-id → security headers → authn → rate limit → CORS →
-          body-size limit → route handler → facade method → response
+          timeout → body-size limit → route handler → facade method → response
 ```
 
 As camadas estão cobertas em [middleware e a pilha de camadas](middleware-layers.md);
@@ -24,14 +24,16 @@ O handler `#[seiva::controller]` extrai exactamente o que o método precisa:
   (`seiva_http::Valid<T>`) — o corpo **é** o DTO (ver [Validação](../validation.md));
 - um **`get`** lê o id a partir do caminho; um **`list`** lê uma consulta opcional.
 
-Um corpo de tamanho excessivo (acima do limite por omissão de 1 MiB) é rejeitado
-antes de o handler correr.
+Um corpo de tamanho excessivo (acima do limite por omissão de 1 MiB) é rejeitado com
+`413` antes de o handler correr, e um campo que o DTO não declara é recusado com `422`.
+Para ficheiros grandes, ver [Armazenamento de objectos](../object-storage.md).
 
 ## Respostas
 
 - **Sucesso** — o valor `Ok` da fachada é serializado para JSON com o estado da
   convenção: `201 Created` para `create`, `200 OK` caso contrário.
-- **Falha** — o erro da fachada mapeia para um `Problem` RFC 9457
+- **Falha** — o tipo de erro da fachada converte-se, pelo seu `From<…> for Problem`, num
+  problema RFC 9457
   [`Problem`](../../reference/crates/index.md) (`application/problem+json`): um erro
   legível por máquina com um `type`, `title`, `status` e `detail`. As falhas de
   validação tornam-se `422 Unprocessable Entity`; um `#[requires]` não satisfeito é

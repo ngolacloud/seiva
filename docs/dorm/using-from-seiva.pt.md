@@ -10,8 +10,9 @@ o acoplamento, e como os comandos `seiva db *` se relacionam com a CLI `dorm`.
 
 O núcleo do Seiva nunca depende do DORM. O ponto de entrada do framework reporta-o
 sem rodeios: um build que não active a funcionalidade `dorm` não carrega ORM, e
-`seiva doctor` aflora uma flag `DORM_ENABLED` para que um operador veja num relance
-que camada de dados um binário liga.
+`seiva doctor` indica a camada de dados do projecto, e se a CLI foi construída com a
+funcionalidade `dorm`. Um projecto novo usa o sqlx; escolhe o DORM com `seiva new
+<name> --data dorm`, ou `layer = "dorm"` em `[data]` no `seiva.toml`.
 
 Isto é deliberado. Um módulo cujos repositórios falam todos com uma fonte de dados
 externa não deve arrastar um ORM, e os adaptadores em memória por omissão permitem
@@ -93,8 +94,8 @@ de [mensagens e eventos](../topics/messaging-and-events.md) do framework.
 
 ## Os comandos `seiva db *`
 
-No dia a dia não chamas o `dorm` directamente; a CLI `seiva` envolve-o. Cada
-comando delega na CLI `dorm` (encontrada no `PATH`, ou via `SEIVA_DORM_BIN`):
+No dia a dia não chamas o `dorm` directamente; a CLI `seiva` envolve-o. Num projecto
+cuja camada de dados é o DORM, cada comando delega na CLI `dorm` (encontrada no `PATH`, ou via `SEIVA_DORM_BIN`):
 
 | Comando | Delega em | Faz |
 |---|---|---|

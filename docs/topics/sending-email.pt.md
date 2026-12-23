@@ -1,35 +1,82 @@
 # Envio de email
 
-> **Estado: uma porta planeada.** Esta página descreve o formato pretendido; o
-> email ainda não é uma porta de primeira classe no framework.
+Um email é posto na fila durante o pedido e enviado por um worker. O pedido continua
+rápido, e um servidor de email em baixo atrasa a mensagem em vez de a perder.
 
-O email transaccional (uma mensagem de boas-vindas, uma ligação de reposição de
-palavra-passe, um recibo) é um **efeito secundário de saída** — e o Seiva já tem o
-padrão certo para esses.
+| Crate | O que faz |
+|---|---|
+| `seiva-mail` | A mensagem, a fila e os limites de envio |
+| `seiva-mail-smtp` | Entrega por SMTP, sempre com TLS, e assinaturas DKIM |
+| `seiva-mail-templates` | Assunto, texto e HTML a partir de modelos |
+| `seiva-mail-dns` | Verifica se o domínio de um destinatário pode receber email |
 
-## O formato pretendido: uma porta de saída + a outbox
+## Pôr um email na fila
 
-O email deve ser uma **porta** da camada de aplicação (um trait que a aplicação
-invoca, p. ex. `Mailer::send`), implementada por um adaptador em `infrastructure`.
-Para fiabilidade, um email transaccional pertence à **outbox transaccional**, como
-os eventos de domínio: enfileira o "enviar email de boas-vindas" na mesma
-transacção que a criação de utilizador que o segue, e deixa um worker entregá-lo —
-para que um email nunca seja enviado por uma alteração que foi revertida, e nunca
-seja perdido se o fornecedor estiver brevemente indisponível. Ver
-[mensageria e eventos](messaging-and-events.md) e
-[workers em segundo plano](background-workers.md).
+```rust
+let mail = Mail::builder(
+    Address::named("Shop", "no-reply@shop.example")?,
+    Scope::tenant("acme").ok_or("no tenant")?,
+    "Your order is confirmed",
+)
+.to(Address::new("ana@example.com")?)
+.text("Thank you. Order 42 is on its way.")
+.build()?;
+enqueue_mail(queue, &mail, Some("order-42-confirmed")).await?;
+```
 
-## Hoje
+`queue` é uma [fila de trabalhos](durable-jobs.md). O último argumento é a chave de
+idempotência: pôr o mesmo email na fila outra vez não acrescenta nada.
 
-Até existir uma porta `Mailer`, envia email a partir de um adaptador em
-`infrastructure` que o teu módulo injecta (um cliente SMTP ou de API de
-fornecedor), idealmente despoletado a partir do relay da outbox em vez de inline no
-pedido. Trata as credenciais do fornecedor como [configuração](configuration.md)
-(ambiente, nunca embutidas).
+## Enviá-lo
+
+O worker que corre os teus trabalhos recebe um handler para o email:
+
+```rust
+let mailer = SmtpMailer::starttls("smtp.example.com")
+    .credentials("apikey", password)
+    .build()?;
+let handlers = JobHandlers::new().with(MAIL_JOB_KIND, Arc::new(MailJobHandler::new(mailer)));
+```
+
+O `starttls` é para a porta 587 e o `implicit_tls` para a 465. Não há forma de enviar sem
+TLS. A palavra-passe é [configuração](configuration.md): lê-a do ambiente.
+
+## Modelos
+
+```rust
+let mut templates = MailTemplates::new();
+templates.register(
+    "order-confirmed",
+    TemplateSet::new("Order {{ number }} confirmed", "Thank you, {{ name }}.")
+        .with_html("<p>Thank you, {{ name }}.</p>"),
+)?;
+let rendered = templates.render(&scope, "order-confirmed", &json!({ "number": 42, "name": "Ana" }))?;
+```
+
+Os valores são escapados no HTML, e um valor em falta é um erro em vez de um espaço em
+branco. O `register_for` dá a um inquilino a sua própria versão.
+
+## Limita o que um inquilino pode enviar
+
+O `Outbox::new(queue).with_cap(..)` põe um orçamento em cada inquilino, 600 emails por hora
+por omissão. Sem ele, um só formulário abusado pode arruinar a reputação do teu domínio.
+
+## O que saber em produção
+
+- **Um email pode chegar duas vezes.** Se o worker morrer depois de o servidor aceitar a
+  mensagem, ela é enviada de novo.
+- **«Enviado» quer dizer que o servidor o aceitou.** Uma devolução posterior chega à caixa
+  do remetente do envelope; nada aqui a lê.
+- **Assina com DKIM** (`.dkim(..)`), e publica os registos SPF e DMARC, ou o email cai no
+  spam.
+
+Nos testes, a feature `testing` do `seiva-mail` tem um mailer que só guarda o que lhe
+deram.
 
 ## Relacionado
 
-- [Mensageria e eventos](messaging-and-events.md) · [Workers em segundo plano](background-workers.md)
+- [Trabalhos duráveis](durable-jobs.md) · [Notificações](notifications.md)
+- [ADR 0041 — email nativo](../adr/0041-native-mail.md)
 
 ---
 
