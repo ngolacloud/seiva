@@ -161,8 +161,9 @@ por feature, em vez de se procurar o crate certo.
 **Mais difícil.**
 
 - **A `0.5.0` existe no GitHub e não no crates.io.** Um projecto gerado por uma CLI compilada a
-  partir dessa tag pede `"0.5"` e não resolve. As notas da release e a página de publicação têm
-  de o dizer, e o requisito gerado volta a uma versão publicada.
+  partir dessa tag pede `"0.5"`, que só um `[patch.crates-io]` fornece. O que essa CLI escreve
+  nomeia um caminho na máquina de quem a instalou; tem de nomear a revisão de git. Voltar a
+  `"0.4"` não é opção: um módulo `--persist` precisa de uma feature que a `0.4.0` não tem.
 - **Todos os utilizadores mudam imports.** `seiva_http::Ctx` passa a um caminho sob `seiva` ou
   `seiva_core`. O CHANGELOG leva a tabela completa de nomes antigos e novos, e os caminhos que
   as macros emitem (`::seiva_http`, `::seiva_mcp_server`) mudam com ele.
