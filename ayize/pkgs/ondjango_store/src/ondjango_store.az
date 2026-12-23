@@ -4,7 +4,7 @@
 // WHY AN ACTOR. `http.serve` runs each connection in its own task with its own
 // environment, and only data crosses a channel. Shared state therefore lives in ONE
 // task that owns it. That task runs no module code: an uncaught error there would
-// take the whole service down (Ayize has no `recover`), while an error in a
+// take the whole service down (Ayize cannot contain an error inside a task), while an error in a
 // connection task becomes a 500 for that request alone.
 //
 // WHY OPTIMISTIC. A transaction buffers its writes and events and sends them in one

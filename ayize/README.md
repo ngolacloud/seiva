@@ -23,7 +23,7 @@ mesmo.
 | É correcta sob concorrência? | **Sim, no que se mediu.** 50 clientes, 300 unidades: exactamente 300 reservas e uma encomenda por chave, também com 8 núcleos no `main` |
 | Tem o desempenho do Rust e do Go? | **Não.** Nas rotas com lógica, 8 a 23 vezes menos pedidos/s na 0.53.0, e 2 a 6 vezes no `main` |
 | Tem o desempenho do Python? | **Na 0.53.0 não. No `main`, 0,6 a 1,4 vezes o Python**, conforme a rota e a ronda |
-| Está pronta para produção? | **Ainda não.** Bloqueiam a falta de `recover` (lacuna 2) e o `ayize build` (lacuna 3); a fuga de memória (lacuna 1) está corrigida numa branch da Ayize, por integrar |
+| Está pronta para produção? | **Ainda não.** Bloqueiam os erros numa tarefa dona de estado (lacuna 2) e o `ayize build` (lacuna 3); a fuga de memória (lacuna 1) está corrigida no `main` da Ayize, por lançar |
 
 ## O que está portado
 
@@ -106,14 +106,17 @@ Todas confirmadas a correr código. As marcadas com ● foram repetidas no `main
 
 ### Bloqueiam produção
 
-1. ● **Closures num handler faziam a memória crescer sem parar.** *Corrigido em `da9872ad`,
-   na branch `fix/closure-cycle-leak` da Ayize; a 0.53.0 ainda tem a fuga.* Cada ligação é uma
+1. ● **Closures num handler faziam a memória crescer sem parar.** *Corrigido no `main` da Ayize
+   (`7f57bf16`, angolardevops/ayize#559); a 0.53.0 ainda tem a fuga.* Cada ligação é uma
    tarefa que acaba ao fim de 1000 pedidos, e os ciclos por recolher perdiam-se com ela. Em
    30 s, com 16 ligações e 8 threads, a memória subia de 99 para 707 MB; agora estabiliza
    entre 120 e 172 MB. Reprodução em `gaps/closure_cycle_leak.az`.
-2. **Não há `recover`.** Um erro de execução numa tarefa dona de estado termina o serviço,
-   e num relay deixa o serviço a correr sem relay. O Go tem `recover`, o Rust `catch_unwind`, o
-   Python `except`.
+2. ● **Um erro não se contém sem perder a tarefa.** *Corrigido em 2026-12-23: a primeira versão
+   dizia que não havia forma nenhuma de recuperar, e estava errada.* `let t = spawn f(x)` e
+   `t.wait()` devolvem `Err` se `f` falhar, já na 0.53.0. Falta o mesmo dentro de uma tarefa:
+   a que é dona do estado perde-o ao falhar, e uma biblioteca não consegue isolar uma closure
+   do utilizador. O relay pode ser vigiado já com `t.wait()`. Há uma proposta, a AEP-0042
+   (`task.guard`).
 3. ● **`ayize build` esquece ficheiros.** Uma biblioteca com mais de um ficheiro corre com
    `ayize run`, mas o binário falha ao arrancar com `E0426`.
 
@@ -163,7 +166,7 @@ Todas confirmadas a correr código. As marcadas com ● foram repetidas no `main
 
 ## A seguir
 
-1. Integrar a correcção da lacuna 1, resolver a 2 e a 3 na Ayize, e repetir o `check.sh` e o `bench/run.sh`.
+1. Lançar a correcção da lacuna 1, resolver a 2 e a 3 na Ayize, e repetir o `check.sh` e o `bench/run.sh`.
 2. Adaptador PostgreSQL do store, com o commit numa única transacção da base de dados.
 3. Limitador de taxa, que o Rust liga por omissão.
 4. Medir com o AOT.

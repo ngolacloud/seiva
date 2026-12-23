@@ -1,4 +1,4 @@
-// FIXED in Ayize da9872ad (branch fix/closure-cycle-leak); still leaks in 0.53.0.
+// FIXED in Ayize main 7f57bf16; still leaks in 0.53.0.
 // A handler that builds closures leaked on every request: a connection is a task that
 // ends after 1000 requests, and the cycles its collector had not reached yet were lost
 // with it. Memory must now level off instead of growing with the number of requests.
