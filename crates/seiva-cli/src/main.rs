@@ -5984,6 +5984,22 @@ mod tests {
         assert_eq!(repaired(&cached, &registry).as_deref(), Some(base));
         assert_eq!(repaired(base, &registry), None);
 
+        // The same on the machine that ran the install, where the cache still
+        // exists: the project builds there, so only the path gives it away.
+        let work = std::env::temp_dir().join(format!("seiva-cache-{}", std::process::id()));
+        let live_cache = work.join("git/checkouts/seiva-29/319688a");
+        std::fs::create_dir_all(live_cache.join("crates/seiva")).expect("create the cache");
+        std::fs::write(live_cache.join("crates/seiva/Cargo.toml"), "[package]\n")
+            .expect("write the framework manifest");
+        let live = format!(
+            "{base}{}",
+            scaffold::workspace_patch_section(&live_cache.to_string_lossy())
+        );
+        assert_eq!(dead_framework_patch(&live), None, "the cache is there");
+        assert_eq!(repaired(&live, &from_git), Some(git("abcdef1")));
+        assert_eq!(repaired(&live, &registry).as_deref(), Some(base));
+        let _ = std::fs::remove_dir_all(&work);
+
         // A framework developer's binary does not touch a git patch.
         let dev = FrameworkSource::Checkout("/home/x/seiva".to_owned());
         assert_eq!(repaired(&git("319688a"), &dev), None);
