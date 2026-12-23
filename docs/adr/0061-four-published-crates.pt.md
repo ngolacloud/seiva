@@ -97,7 +97,7 @@ nome de crate.**
     cliente HTTP de saída, nem broker. Um projecto escreve uma linha:
 
     ```toml
-    seiva = { version = "0.5", features = ["sqlx", "auth", "mail"] }
+    seiva = { version = "0.6", features = ["sqlx", "auth", "mail"] }
     ```
 
 4. **O que fica no repositório e não se publica.** `seiva-data-dorm`, `seiva-outbox-relay`,
@@ -120,14 +120,16 @@ nome de crate.**
     e uma feature. Um portão falha quando um crate fora dos quatro é publicável, para que um
     quinto nome seja uma decisão num diff.
 
-7. **A árvore consolidada sai como `0.5.0`.** A 0.5.0 preparada a 2026-12-23 publica 51
-    crates, 16 deles pela primeira vez. Restringi-la aos 35 nomes existentes não funciona: o
-    `seiva-webhooks` e o `seiva-data-sqlx` arrastam `seiva-egress`, `seiva-jobs`, `seiva-mail`
-    e `seiva-notifications`. Fica por isso retida até a consolidação aterrar. Uma correcção
-    que não possa esperar sai como patch `0.4.x`.
+7. **A árvore consolidada sai como `0.6.0`, e a `0.5.0` não vai para o crates.io.** A `0.5.0`
+    recebeu a tag no GitHub a 2026-12-23 e, medido no mesmo dia, nenhum crate dela estava no
+    registo. Publicá-la são 51 crates, 16 deles pela primeira vez. Restringi-la aos 35 nomes
+    existentes não funciona: o `seiva-webhooks` e o `seiva-data-sqlx` arrastam `seiva-egress`,
+    `seiva-jobs`, `seiva-mail` e `seiva-notifications`. A tag fica onde está, por isso a
+    consolidação leva o número seguinte. Uma correcção que não possa esperar vai para o
+    crates.io como patch `0.4.x`.
 
 8. **Os crates publicados são retirados de uso, não apagados.** A `0.4.0` continua instalável
-    e não leva yank, porque há projectos gerados que dependem dela. Depois da `0.5.0`, cada
+    e não leva yank, porque há projectos gerados que dependem dela. Depois da `0.6.0`, cada
     crate retirado recebe um último patch cuja descrição e README apontam para o `seiva`.
     Apagar algum é uma escolha à parte e posterior; o crates.io só o permite enquanto o crate
     tiver um único dono, poucos downloads e nenhum crate dependente.
@@ -147,7 +149,7 @@ nome de crate.**
   partes se usam isoladas; nada do que se mediu diz que as do Seiva o são.
 - **Fundir tudo, excepções incluídas.** Uniforme, e faz da compilação do DuckDB e da versão de
   compilador do WebAuthn um custo do `--all-features` de cada contribuidor.
-- **Publicar a 0.5.0 como está e consolidar na 0.6.0.** As correcções chegam mais cedo aos
+- **Publicar a 0.5.0 no crates.io tal como tem a tag, e consolidar na 0.6.0.** As correcções chegam mais cedo aos
   utilizadores. Acrescenta 16 nomes para retirar uma release depois, e pede duas migrações.
 
 ## Consequências
@@ -158,6 +160,9 @@ por feature, em vez de se procurar o crate certo.
 
 **Mais difícil.**
 
+- **A `0.5.0` existe no GitHub e não no crates.io.** Um projecto gerado por uma CLI compilada a
+  partir dessa tag pede `"0.5"` e não resolve. As notas da release e a página de publicação têm
+  de o dizer, e o requisito gerado volta a uma versão publicada.
 - **Todos os utilizadores mudam imports.** `seiva_http::Ctx` passa a um caminho sob `seiva` ou
   `seiva_core`. O CHANGELOG leva a tabela completa de nomes antigos e novos, e os caminhos que
   as macros emitem (`::seiva_http`, `::seiva_mcp_server`) mudam com ele.
@@ -185,7 +190,7 @@ D5 serve a CLI, por isso é uma feature do `seiva-cli`. O resto da ADR 0056 mant
 2. O `seiva-core`; o scaffold e o lint passam para o `seiva-cli`.
 3. http e servidor, com o tempo de compilação medido antes e depois, e o lint da decisão 5.
 4. dados, eventos, auth, mail, IA e o resto, um grupo por pull request.
-5. O scaffold, os exemplos, a documentação e o canário de adopção; depois a `0.5.0`.
+5. O scaffold, os exemplos, a documentação e o canário de adopção; depois a `0.6.0`.
 
 ## Estado da implementação (2026-12-23)
 

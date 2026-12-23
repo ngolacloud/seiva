@@ -7,8 +7,8 @@
 ## Estado (2026-12-23) — quatro crates publicados (ADR 0061, proposta)
 
 A [ADR 0061](adr/0061-four-published-crates.md) propõe publicar só `seiva`, `seiva-core`,
-`seiva-macros` e `seiva-cli`, com as capacidades como features do `seiva`, e reter a 0.5.0 até
-essa consolidação aterrar. Nada está construído.
+`seiva-macros` e `seiva-cli`, com as capacidades como features do `seiva`, e não levar
+a 0.5.0 ao crates.io: a consolidação sai como 0.6.0. Nada está construído.
 
 ## Estado (2026-12-23) — o primeiro dia: token, campos e persistência (ADR 0059, ADR 0060)
 
