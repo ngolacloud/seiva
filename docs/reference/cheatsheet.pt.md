@@ -152,6 +152,9 @@ Está no `main`, ainda por publicar. O
 | CLI | Um gerador que falhava deixava meio módulo para trás |
 | CLI | Alguns nomes de módulo geravam código que não compilava |
 | CLI | A palavra-passe da base de dados podia aparecer na saída |
+| CLI | Parar o `seiva start` deixava o servidor a correr e a ocupar o porto |
+| CLI | Um módulo gerado enviava os ids como números, que um browser arredonda |
+| CLI | Um comando com a saída cortada a meio, como pelo `head`, acabava com um panic |
 | CLI | O `seiva db` falhava em projectos SeaORM |
 | CLI | O `seiva proto` escrevia ficheiros inválidos com vários módulos |
 | Configuração | O nome documentado da definição de permissões era ignorado |
@@ -171,6 +174,7 @@ Está no `main`, ainda por publicar. O
 | Uma pasta de módulo que o `seiva.toml` não regista | Regista-a ou apaga-a, ou o `seiva lint` falha |
 | Um script que repõe uma base de dados noutra máquina | Junta `--confirm-target <host/base>` |
 | Um script que remove um serviço com alterações por gravar no git | Grava-as primeiro, ou junta `--allow-dirty` |
+| Um módulo gerado antes disto, com um id `u128` no DTO | Usa `WireId` no DTO, e `.into()` onde ele é construído; os clientes passam a receber uma string |
 | Um facade que depende de `seiva-http` | Passa a depender de `seiva-core` |
 | Handlers escritos à mão que recebem `Ctx` | Recebe `RequestCtx(ctx): RequestCtx` |
 | Código que usa `seiva::worker` com `default-features = false` | Junta `features = ["worker"]` |

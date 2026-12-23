@@ -151,6 +151,9 @@ On `main`, not published yet. The
 | CLI | A generator that failed left half a module behind |
 | CLI | Some module names generated code that did not compile |
 | CLI | A database password could appear in the output |
+| CLI | Stopping `seiva start` left the server running and holding its port |
+| CLI | A generated module sent its ids as numbers, which a browser rounds |
+| CLI | A command whose output was cut short, as by `head`, ended with a panic |
 | CLI | `seiva db` failed on SeaORM projects |
 | CLI | `seiva proto` wrote invalid files with several modules |
 | Configuration | The documented name of the permissions claim setting was ignored |
@@ -170,6 +173,7 @@ On `main`, not published yet. The
 | A module directory that `seiva.toml` does not register | Register it or delete it, or `seiva lint` fails |
 | A script that resets a database on another machine | Add `--confirm-target <host/database>` |
 | A script that removes a service with uncommitted changes | Commit them first, or add `--allow-dirty` |
+| A module generated before this, with a `u128` id in its DTO | Use `WireId` in the DTO, and `.into()` where it is built; its clients then receive a string |
 | A facade that depends on `seiva-http` | Depend on `seiva-core` |
 | Hand-written handlers that take `Ctx` | Take `RequestCtx(ctx): RequestCtx` |
 | Code that uses `seiva::worker` with `default-features = false` | Add `features = ["worker"]` |
