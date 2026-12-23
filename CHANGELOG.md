@@ -8,6 +8,17 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A project made by a CLI installed with `cargo install --git` builds on every machine.**
+  Its `[patch.crates-io]` named a path in the cargo cache of whoever ran the CLI, so it
+  failed for a colleague, in CI and in the container image. It now names the git revision.
+  Run `seiva upgrade` on a project made with the 0.5.0 CLI to replace the path.
+- **`seiva upgrade` from such a CLI no longer leaves a project asking for a version that is
+  not on crates.io.** It writes the same patch when it raises the requirements.
+- **`seiva ext add seiva-console-admin` resolves the console from the same source as the
+  rest of the framework.** The patch left it out.
+
 ## [0.5.0] - 2026-12-23
 
 ### Upgrading

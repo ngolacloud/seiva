@@ -145,7 +145,9 @@ Faz scaffold de um workspace Cargo (um **monólito modular**): a raiz de composi
 empacotamento cloud-native (`Delonixfile`, `compose.yaml`, `.dockerignore`).
 Compila de forma autónoma, sobre os crates do framework que estão no crates.io. Uma CLI
 compilada a partir de um checkout, ou o `SEIVA_FRAMEWORK_DIR`, aponta antes o projecto
-para esse checkout.
+para esse checkout. Uma CLI instalada com `cargo install --git` aponta-o para a revisão de
+git de que foi compilada, por isso também compila noutra máquina quando essa versão ainda
+não está no crates.io.
 
 ```console
 $ seiva project new polls-site
@@ -557,7 +559,9 @@ $ seiva upgrade && cargo update && seiva check
 ```
 
 Também acerta o requisito de versão de cada crate do framework com o desta CLI
-(`"0.4"`) e repara o esquema do projecto (ADR 0055). Escreve o
+(`"0.4"`) e repara o esquema do projecto (ADR 0055). Uma CLI instalada por git escreve
+também o `[patch.crates-io]` que vai buscar essas versões à sua própria revisão, e uma do
+crates.io retira-o. Um patch escrito por ti fica como está. Quanto ao esquema, escreve o
 `schema/<project>.schema` quando o projecto não o tem, com um namespace por módulo e
 um datasource por módulo com serviço próprio. Dá o `url` a um `datasource db` antigo:
 `DELONIX_ORM_DSN` em DORM, que é o que queria dizer, e `DATABASE_URL` nas outras

@@ -140,7 +140,9 @@ Scaffolds a Cargo workspace (a **modular monolith**): the composition root
 (`apps/<name>-api`), the shared kernel, a `schema/<name>.schema`, and the
 cloud-native packaging (`Delonixfile`, `compose.yaml`, `.dockerignore`). It
 compiles standalone, on the framework crates from crates.io. A CLI built from a
-checkout, or `SEIVA_FRAMEWORK_DIR`, points the project at that checkout instead.
+checkout, or `SEIVA_FRAMEWORK_DIR`, points the project at that checkout instead. A CLI
+installed with `cargo install --git` points it at the git revision it was built from, so
+it also builds on another machine when that version is not on crates.io yet.
 
 ```console
 $ seiva project new polls-site
@@ -543,7 +545,9 @@ $ seiva upgrade && cargo update && seiva check
 ```
 
 It also sets every framework crate's version requirement to this CLI's
-(`"0.4"`), and repairs the project schema (ADR 0055). It writes
+(`"0.4"`), and repairs the project schema (ADR 0055). A CLI installed from git also writes
+the `[patch.crates-io]` that takes those versions from its own revision, and one from
+crates.io removes it. A patch you wrote is left alone. For the schema, it writes
 `schema/<project>.schema` when the project lacks it, with a namespace per module and
 a datasource per module with its own service. It gives an old `datasource db` its `url`:
 `DELONIX_ORM_DSN` on DORM, which is what it meant, and `DATABASE_URL` otherwise. Run
