@@ -43,6 +43,7 @@ cargo clippy --all-targets --all-features -- -D warnings
 cargo test --workspace
 cargo deny check                   # supply-chain / licence / advisories gate
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace --document-private-items
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps -p seiva-cli --bin seiva --document-private-items
 ```
 
 ### SemVer

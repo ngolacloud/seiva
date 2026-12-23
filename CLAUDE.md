@@ -34,7 +34,7 @@ cargo run -q -p seiva-cli --bin seiva -- doctor   # CLI smoke test
 
 - **Single test:** `cargo test -p <crate> <substring>` (e.g. `cargo test -p shop-orders-application place`). Test a single crate: `cargo test -p seiva-http`.
 - **Supply-chain gate** (`audit` job): `cargo deny check` and `cargo deny --all-features check` (config in `deny.toml`).
-- **Docs gate** (`docs` job, intra-doc links are errors): `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace --document-private-items`.
+- **Docs gate** (`docs` job, intra-doc links are errors): `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace --document-private-items`, then the same with `-p seiva-cli --bin seiva` in place of `--workspace` (that binary is `doc = false`: it shares its output directory with the library `seiva`).
 - **`seiva` CLI** (dev without installing): `cargo run -p seiva-cli --bin seiva -- <cmd>` — key commands: `project new <name>`, `module new <name>`, `module new <name> --shape lite`, `module reshape <name> --to layered|lite`, `service add <module>` (monolith→microservice), `start`, `openapi`, `proto`, `lint` (architecture fitness functions), `db init`/`db dev`/`db migrate`, `client generate`, `check`, `user create`.
 
 ### The documentation site (`docs/`, MkDocs)
