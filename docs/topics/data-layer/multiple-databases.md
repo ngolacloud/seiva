@@ -20,7 +20,8 @@ It also writes a `compose.yaml` that starts an `orders-db` and sets
 `ORDERS_DATABASE_URL`. No other service connects to it. `seiva service remove orders`
 removes the block.
 
-The generated service still starts in memory. To persist, open a pool on
+The service of a module created with `--persist` already uses `ORDERS_DATABASE_URL`. Any
+other still starts in memory. To persist it, open a pool on
 `ORDERS_DATABASE_URL` in the service's composition root and swap the adapter, as in
 [how to persist a module](../../howto/persist-a-module.md).
 

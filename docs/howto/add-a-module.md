@@ -36,8 +36,8 @@ checks the layer rule that the compiler checks between crates.
   $ seiva generate operation billing archive
   ```
 
-- The repository starts in memory. To keep the data, author a migration with
-  `seiva db dev <name>`, apply it with `seiva db migrate`, and write the adapter:
+- The repository starts in memory. To keep the data in PostgreSQL, create the
+  module with `--persist`, or add the adapter to one you have:
   [persist a module with Postgres](persist-a-module.md).
 
 ## Related

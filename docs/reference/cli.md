@@ -210,8 +210,9 @@ Created module `polls` (facade v1, 5 layer crates). Registered in the workspace,
 `seiva-console-admin` extension); `--data external` leaves persistence to you, with no
 migration tool.
 
-The module runs at once on in-memory adapters, whatever the data layer. Persisting it
-means writing the repository: see [the data layer](../topics/data-layer/index.md).
+The module runs at once on in-memory adapters, whatever the data layer. On sqlx,
+`--persist` writes the PostgreSQL ones (below); on another layer you write the repository:
+see [the data layer](../topics/data-layer/index.md).
 
 ### One crate instead of five — `--shape lite`
 
@@ -483,7 +484,7 @@ data layer (ADR 0055): `add` writes `datasource polls`, read from
 `POLLS_DATABASE_URL`, and the service's `compose.yaml` sets that variable to its own
 `polls-db` (a DORM project's service also gets `DELONIX_ORM_DSN`). `remove` deletes
 the block. The generated service starts on the in-memory adapters, as a new module
-does. `--dry-run` lists the schema edit with the files.
+does, or on its own database when the module was created with `--persist`. `--dry-run` lists the schema edit with the files.
 
 Each service gets its own port: the first free one above the monolith's
 (8081, 8082, …; a port freed by `remove` is reused). It is written to the module's

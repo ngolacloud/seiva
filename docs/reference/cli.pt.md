@@ -216,8 +216,8 @@ Created module `polls` (facade v1, 5 layer crates). Registered in the workspace,
 de migrações.
 
 O módulo corre logo sobre adaptadores em memória, seja qual for a camada de dados.
-Persisti-lo é escrever o repositório: ver
-[a camada de dados](../topics/data-layer/index.md).
+Em sqlx, o `--persist` escreve os de PostgreSQL (abaixo); noutra camada, o repositório
+escreve-lo tu: ver [a camada de dados](../topics/data-layer/index.md).
 
 ### Um crate em vez de cinco — `--shape lite`
 
@@ -494,7 +494,8 @@ seja qual for a camada de dados (ADR 0055): o `add` escreve o
 `datasource polls`, lido de `POLLS_DATABASE_URL`, e o `compose.yaml` do serviço
 define essa variável apontada ao seu próprio `polls-db` (o serviço de um projecto
 DORM recebe também `DELONIX_ORM_DSN`). O `remove` retira o bloco. O serviço
-gerado arranca sobre os adaptadores em memória, como um módulo novo. O `--dry-run` lista
+gerado arranca sobre os adaptadores em memória, como um módulo novo, ou sobre a sua
+própria base de dados quando o módulo foi criado com `--persist`. O `--dry-run` lista
 a edição do esquema com os ficheiros.
 
 Cada serviço recebe a sua própria porta: a primeira livre acima da do
