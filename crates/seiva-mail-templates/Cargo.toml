@@ -13,7 +13,7 @@
 # resolves to exactly one package the workspace did not already have.
 [package]
 name = "seiva-mail-templates"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 authors = ["NgolaCloud <angolar.devops@gmail.com>"]
@@ -26,8 +26,8 @@ categories = ["email", "template-engine"]
 
 [dependencies]
 # The scope a template is looked up under, and the message a rendering becomes.
-seiva-mail = { version = "0.5.0", path = "../seiva-mail" }
-seiva-ports = { version = "0.5.0", path = "../seiva-ports" }
+seiva-mail = { version = "0.5.1", path = "../seiva-mail" }
+seiva-ports = { version = "0.5.1", path = "../seiva-ports" }
 serde = "1"
 # Jinja2 syntax, pure Rust, and `AutoEscape` per template — which is the one
 # thing this registry cannot do without, because the HTML body must be escaped
@@ -39,7 +39,7 @@ minijinja = { version = "3", default-features = false, features = [
 ] }
 
 [dev-dependencies]
-seiva-mail = { version = "0.5.0", path = "../seiva-mail", features = ["testing"] }
+seiva-mail = { version = "0.5.1", path = "../seiva-mail", features = ["testing"] }
 serde = { version = "1", features = ["derive"] }
 # One test renders a context that is not a struct, to prove the registry takes
 # anything `Serialize`; another drives the double, which is `async`.

@@ -14,7 +14,7 @@
 #     service that sends no mail pays nothing — the ADR's "zero-cost when unused".
 [package]
 name = "seiva-mail"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2021"
 rust-version.workspace = true
 license = "MIT OR Apache-2.0"
@@ -32,7 +32,7 @@ async-trait = { workspace = true }
 # The durable queue this crate's handler is shaped for (ADR 0034). A real
 # dependency and not a dev one: `enqueue_mail` and `MailJobHandler` ARE the
 # asynchronous send, which is the Decision, not a test convenience.
-seiva-jobs = { version = "0.5.0", path = "../seiva-jobs" }
+seiva-jobs = { version = "0.5.1", path = "../seiva-jobs" }
 # The job payload is bytes. A message crosses a process boundary (enqueue here,
 # claim in a worker elsewhere), so it is serialised, and `derive` keeps the
 # wire shape next to the type it describes.
@@ -46,7 +46,7 @@ testing = []
 
 [dev-dependencies]
 seiva-mail = { path = ".", features = ["testing"] }
-seiva-jobs = { version = "0.5.0", path = "../seiva-jobs", features = ["testing"] }
+seiva-jobs = { version = "0.5.1", path = "../seiva-jobs", features = ["testing"] }
 # The loop this crate's handler runs inside. A dev-dependency: `seiva-mail` must
 # not pull a loop into a service that only enqueues. It is here so one test
 # drives the handler through the REAL `run_worker`, which is where ADR 0041's

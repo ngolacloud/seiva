@@ -1978,7 +1978,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-auth-mfa"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "async-trait",
  "data-encoding",
@@ -1992,7 +1992,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-auth-webauthn"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -2014,7 +2014,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-ports"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "async-trait",
 ]

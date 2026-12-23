@@ -8,6 +8,10 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-23
+
+For a CLI installed from git. Like 0.5.0, it is not on crates.io.
+
 ### Fixed
 
 - **A project made by a CLI installed with `cargo install --git` builds on every machine.**

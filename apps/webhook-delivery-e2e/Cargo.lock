@@ -1064,7 +1064,7 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "seiva"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "inventory",
  "seiva-macros",
@@ -1078,7 +1078,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-egress"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "async-trait",
  "reqwest",
@@ -1090,7 +1090,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-events"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "async-trait",
  "seiva",
@@ -1105,7 +1105,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-macros"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1114,7 +1114,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-messaging"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "serde_json",
  "tracing",
@@ -1122,18 +1122,18 @@ dependencies = [
 
 [[package]]
 name = "seiva-observability"
-version = "0.5.0"
+version = "0.5.1"
 
 [[package]]
 name = "seiva-ports"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "async-trait",
 ]
 
 [[package]]
 name = "seiva-resilience"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "thiserror",
  "tokio",
@@ -1142,7 +1142,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-testing"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "async-trait",
  "seiva-ports",
@@ -1150,7 +1150,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-webhook-delivery"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "async-trait",
  "seiva",
@@ -1164,7 +1164,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-webhooks"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1180,7 +1180,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-worker"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "metrics",
  "seiva-ports",

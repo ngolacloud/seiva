@@ -36,7 +36,7 @@ seiva-config = { workspace = true }
 # `seiva token` (ADR 0059): the framework's own ES256 issuer signs, so the token is what
 # a real server verifies. AWS-LC makes the key; the issuer already links it, and so does
 # every project this CLI generates.
-seiva-identity = { path = "../seiva-identity", version = "0.5.0" }
+seiva-identity = { path = "../seiva-identity", version = "0.5.1" }
 seiva-ports = { workspace = true }
 aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
 base64 = "0.22"
@@ -52,8 +52,8 @@ serde_json = "1"
 # publishable crate (even optional path deps block `cargo publish`). The demo
 # facade and user-create are therefore self-contained in `src/demo.rs`, built
 # only from these published crates. See docs/publishing.md.
-seiva-openapi = { path = "../seiva-openapi", version = "0.5.0", optional = true }
-seiva-auth = { path = "../seiva-auth", version = "0.5.0", optional = true }
+seiva-openapi = { path = "../seiva-openapi", version = "0.5.1", optional = true }
+seiva-auth = { path = "../seiva-auth", version = "0.5.1", optional = true }
 
 [features]
 # Forward the data-layer toggle to the framework crate so `--no-default-features`

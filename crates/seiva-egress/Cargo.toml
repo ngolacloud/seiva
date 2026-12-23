@@ -61,7 +61,7 @@ reqwest = { version = "0.12", default-features = false, features = [
 # since 2026-12-20, because the cache is a `HostResolver` and lives there; a
 # resolver without `CachingResolver` and a client without `with_breaker` build
 # neither.
-seiva-resilience = { version = "0.5.0", path = "../seiva-resilience", optional = true }
+seiva-resilience = { version = "0.5.1", path = "../seiva-resilience", optional = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt"] }

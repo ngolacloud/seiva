@@ -774,7 +774,7 @@ dependencies = [
 
 [[package]]
 name = "notes-application"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "notes-domain",
  "notes-facade",
@@ -784,11 +784,11 @@ dependencies = [
 
 [[package]]
 name = "notes-domain"
-version = "0.5.0"
+version = "0.5.1"
 
 [[package]]
 name = "notes-facade"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "seiva",
  "seiva-contract",
@@ -1128,7 +1128,7 @@ dependencies = [
 
 [[package]]
 name = "seiva"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "inventory",
  "seiva-macros",
@@ -1141,7 +1141,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-contract"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "http",
  "seiva-ports",
@@ -1151,7 +1151,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-data-seaorm"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "async-trait",
  "notes-application",
@@ -1167,7 +1167,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-macros"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1176,14 +1176,14 @@ dependencies = [
 
 [[package]]
 name = "seiva-ports"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "async-trait",
 ]
 
 [[package]]
 name = "seiva-sql-ambient-tx"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "seiva-ports",
  "tokio",
@@ -1191,7 +1191,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-testing"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "async-trait",
  "seiva-ports",
