@@ -20,6 +20,10 @@ description = "The Delonix Seiva CLI (binary `seiva`): scaffold projects and mod
 [[bin]]
 name = "seiva"
 path = "src/main.rs"
+# The library crate `seiva` has the same name, so rustdoc writes both to
+# `target/doc/seiva`. `cargo doc --workspace` ran them at once and one could delete the
+# other's files half-way. The `docs` CI job checks this binary in a step of its own.
+doc = false
 
 [dependencies]
 seiva = { workspace = true }

@@ -238,6 +238,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build the docs
         run: cargo doc --no-deps --workspace --document-private-items --all-features
+      # The binary `seiva` shares its output directory with the library `seiva`, so
+      # it is `doc = false` and the step above skips it. Alone, it cannot collide.
+      - name: Build the docs of the CLI binary
+        run: cargo doc --no-deps -p seiva-cli --bin seiva --document-private-items --all-features
 
   # Nothing else in CI builds the PUBLISHED site: the `docs` job above builds
   # rustdoc, and `pages.yml` runs only on a push to `main` — after a merge, too

@@ -40,3 +40,4 @@ toml = { workspace = true }
 [dev-dependencies]
 # The D2 core-layer gate reads the workspace members' manifests itself.
 toml = { workspace = true }
+serde_json = "1"
