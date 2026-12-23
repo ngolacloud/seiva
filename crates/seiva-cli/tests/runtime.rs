@@ -63,6 +63,11 @@ fn stopping_seiva_stops_the_server_it_started() {
     )
     .expect("a cargo");
     std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    // A shell that stays as the parent of what it is given, as `sh` does on the Linux CI
+    // runner; the one on macOS steps aside by itself and would hide the defect.
+    let sh = bin.join("sh");
+    std::fs::write(&sh, "#!/bin/sh\neval \"$2\"\nexit $?\n").expect("an sh");
+    std::fs::set_permissions(&sh, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     let manifest = std::fs::read_to_string(root.join("seiva.toml")).expect("seiva.toml");
     std::fs::write(
         root.join("seiva.toml"),

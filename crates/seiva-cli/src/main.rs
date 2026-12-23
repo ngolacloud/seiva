@@ -2993,7 +2993,7 @@ fn task(name: Option<&str>, args: &[String]) -> ExitCode {
     match hand_over(
         std::process::Command::new("sh")
             .arg("-c")
-            .arg(&line)
+            .arg(task_script(&line, on_path))
             .traced(),
     ) {
         Ok(code) => code,
@@ -3002,6 +3002,35 @@ fn task(name: Option<&str>, args: &[String]) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// What `sh -c` is given for a task. A line that is one program is run with `exec`, so
+/// that the program, and not a shell above it, gets the signal that stops the task: some
+/// shells do that by themselves, and `sh` on Ubuntu does not. Any other line is left alone,
+/// because there `exec` would drop the rest of it or fail.
+fn task_script(line: &str, is_program: impl Fn(&str) -> bool) -> String {
+    /// Built into the shell, where they may differ from the program of the same name.
+    const BUILTINS: &[&str] = &[
+        "[", "cd", "command", "echo", "exec", "false", "kill", "printf", "pwd", "test", "time",
+        "true", "umask", "wait",
+    ];
+    let program = line.split_whitespace().next().unwrap_or_default();
+    let one_command = !line.contains([';', '&', '|', '(', ')', '`', '\n']);
+    if one_command && !BUILTINS.contains(&program) && is_program(program) {
+        format!("exec {line}")
+    } else {
+        line.to_owned()
+    }
+}
+
+/// Whether `program` is a file the shell would find: a path, or a name on `PATH`.
+fn on_path(program: &str) -> bool {
+    if program.contains('/') {
+        return Path::new(program).is_file();
+    }
+    !program.is_empty()
+        && std::env::var_os("PATH")
+            .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(program).is_file()))
 }
 
 /// `seiva expand [ARGS]`: runs `cargo expand ARGS`, so a developer sees the code
@@ -5718,6 +5747,26 @@ mod tests {
                 asks < at,
                 "start must measure before `{later}`: ask at {asks}, it at {at}"
             );
+        }
+    }
+
+    #[test]
+    fn only_a_task_that_is_one_program_replaces_the_shell() {
+        let known = |program: &str| ["cargo", "echo", "seiva"].contains(&program);
+        for (line, expected) in [
+            ("cargo run", "exec cargo run"),
+            (
+                "seiva openapi > openapi.json",
+                "exec seiva openapi > openapi.json",
+            ),
+            ("cargo build && cargo run", "cargo build && cargo run"),
+            ("cargo run | tee log", "cargo run | tee log"),
+            ("PORT=1 cargo run", "PORT=1 cargo run"),
+            ("cd apps", "cd apps"),
+            ("echo hi", "echo hi"),
+            ("", ""),
+        ] {
+            assert_eq!(task_script(line, known), expected);
         }
     }
 
