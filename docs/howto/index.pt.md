@@ -5,6 +5,7 @@ contrário do [tutorial](../getting-started/index.md), que ensina, estas assumem
 que já conheces o básico e só queres os passos.)
 
 - [Como adicionar um módulo](add-a-module.md)
+- [Como persistir um módulo em PostgreSQL](persist-a-module.md)
 - [Como mudar um módulo para DORM](switch-to-dorm.md)
 - [Como adicionar autenticação](add-authentication.md)
 - [Como escrever uma função de fitness](write-a-fitness-function.md)

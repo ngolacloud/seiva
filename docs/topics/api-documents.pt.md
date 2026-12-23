@@ -1,4 +1,4 @@
-# Documentos da API: OpenAPI, as UIs dos docs, admin e proto
+# Documentos da API: OpenAPI, as UIs dos docs, clientes, admin e proto
 
 O Seiva é API-first: em vez de renderizar templates HTML, **gera os próprios
 documentos da API** a partir dos contratos de fachada — sem spec mantida à mão, sem
@@ -23,7 +23,17 @@ $ seiva openapi            # builds+runs the project, emits its OpenAPI; --compa
 ```
 
 Dentro de um projecto isto documenta *os teus* módulos (via `SEIVA_EMIT=openapi` na
-raiz de composição); fora de um projecto mostra a fachada de demonstração integrada.
+raiz de composição). Fora de um projecto sai com um erro. Versiona o resultado como
+`openapi.json` e o `seiva check` falha quando as fachadas já não batem com ele.
+
+## Um cliente tipado (`seiva client generate`)
+
+```console
+$ seiva client generate            # client/api.ts, from the same document
+```
+
+Um único ficheiro TypeScript sem dependências: um tipo por schema e um método por
+operação. Ver [a CLI](../reference/cli.md).
 
 ## As UIs interactivas dos docs (`/docs`, `/redoc`, `/scalar`)
 
@@ -42,6 +52,9 @@ spec, nem anotações, nem página. Os bundles do visualizador carregam de um CD
 página define a sua própria Content-Security-Policy delimitada para que o estrito
 `default-src 'none'` do plano de dados não a deixe em branco, enquanto cada resposta
 de API/JSON mantém essa predefinição estrita.
+
+Estas páginas e o `/openapi.json` são públicos. `SEIVA_EXPOSE_DOCS=false` desliga os
+quatro (`404`) e não mexe nas tuas rotas.
 
 ## A consola de administração (`/admin`) — uma extensão opcional
 
@@ -91,7 +104,8 @@ register_admin!(AdminResource {
 ```
 
 Conduz as *operações* do contrato; para navegar/editar linhas de dados usa
-`seiva db studio`. Ver a história [do admin](authentication.md) para o modelo de auth.
+`seiva db studio`. Ver [Autenticação](authentication.md) para saber como quem chama é
+identificado.
 
 ## proto3 (`seiva proto`)
 
@@ -103,13 +117,13 @@ $ seiva proto --facade Notes    # one document, to standard output
 Espelha o `seiva openapi`: dentro de um projecto emite as fachadas do projecto como
 serviços proto (`SEIVA_EMIT=proto`). Um ficheiro `.proto` contém um só package e cada
 fachada tem o seu, por isso `seiva proto` sem opções só imprime quando o projecto tem
-uma única fachada; com várias, sai com 64 e indica-lhes os nomes. Servir o
-transporte gRPC é uma fase posterior; o documento proto é gerado a partir do mesmo
-descritor hoje.
+uma única fachada; com várias, sai com 64 e indica-lhes os nomes. O
+Seiva gera o documento, não um servidor gRPC: constrói-o com o `tonic` a partir do
+`.proto`, e mapeia os teus erros com `seiva_grpc::status` (feature `tonic`).
 
 ## Porque nunca deriva
 
-Os quatro documentos derivam dos *mesmos* descritores de fachada e `WireSchema` que o
+Todos estes documentos derivam dos *mesmos* descritores de fachada e `WireSchema` que o
 servidor impõe em tempo de execução. Não há uma segunda fonte de verdade para manter
 sincronizada — os documentos são o contrato, gerados.
 

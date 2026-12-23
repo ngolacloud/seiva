@@ -14,13 +14,13 @@ emits an event, while reading one is a cheap lookup worth caching.
 ## The command and the query
 
 In `examples/shop/orders/application/src/cqrs.rs` the orders module exposes a
-`PlaceOrder` command and a `GetOrder` query, each carried out by one handler:
+`PlaceOrderCommand` and a `GetOrder` query, each carried out by one handler:
 
 ```rust
 use seiva_cqrs::{Command, Query, Mediator, Instrument, CacheQueries};
 
 // A command changes state; its Output is what the handler returns.
-pub struct PlaceOrderCommand { pub customer: String, pub lines: Vec<Line> }
+pub struct PlaceOrderCommand(pub PlaceOrder);
 impl Command for PlaceOrderCommand { type Output = OrderDto; }
 
 // A query reads state; it is cacheable by key.
@@ -44,7 +44,7 @@ let mediator = Mediator::new(
     ),
 );
 
-let placed = mediator.send(PlaceOrderCommand { customer, lines }).await?; // command
+let placed = mediator.send(PlaceOrderCommand(order)).await?; // command
 let fetched = mediator.query(GetOrder { id: placed.id }).await?;          // query (cached)
 ```
 
@@ -80,7 +80,7 @@ that an invalid command fails through the bus.
 ## Live-reload while you work
 
 ```console
-$ seiva start --watch        # rebuilds + restarts on save (needs cargo-watch)
+$ seiva start                # rebuilds + restarts on save when cargo-watch is installed
 ```
 
 ## Next

@@ -13,6 +13,12 @@ sensível) nunca escapa para o fio por acidente. O exemplo `accounts` torna isto
 concreto: o seu `UserDto` tem apenas `id` e `username`, pelo que um hash de
 palavra-passe *não pode* ser serializado para fora — não há onde ele caiba.
 
+## Ids e campos desconhecidos
+
+Um id gerado é um `u128`, que o JavaScript não guarda com exactidão acima de 2^53.
+Publica o id como string quando é um navegador a lê-lo (ADR 0018). Um corpo de escrita
+com um campo que o DTO não declara é recusado com `422`, não descartado em silêncio.
+
 ## Versionamento
 
 O contrato é versionado na fachada (`v1`, `v2` lado a lado), pelo que uma alteração
@@ -23,7 +29,7 @@ documento gerado pelo `WireSchema` mostra aos consumidores exactamente o que esp
 ## JSON hoje
 
 Os corpos HTTP são JSON. O documento proto3 (`seiva proto`) é gerado a partir dos
-mesmos descritores para um futuro transporte gRPC; os eventos usam o envelope JSON
+mesmos descritores, para um servidor gRPC que construas com o `tonic`; os eventos usam o envelope JSON
 CloudEvents (ver [mensageria](messaging-and-events.md)).
 
 ## Relacionado

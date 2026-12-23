@@ -18,8 +18,10 @@ let config = match ServerConfig::from_process_env() {
 
 Variáveis centrais:
 
-- **`SEIVA_HTTP_ADDR`** — o endereço de escuta (p. ex. `0.0.0.0:8080`).
-- **`APP_ENV`** — o ambiente (`development` / `production`). Conduz a guarda de
+- **`SEIVA_HTTP_ADDR`** — o endereço de escuta (p. ex. `0.0.0.0:8080`). Sem ele, o
+  `PORT` escuta em todas as interfaces nessa porta, como esperam as plataformas de
+  alojamento; sem nenhum dos dois, o serviço escuta em `127.0.0.1:8080`.
+- **`APP_ENV`** — o ambiente (`development` / `staging` / `production`). Conduz a guarda de
   segurança de produção `AppEnv`: a produção recusa predefinições inseguras que são
   aceitáveis em desenvolvimento.
 - **`SEIVA_SHUTDOWN_DRAIN_SECS`** — o atraso de drenagem no encerramento. Com
@@ -28,6 +30,28 @@ Variáveis centrais:
   acontece de forma assíncrona), e só depois deixa de aceitar ligações e termina os
   pedidos em curso. Por omissão `5` fora de desenvolvimento, `0` em
   desenvolvimento; `0` desactiva-o.
+
+A postura de transporte também tem variáveis: as origens permitidas, o limite de taxa, o
+proxy de confiança, os docs públicos e os limites de tempo. O `main` gerado passa-as como
+`config.security`. Ver a [referência de definições](../reference/settings.md).
+
+## As tuas próprias definições
+
+Lê as variáveis do teu módulo com o mesmo crate. Implementa `FromEnv` para uma struct, e
+o `seiva_config::load()` indica todas as variáveis em falta ou erradas de uma vez, no
+arranque:
+
+```rust
+struct MailConfig { host: String, port: u16 }
+
+impl FromEnv for MailConfig {
+    fn from_env(env: &mut EnvReader) -> Option<Self> {
+        let host = env.require_var("SMTP_HOST");
+        let port = env.optional_parsed("SMTP_PORT", 587);
+        Some(Self { host: host?, port: port? })
+    }
+}
+```
 
 ## Autenticação (OIDC/JWT)
 

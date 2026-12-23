@@ -14,7 +14,8 @@ independente da camada de dados: o despacho é sobre a camada de aplicação,
 independentemente de como os dados são armazenados.
 
 ```rust
-// a command + its handler, dispatched through the mediator with middleware
+// built once per use case; checks the command, then opens the transaction
+let mediator = Mediator::new(Validate::new(Transactional::new(handler, uow, scope)));
 let dto = mediator.send(CreateRecord { title }).await?;
 ```
 
@@ -31,10 +32,19 @@ adopta o mediador apenas se a sua complexidade o justificar.
 
 ## Middleware
 
-O middleware do pipeline é tipado e componível — p. ex. uma camada de instrumentação
-que abarca cada comando, ou uma camada de cache de consultas com chave no valor da
-consulta. Adicionas exactamente o comportamento transversal de que o módulo precisa,
-verificado pelo compilador.
+Um middleware é um handler que envolve outro, por isso encaixas os de que o módulo
+precisa:
+
+- **`Validate`** recusa uma mensagem malformada antes de correr seja o que for;
+- **`Transactional`** corre o handler dentro de uma transacção;
+- **`Instrument`** conta o que é despachado;
+- **`CacheQueries`** guarda o resultado de uma consulta ([Caching](caching.md) tem os
+  limites);
+- **`Authorize`** e **`Idempotent`**, no `seiva-http`, precisam do pedido: o
+  `Idempotent` responde a uma `Idempotency-Key` repetida com o primeiro resultado.
+
+O módulo `orders` da loja encadeia `Validate → Transactional → Idempotent → handler`:
+ver [o tutorial](../getting-started/shop/part-6-cqrs.md).
 
 ## Relacionado
 

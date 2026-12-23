@@ -11,15 +11,27 @@ and read by the generators. See [the contract descriptor](reference/contract-des
 **Controller** — the transport adapter, annotated `#[seiva::controller]`, that turns
 a facade impl into an axum router (`<trait>_router`).
 
-**Module** — a unit of the application, made of five layer crates (facade, domain,
+**Module** — a unit of the application, made of five layers (facade, domain,
 application, infrastructure, interface). It owns its data and exposes one contract.
 
+**Shape** — how a module's five layers are packaged: `layered`, one crate each (the
+default), or `lite`, five Rust modules in one crate. `seiva module reshape`
+converts between them.
+
 **Layer / the dependency rule** — the fixed direction of dependencies between the
-five crates, enforced by the compiler. See [Architecture](architecture.md).
+five layers: enforced by the compiler in a layered module, by `seiva lint` in a
+lite one. See [Architecture](architecture.md).
 
 **Port** — a trait-only boundary (in `seiva-ports`: `UnitOfWork`, `EventPublisher`,
 `Clock`, `IdGenerator`, plus a module's repository trait) that the application layer
 codes against, so it is testable with no server or database.
+
+**Scope** — the tenant a transaction runs for (`Scope::Tenant`), or the deliberate
+cross-tenant case (`Scope::Global`). `UnitOfWork::transaction` requires one.
+
+**Outbox** — the table an event is written to in the same transaction as the data;
+a relay (`SqlxOutboxRelay` with sqlx) delivers it afterwards. See
+[Messaging and events](topics/messaging-and-events.md).
 
 **DORM** — the Delonix ORM, an experimental Seiva data layer, an **independent product**
 wired in through the optional `dorm` feature. The framework core never depends on it.
@@ -50,8 +62,11 @@ permission a caller must hold for a route, read from the descriptor.
 **before** applying the framework layers, so authn/security/rate-limit apply to
 module routes. See [the transport layer](topics/transport/index.md).
 
-**Composition root** — `apps/<name>-api`: where concrete adapters are chosen and the
+**Composition root** — `apps/<name>-api` (or a service's `apps/<module>-service`): where concrete adapters are chosen and the
 modules are assembled into a service. Holds no business logic.
+
+**Service** — a module's own binary, `apps/<module>-service`, written by
+`seiva service add`. The module stays in the monolith too.
 
 **Fitness function** — a test that guards an architectural invariant and fails the
 build if it is broken (run with `seiva lint`).

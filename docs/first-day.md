@@ -71,6 +71,8 @@ A *module* is a **business** module, and only an `api` project hosts one
   route with no principal answers `401`, never admits.
 - **Per-tenant ownership** (`Principal::require_owns`) for object-level
   authorization (BOLA).
+- **Two shapes for a module**: five crates, or five layers in one crate
+  (`--shape lite`, on `main` and not in 0.4.0).
 - **Security headers** by default (CSP, HSTS, `nosniff`, `X-Frame-Options`) and
   **CORS** by explicit allowlist.
 - **Rate limiting** per client, with `Retry-After`.
@@ -94,5 +96,6 @@ A *module* is a **business** module, and only an `api` project hosts one
 
 - [`quickstart.md`](quickstart.md) — the step-by-step start.
 - [`architecture.md`](architecture.md) — the five layers, the ports and the fitness functions.
+- [`cheatsheet`](reference/cheatsheet.md) — every command, and what changed since 0.4.0.
 - [`progress.md`](progress.md) — the engineering log, phase by phase. It is kept
   in Portuguese.

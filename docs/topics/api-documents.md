@@ -1,4 +1,4 @@
-# API documents: OpenAPI, the docs UIs, admin and proto
+# API documents: OpenAPI, the docs UIs, clients, admin and proto
 
 Seiva is API-first: instead of rendering HTML templates, it **generates the
 API's own documents** from the facade contracts — no hand-maintained spec, no
@@ -23,7 +23,17 @@ $ seiva openapi            # builds+runs the project, emits its OpenAPI; --compa
 ```
 
 Inside a project this documents *your* modules (via `SEIVA_EMIT=openapi` on the
-composition root); outside a project it shows the built-in demo facade.
+composition root). Outside a project it exits with an error. Commit the output as
+`openapi.json` and `seiva check` fails when the facades no longer match it.
+
+## A typed client (`seiva client generate`)
+
+```console
+$ seiva client generate            # client/api.ts, from the same document
+```
+
+One TypeScript file with no dependencies: a type per schema and a method per
+operation. See [the CLI](../reference/cli.md).
 
 ## The interactive docs UIs (`/docs`, `/redoc`, `/scalar`)
 
@@ -42,6 +52,9 @@ spec, no annotations, no page. The viewer bundles load from a CDN; each page set
 its own scoped Content-Security-Policy so the strict `default-src 'none'` of the
 data plane does not blank it out, while every API/JSON response keeps that strict
 default.
+
+These pages and `/openapi.json` are public. `SEIVA_EXPOSE_DOCS=false` turns all four
+off (`404`) and leaves your routes alone.
 
 ## The admin console (`/admin`) — an optional extension
 
@@ -90,7 +103,8 @@ register_admin!(AdminResource {
 ```
 
 It drives the contract's *operations*; for browsing/editing data rows use
-`seiva db studio`. See [the admin](authentication.md) story for the auth model.
+`seiva db studio`. See [Authentication](authentication.md) for how a caller is
+identified.
 
 ## proto3 (`seiva proto`)
 
@@ -102,12 +116,13 @@ $ seiva proto --facade Notes    # one document, to standard output
 Mirrors `seiva openapi`: inside a project it emits the project's facades as proto
 services (`SEIVA_EMIT=proto`). A `.proto` file holds one package and each facade
 has its own, so `seiva proto` with no option prints only when the project has a
-single facade; with several it exits 64 and names them. gRPC transport serving
-is a later phase; the proto document is generated from the same descriptor today.
+single facade; with several it exits 64 and names them. Seiva
+generates the document, not a gRPC server: build one with `tonic` from the `.proto`,
+and map your errors with `seiva_grpc::status` (feature `tonic`).
 
 ## Why it never drifts
 
-All four documents derive from the *same* facade descriptors and `WireSchema` the
+Every document here derives from the *same* facade descriptors and `WireSchema` the
 server enforces at runtime. There is no second source of truth to keep in sync —
 the documents are the contract, generated.
 

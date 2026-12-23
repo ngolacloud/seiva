@@ -16,10 +16,22 @@ continua a percorrer as linhas saltadas). A paginação por keyset carrega um
 A convenção de rota `list` (um `GET /{version}/{resource}` cujo único DTO de
 consulta carrega o cursor e o limite — ver
 [controladores e encaminhamento](transport/controllers-and-routing.md)) é onde a
-paginação vive no fio. O repositório transforma-a numa leitura delimitada e ordenada
-através do DORM, que suporta cursores keyset (o cursor é assinado com a chave
-configurada, pelo que não é falsificável — a gateway exige essa chave no `connect`,
-sem predefinição insegura).
+paginação vive no fio. O repositório transforma-a numa leitura delimitada e ordenada.
+Com o sqlx escreve-la tu:
+
+```sql
+SELECT id, title FROM catalog_records
+WHERE tenant_id = $1 AND id > $2   -- the cursor: the last id of the previous page
+ORDER BY id
+LIMIT $3
+```
+
+Pede mais uma linha do que o tamanho da página: se ela vier, há página seguinte. Limita
+o valor que um cliente pode pedir. Um cursor é entrada como qualquer outra, por isso
+mantém o filtro de tenant na consulta mesmo quando o cursor saiu de ti.
+
+Com o DORM, os cursores keyset já vêm incluídos e são assinados com a chave que o
+`connect` exige.
 
 ## Formato
 

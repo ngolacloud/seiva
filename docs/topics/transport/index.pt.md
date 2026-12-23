@@ -1,6 +1,6 @@
 # A camada de transporte
 
-> Esta é a **camada de transporte** do Seiva — a superfície HTTP/MCP, onde nunca
+> Esta é a **camada de transporte** do Seiva — a superfície HTTP, onde nunca
 > escreves uma view ou uma rota de URL à mão. O transporte é *gerado* a partir do
 > contrato da fachada.
 
@@ -14,7 +14,7 @@ facade trait (#[seiva::facade])            ← the single source of truth
       │
 composition root (apps/<name>-api)         → router_with_modules(health, &security, auth, modules)
       ▼
-seiva-server serve loop                     → the running service (+ /health, /openapi.json, /docs)
+seiva-server serve loop                     → the running service (+ /health/live, /health/ready, /openapi.json, /docs)
 ```
 
 ## Nesta secção
@@ -31,7 +31,7 @@ seiva-server serve loop                     → the running service (+ /health, 
 ## A convenção de encaminhamento
 
 O nome do método escolhe o verbo e o caminho (o recurso é o nome da fachada, em
-minúsculas e no plural):
+minúsculas e no plural — ver [a regra do plural](controllers-and-routing.md#o-plural)):
 
 | método | HTTP | caminho | corpo |
 | --- | --- | --- | --- |

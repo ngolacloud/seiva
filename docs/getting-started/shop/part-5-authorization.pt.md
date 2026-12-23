@@ -17,9 +17,8 @@ por negação por omissão.
 
 Um token que carregue `catalog.read` pode navegar o catálogo mas não adicionar um
 produto; um token de back-office com `catalog.manage` pode fazer ambos. A permissão
-`payments.charge` é deliberadamente estreita — a reacção de cobrança no fluxo da
-encomenda corre sob uma identidade de serviço que possui exactamente isso, nada
-mais.
+`payments.charge` é deliberadamente estreita: um serviço que só cobra pode possuir
+exactamente isso, e nada mais.
 
 ## Negação por omissão
 

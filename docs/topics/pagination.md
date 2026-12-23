@@ -15,10 +15,21 @@ O(offset).
 The `list` route convention (a `GET /{version}/{resource}` whose single query DTO
 carries the cursor and limit — see
 [controllers and routing](transport/controllers-and-routing.md)) is where
-pagination lives on the wire. The repository turns it into a bounded, ordered read
-through DORM, which supports keyset cursors (the cursor is signed with the
-configured key, so it is not forgeable — the gateway requires that key at
-`connect`, no insecure default).
+pagination lives on the wire. The repository turns it into a bounded, ordered read.
+With sqlx you write it:
+
+```sql
+SELECT id, title FROM catalog_records
+WHERE tenant_id = $1 AND id > $2   -- the cursor: the last id of the previous page
+ORDER BY id
+LIMIT $3
+```
+
+Ask for one row more than the page size: if it comes back, there is a next page. Cap
+the limit a client may ask for. A cursor is input like any other, so keep the tenant
+filter in the query even when the cursor came from you.
+
+With DORM, keyset cursors are built in and signed with the key `connect` requires.
 
 ## Shape
 

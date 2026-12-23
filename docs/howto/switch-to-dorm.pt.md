@@ -1,34 +1,50 @@
 # Como mudar um módulo para DORM
 
-Um módulo gerado por scaffold usa o repositório em memória. Para o suportar com
-uma base de dados real:
+O [DORM](../dorm/index.md) é uma camada de dados experimental. A camada por omissão é o
+sqlx, e para um serviço que vai para produção começa por
+[como persistir um módulo](persist-a-module.md). Escolhe o DORM quando quiseres consultas
+tipadas e migrações geradas a partir do esquema, e aceitares que ainda está a mudar.
 
-1. **Configura a camada de dados** (uma vez por projecto), escolhendo o backend:
+1. **Escolhe a camada.** Para um projecto novo:
+
+   ```console
+   $ seiva new shop --data dorm
+   ```
+
+   Num projecto existente, muda o `seiva.toml`:
+
+   ```toml
+   [data]
+   layer = "dorm"
+   ```
+
+2. **Configura a camada de dados e cria as tabelas.** Estes comandos precisam do comando
+   `dorm` (`cargo install dorm-cli`):
 
    ```console
    $ seiva db init                 # PostgreSQL; or --backend mysql | sqlite
-   ```
-
-2. **Migra o modelo do módulo** a partir do esquema do projecto:
-
-   ```console
-   $ export DELONIX_ORM_DSN="host=localhost user=me dbname=app sslmode=disable"
+   $ export DATABASE_URL=postgres://seiva:seiva@127.0.0.1:5432/shop
    $ seiva db dev initial
    ```
 
-   Isto cria a tabela do módulo a partir do seu `namespace` em
-   `schema/<project>.schema` (ver [Migrações](../topics/data-layer/migrations.md)).
+   O `db dev` escreve a migração a partir do `namespace` do módulo em
+   `schema/<project>.schema`, e aplica-a. Com `--backend mysql` ou `sqlite`, usa a string
+   de ligação desse motor.
 
-3. **Liga o adaptador suportado por DORM** na raiz de composição: por trás da
-   feature `dorm`, troca o `InMemoryRecordRepository` do módulo pelo repositório
-   suportado por DORM, construído a partir do gateway `seiva-data-dorm`, e
-   injecta-o no controlador do módulo (o único lugar que nomeia um adaptador
-   concreto). Ver [a camada de dados](../topics/data-layer/index.md).
+3. **Escreve o repositório e liga-o.** O scaffold continua a gerar o que está em memória:
+   implementa o `RecordRepository` sobre os modelos gerados, em `infrastructure`. Na raiz
+   de composição, põe-no no lugar do `InMemoryRecordRepository`, e tira do
+   `seiva-data-dorm` a unidade de trabalho, os ids e o publicador de eventos
+   (`DormUnitOfWork`, `UuidIdGenerator`, `DormOutboxPublisher`).
 
-As camadas de aplicação e de fachada não mudam — codificam contra a porta.
+4. **Corre o relay do DORM**, o `seiva-outbox-relay`, para entregar os eventos. O
+   `SqlxOutboxRelay` não lê a outbox do DORM.
+
+A fachada, o domínio e o caso de uso não mudam: programam contra as portas.
 
 ## Relacionado
 
+- [Usar o DORM a partir do Seiva](../dorm/using-from-seiva.md) · [As migrações do DORM](../dorm/migrations.md)
 - [A camada de dados](../topics/data-layer/index.md) · [Múltiplas bases de dados](../topics/data-layer/multiple-databases.md)
 
 ---

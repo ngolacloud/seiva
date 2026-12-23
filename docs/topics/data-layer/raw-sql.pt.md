@@ -1,38 +1,44 @@
-# Válvula de escape de SQL cru
+# SQL cru
 
-Quando a camada de consultas tipadas não exprime o que precisas, o DORM fornece uma
-válvula de SQL cru **parametrizada**. É deliberada e auditável (ADR 0005), nunca
-uma porta das traseiras para SQL construído em strings.
+Em sqlx, a camada por omissão, é em SQL que se escreve cada consulta. Em DORM é a
+válvula de escape para o que a camada tipada não exprime. Uma regra cobre ambos: um
+valor é sempre um parâmetro.
 
-## Quando recorrer a ela
-
-- Uma consulta que o `QuerySet` tipado não consegue representar (um CTE complexo,
-  uma função específica da base de dados, um plano afinado à mão).
-- Uma instrução pontual de manutenção ou de relatório.
-
-Prefere a camada tipada para tudo o resto: é verificada em tempo de compilação e
-portável entre dialectos pelos [backends suportados](multiple-databases.md).
-
-## Sempre parametrizada
-
-Os valores são vinculados como parâmetros (`$1`, `$2`, … no PostgreSQL; `?` no
-MySQL — o dialecto decide), **nunca** inseridos na string de SQL. Esta é a regra
-que mantém a válvula segura contra injecção:
+## Sempre parametrizado
 
 ```rust
-// values travel as bound parameters, not string interpolation
-db::fetch("SELECT id, title FROM records WHERE title = $1", &[Value::from(title)]).await?;
+// right: the value travels as a parameter
+sqlx::query("SELECT id, title FROM records WHERE title = $1").bind(title);
+
+// wrong: the value becomes part of the SQL, and the caller can write SQL in it
+sqlx::query(sqlx::AssertSqlSafe(format!("SELECT id FROM records WHERE title = '{title}'")));
 ```
 
-Uma postura só-leitura é a opção por omissão; uma escrita exige uma adesão
-explícita, de modo que uma flag esquecida não possa mutar.
+O sqlx 0.9 ajuda: o `query` recebe uma string literal, e uma string construída em tempo
+de execução não compila a menos que a envolvas em `AssertSqlSafe`. Trata cada
+`AssertSqlSafe` como uma linha a rever.
 
-## Continua a respeitar a fronteira
+## Os nomes não podem ser parâmetros
 
-O SQL cru corre através do mesmo âmbito de sessão/transacção que as consultas
-tipadas, por isso participa na `UnitOfWork` activa ([transacções](transactions.md))
-e no encaminhamento primário/réplica — é uma válvula de escape do *construtor de
-consultas*, não da disciplina de dados do framework.
+O nome de uma coluna ou tabela não cabe em `$1`. Quando é quem chama que o escolhe, por
+exemplo uma coluna de ordenação, compara-o com uma lista fixa e escreve tu o literal:
+
+```rust
+let sql = match sort {
+    "title" => "SELECT id, title FROM records ORDER BY title",
+    _ => "SELECT id, title FROM records ORDER BY id",
+};
+```
+
+## Dentro ou fora de uma transacção
+
+Uma escrita passa por `with_current_tx`, para fazer commit com o resto do caso de uso
+([transacções](transactions.md)). Uma leitura pode usar a pool.
+
+## Em DORM
+
+Usa `db::sql` para ler e `db::sql_execute` para escrever, ambos com valores vinculados,
+dentro da sessão activa. Ver [a página de SQL cru do DORM](../../dorm/raw-sql.md).
 
 ## Relacionado
 

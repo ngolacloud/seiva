@@ -1,48 +1,124 @@
 # Mensageria e eventos
 
-Um módulo emite eventos de domínio através da porta `EventPublisher`; o framework
-entrega-os de forma fiável via uma outbox transaccional e um worker de relay.
+Os módulos cooperam por eventos, não por chamadas. Um módulo publica o que aconteceu; a
+raiz de composição decide quem reage. Nenhum dos módulos conhece o outro.
 
-## A porta `EventPublisher`
-
-A aplicação publica um evento por tópico e payload — não sabe nada de brokers ou
-envelopes:
-
-```rust
-events.publish("notes.created", &serde_json::to_vec(&data)?).await?;
+```
+use case ──publish──▶ outbox (same transaction) ──relay──▶ subscribers ──▶ another module's use case
+                                                                      └──▶ a broker
 ```
 
-Como todas as portas, é um trait: a aplicação é testável com um fake, e o mecanismo
-de entrega é um adaptador.
+## Publicar
 
-## Envelope CloudEvents
+A aplicação publica um tópico e um payload, dentro da sua transacção:
 
-O `seiva-messaging` envolve os dados do evento num envelope **CloudEvents** (id,
-source, type, data) — o formato de intercâmbio que os consumidores e o relay
-compreendem. O `type` é o tópico; a gateway adiciona o id e o source na fronteira.
+```rust
+events.publish("orders.placed.v1", &serde_json::to_vec(&data)?).await?;
+```
 
-## Entrega fiável: a outbox transaccional
+O `EventPublisher` é uma porta, por isso um teste troca-o por um duplo. Em sqlx, o
+`SqlxOutboxPublisher` escreve o evento na tabela `seiva_outbox` na mesma transacção da
+alteração: ficam ambos guardados, ou nenhum. Fora de uma
+[transacção](data-layer/transactions.md) devolve um erro.
 
-O publicador apoiado em DORM escreve o evento numa **outbox** transaccional na
-*mesma transacção de base de dados* que a alteração de negócio
-([transacções](data-layer/transactions.md)). Assim a alteração e o seu evento fazem
-commit atomicamente — nunca uma alteração sem o seu evento, nunca um evento para uma
-alteração que foi revertida. É por isso que o `publish` tem de correr dentro de uma
-`UnitOfWork::transaction`; a outbox recusa um publish fora de uma.
+Põe uma versão no tópico (`orders.placed.v1`), porque outros dependem da sua forma.
 
-Um **worker de relay** separado (`seiva-outbox-relay`) drena a outbox e reencaminha
-cada evento para o broker, acompanhando o seu próprio cursor e repetindo — pelo que
-uma indisponibilidade do broker atrasa a entrega mas nunca perde um evento.
+## Reagir
 
-## Backends de broker
+Um subscritor trata um tópico. Vive na raiz de composição, o único lugar que conhece os
+dois módulos:
 
-Os brokers concretos são adaptadores feature-gated por trás do publicador/relay; o
-caminho de desenvolvimento por omissão regista em log, e a produção liga um broker
-real. O código da aplicação é inalterado em qualquer dos casos.
+```rust
+struct ReserveStock;
+
+#[async_trait]
+impl EventSubscriber for ReserveStock {
+    fn subscriber_id(&self) -> &str {
+        "inventory.reserve-stock"
+    }
+
+    async fn handle(&self, event: &CloudEvent) -> PortResult<()> {
+        // call the use case of the module that reacts
+        Ok(())
+    }
+}
+```
+
+## Entregar
+
+O `SqlxOutboxRelay` lê a outbox e chama os subscritores. Regista-os e corre-o como um
+[worker](background-workers.md):
+
+```rust
+let mut registry = SubscriberRegistry::new();
+registry.register("orders.placed.v1", Arc::new(ReserveStock));
+
+let relay = SqlxOutboxRelay::new(pool, "shop-api", registry, RelayPolicy::default());
+let config = WorkerConfig::new("outbox", Duration::from_millis(500)).drain_fast_at(1);
+tokio::spawn(run_worker(config, shutdown_signal(), move || {
+    let relay = relay.clone();
+    async move { relay.pass().await }
+}));
+```
+
+Precisa de duas tabelas: `outbox_migrations()`, e `idempotency_migrations()` para o
+registo de quem já tratou o quê (ver
+[Migrações](data-layer/migrations.md#as-tabelas-do-proprio-framework)).
+
+| O que esperar | |
+|---|---|
+| Uma escrita na mesma base de dados | Acontece exactamente uma vez: faz commit com a marca de entregue |
+| Qualquer outro efeito (email, uma chamada HTTP, um broker) | Pelo menos uma vez: torna-o idempotente |
+| Ordem | Não é garantida: um evento falhado espera enquanto os seguintes avançam |
+| Várias réplicas | Seguro: cada evento é tomado por uma delas |
+| Falha repetida | Posto de parte: lista com `dead(limit)`, repete com `replay_dead(id)` |
+
+As linhas entregues ficam até chamares `purge_delivered(age)`.
+
+!!! tip "Mantém os subscritores curtos"
+    A transacção fica aberta enquanto um subscritor corre. Para trabalho lento,
+    [põe um trabalho na fila](durable-jobs.md).
+
+O SeaORM não tem relay. O DORM tem o seu, o `seiva-outbox-relay`.
+
+## Atravessar para outro serviço
+
+Quando o módulo que reage é outro serviço, um subscritor reencaminha o evento para um
+broker, e o outro serviço consome-o lá:
+
+```rust
+struct ForwardToBroker {
+    broker: NatsPublisher, // NatsPublisher::connect_jetstream("nats://127.0.0.1:4222").await?
+    topic: &'static str,
+}
+
+#[async_trait]
+impl EventSubscriber for ForwardToBroker {
+    fn subscriber_id(&self) -> &str {
+        "broker.forward"
+    }
+
+    async fn handle(&self, event: &CloudEvent) -> PortResult<()> {
+        self.broker.publish(self.topic, event).await?;
+        Ok(())
+    }
+}
+```
+
+O `seiva-messaging` tem um publicador para NATS, Kafka e AMQP, cada um atrás de uma
+feature (`nats`, `kafka`, `amqp`). Com NATS, usa `connect_jetstream`: o `connect` simples
+perde o evento quando ninguém está à escuta. O consumidor vê alguns eventos duas vezes,
+por isso tem de saltar um id de evento que já tratou.
+
+## O envelope
+
+Cada evento entregue é um **CloudEvent**: `id`, `source`, `type` (o tópico) e `data`. O
+relay acrescenta o envelope; a aplicação nunca o vê.
 
 ## Relacionado
 
 - [Transacções e a unidade de trabalho](data-layer/transactions.md) · [Workers em segundo plano](background-workers.md)
+- [Trabalhos duráveis](durable-jobs.md) · [HTTP de saída e webhooks](outbound-http.md)
 
 ---
 

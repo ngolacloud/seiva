@@ -32,6 +32,12 @@ are RS256/ES256 only, `iss`/`aud`/`exp` validated.
 
 For per-row (object-level) checks, use `Scoped<T>` — see [Authorization](../topics/authorization.md).
 
+## Issue the tokens yourself
+
+Without an identity provider, `seiva-identity` also signs short access tokens and
+rotates refresh tokens, and checks API keys: see
+[Sessions](../topics/sessions.md) and [Authentication](../topics/authentication.md).
+
 ## Related
 
 - [Authentication](../topics/authentication.md) · [Security](../topics/security.md) · [Settings](../reference/settings.md)

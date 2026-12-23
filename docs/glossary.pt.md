@@ -11,17 +11,29 @@ lida pelos geradores. Ver [o descritor do contrato](reference/contract-descripto
 **Controlador** — o adaptador de transporte, anotado `#[seiva::controller]`, que
 transforma uma impl de fachada num router axum (`<trait>_router`).
 
-**Módulo** — uma unidade da aplicação, feita de cinco crates de camada (facade,
-domain, application, infrastructure, interface). É dono dos seus dados e expõe um
-contrato.
+**Módulo** — uma unidade da aplicação, feita de cinco camadas (facade, domain,
+application, infrastructure, interface). É dono dos seus dados e expõe um contrato.
+
+**Formato** — como se empacotam as cinco camadas de um módulo: `layered`, um crate
+cada (por omissão), ou `lite`, cinco módulos Rust num só crate. O `seiva module
+reshape` converte entre os dois.
 
 **Camada / a regra de dependência** — a direcção fixa das dependências entre os
-cinco crates, imposta pelo compilador. Ver [Arquitectura](architecture.md).
+cinco camadas: imposta pelo compilador num módulo layered, pelo `seiva lint` num
+lite. Ver [Arquitectura](architecture.md).
 
 **Porta** — uma fronteira só-trait (em `seiva-ports`: `UnitOfWork`,
 `EventPublisher`, `Clock`, `IdGenerator`, mais o trait de repositório de um módulo)
 contra a qual a camada de aplicação programa, para ser testável sem servidor nem
 base de dados.
+
+**Scope** — o inquilino para o qual uma transacção corre (`Scope::Tenant`), ou o
+caso deliberado entre inquilinos (`Scope::Global`). O `UnitOfWork::transaction`
+exige um.
+
+**Outbox** — a tabela onde um evento é escrito na mesma transacção que os dados; um
+relay (o `SqlxOutboxRelay`, com sqlx) entrega-o depois. Ver
+[Mensagens e eventos](topics/messaging-and-events.md).
 
 **DORM** — o ORM da Delonix, uma camada de dados experimental do Seiva, um **produto
 independente** ligado através da feature opcional `dorm`. O core da framework nunca
@@ -56,8 +68,11 @@ módulos **antes** de aplicar as camadas da framework, para que a
 autenticação/segurança/rate-limit se apliquem às rotas dos módulos. Ver
 [a camada de transporte](topics/transport/index.md).
 
-**Composition root** — `apps/<name>-api`: onde os adaptadores concretos são
+**Composition root** — `apps/<name>-api` (ou, num serviço, `apps/<module>-service`): onde os adaptadores concretos são
 escolhidos e os módulos são montados num serviço. Não contém lógica de negócio.
+
+**Serviço** — o binário próprio de um módulo, `apps/<module>-service`, escrito pelo
+`seiva service add`. O módulo continua também no monólito.
 
 **Função de fitness** — um teste que guarda uma invariante arquitectural e falha o
 build se ela for quebrada (corre com `seiva lint`).

@@ -4,12 +4,18 @@ Faz caching deliberadamente, na camada que detém a invalidação.
 
 ## Caching de consultas (camada de aplicação)
 
-O mediador CQRS ([CQRS](cqrs.md)) suporta **middleware tipado de cache de
-consultas**: o resultado de um handler de consulta é posto em cache, com chave no
-valor da consulta, e o middleware detém o seu tempo de vida. Esta é a costura de
-caching de primeira classe — faz cache de *leituras de caso de uso*, onde o módulo
-sabe quando um resultado está obsoleto (foi ele que escreveu a alteração), pelo que
-a invalidação é correcta em vez de adivinhada.
+O mediador CQRS ([CQRS](cqrs.md)) traz o `CacheQueries`, um **middleware tipado de
+cache de consultas**: envolve um handler de consulta e guarda cada resultado sob o valor
+da consulta. Dois limites decidem onde serve:
+
+- **Nunca descarta.** Não há expiração, nem limite de tamanho, nem invalidação, por isso
+  usa-o para leituras que não mudam enquanto o processo corre e têm poucas chaves
+  distintas.
+- **A chave é a consulta.** Põe o tenant nela. Uma consulta que o omita serve o
+  resultado de um tenant a outro.
+
+Para tudo o que muda, escreve o teu próprio middleware com a mesma forma, em que o módulo
+que escreve a alteração também descarta a entrada.
 
 ## Caching HTTP (transporte)
 
@@ -25,9 +31,9 @@ directa) — é aí que vivem os bugs de dados obsoletos, porque a cache não sa
 uma escrita invalidou uma entrada. Faz cache onde a escrita acontece (a camada de
 aplicação), ou na borda para respostas imutáveis/públicas.
 
-> Âmbito: o middleware de cache de consultas do CQRS é o caminho suportado hoje;
-> backends de cache mais ricos e auxiliares de cache HTTP são uma área que cresce
-> com o uso real.
+> Âmbito: o Seiva não traz um backend de cache partilhado. O `/openapi.json` leva um
+> `ETag`, e o `serve_object` do [armazenamento de objectos](object-storage.md) responde a
+> intervalos de bytes; os cabeçalhos de cache das tuas rotas defines tu.
 
 ## Relacionado
 

@@ -11,8 +11,7 @@ validado, autenticado e empacotado.
 2. [Guia de instalação rápida](quick-install.md) — instala a CLI `seiva` e cria um
    projecto. (A versão mais completa é o [quickstart](../quickstart.md).)
 3. [A chegar de uma framework dinâmica](../first-day.md) — mapeia cada hábito que
-   trazes ao seu equivalente no Seiva, marcando honestamente o que existe hoje e o
-   que está em curso.
+   trazes ao seu equivalente no Seiva, e vê o que ainda falta.
 
 ## O tutorial: construir uma loja
 
@@ -24,13 +23,13 @@ não por chamadas.
 
 1. [Um monólito modular](shop/part-1-the-modular-monolith.md) — gerar a loja e os seus cinco módulos
 2. [Os módulos possuem os seus dados](shop/part-2-modules-own-their-data.md) — os cinco contratos e as suas permissões
-3. [Eventos entre módulos](shop/part-3-events-between-modules.md) — o fluxo da encomenda, ligado por eventos
-4. [A camada de dados](shop/part-4-the-data-layer.md) — tabelas reais por módulo com o DORM
+3. [Eventos entre módulos](shop/part-3-events-between-modules.md) — um módulo reage ao evento de outro
+4. [A camada de dados](shop/part-4-the-data-layer.md) — tabelas reais por módulo, com o sqlx
 5. [Autorização entre módulos](shop/part-5-authorization.md) — quem pode fazer o quê, imposto pelo contrato
 6. [CQRS](shop/part-6-cqrs.md) — separar leituras de escritas com o `seiva-cqrs`
 7. [Docs de API & Swagger](shop/part-7-api-docs-and-swagger.md) — cada fluxo documentado, sem spec escrita à mão
 8. [Testar a loja](shop/part-8-testing.md) — fakes, o fluxo de eventos, funções de fitness
-9. [Do monólito aos microserviços](shop/part-9-monolith-to-microservices.md) — separar `payments` + `notifications`, o mesmo código
+9. [Do monólito aos microserviços](shop/part-9-monolith-to-microservices.md) — dar a `payments` + `notifications` os seus próprios serviços, o mesmo código
 10. [Uma consola admin](shop/part-10-admin-console.md) — `seiva-console-admin` como extensão, sem frontend escrito
 11. [Um frontend dxjs separado, com CORS](shop/part-11-a-separate-dxjs-frontend.md) — uma montra desacoplada na sua própria origem
 

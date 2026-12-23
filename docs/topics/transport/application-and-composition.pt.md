@@ -9,26 +9,42 @@ Não contém lógica de negócio.
 ```rust
 #[tokio::main(flavor = "multi_thread")]
 async fn main() -> ExitCode {
-    observability::init();                       // structured JSON logs
-    let config = ServerConfig::from_process_env()?;   // 12-factor config
+    observability::init();                            // structured JSON logs
+    let config = match ServerConfig::from_process_env() {
+        Ok(config) => config,
+        Err(error) => { tracing::error!(%error, "invalid configuration"); return ExitCode::FAILURE; }
+    };
     let health = Health::starting();
-    let security = HttpSecurity::default();
-    let auth = None;                             // or an Authenticator (OIDC/JWT)
-    let modules = Router::new();                 // module routers merged here
+    let security = config.security.clone();           // CORS, rate limit, docs, timeouts
+    let auth = match auth_from_config(&config) {      // JWTs, when SEIVA_OIDC_* is set
+        Ok(auth) => auth,
+        Err(error) => { tracing::error!(%error, "invalid authentication"); return ExitCode::FAILURE; }
+    };
+    if let Some(report) = seiva_http::route_collision_report() {
+        tracing::error!("seiva: {report}");           // two facades on one path
+        return ExitCode::FAILURE;
+    }
+    let modules = Router::new();
     // seiva:module-merges (managed by the seiva CLI)
+    // seiva:extensions (managed by the seiva CLI)
     let app = router_with_modules(health.clone(), &security, auth, modules);
-    serve_router(config.http_addr, app, health, shutdown_signal()).await
+    match serve_router_with_drain(
+        config.http_addr, app, health, config.shutdown_drain, shutdown_signal(),
+    ).await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => { tracing::error!(%error, "serve failed"); ExitCode::FAILURE }
+    }
 }
 ```
 
 As peças de runtime vêm de `seiva-server`: o serve loop, a
 [configuração](../configuration.md) 12-factor, a [observabilidade](../observability.md)
-e um esvaziamento gracioso em `SIGTERM` (o health passa de `Ready → Draining`, os
-pedidos em curso terminam). A superfície do framework — `/health`,
-`/openapi.json`, `/docs` — é montada por `router_with_modules`. A consola de
+e um esvaziamento gracioso em `SIGTERM` (a prontidão passa a `503`, o listener
+continua a servir durante o atraso de drenagem, e depois os pedidos em curso terminam). A
+superfície do framework — `/health/live`, `/health/ready`, `/openapi.json`, `/docs` — é montada por `router_with_modules`. A consola de
 administração (`/admin`) **não** faz parte desta superfície: é uma extensão
 opcional (`seiva-console-admin`, ADR 0008) que uma raiz de composição monta
-explicitamente com `seiva_console_admin::mount(app)`.
+explicitamente com `seiva_console_admin::mount(modules)`, antes das camadas do framework.
 
 ## Fundir módulos (ligado automaticamente)
 
@@ -38,18 +54,27 @@ Não fazes isto à mão: `seiva module new` insere a fusão (e as dependências 
 módulo) nas âncoras geridas, escolhendo os adaptadores em memória:
 
 ```rust
-let modules = modules.merge(notes_interface::notes_router(
-    notes_interface::NotesController::new(
-        notes_infrastructure::InMemoryRecordRepository::new(),
-        notes_infrastructure::CounterIdGenerator::default(),
-    ),
-));
+let notes_repo = notes_infrastructure::InMemoryRecordRepository::new();
+let _ = notes_infrastructure::load_seed(&notes_repo).await;      // seed/, on every boot
+let notes_controller = notes_interface::NotesController::new(
+    notes_repo.clone(),
+    notes_infrastructure::CounterIdGenerator::default(),
+    notes_infrastructure::DirectUnitOfWork,
+    notes_infrastructure::LoggingEventPublisher,
+);
+if load_demo {                                                   // demo/, in development
+    let _ = notes_interface::load_demo(&notes_controller).await;
+}
+let modules = modules.merge(notes_interface::notes_router(notes_controller));
 ```
 
-Para ires para a camada de dados DORM, troca os adaptadores em memória pelos
-suportados por DORM por detrás da feature `dorm` (ver
-[a camada de dados](../data-layer/index.md)); a raiz de composição é o único sítio
-que nomeia um adaptador concreto.
+Um módulo lite é um só crate, por isso os caminhos são `notes::interface::…` e
+`notes::infrastructure::…`; o resto é igual.
+
+Para persistir, liga uma pool e troca estes quatro adaptadores pelo teu repositório sqlx,
+um gerador de ids a sério, o `SqlxUnitOfWork` e o `SqlxOutboxPublisher` (ver
+[a camada de dados](../data-layer/index.md)). Os workers, como o relay da outbox, também
+arrancam aqui. A raiz de composição é o único sítio que nomeia um adaptador concreto.
 
 ## Emitir contratos
 

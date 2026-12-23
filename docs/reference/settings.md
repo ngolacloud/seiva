@@ -8,13 +8,36 @@ list of variables the framework and the CLI read.
 | Variable | Meaning |
 | --- | --- |
 | `SEIVA_HTTP_ADDR` | The listen address, e.g. `0.0.0.0:8080`. |
-| `APP_ENV` | `development` or `production`; drives the `AppEnv` production-safety guard (production refuses dev-only defaults). |
+| `PORT` | A bare port, as hosting platforms set it: listens on `0.0.0.0` at that port. Used only when `SEIVA_HTTP_ADDR` is unset. With neither, the service listens on `127.0.0.1:8080`. |
+| `APP_ENV` | `development` (the default), `staging` or `production`; drives the `AppEnv` production-safety guard (production refuses dev-only defaults). Demo data loads only in development. |
 | `SEIVA_REQUEST_TIMEOUT_SECS` | How long, in whole seconds, a request may take until its response starts; a breach answers `408`. The body counts, so raise it for uploads over slow links, or send smaller parts. A response already streaming is not cut. Default `30`; `0` fails the boot. |
 | `SEIVA_HTTP_HEADER_TIMEOUT_SECS` | How long, in whole seconds, a client has to send the whole head of a request; the connection is then closed. It also closes a connection left idle, so keep it above the idle timeout of the load balancer in front (60 s on most). Default `75`; from `1` to `3600`, anything else fails the boot. |
 | `SEIVA_SHUTDOWN_DRAIN_SECS` | Drain delay, in whole seconds, on `SIGTERM`/Ctrl-C: `/health/ready` turns `503` at once (`/health/live` stays `200`) but the listener keeps serving for this long, so the orchestrator takes the pod out of rotation before connections are refused; then in-flight requests finish. Default `5` (staging/production), `0` in development; `0` disables it. Keep it well below `terminationGracePeriodSeconds`. |
 
 An invalid or incomplete configuration fails the boot (the service logs and exits
 non-zero) rather than starting half-configured. See [Configuration](../topics/configuration.md).
+
+## HTTP security
+
+A generated `main` applies these through `config.security`.
+
+| Variable | Meaning |
+| --- | --- |
+| `SEIVA_CORS_ALLOWED_ORIGINS` | Comma-separated origins a browser may call from, e.g. `https://app.example.com`. Unset: same origin only. |
+| `SEIVA_RATE_LIMIT_MAX_REQUESTS` | Requests per client in each window. Default `300`; `0` turns the limiter off. |
+| `SEIVA_RATE_LIMIT_WINDOW_SECS` | Length of the window, in seconds. Default `60`. |
+| `SEIVA_TRUST_FORWARDED_FOR` | `true` counts clients by `X-Forwarded-For`. Set it only behind one trusted reverse proxy. Default `false`. |
+| `SEIVA_EXPOSE_DOCS` | `false` answers `404` on `/openapi.json`, `/docs`, `/redoc` and `/scalar`. Default `true`. |
+
+## Diagnostics
+
+These two act only in a service that uses them. The `seiva-server` binary does; a
+generated `main` does not until you add the call named here.
+
+| Variable | Meaning |
+| --- | --- |
+| `SEIVA_EXPOSE_ERROR_DETAILS` | `true` puts the real error text in `500` answers, for development; production refuses it at boot. In your own `main`, pass `config.expose_error_details` to `seiva_http::problem::set_expose_error_details`. |
+| `SEIVA_METRICS_ADDR` | Address of the Prometheus `/metrics` server, apart from the public port (feature `metrics`). In your own `main`, start `seiva_observability::metrics::serve_metrics` on it. |
 
 ## Authentication (OIDC/JWT)
 
@@ -27,7 +50,7 @@ boot (fail-closed).
 | `SEIVA_OIDC_ISSUER` | Expected `iss`. |
 | `SEIVA_OIDC_AUDIENCE` | Expected `aud`. |
 | `SEIVA_OIDC_TENANT_CLAIM` | Claim holding the tenant (optional; default `tenant`). |
-| `SEIVA_OIDC_PERMISSION_CLAIM` | Claim holding permissions (optional; default `permissions`, with space-delimited `scope` supported). |
+| `SEIVA_OIDC_PERMISSION_CLAIM` | Claim holding permissions (optional; default `permissions`, with space-delimited `scope` supported). `SEIVA_OIDC_PERMISSIONS_CLAIM` is accepted as another spelling; two different values fail the boot. |
 
 See [Authentication](../topics/authentication.md).
 
@@ -49,12 +72,19 @@ the data layer.
 
 See [the data layer](../topics/data-layer/index.md) and [multiple databases](../topics/data-layer/multiple-databases.md).
 
+## Seed and demo data
+
+| Variable | Meaning |
+| --- | --- |
+| `SEIVA_LOAD_DEMO` | Set to any value to load each module's `demo/` data outside development too. |
+| `SEIVA_SEED` | Set to any value to load the seed data and exit instead of serving; it is how `seiva db seed` works. |
+
 ## CLI / tooling
 
 | Variable | Meaning |
 | --- | --- |
 | `SEIVA_EMIT` | Set to `openapi` or `proto` to make the composition root print that document and exit instead of serving (how `seiva openapi`/`proto` document a project). |
-| `SEIVA_FRAMEWORK_DIR` | Overrides the framework checkout a generated project's interim `[patch.crates-io]` points at (until the crates are published). |
+| `SEIVA_FRAMEWORK_DIR` | A local framework checkout for new projects to build on: the CLI writes a `[patch.crates-io]` that points there. Without it, an installed CLI uses the crates from crates.io; only a CLI built from a checkout points at that checkout. |
 | `SEIVA_DORM_BIN` | The `dorm` CLI binary `seiva db` delegates to (else `dorm` on `PATH`). |
 | `SEIVA_DORM_DIR` | A local DORM checkout for the data layer's interim patch (else the sibling `../DORM`; absent → resolve DORM from crates.io). |
 

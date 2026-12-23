@@ -10,7 +10,7 @@ and the generated handler runs the use case:
 
 ```
 request → request-id → security headers → authn → rate limit → CORS →
-          body-size limit → route handler → facade method → response
+          timeout → body-size limit → route handler → facade method → response
 ```
 
 The layers are covered in [middleware and the layer stack](middleware-layers.md);
@@ -24,13 +24,16 @@ The `#[seiva::controller]` handler extracts exactly what the method needs:
   (`seiva_http::Valid<T>`) — the body **is** the DTO (see [Validation](../validation.md));
 - a **`get`** reads the id from the path; a **`list`** reads an optional query.
 
-An oversized body (over the 1 MiB default) is rejected before the handler runs.
+An oversized body (over the 1 MiB default) is rejected with `413` before the handler
+runs, and a field the DTO does not declare is refused with `422`. For large files, see
+[Object storage](../object-storage.md).
 
 ## Responses
 
 - **Success** — the facade's `Ok` value is serialised to JSON with the
   convention's status: `201 Created` for `create`, `200 OK` otherwise.
-- **Failure** — the facade's error maps to an RFC 9457
+- **Failure** — the facade's error type maps, through its `From<…> for Problem`, to an
+  RFC 9457
   [`Problem`](../../reference/crates/index.md) (`application/problem+json`): a
   machine-readable error with a `type`, `title`, `status` and `detail`. Validation
   failures become `422 Unprocessable Entity`; an unmet `#[requires]` is `403`

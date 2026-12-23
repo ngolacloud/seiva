@@ -1,70 +1,83 @@
 # Migrações
 
-As migrações do Seiva são as do DORM, conduzidas a partir do esquema do teu
-projecto. Como um projecto Seiva é compatível com o DORM (`seiva db init`
-configura a camada de dados sob `data/`), o fluxo corresponde ao
-`migrate dev`/`deploy` do Prisma: um passo de autoria que gera a migração seguinte
-e um passo de deploy que aplica a cadeia registada.
+O `seiva db` é um só conjunto de comandos sobre a ferramenta de migração da tua camada
+de dados. Esta página segue o sqlx, a camada por omissão, e termina com o que muda nas
+outras.
 
-## Configurar a camada de dados uma vez
+## O fluxo em sqlx
 
-```console
-$ seiva db init          # scaffolds data/ (dorm.schema, migrations/, the lanes)
-```
-
-`db init` escreve `data/dorm.schema` a partir do `schema/<project>.schema` do teu
-projecto — os `namespace`s dos módulos e os seus modelos — e gera o código dos
-modelos. O esquema do teu projecto é a fonte de verdade; `data/` é o motor de
-migração.
-
-## O ciclo de desenvolvimento
+Precisa do comando `sqlx` (`cargo install sqlx-cli --no-default-features --features
+rustls,postgres`; o `seiva doctor` avisa se faltar).
 
 ```console
-$ seiva module new notes       # adds a `namespace notes { model Record … }`
-$ seiva db dev add_notes       # sync schema → generate → author + apply migration
+$ export DATABASE_URL=postgres://seiva:seiva@127.0.0.1:5432/shop
+$ seiva db init                 # create the database
+$ seiva db dev create_notes     # an empty pair: migrations/<timestamp>_create_notes.{up,down}.sql
+$ seiva db migrate              # apply what is pending, after you fill the pair in
 ```
 
-`seiva db dev <name>` faz três coisas por ordem:
+O `seiva db dev` cria os dois ficheiros e pára: o SQL é teu. O `up` faz a alteração, e
+o `down` desfá-la.
 
-1. **sync** — reescreve `data/dorm.schema` a partir de `schema/<project>.schema`,
-   para que os modelos de cada módulo estejam actualizados;
-2. **generate** — regenera o código dos modelos a partir desse esquema;
-3. **migrate dev** — compara os modelos com a história registada em
-   `data/migrations/`, escreve a nova migração e aplica-a.
+```sql
+-- <timestamp>_create_notes.up.sql
+CREATE TABLE notes_records (
+    id    text PRIMARY KEY,
+    title text NOT NULL
+);
 
-Precisa de uma base de dados: define a variável que o `datasource db` do teu esquema
-nomeia (`DATABASE_URL` num projecto novo; `DELONIX_ORM_DSN` num esquema sem `url`).
-PostgreSQL, ou qualquer motor PG-wire como o CockroachDB — ver
-[múltiplas bases de dados](multiple-databases.md).
-
-## Deploy
-
-```console
-$ seiva db migrate       # apply the recorded chain (prisma migrate deploy)
+-- <timestamp>_create_notes.down.sql
+DROP TABLE notes_records;
 ```
 
-`seiva db migrate` aplica as migrações já redigidas em `data/migrations/`, por
-ordem, registando cada uma no livro-razão `orm_schema_migrations`. Não redige nada
-e não precisa de sincronização de esquema — é a via de produção, segura para correr
-em cada deploy (é idempotente: as migrações já aplicadas são saltadas).
+Faz commit dos dois. O `seiva db migrate` regista o que aplicou, por isso é seguro
+corrê-lo em cada deploy: as migrações aplicadas são saltadas.
 
-## O que fica registado
+## As tabelas do próprio framework
 
-- `data/migrations/NNNN_<name>.json` — os ficheiros de migração ordenados (o SQL,
-  um `down` reversível e um snapshot do esquema). Faz commit destes.
-- `orm_schema_migrations` (na base de dados) — o livro-razão das versões aplicadas.
+Alguns adaptadores precisam de uma tabela: a outbox, as chaves de idempotência, a
+auditoria, as sessões, as notificações. O `seiva-data-sqlx` devolve o DDL, que colas
+numa migração:
+
+```rust
+for statement in seiva_data_sqlx::outbox_migrations() {
+    println!("{statement};");
+}
+```
+
+| Função | Para |
+|---|---|
+| `outbox_migrations` | Eventos (`SqlxOutboxPublisher` e `SqlxOutboxRelay`) |
+| `idempotency_migrations` | `SqlxIdempotencyStore` |
+| `audit_migrations` | `SqlxAuditSink` |
+| `chained_audit_migrations` | O registo de auditoria com linhas encadeadas por hash |
+| `refresh_token_migrations` | `SqlxRefreshTokenStore` |
+| `notification_migrations` | A caixa de entrada (feature `notifications`) |
+
+Podem correr de novo sobre uma tabela de uma versão anterior: o `outbox_migrations`
+acrescenta então as colunas de que o relay precisa.
 
 ## Estado e rollback
 
-As vias subjacentes do DORM também oferecem `migrate status` (o que a BD aplicou),
-`migrate down <version>` (reverter, quando a migração é reversível) e um lint de
-segurança para actualizações progressivas; estão disponíveis através do CLI `dorm`
-em `data/` e vão aparecer como subcomandos `seiva db` à medida que o fluxo
-amadurece.
+```console
+$ seiva db status                         # what is applied
+$ seiva db rollback                       # undo the last one
+$ seiva db rollback --to 20261208120000   # undo down to a version, and keep it
+```
+
+## Nas outras camadas
+
+| | sqlx | SeaORM | DORM |
+|---|---|---|---|
+| `db init` | Cria a base de dados | Cria o crate de migração | Cria `data/` |
+| `db dev` | Escreve um par vazio | Escreve um ficheiro de migração | Escreve a migração a partir do esquema, e aplica-a |
+| `db rollback` | A última, ou `--to` | A última | Só com `--to` |
+
+Os pormenores do DORM estão na [sua página de migrações](../../dorm/migrations.md).
 
 ## Relacionado
 
-- [Modelos e esquema](models.md) · [A camada de dados](index.md)
+- [Como persistir um módulo](../../howto/persist-a-module.md) · [Modelos e esquema](models.md)
 - [Múltiplas bases de dados](multiple-databases.md) · [O CLI `seiva`](../../reference/cli.md)
 
 ---

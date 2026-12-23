@@ -1,49 +1,71 @@
-# The data layer (DORM)
+# The data layer
 
 > This is Seiva's **data layer** — where models, queries and persistence live.
 
-Seiva's default data layer is **sqlx**. **DORM** (the Delonix ORM) is an
-experimental option and an **independent product** wired into Seiva only through the optional `seiva-data-dorm` gateway,
-behind the `dorm` feature. This separation is deliberate (ADR 0001, ADR 0004):
-
-- The framework **core never depends on DORM**. A module whose every repository
-  uses an external data source pulls in no ORM at all.
-- The application layer codes against **trait-only ports** (`seiva-ports`:
-  `UnitOfWork`, `EventPublisher`, `Clock`, `IdGenerator` and a module's own
-  repository trait), never against a concrete database. That is what keeps a use
-  case unit-testable with no database (see [Testing](../testing.md)).
+A use case never names a database. It codes against **trait-only ports**
+(`seiva-ports`: `UnitOfWork`, `EventPublisher`, `Clock`, `IdGenerator`, and the
+repository trait its own domain defines), and an adapter in `infrastructure`
+implements them. That is what keeps a use case testable with no database (see
+[Testing](../testing.md)).
 
 ```
 application ──(RecordRepository port)──▶ infrastructure
-                                            ├─ InMemoryRecordRepository   (default, DORM-free)
-                                            └─ DormRecordRepository        (feature = "dorm")
+                                            ├─ InMemoryRecordRepository   (what the scaffold writes)
+                                            ├─ SqlxRecordRepository       (sqlx: you write the SQL)
+                                            └─ DormRecordRepository       (DORM, experimental)
 ```
 
-## Why DORM (and why Rust)
+A new module starts in memory, so the project runs before there is a database.
+[How to persist a module](../../howto/persist-a-module.md) takes it to PostgreSQL.
 
-Prisma — the reference TypeScript ORM — spent years shipping a native **Rust**
-query engine, then in Prisma 7 (Nov 2025) replaced it with TypeScript/WASM,
-because the **Rust↔JavaScript FFI boundary** was the bottleneck. DORM has no such
-boundary: it is **native Rust end to end** — no GC, no FFI, compile-time type
-safety through to the binary, and a single-binary deploy. The lesson Prisma
-learned the hard way is DORM's starting point.
+## Choosing the layer
 
-## On this page / in this section
+`seiva new <name> --data <layer>` records the choice in `seiva.toml` (`[data] layer`),
+and the `seiva db` commands drive that layer's own tool.
 
-- [Models and schema](models.md) — the schema DSL, `namespace` blocks, `@version`
-- [Making queries](queries.md) — typed queries, keyset pagination, joins (no N+1)
-- [Migrations](migrations.md) — evolving the schema safely
+| Layer | What it is | Adapter | `seiva db` drives |
+|---|---|---|---|
+| `sqlx` (default) | SQL you write, on PostgreSQL | `seiva-data-sqlx` | `sqlx` |
+| `seaorm` | An ORM; a reference adapter, not published, with no outbox relay | `seiva-data-seaorm` | `sea-orm-cli` |
+| `dorm` | The Delonix ORM; experimental | `seiva-data-dorm` | `dorm` |
+| `external` | You bring the persistence | yours | nothing |
+
+## What `seiva-data-sqlx` gives you
+
+| Piece | What it does |
+|---|---|
+| `SqlxUnitOfWork` | One database transaction per use case |
+| `with_current_tx` | Runs a query inside that transaction, from the repository |
+| `SqlxOutboxPublisher` | Writes the event in the same transaction |
+| `SqlxOutboxRelay` | Delivers the events afterwards, with retries |
+| `SqlxIdempotencyStore` | Remembers the `Idempotency-Key` of a request |
+| `SqlxAuditSink` | Writes the audit log |
+| `SqlxRefreshTokenStore` | Keeps login sessions |
+| `rls` | Row-level security, as a second barrier between tenants |
+
+It targets PostgreSQL and needs Rust 1.94 or later.
+
+!!! warning "The tenant filter is yours to write"
+    The adapter does not add a tenant condition to your queries. Filter by tenant in
+    each one, and turn on [row-level security](transactions.md#row-level-security)
+    as a backstop.
+
+## In this section
+
+- [Models and schema](models.md) — the project schema, and where tables come from
+- [Making queries](queries.md) — the repository port, reads, writes, pagination
+- [Migrations](migrations.md) — author, apply, undo
 - [Transactions and the unit of work](transactions.md) — atomic writes, the outbox
-- [Multiple databases and backends](multiple-databases.md) — routing, backend choice
-- [Raw SQL escape hatch](raw-sql.md) — typed, parameterised raw queries
+- [Multiple databases](multiple-databases.md) — one database per service
+- [Raw SQL](raw-sql.md) — parameters, always
 
-## Status
+## DORM
 
-DORM is a working, independent product (its own repository, 130+ tests). The
-Seiva ↔ DORM cutover and the feature-gated gateway are in progress; the default
-in-memory adapters let you build and run a complete service today with no
-database. Track it in the [engineering log](../../progress.md) and
-[ADR 0004](../../adr/0004-dorm-data-layer-gateway.md).
+[DORM](../../dorm/index.md) is a separate product. It enters only through
+`seiva-data-dorm`, which is outside the default build: a project on another layer
+links none of it. ADR 0056 decides to bring it into Seiva as `seiva-orm`; that part
+is not built yet. To use it today, see
+[how to switch a module to DORM](../../howto/switch-to-dorm.md).
 
 ---
 

@@ -13,9 +13,13 @@ the image it already has".
    The final image carries only the binary and its runtime libraries (no shell, no
    package manager) and runs as uid 65532.
 
+   A project created with 0.4.0 or earlier must change one line of its
+   `Delonixfile` by hand, or the image does not start: `FROM rust:1-slim AS builder`
+   becomes `FROM rust:1-slim-bookworm AS builder`.
+
 2. **Configure via environment.** Nothing is baked in: set `SEIVA_HTTP_ADDR`
    (the image defaults to `0.0.0.0:8080`), `APP_ENV=production`, the OIDC
-   variables, and `DELONIX_ORM_DSN`; the platform injects secrets. See
+   variables, and `DATABASE_URL` once a module uses a database; the platform injects secrets. See
    [Settings](../reference/settings.md).
 
 3. **Probe readiness with httpGet.** Distroless has no shell for a CMD
@@ -27,10 +31,18 @@ the image it already has".
    `terminationGracePeriodSeconds` above the drain delay plus your slowest
    request.
 
+4. **Set the time limits.** `SEIVA_REQUEST_TIMEOUT_SECS` bounds how long a request
+   may take to start answering; raise it for uploads over slow links. If a proxy
+   terminates TLS, leave `SEIVA_TLS_*` unset: a service that has them and cannot
+   use them refuses to start.
+
+5. **Migrate before the rollout.** Run `seiva db migrate` as its own step, with the
+   same `DATABASE_URL`; the service does not migrate at startup.
+
 ## Opt-in backing services
 
-The generated `compose.yaml` runs the app; a database or broker lives in
-`compose/*.yaml` and is opted in explicitly:
+The generated `compose.yaml` runs only the app. Put a database or a broker in a file of
+your own, such as `compose/postgres.yaml`, and opt in explicitly:
 
 ```console
 $ delonix stack up -f compose.yaml -f compose/postgres.yaml
@@ -38,7 +50,7 @@ $ delonix stack up -f compose.yaml -f compose/postgres.yaml
 
 ## Related
 
-- [Tutorial part 6](../getting-started/shop/part-9-monolith-to-microservices.md) · [Performance & cloud-native](../topics/performance.md)
+- [Tutorial part 9](../getting-started/shop/part-9-monolith-to-microservices.md) · [Performance & cloud-native](../topics/performance.md)
 
 ---
 

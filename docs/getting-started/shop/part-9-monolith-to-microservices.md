@@ -6,17 +6,19 @@ blast radius), and **notifications** does slow, bursty work that should scale
 independently. In most stacks that is a rewrite. In Seiva it is a composition
 change — the module code does not move.
 
-## Split a module into its own service
+## Give a module its own service
 
 ```console
 $ seiva service add payments
 $ seiva service add notifications
+$ seiva start --service payments      # only payments, on its own port
 ```
 
 `seiva service add` gives a module a standalone service: it gets its own
-composition root (`apps/payments-api`), its own image, and its own deployment,
-while the **exact same** `modules/payments/` crates compile into it. The remaining
-monolith (`catalog`, `inventory`, `orders`) keeps running as one binary.
+composition root (`apps/payments-service`), its own image, its own port and its own
+database (`PAYMENTS_DATABASE_URL`), while the **exact same** `modules/payments/` crates
+compile into it. The monolith is not touched: it still serves `payments` too, so you
+can move the traffic when you are ready. `seiva service remove payments` undoes it.
 
 Nothing inside `modules/payments/` changed — not the facade, not the domain rule,
 not the use case. That is the whole point of coding the application layer against
@@ -25,20 +27,22 @@ deployment decision, taken last.
 
 ## The events now cross the network
 
-In the monolith, `orders.placed` reached the payment reaction over an in-process
-bus. With `payments` split out, the *same* event crosses a **broker topic**
-instead — and because the publish already happened inside the order's transaction
-and landed in the outbox (Part 4), the relay worker forwards it to the broker
-exactly once. The reaction code is identical; only the transport under it changed.
+In the monolith, a subscriber receives `orders.placed.v1` in the same process. Once
+`payments` runs elsewhere, the *same* event has to cross a **broker topic** instead.
+The publish already happened inside the order's transaction and landed in the outbox
+(Part 4), so no event is lost: a subscriber that forwards to a broker is one more
+registration ([messaging](../../topics/messaging-and-events.md)). Delivery is
+**at-least-once**, so the receiving side keeps an inbox and drops what it has already
+handled. The reaction code is identical; only the transport under it changed.
+`seiva service add` does not write this wiring for you.
 
 ```text
-monolith:      orders ──(in-process bus)──▶ payments.charge
+monolith:      orders ──(outbox → in-process subscriber)──▶ payments.charge
 microservices: orders ──(outbox → broker topic)──▶ payments service ──▶ payments.charge
 ```
 
-The `payments.charge` permission (Part 5) now also does real work at the service
-boundary: the payment service accepts the reaction only from a caller holding that
-capability, so a split does not widen the attack surface.
+The `payments.charge` permission (Part 5) guards the new service's HTTP routes exactly
+as it did in the monolith, so a split does not widen the attack surface.
 
 ## When to split — and when not to
 

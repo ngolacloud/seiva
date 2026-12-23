@@ -64,7 +64,7 @@ project named `polls-site`, that crate is `polls-site-api`:
 === "dx"
 
     ```console
-    $ seiva start                      # the dev loop (add --watch for hot-reload)
+    $ seiva start                      # the dev loop (reloads when cargo-watch is installed)
     # or run the API crate directly:
     $ dx run -p polls-site-api
     ```
@@ -72,7 +72,7 @@ project named `polls-site`, that crate is `polls-site-api`:
 === "cargo"
 
     ```console
-    $ seiva start                      # the dev loop (add --watch for hot-reload)
+    $ seiva start                      # the dev loop (reloads when cargo-watch is installed)
     # or run the API crate directly:
     $ cargo run -p polls-site-api
     ```
@@ -80,7 +80,7 @@ project named `polls-site`, that crate is `polls-site-api`:
 `seiva start` is the recommended dev loop — it is the `seiva` CLI's job. When you
 want to run exactly one crate, or to be explicit in CI, `dx run -p <project>-api`
 (the Cargo `-p` package selector passes straight through) does it. The service
-serves `/health`, `/openapi.json` and the interactive docs, exactly as described
+serves `/health/live`, `/health/ready`, `/openapi.json` and the interactive docs, exactly as described
 in the tutorial.
 
 ### Test
@@ -176,7 +176,8 @@ then recompile with `dx build` to activate it.
 ## Which tool, when, on a Seiva project
 
 - Reach for **`seiva`** for anything workflow-shaped: `seiva project new`,
-  `seiva module new`, `seiva start`, `seiva openapi`/`seiva proto`, `seiva lint`.
+  `seiva module new`, `seiva service add`, `seiva start`, `seiva db`,
+  `seiva openapi`/`seiva proto`, `seiva check`.
 - Reach for **`dx`** (or `cargo`) for the build/dependency lifecycle: building,
   running a specific crate, adding/removing dependencies with a plan, auditing,
   testing with reports, and packaging.

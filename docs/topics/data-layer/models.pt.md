@@ -1,15 +1,14 @@
 # Modelos e esquema
 
-A forma dos dados de um projecto Seiva vive num ficheiro, `schema/<project>.schema`,
-no DSL de esquema do DORM. Cada módulo em-processo possui um bloco `namespace`; os
-modelos lá dentro são as tabelas desse módulo. O ficheiro descreve as bases de dados
-do projecto em qualquer camada de dados, e não só no DORM (ADR 0055): o DORM
-consome-o, e os projectos sqlx e SeaORM guardam-no como descritor.
+Dois ficheiros descrevem os dados de um módulo. O `schema/<project>.schema` lista as
+bases de dados do projecto e os modelos de cada módulo, em qualquer camada de dados
+(ADR 0055). As **tabelas** vêm das migrações: em sqlx e SeaORM és tu que as escreves,
+em DORM são geradas a partir do esquema.
 
 ## O ficheiro de esquema
 
-`seiva project new` cria o esquema com uma datasource; `seiva module new <m>`
-acrescenta um bloco `namespace <m>` com um modelo `Record` inicial:
+O `seiva new` cria-o com uma datasource; o `seiva module new <m>` acrescenta um bloco
+`namespace <m>` com um modelo `Record` inicial:
 
 ```
 datasource db {
@@ -30,38 +29,49 @@ namespace notes {
   datasource com o nome de um módulo (`datasource notes`, lido de
   `NOTES_DATABASE_URL`) é a base de dados própria desse módulo depois de o
   `seiva service add notes` lhe ter dado um serviço; o `seiva service remove` desfá-lo.
-- **`namespace <module>`** — a fronteira do módulo. O DORM suporta namespaces
-  nativamente e proíbe relações entre eles, de modo que os dados de um módulo não
-  se podem entrelaçar com os de outro: só identificadores atravessam a fronteira (a
-  mesma regra que a camada de fachada impõe do lado da API).
+- **`namespace <module>`** — a fronteira do módulo. Só identificadores a atravessam: os
+  dados de um módulo nunca se relacionam com as tabelas de outro.
 - **`model`** — uma tabela. Os campos são `name Type [@attr …]`. Os tipos incluem
   `Uuid`, `String`, `Int`, `BigInt`, `Boolean`, `DateTime`, `Decimal`, `Json`.
-- **`@id`** — a chave primária. **`@version`** marca a coluna de concorrência
-  optimista (a convenção do framework; ver a nota abaixo). Outros atributos:
-  `@unique`, `@index`, `@default(…)`, `@relation(…)`, `@db.VarChar(n)`.
 
-## Do esquema às tabelas
+## Em sqlx: a tabela está na migração
 
-`seiva db dev` reescreve `data/dorm.schema` a partir deste ficheiro, gera o código
-dos modelos e redige uma migração a partir dele (ver [migrações](migrations.md)).
-Portanto o esquema é a única fonte de verdade: edita-o (ou acrescenta um módulo),
-corre `seiva db dev` e a migração segue.
+Aqui o esquema é uma descrição; nada o lê para criar tabelas, e nada verifica se os
+dois concordam. Escreve a tabela numa [migração](migrations.md):
 
-Os nomes dos modelos mapeiam para tabelas pela convenção do DORM (snake_case no
-plural): o `Record` do módulo `notes` passa a tabela `records`, `id uuid`,
-`title text`, `version` uma coluna inteira.
+```sql
+CREATE TABLE notes_records (
+    id    text PRIMARY KEY,
+    title text NOT NULL
+);
+```
 
-> **Nota sobre `@version`.** O scaffold marca a coluna de concorrência com
-> `@version`. O parser de esquema actual do DORM não aceita esse atributo, por isso
-> a sincronização da camada de dados descarta-o (a coluna `version` é na mesma
-> criada); a *imposição* da concorrência optimista chega quando o DORM reconhecer o
-> atributo.
+- **Prefixa a tabela com o nome do módulo.** Os módulos partilham a base de dados do
+  monólito, e o prefixo mantém as tabelas de cada um separadas.
+- **Os ids são `u128` no domínio do scaffold**, maiores do que um `bigint`. Guarda-os
+  como `text`, ou converte para `uuid`.
+- **Acrescenta `tenant_id text NOT NULL`** às tabelas com dados de inquilinos, e
+  indexa-a.
 
-## Brownfield
+O tipo de domínio continua livre da base de dados: o repositório mapeia as linhas.
 
-Já tens uma base de dados? `seiva db pull` introspecta-a em blocos de modelo que
-dobras nos namespaces dos teus módulos — ver [introspecção](../../reference/cli.md) e
-a [visão geral da camada de dados](index.md).
+## Em DORM: a tabela é gerada
+
+O `seiva db dev` reescreve o `data/dorm.schema` a partir do esquema do projecto, gera o
+código dos modelos e redige a migração. Os nomes seguem a convenção do DORM: `Record`
+passa à tabela `records`. Os atributos e os tipos estão na
+[página de esquema do DORM](../../dorm/schema-and-models.md).
+
+> **Nota sobre `@version`.** O scaffold marca a coluna de concorrência com `@version`.
+> O parser do DORM não aceita esse atributo, por isso a sincronização descarta-o: a
+> coluna `version` é criada, e nada a impõe.
+
+## Uma base de dados existente
+
+Em DORM, o `seiva db pull --dsn <dsn>` escreve um ficheiro de esquema a partir de uma
+base de dados viva; em SeaORM gera as entidades. O sqlx não lê o esquema de volta:
+extrai-o com a ferramenta da tua base de dados (`pg_dump --schema-only`) para a primeira
+migração.
 
 ## Relacionado
 

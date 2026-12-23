@@ -31,8 +31,8 @@ builds it.
 
 ## Not on crates.io
 
-Eleven of the 55 crates in the tree are absent for a reason releasing will not
-change (measured 2026-12-19), and the reason differs:
+Thirteen of the 57 crates in the tree are absent for a reason the next release will not
+change by itself (measured 2026-12-23), and the reason differs:
 
 | Crate | Why |
 | --- | --- |
@@ -42,8 +42,9 @@ change (measured 2026-12-19), and the reason differs:
 | `seiva-controller-test` | `publish = false`: a proof crate for the `#[seiva::controller]` macro, not a product |
 | `seiva-auth-webauthn`, `seiva-llm-reqwest`, `seiva-rag-pgvector`, `seiva-jobs-sqlx`, `seiva-mail-smtp`, `seiva-mail-dns`, `seiva-duckdb` | Publishable, simply never published. Each sits outside the default workspace — an MPL-2.0 dependency and Rust 1.89 for the first, a heavy HTTP/TLS stack for the second, a Postgres client for the next two, `lettre` with its own TLS stack for the fifth, `hickory-resolver` for the sixth, and a C++ amalgamation that takes ~24 minutes to compile for the last — and each builds in a CI job of its own |
 
-Two more are absent only because no release has happened since they were added:
-`seiva-mail-templates` (2026-12-18) and `seiva-egress` (2026-12-19). They are
+Nine more are absent only because no release has happened since they were added:
+`seiva-auth-mfa`, `seiva-egress`, `seiva-git`, `seiva-jobs`, `seiva-mail`,
+`seiva-mail-templates`, `seiva-notifications`, `seiva-oauth` and `seiva-scim`. They are
 ordinary publishable members and the next release carries them, which is why they
 are not in the table above — the table is for crates a release does not fix.
 
@@ -79,10 +80,10 @@ seiva-webhook-delivery → seiva-console-admin → seiva-mcp-server → seiva-sc
 seiva-server → seiva-agent → seiva-rag
 ```
 
-`seiva-data-sqlx` is outside the workspace ([ADR 0030](adr/0030-pluggable-data-layer.md)),
+`seiva-data-sqlx` is outside the workspace,
 so it is published by path — `cargo publish --manifest-path crates/seiva-data-sqlx/Cargo.toml` —
-once `seiva-ports`, `seiva-sql-ambient-tx`, `seiva-messaging` and `seiva-events` of the
-same version are in the index.
+once `seiva-ports`, `seiva-sql-ambient-tx`, `seiva-messaging`,
+`seiva-events` and `seiva-notifications` of the same version are in the index.
 
 ## What a version bump has to touch
 
