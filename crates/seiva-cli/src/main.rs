@@ -94,6 +94,7 @@ mod demo;
 
 mod client_ts;
 mod complete;
+mod dev_token;
 mod dsn;
 mod help;
 mod manual;
@@ -243,6 +244,29 @@ enum Command {
         /// Run a split module's service (`apps/<module>-service`) instead of the
         /// monolith, on the port `seiva service add` gave it.
         #[arg(long, value_name = "MODULE")]
+        service: Option<String>,
+    },
+    /// Print a token to call the routes of a server run by `seiva start`.
+    ///
+    /// Every guarded route refuses a caller without credentials, and a new project has no
+    /// identity provider. `seiva start` trusts a key kept in this project's `target/`, and
+    /// this signs with it, for 8 hours. Only the token goes to standard output. Without
+    /// `--permission` it holds every permission the project's routes require, which takes
+    /// a build to read. No other server accepts it: configure your provider with the
+    /// `SEIVA_OIDC_*` variables, and `seiva start` uses that instead.
+    Token {
+        /// A permission to grant (repeatable); default: all the project declares.
+        #[arg(long = "permission", value_name = "NAME")]
+        permissions: Vec<String>,
+        /// Who the token says the caller is.
+        #[arg(long, default_value = "dev")]
+        subject: String,
+        /// The tenant the caller belongs to.
+        #[arg(long)]
+        tenant: Option<String>,
+        /// Read the permissions of a split module's service (`apps/<module>-service`)
+        /// instead of the monolith's.
+        #[arg(long, value_name = "MODULE", conflicts_with = "permissions")]
         service: Option<String>,
     },
     /// Run one of the project's own tasks (`[tasks]` in seiva.toml), or list them.
@@ -444,6 +468,15 @@ enum GenerateWhat {
         /// lighter start for a small module, with a weaker guarantee.
         #[arg(long, value_parser = ["layered", "lite"])]
         shape: Option<String>,
+        /// A field of the record, as `name:type` (repeatable), in place of the sample
+        /// `title`. Types: string, bool, i32, i64, u32, u64; add
+        /// `:optional` when it may be absent (`note:string:optional`).
+        #[arg(long = "field", value_name = "NAME:TYPE")]
+        fields: Vec<String>,
+        /// Keep the records in PostgreSQL (ADR 0060): also writes the migration, the
+        /// sqlx repository and its wiring. The service then needs `DATABASE_URL`.
+        #[arg(long)]
+        persist: bool,
         /// Print the files it would create and edit, and write nothing.
         #[arg(long)]
         dry_run: bool,
@@ -546,6 +579,15 @@ enum ModuleAction {
         /// lighter start for a small module, with a weaker guarantee.
         #[arg(long, value_parser = ["layered", "lite"])]
         shape: Option<String>,
+        /// A field of the record, as `name:type` (repeatable), in place of the sample
+        /// `title`. Types: string, bool, i32, i64, u32, u64; add
+        /// `:optional` when it may be absent (`note:string:optional`).
+        #[arg(long = "field", value_name = "NAME:TYPE")]
+        fields: Vec<String>,
+        /// Keep the records in PostgreSQL (ADR 0060): also writes the migration, the
+        /// sqlx repository and its wiring. The service then needs `DATABASE_URL`.
+        #[arg(long)]
+        persist: bool,
         /// Print the files it would create and edit, and write nothing.
         #[arg(long)]
         dry_run: bool,
@@ -1014,18 +1056,39 @@ fn collision_refusal(manifest: &str, name: &str) -> Option<String> {
     ))
 }
 
-fn module_new(
-    name: &str,
-    data: &str,
+/// What `seiva module new` was asked for.
+struct NewModule<'a> {
+    name: &'a str,
+    data: &'a str,
+    /// `--data` was passed, rather than inherited from the project.
     data_explicit: bool,
     admin: bool,
-    shape: &str,
-    dry_run: bool,
-) -> ExitCode {
+    shape: &'a str,
+    fields: &'a [String],
+    persist: bool,
+}
+
+fn module_new(new: &NewModule<'_>, dry_run: bool) -> ExitCode {
+    let NewModule {
+        name,
+        data,
+        data_explicit,
+        admin,
+        shape,
+        fields,
+        persist,
+    } = *new;
     if let Err(err) = scaffold::validate_new_module_name(name) {
         eprintln!("seiva: {err}");
         return ExitCode::FAILURE;
     }
+    let fields = match scaffold::parse_fields(fields) {
+        Ok(fields) => fields,
+        Err(err) => {
+            eprintln!("seiva: {err}");
+            return ExitCode::from(64);
+        }
+    };
     let shape = match scaffold::ModuleShape::parse(shape) {
         Ok(shape) => shape,
         Err(err) => {
@@ -1069,6 +1132,28 @@ fn module_new(
     // An explicit `--data dorm` also paves the typed DORM repository behind the
     // module's `dorm` feature; the default stays on the in-memory adapter alone.
     let dorm_adapter = data_explicit && data == scaffold::DataLayer::Dorm;
+    if dorm_adapter && !fields.is_empty() {
+        eprintln!(
+            "seiva: `--field` does not reach the typed DORM repository of `--data dorm` yet. \
+             Leave one of the two out."
+        );
+        return ExitCode::from(64);
+    }
+    if persist {
+        let refusal = if data == scaffold::DataLayer::Sqlx {
+            scaffold::check_columns(&fields).err()
+        } else {
+            Some(format!(
+                "`--persist` writes a sqlx repository, and this module's data layer is {}. \
+                 Pass `--data sqlx`, or write the adapter by hand.",
+                data.as_str()
+            ))
+        };
+        if let Some(refusal) = refusal {
+            eprintln!("seiva: {refusal}");
+            return ExitCode::from(64);
+        }
+    }
     let generated = match (shape, dorm_adapter) {
         (scaffold::ModuleShape::Lite, true) => {
             scaffold::lite_module_files_with_dorm_adapter(name, admin)
@@ -1079,6 +1164,22 @@ fn module_new(
         }
         (scaffold::ModuleShape::Layered, false) => scaffold::module_files(name, admin),
     };
+    let generated = generated
+        .and_then(|files| scaffold::with_fields(files, &fields))
+        .and_then(|files| {
+            if !persist {
+                return Ok(files);
+            }
+            let mut files = scaffold::persist_module(files, name, &fields)?;
+            let (version, outbox_exists) = next_migration(root);
+            files.extend(scaffold::persistence_migrations(
+                name,
+                &fields,
+                version,
+                outbox_exists,
+            ));
+            Ok(files)
+        });
     let files = match generated {
         Ok(files) => files,
         Err(err) => {
@@ -1091,7 +1192,14 @@ fn module_new(
     let mut changes = staged::Staged::default();
     if let Err(err) = changes
         .create(root, &files)
-        .and_then(|()| register_module(&mut changes, root, name, data, shape))
+        .and_then(|()| register_module(&mut changes, root, name, data, shape, &fields))
+        .and_then(|()| {
+            if persist {
+                persist_in_root(&mut changes, root, name, shape)
+            } else {
+                Ok(())
+            }
+        })
     {
         eprintln!("seiva: {err}\n\x20 nothing was changed");
         return ExitCode::FAILURE;
@@ -1126,6 +1234,7 @@ fn module_new(
         root,
         files
             .iter()
+            .filter(|f| f.path.ends_with(".rs"))
             .map(|f| f.path.clone())
             .chain(project.map(|p| format!("apps/{p}-api/src/main.rs"))),
     );
@@ -1164,6 +1273,11 @@ fn module_new(
              migration tooling for it."
                 .to_owned()
         }
+        scaffold::DataLayer::Sqlx if persist => {
+            " It keeps its records in PostgreSQL: set `DATABASE_URL`, then `seiva db init` \
+             (creates the database), `seiva db migrate` and `seiva start`."
+                .to_owned()
+        }
         other => format!(
             " Data layer: {} — `seiva db init`, `db dev <name>` and `db migrate` drive its \
              native tool.",
@@ -1178,6 +1292,90 @@ fn module_new(
     };
     println!("Created module `{name}` (facade v1, {layout}). Registered in the workspace, seiva.toml and schema, and wired into the composition root.{admin_note}{data_note}");
     ExitCode::SUCCESS
+}
+
+/// The number of the next migration, and whether one already creates the framework's
+/// outbox. The number is the UTC time, as `sqlx migrate add` writes it, unless a
+/// migration already has a later one: `sqlx` refuses to run them out of order.
+fn next_migration(root: &Path) -> (u64, bool) {
+    let (mut last, mut outbox_exists) = (0, false);
+    for entry in std::fs::read_dir(root.join("migrations"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let digits: String = name.chars().take_while(char::is_ascii_digit).collect();
+        last = last.max(digits.parse().unwrap_or(0));
+        outbox_exists |= !name.ends_with(".down.sql")
+            && std::fs::read_to_string(entry.path()).is_ok_and(|sql| sql.contains("seiva_outbox"));
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    (utc_stamp(now).max(last + 1), outbox_exists)
+}
+
+/// Seconds since 1970 as the number `YYYYMMDDHHMMSS`, in UTC.
+fn utc_stamp(seconds: u64) -> u64 {
+    let (mut days, time) = (seconds / 86_400, seconds % 86_400);
+    let leap = |y: u64| (y.is_multiple_of(4) && !y.is_multiple_of(100)) || y.is_multiple_of(400);
+    let mut year = 1970;
+    while days >= 365 + u64::from(leap(year)) {
+        days -= 365 + u64::from(leap(year));
+        year += 1;
+    }
+    let february = 28 + u64::from(leap(year));
+    let mut month = 1;
+    for length in [31, february, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] {
+        if days < length {
+            break;
+        }
+        days -= length;
+        month += 1;
+    }
+    let date = (year * 100 + month) * 100 + days + 1;
+    ((date * 100 + time / 3600) * 100 + time / 60 % 60) * 100 + time % 60
+}
+
+/// Puts a module `register_module` has just wired on the project's database.
+fn persist_in_root(
+    changes: &mut staged::Staged,
+    root: &Path,
+    name: &str,
+    shape: scaffold::ModuleShape,
+) -> Result<(), String> {
+    let project = scaffold::project_name(&changes.read(&root.join("seiva.toml"))?)
+        .ok_or("could not read [project] name from seiva.toml")?;
+    let app = root.join(format!("apps/{project}-api"));
+    changes.edit(app.join("Cargo.toml"), scaffold::persist_in_app_manifest)?;
+    changes.edit(app.join("src/main.rs"), |s| {
+        scaffold::persist_in_main(s, name, shape, scaffold::PROJECT_DATABASE_ENV)
+    })
+}
+
+/// Whether `name` was generated with `--persist`.
+fn module_persists(root: &Path, name: &str) -> bool {
+    let module = root.join("modules").join(name);
+    ["infrastructure/src/lib.rs", "src/infrastructure.rs"]
+        .iter()
+        .filter_map(|file| std::fs::read_to_string(module.join(file)).ok())
+        .any(|source| scaffold::is_persisted(&source))
+}
+
+/// The files of `name`'s own service, on the database when the module is.
+fn service_files(
+    root: &Path,
+    name: &str,
+    port: u16,
+    shape: scaffold::ModuleShape,
+) -> Result<Vec<scaffold::GeneratedFile>, scaffold::ScaffoldError> {
+    let files = scaffold::service_files_for_shape(name, port, project_layer(), shape)?;
+    if module_persists(root, name) {
+        scaffold::persist_service(files, name, shape)
+    } else {
+        Ok(files)
+    }
 }
 
 /// `seiva module reshape <m> --to lite|layered` (ADR 0058): see `reshape`.
@@ -1289,6 +1487,7 @@ fn register_module(
     name: &str,
     data: scaffold::DataLayer,
     shape: scaffold::ModuleShape,
+    fields: &[scaffold::Field],
 ) -> Result<(), String> {
     changes.edit(root.join("Cargo.toml"), |s| {
         scaffold::add_module_to_workspace(s, name, shape)
@@ -1309,7 +1508,8 @@ fn register_module(
         changes.write(path, schema);
     }
     changes.edit(root.join(format!("schema/{project}.schema")), |s| {
-        scaffold::append_namespace_block(s, name)
+        let s = scaffold::append_namespace_block(s, name)?;
+        scaffold::schema_with_fields(&s, name, fields)
     })?;
 
     // Auto-wire the module into the composition root: add its interface/
@@ -1501,7 +1701,7 @@ fn module_split(name: &str, dry_run: bool) -> ExitCode {
         }
     };
     let layer = project_layer();
-    let files = match scaffold::service_files_for_shape(name, port, layer, shape) {
+    let files = match service_files(root, name, port, shape) {
         Ok(files) => files,
         Err(err) => {
             eprintln!("seiva: {err}");
@@ -1557,7 +1757,11 @@ fn module_split(name: &str, dry_run: bool) -> ExitCode {
     println!("Split module `{name}` into a service. Created apps/{name}-service (mounts only `{name}`), registered it in the workspace and set mode = \"service\" and port = {port} in modules/{name}/module.toml.");
     println!(
         "It OWNS its data: `apps/{name}-service/compose.yaml` brings it up with its own `{name}-db`, read from {env} — recorded as `datasource {name}` in {schema} (microservices decentralized data). {}",
-        scaffold::service_data_note(name, layer)
+        if module_persists(root, name) {
+            scaffold::persisted_service_note(name)
+        } else {
+            scaffold::service_data_note(name, layer)
+        }
     );
     println!("Run the microservice: `seiva start --service {name}` (http://127.0.0.1:{port}). The monolith still serves `{name}` too; `seiva service remove {name}` undoes this.");
     ExitCode::SUCCESS
@@ -1831,8 +2035,7 @@ fn service_is_as_generated(root: &Path, name: &str, on_disk: &[String]) -> bool 
         return false;
     };
     let shape = scaffold::module_shape(&module_toml);
-    let Ok(generated) = scaffold::service_files_for_shape(name, port, project_layer(), shape)
-    else {
+    let Ok(generated) = service_files(root, name, port, shape) else {
         return false;
     };
     on_disk.iter().all(|path| {
@@ -2903,6 +3106,19 @@ fn start(watch: bool, no_watch: bool, port: Option<u16>, service: Option<&str>) 
         if let Some(addr) = &addr {
             command.env(HTTP_ADDR_ENV, addr);
         }
+        if !dev_token::provider_is_configured(std::env::vars_os().map(|(name, _)| name)) {
+            let root = std::env::current_dir().unwrap_or_default();
+            match dev_token::server_env(&root) {
+                Ok(vars) => {
+                    command.envs(vars);
+                    say!(
+                        "seiva: guarded routes accept: \
+                         -H \"Authorization: Bearer $(seiva token)\""
+                    );
+                }
+                Err(err) => eprintln!("seiva: `seiva token` will not work: {err}"),
+            }
+        }
     } else if port.is_some() {
         note!(
             "seiva: `--port` has no effect on a `{}` project — it serves nothing.",
@@ -2913,6 +3129,61 @@ fn start(watch: bool, no_watch: bool, port: Option<u16>, service: Option<&str>) 
         Ok(code) => code,
         Err(error) => {
             eprintln!("seiva: failed to launch `{program}`: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `seiva token [--permission <p>]... [--subject <s>] [--tenant <t>] [--service <m>]`.
+fn token(
+    mut permissions: Vec<String>,
+    subject: &str,
+    tenant: Option<&str>,
+    service: Option<&str>,
+) -> ExitCode {
+    if !Path::new("seiva.toml").is_file() {
+        eprintln!(
+            "seiva: no seiva.toml here — run this inside a project (see `seiva project new`)."
+        );
+        return ExitCode::FAILURE;
+    }
+    if dev_token::provider_is_configured(std::env::vars_os().map(|(name, _)| name)) {
+        eprintln!(
+            "seiva: SEIVA_OIDC_* is set, so `seiva start` trusts your identity provider and \
+             not this project's development key. Get a token from the provider, or unset them."
+        );
+        return ExitCode::from(64);
+    }
+    if permissions.is_empty() {
+        let doc = match project_openapi_doc(service) {
+            Ok(doc) => doc,
+            Err(code) => return code,
+        };
+        permissions = route_rows(&doc)
+            .into_iter()
+            .map(|row| row.access)
+            .filter(|access| access != "public")
+            .collect();
+        permissions.sort();
+        permissions.dedup();
+    }
+    let root = std::env::current_dir().unwrap_or_default();
+    match dev_token::mint(&root, subject, tenant, &permissions) {
+        Ok(token) => {
+            println!("{token}");
+            note!(
+                "seiva: for `{subject}`, {} hours, on a server run by `seiva start`: {}.",
+                dev_token::LIFETIME.as_secs() / 3600,
+                if permissions.is_empty() {
+                    "no permission (no route requires one)".to_owned()
+                } else {
+                    permissions.join(", ")
+                }
+            );
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("seiva: {err}");
             ExitCode::FAILURE
         }
     }
@@ -4888,13 +5159,19 @@ fn main() -> ExitCode {
                 data,
                 admin,
                 shape,
+                fields,
+                persist,
                 dry_run,
             } => module_new(
-                &name,
-                data.as_deref().unwrap_or(""),
-                data.is_some(),
-                admin,
-                shape.as_deref().unwrap_or("layered"),
+                &NewModule {
+                    name: &name,
+                    data: data.as_deref().unwrap_or(""),
+                    data_explicit: data.is_some(),
+                    admin,
+                    shape: shape.as_deref().unwrap_or("layered"),
+                    fields: &fields,
+                    persist,
+                },
                 dry_run,
             ),
             ModuleAction::Reshape {
@@ -4936,13 +5213,19 @@ fn main() -> ExitCode {
                 data,
                 admin,
                 shape,
+                fields,
+                persist,
                 dry_run,
             } => module_new(
-                &name,
-                data.as_deref().unwrap_or(""),
-                data.is_some(),
-                admin,
-                shape.as_deref().unwrap_or("layered"),
+                &NewModule {
+                    name: &name,
+                    data: data.as_deref().unwrap_or(""),
+                    data_explicit: data.is_some(),
+                    admin,
+                    shape: shape.as_deref().unwrap_or("layered"),
+                    fields: &fields,
+                    persist,
+                },
                 dry_run,
             ),
             GenerateWhat::Service { name, dry_run } => module_split(&name, dry_run),
@@ -4957,6 +5240,12 @@ fn main() -> ExitCode {
         Command::Ext { action } => match action {
             ExtAction::Add { name } => ext_add(&name),
         },
+        Command::Token {
+            permissions,
+            subject,
+            tenant,
+            service,
+        } => token(permissions, &subject, tenant.as_deref(), service.as_deref()),
         Command::Task { name, args } => task(name.as_deref(), &args),
         Command::Db { action } => match action {
             DbAction::Init { dir, backend } => db_init(dir, backend),
@@ -5388,6 +5677,14 @@ mod tests {
         assert!(refusal(remote, Some("db.prod:5432/shop")).is_none());
         assert!(refusal(remote, Some("db.staging:5432/shop")).is_some());
         assert!(refusal("${DB}", None).is_some(), "unreadable is not safe");
+    }
+
+    #[test]
+    fn a_migration_is_numbered_by_the_utc_time() {
+        assert_eq!(utc_stamp(0), 19_700_101_000_000);
+        assert_eq!(utc_stamp(951_782_399), 20_000_228_235_959);
+        assert_eq!(utc_stamp(951_782_400), 20_000_229_000_000);
+        assert_eq!(utc_stamp(1_798_761_599), 20_261_231_235_959);
     }
 
     #[test]

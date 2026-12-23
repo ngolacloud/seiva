@@ -39,7 +39,10 @@ seiva start                        # ✅ serves on 127.0.0.1:8080 (hot-reload wh
 With the server up, `GET /health/live` and `GET /health/ready` answer `200`,
 `GET /openapi.json` answers `200` with `openapi: 3.1.0`, and `/docs`, `/redoc` and
 `/scalar` are the interactive references. `GET /v1/notes` answers `401`
-`problem+json`: the guard denies by default, and nothing has authenticated yet.
+`problem+json`: the guard denies by default, and nothing has authenticated yet. Add
+`-H "Authorization: Bearer $(seiva token)"` to the `curl` and it answers `200`: a server
+run by `seiva start` trusts the token of this project
+([ADR 0059](adr/0059-development-token.md)). The published 0.4.0 does not have it yet.
 
 `seiva openapi`, `seiva routes` and `seiva proto` build the project and run its
 composition root to read **its own** facades, so the first of them pays for a

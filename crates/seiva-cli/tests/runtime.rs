@@ -151,3 +151,115 @@ fn a_generated_module_sends_its_ids_as_strings() {
         assert!(!source.contains("u128"), "{facade}: {source}");
     }
 }
+
+#[test]
+fn start_trusts_the_token_seiva_prints_unless_a_provider_is_configured() {
+    use seiva_identity::{Authenticator, JwtAuthenticator};
+
+    let root = project("token");
+    let bin = root.join("fake-bin");
+    std::fs::create_dir_all(&bin).expect("fake-bin");
+    // `cargo run` here only shows what the server would read from its environment.
+    let cargo = bin.join("cargo");
+    std::fs::write(
+        &cargo,
+        "#!/bin/sh\n[ \"$1\" = run ] || exit 1\n\
+         printf '%s\\n' \"$SEIVA_OIDC_JWKS_FILE\" \"$SEIVA_OIDC_ISSUER\" \"$SEIVA_OIDC_AUDIENCE\"\n",
+    )
+    .expect("a cargo");
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let path = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let run = |args: &[&str], provider: Option<&str>| {
+        let mut command = seiva(&root, args);
+        command
+            .env("PATH", &path)
+            .env("SEIVA_HTTP_ADDR", "127.0.0.1:0");
+        for var in ["JWKS_FILE", "ISSUER", "AUDIENCE"] {
+            command.env_remove(format!("SEIVA_OIDC_{var}"));
+        }
+        if let Some(issuer) = provider {
+            command.env("SEIVA_OIDC_ISSUER", issuer);
+        }
+        let out = command.output().expect("seiva");
+        (
+            out.status.code(),
+            String::from_utf8(out.stdout).expect("text"),
+        )
+    };
+
+    let (code, token) = run(&["token", "--permission", "orders.read"], None);
+    assert_eq!(code, Some(0));
+    assert_eq!(token.lines().count(), 1, "only the token: {token}");
+
+    let (code, server) = run(&["start", "--no-watch", "-q"], None);
+    assert_eq!(code, Some(0));
+    let [jwks, issuer, audience] = server.lines().collect::<Vec<_>>()[..] else {
+        panic!("three settings: {server}");
+    };
+    let jwks = std::fs::read_to_string(jwks).expect("the key set");
+    let caller = JwtAuthenticator::from_jwks_json(&jwks, issuer, audience)
+        .expect("a key set")
+        .authenticate(token.trim())
+        .expect("the server accepts the token");
+    assert!(caller.permissions.contains("orders.read"));
+
+    // Nothing is added to a provider's settings, not even to half of them: the server
+    // refuses to boot on that, and has to keep doing so.
+    let provider = "https://id.example.com";
+    let (_, server) = run(&["start", "--no-watch", "-q"], Some(provider));
+    assert_eq!(server, format!("\n{provider}\n\n"));
+    let (code, out) = run(&["token", "--permission", "orders.read"], Some(provider));
+    assert_eq!((code, out.as_str()), (Some(64), ""));
+}
+
+#[test]
+fn a_module_is_generated_with_the_fields_it_was_asked_for() {
+    let root = project("fields");
+    for (name, shape) in [("products", "layered"), ("items", "lite")] {
+        let args = [
+            "module",
+            "new",
+            name,
+            "--shape",
+            shape,
+            "--field",
+            "price:u64",
+        ];
+        assert!(seiva(&root, &args)
+            .output()
+            .expect("seiva")
+            .status
+            .success());
+    }
+    for facade in [
+        "modules/products/facade/src/lib.rs",
+        "modules/items/src/facade.rs",
+    ] {
+        let source = std::fs::read_to_string(root.join(facade)).expect(facade);
+        assert_eq!(source.matches("pub price: u64,").count(), 2, "{facade}");
+        assert!(!source.contains("title"), "{facade}: {source}");
+    }
+    let schema = std::fs::read_to_string(root.join("schema/shop.schema")).expect("the schema");
+    assert_eq!(schema.matches("    price   BigInt\n").count(), 2);
+
+    for args in [
+        &["module", "new", "bad", "--field", "price:money"][..],
+        &[
+            "module",
+            "new",
+            "bad",
+            "--data",
+            "dorm",
+            "--field",
+            "price:u64",
+        ],
+    ] {
+        let out = seiva(&root, args).output().expect("seiva");
+        assert_eq!(out.status.code(), Some(64), "{args:?}");
+        assert!(!root.join("modules/bad").exists());
+    }
+}

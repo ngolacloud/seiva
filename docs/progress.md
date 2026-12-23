@@ -4,6 +4,16 @@
 > este ficheiro. O lado DORM da campanha tem o seu tracker em
 > `../DORM/docs/progress-dorm-seiva.md`.
 
+## Estado (2026-12-23) — o primeiro dia: token, campos e persistência (ADR 0059, ADR 0060)
+
+Branch `feat/cli-first-day`. O `seiva start` entrega ao servidor uma chave ES256 deste
+checkout (`target/seiva/`) pelas variáveis `SEIVA_OIDC_*`, e o `seiva token` assina com ela; o
+servidor não mudou. Testes: `crates/seiva-cli/src/dev_token.rs`,
+`crates/seiva-cli/tests/runtime.rs`. `seiva module new --field nome:tipo` gera os campos do
+registo (`crates/seiva/src/scaffold/fields.rs`). `--persist` acrescenta
+o adaptador sqlx, as migrações e a ligação (`crates/seiva/src/scaffold/persist.rs`,
+`crates/seiva-cli/tests/persist.rs`); nenhum job de CI corre ainda o gerado contra o PostgreSQL.
+
 ## Estado (2026-12-22) — o formato lite de módulo (ADR 0058)
 
 Branch `feat/lite-module-shape`. `seiva module new <m> --shape lite` gera um módulo num só

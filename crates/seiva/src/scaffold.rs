@@ -54,8 +54,15 @@ pub enum ScaffoldError {
     MissingAnchor { anchor: String, what: String },
 }
 
+mod fields;
+pub use fields::{parse_fields, schema_with_fields, with_fields, Field};
 mod manifest_check;
 pub use manifest_check::{check_manifest, find_project_root};
+mod persist;
+pub use persist::{
+    check_columns, is_persisted, persist_in_app_manifest, persist_in_main, persist_module,
+    persist_service, persisted_service_note, persistence_migrations, FRAMEWORK_TABLES,
+};
 mod names;
 pub use names::{validate_new_module_name, validate_operation_name};
 pub mod operation;
@@ -2777,7 +2784,7 @@ pub const FRAMEWORK_VERSION: &str = "0.4";
 /// whole graph (see [`workspace_patch_section`]). `seiva-testing` is a
 /// dev-dependency (the module's use-case test asserts against its UnitOfWork/
 /// EventPublisher doubles), so it is patched too — `cargo test` must resolve it.
-pub const FRAMEWORK_CRATES: [&str; 11] = [
+pub const FRAMEWORK_CRATES: [&str; 12] = [
     "seiva",
     "seiva-contract",
     "seiva-http",
@@ -2792,6 +2799,8 @@ pub const FRAMEWORK_CRATES: [&str; 11] = [
     "seiva-config",
     "seiva-events",
     "seiva-messaging",
+    // `seiva module new --persist`.
+    "seiva-data-sqlx",
 ];
 
 /// A `[patch.crates-io]` section redirecting every [`FRAMEWORK_CRATES`] entry to

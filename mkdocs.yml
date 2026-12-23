@@ -378,6 +378,8 @@ nav:
           - 0056 · Cloud-native platform framework: adr/0056-cloud-native-platform-framework.md
           - 0057 · Native DuckDB: adr/0057-native-duckdb.md
           - 0058 · The lite module shape: adr/0058-lite-module-shape.md
+          - 0059 · A development token: adr/0059-development-token.md
+          - 0060 · Generated persistence: adr/0060-generated-persistence.md
   - API reference: https://ngolacloud.github.io/seiva/api/
 
 # Raise anchor resolution from a note to a warning, so `mkdocs build --strict`

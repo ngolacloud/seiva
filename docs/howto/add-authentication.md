@@ -1,6 +1,7 @@
 # How to add authentication
 
-Guarded routes already deny by default. To admit real callers, wire an OIDC/JWT
+Guarded routes already deny by default. On your own machine `seiva token` is enough (see
+[the CLI](../reference/cli.md)). To admit real callers, wire an OIDC/JWT
 authenticator.
 
 1. **Obtain your provider's JWKS** (the public keys that verify its tokens) and

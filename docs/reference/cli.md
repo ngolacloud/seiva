@@ -37,6 +37,7 @@ Project Commands:
 
 Development Commands:
   start       Run the project locally, with hot-reload [alias: run]
+  token       Print a token to call the routes of a server run by `seiva start`
   task        Run one of the project's own tasks (`[tasks]` in seiva.toml), or list them
   db          The data layer: setup, migrations, seed data, studio
   user        Manage user credential records
@@ -227,6 +228,41 @@ What is left is the real work: the request's fields, the use case, and granting
 because the controller routes them itself. `--dry-run` lists the three files
 without writing them.
 
+### Fields of your own — `--field name:type`
+
+The generated record has one sample field, `title`. `--field`, repeated, puts yours in its
+place in every layer, the tests, the seed data and the project schema:
+
+```console
+$ seiva module new products --field name:string --field price:u64 --field note:string:optional
+```
+
+The types are `string`, `bool`, `i32`, `i64`, `u32` and `u64`; `:optional` marks a field
+that may be absent. A required `string` must not be empty. Any other type, and any other
+rule, is yours to write in the generated code. The record is still called `Record`.
+
+### Records in PostgreSQL — `--persist`
+
+By default a new module keeps its records in memory. `--persist` also writes the sqlx
+repository, the migrations and the wiring in the composition root (ADR 0060):
+
+```console
+$ seiva module new products --persist --field name:string --field price:u64
+$ export DATABASE_URL=postgres://seiva:seiva@127.0.0.1:5432/shop
+$ seiva db init
+$ seiva db migrate
+$ seiva start
+```
+
+The service then needs `DATABASE_URL`, and it does not start without the database and its
+tables. Events go to an outbox in the same transaction, and a relay delivers them;
+register what reacts to one in `apps/shop-api/src/main.rs`. `seiva service add products`
+gives the service its own database, read from `PRODUCTS_DATABASE_URL`.
+
+The code is yours to change. Before production, add the tenant filter if the service has
+several tenants, and a `tls-*` feature of sqlx if the database requires TLS. `--persist`
+works with the sqlx layer only.
+
 ## 4. Run it — `seiva start`
 
 Runs the project's `apps/<name>-api` server in development — Seiva's dev-server
@@ -267,6 +303,22 @@ $ seiva task seed -- --count 100     # arguments after -- are appended, quoted
 ```
 
 The task's exit code is seiva's; an unknown task exits 64 and lists the known ones.
+
+### Call a guarded route — `seiva token`
+
+A generated module guards every route, and a new project has no identity provider. A
+server run by `seiva start` accepts the tokens `seiva token` prints, for 8 hours:
+
+```console
+$ curl -H "Authorization: Bearer $(seiva token)" http://127.0.0.1:8080/v1/orders
+$ seiva token --permission orders.read        # a caller who may only read, to see the 403
+$ seiva token --tenant acme --subject ana     # a caller of one tenant
+```
+
+The token is signed with a key in this project's `target/`, and no server started another
+way trusts it ([ADR 0059](../adr/0059-development-token.md)). Once a `SEIVA_OIDC_*` variable
+is set, `seiva start` uses [your provider](../howto/add-authentication.md) and `seiva token`
+refuses.
 
 ## 5. Inspect the contract — `seiva openapi` / `seiva proto` / `seiva routes`
 
