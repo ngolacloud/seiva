@@ -70,4 +70,6 @@ redis-bridge = ["dep:redis", "dep:futures-util"]
 [dev-dependencies]
 # The tests DO need a runtime to drive the async Hub/auth/backpressure proofs —
 # a dev-dependency only, so it never reaches a downstream build.
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
+# Serves the WebSocket and SSE transports over a real socket.
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }

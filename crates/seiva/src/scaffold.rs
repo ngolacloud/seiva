@@ -2674,7 +2674,8 @@ fn delonixfile(app: &str, kind: ProjectKind, port: u16) -> String {
     format!(
         "# syntax=docker/dockerfile:1\n\
          # Multi-stage build producing a distroless, non-root image for `{app}`.\n\n\
-         FROM rust:1-slim AS builder\n\
+         # The same Debian as the runtime below: a newer one links a glibc it lacks.\n\
+         FROM rust:1-slim-bookworm AS builder\n\
          WORKDIR /build\n\
          COPY . .\n\
          RUN cargo build --release --bin {app}\n\n\
@@ -3788,6 +3789,13 @@ mod tests {
         assert!(
             dockerfile.contains("distroless"),
             "final image must be distroless"
+        );
+        // Built on a newer Debian than it runs on, the binary asks for a glibc the
+        // runtime lacks and the container never starts.
+        assert!(
+            dockerfile.contains("FROM rust:1-slim-bookworm AS builder")
+                && dockerfile.contains("cc-debian12:nonroot AS runtime"),
+            "builder and runtime must be the same Debian (12, bookworm)"
         );
         assert!(dockerfile.contains("USER nonroot"), "must not run as root");
         assert!(dockerfile.contains("cargo build --release --bin shop-api"));

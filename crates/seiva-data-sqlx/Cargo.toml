@@ -31,6 +31,8 @@ default = ["sqlx"]
 # The adapter proper. Off → the crate is empty (the ports are not implemented),
 # which is how a build that does not want sqlx leaves it unlinked.
 sqlx = ["dep:sqlx", "dep:seiva-sql-ambient-tx", "dep:seiva-events", "dep:seiva-messaging", "dep:tracing"]
+# The notification inbox and its preferences (ADR 0042).
+notifications = ["sqlx", "dep:seiva-notifications"]
 
 [dependencies]
 seiva-ports = { version = "0.4.0", path = "../seiva-ports" }
@@ -42,6 +44,7 @@ seiva-sql-ambient-tx = { version = "0.4.0", path = "../seiva-sql-ambient-tx", op
 # envelope every other path carries. Neither links a database or a broker.
 seiva-events = { version = "0.4.0", path = "../seiva-events", optional = true }
 seiva-messaging = { version = "0.4.0", path = "../seiva-messaging", optional = true }
+seiva-notifications = { version = "0.4.0", path = "../seiva-notifications", optional = true }
 tracing = { version = "0.1", optional = true }
 async-trait = "0.1"
 # task_local! for the ambient transaction (the key stays per adapter; a `static`

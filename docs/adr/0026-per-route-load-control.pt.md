@@ -104,3 +104,11 @@ as folhas `time` e `sync` — não se liga runtime nenhum à biblioteca.
 - **Enfileirar o excedente em vez de descartar.** Rejeitado: uma fila sem limite só
   adia o colapso e inflaciona a latência de cauda; o descarte fail-fast limitado é
   o sinal de backpressure sobre o qual um chamador pode agir.
+
+**Corrigido a 2026-12-23.** O Contexto diz que o timeout global de pedido trava um cliente
+slowloris. Não trava: o timeout começa quando o cabeçalho do pedido está completo, e um
+cliente que nunca o completa ficava ligado o tempo que quisesse. O `seiva-server` tem agora
+o seu próprio ciclo de ligações (`connections.rs`), com um limite de tempo para o cabeçalho,
+`SEIVA_HTTP_HEADER_TIMEOUT_SECS`, para HTTP/1 e para os bytes que distinguem o HTTP/2. O
+valor por omissão é 75 s porque o mesmo temporizador fecha ligações paradas, e um servidor
+que as fecha antes do balanceador provoca respostas `502`.

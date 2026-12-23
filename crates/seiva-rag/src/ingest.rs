@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use seiva_llm::Embedder;
+use seiva_llm::{Embedder, LlmError};
 
 use crate::index::{Access, Chunk, Provenance, VectorIndex};
 use crate::RagError;
@@ -152,13 +152,13 @@ impl Ingestor {
             .embedder
             .embed(&self.model, &texts)
             .await
-            .map_err(|e| RagError::Embedding(e.to_string()))?;
+            .map_err(RagError::Embedding)?;
         if embeddings.vectors.len() != texts.len() {
-            return Err(RagError::Embedding(format!(
+            return Err(RagError::Embedding(LlmError::Decode(format!(
                 "expected {} vectors, got {}",
                 texts.len(),
                 embeddings.vectors.len()
-            )));
+            ))));
         }
         let chunks: Vec<Chunk> = texts
             .into_iter()

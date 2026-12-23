@@ -59,3 +59,5 @@ seiva-testing = { workspace = true }
 # never re-derives the loop, and a doc example marked `ignore` proves nothing.
 seiva-worker = { workspace = true }
 tokio = { workspace = true, features = ["rt", "macros", "time", "test-util"] }
+# Reads what the pass logs: a failing job that says nothing cannot be operated.
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }

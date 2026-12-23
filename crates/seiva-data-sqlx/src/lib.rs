@@ -43,6 +43,8 @@
 mod adapter;
 #[cfg(feature = "sqlx")]
 mod audit_chain;
+#[cfg(feature = "notifications")]
+mod notifications;
 #[cfg(feature = "sqlx")]
 mod outbox;
 #[cfg(feature = "sqlx")]
@@ -58,6 +60,10 @@ pub use adapter::{
 };
 #[cfg(feature = "sqlx")]
 pub use audit_chain::{chained_audit_migrations, SqlxAuditChain, SqlxChainedAuditSink};
+#[cfg(feature = "notifications")]
+pub use notifications::{
+    notification_migrations, SqlxNotificationPreferences, SqlxNotificationStore,
+};
 #[cfg(feature = "sqlx")]
 pub use outbox::{DeadEvent, SqlxOutboxRelay};
 #[cfg(feature = "sqlx")]

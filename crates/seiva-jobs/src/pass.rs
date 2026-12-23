@@ -320,6 +320,14 @@ where
             }
             Err(error) if error.is_retryable() && !job.is_final_attempt() => {
                 let delay = policy.backoff().delay_after(job.attempt());
+                tracing::warn!(
+                    job = ?job.id(),
+                    kind = job.kind(),
+                    attempt = job.attempt(),
+                    retry_in = ?delay,
+                    %error,
+                    "a job failed and will be tried again"
+                );
                 let applied = queue.retry(job, delay).await?;
                 if applied {
                     report.retried += 1;
@@ -327,6 +335,13 @@ where
                 applied
             }
             Err(error) => {
+                tracing::error!(
+                    job = ?job.id(),
+                    kind = job.kind(),
+                    attempt = job.attempt(),
+                    %error,
+                    "a job failed for good and is kept as dead"
+                );
                 let applied = queue.fail(job, &error.to_string()).await?;
                 if applied {
                     report.dead += 1;

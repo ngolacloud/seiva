@@ -5,7 +5,7 @@ use std::sync::{Arc, OnceLock};
 
 use regex::Regex;
 use seiva_ai_gateway::{Caller, Gateway, UNTRUSTED_NOTICE};
-use seiva_llm::{ChatRequest, Embedder};
+use seiva_llm::{ChatRequest, Embedder, LlmError};
 
 use crate::index::{AccessFilter, Hit, SearchQuery, VectorIndex};
 use crate::RagError;
@@ -54,12 +54,10 @@ impl Retriever {
             .embedder
             .embed(&self.model, &[query.to_owned()])
             .await
-            .map_err(|e| RagError::Embedding(e.to_string()))?;
-        let vector = embedding
-            .vectors
-            .into_iter()
-            .next()
-            .ok_or_else(|| RagError::Embedding("no vector for the query".into()))?;
+            .map_err(RagError::Embedding)?;
+        let vector = embedding.vectors.into_iter().next().ok_or_else(|| {
+            RagError::Embedding(LlmError::Decode("no vector for the query".into()))
+        })?;
         let filter = AccessFilter::of(&caller.principal);
         let hits = self
             .index
@@ -109,8 +107,9 @@ pub struct RagAnswer {
 
 /// The instructions that make the model cite.
 pub const CITE_INSTRUCTIONS: &str =
-    "Answer only from the numbered documents. After each claim, cite the documents \
-it comes from as [n]. If the documents do not answer the question, say so instead of guessing.";
+    "Answer only from the numbered documents. After each claim, put the number of the \
+document it comes from in square brackets, like this: [1]. For more than one: [1][3]. \
+If the documents do not answer the question, say so instead of guessing.";
 
 /// Ask `route` through `gateway` to answer `question` from the `k` chunks
 /// `caller` may read, and check the answer's citations. When nothing the caller

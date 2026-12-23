@@ -677,3 +677,39 @@ async fn the_real_loop_carries_an_event_all_the_way_to_a_delivered_message() {
         "and the inbox copy is still there, unread, for the reader who comes back"
     );
 }
+
+/// The job may wait behind a queue while the inbox goes on filling up: the notification
+/// it names is then no longer on the newest page, and its email still has to leave.
+#[tokio::test]
+async fn an_email_still_leaves_when_newer_notifications_buried_its_own() {
+    let store = Arc::new(InMemoryNotificationStore::new(clock()));
+    let queue = InMemoryJobQueue::new(clock());
+    let defaults = ChannelDefaults::new([Channel::Email]);
+    fan_out(
+        &store,
+        &InMemoryPreferences::new(),
+        &queue,
+        &defaults,
+        SupportedChannels::in_app_only().with_email(),
+        invitation("user-7"),
+    )
+    .await
+    .expect("fan out");
+    for _ in 0..seiva_notifications::MAX_PAGE {
+        store.store(invitation("user-7")).await.expect("store");
+    }
+
+    let mail_queue = Arc::new(InMemoryJobQueue::new(clock()));
+    let handlers = JobHandlers::new().with(
+        DELIVERY_JOB_KIND,
+        Arc::new(EmailChannel::new(
+            Arc::clone(&store),
+            Renderer,
+            Arc::clone(&mail_queue),
+        )) as Arc<dyn JobHandler>,
+    );
+    let report = job_pass(&queue, &handlers, &policy())
+        .await
+        .expect("the pass runs");
+    assert_eq!((report.acked, mail_queue.len()), (1, 1));
+}

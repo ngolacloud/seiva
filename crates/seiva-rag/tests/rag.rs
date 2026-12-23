@@ -5,9 +5,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use seiva_agent::{Agent, Cancel};
-use seiva_ai_gateway::{BudgetScope, Caller, Gateway, InMemoryBudget};
+use seiva_ai_gateway::{detect, BudgetScope, Caller, Gateway, InMemoryBudget};
 use seiva_identity::Principal;
-use seiva_llm::{Residency, Route, Router};
+use seiva_llm::{LlmError, Residency, Route, RouteKind, Router};
 use seiva_rag::{
     answer, Access, Document, InMemoryIndex, IngestReport, Ingestor, Provenance, RagError,
     Retriever, SearchTool,
@@ -254,7 +254,7 @@ async fn llm09_answers_cite_and_the_unsupported_ones_say_so() {
     // The model got the documents labelled as untrusted, with the NIF masked.
     let sent = serde_json::to_string(&model.calls()[0].request).unwrap();
     assert!(
-        sent.contains("untrusted_data") && sent.contains("cite"),
+        sent.contains("untrusted_data") && sent.contains("like this: [1]"),
         "{sent}"
     );
     assert!(
@@ -346,4 +346,50 @@ async fn the_agent_tool_searches_as_the_person() {
         !second.contains("zeta"),
         "another tenant's document never reaches the model: {second}"
     );
+}
+
+/// A question is embedded before it is answered, so the gateway may refuse it there: the
+/// caller must still tell a spent budget from a secret and from a model that is down.
+#[tokio::test]
+async fn a_refusal_of_the_embedding_keeps_its_status() {
+    let router = Router::builder()
+        .embedder(
+            "local",
+            Arc::new(HashEmbedder::new(64)),
+            Residency::InCountry,
+        )
+        .route(
+            Route::new(MODEL, Residency::InCountry)
+                .with_kind(RouteKind::Embedding)
+                .requires("llm.docs")
+                .upstream("local", MODEL),
+        )
+        .build()
+        .unwrap();
+    let gateway = Gateway::builder(router)
+        .detectors(detect::builtin())
+        .budget(Arc::new(
+            InMemoryBudget::new(
+                Arc::new(FixedClock::at_unix_secs(0)),
+                Duration::from_secs(60),
+            )
+            .per(BudgetScope::Principal, 30),
+        ))
+        .audit(Arc::new(RecordingAuditSink::new()))
+        .build()
+        .unwrap();
+    let retriever = Retriever::new(
+        Arc::new(gateway.embedder(ana())),
+        MODEL,
+        Arc::new(InMemoryIndex::new()),
+    );
+    let secret = format!("serve sk-ant-api03-{}?", "a1B2".repeat(12));
+    for (question, status) in [(secret, 400), ("férias ".repeat(20), 429)] {
+        match retriever.search(&ana(), &question, 5).await {
+            Err(RagError::Embedding(LlmError::Status { status: got, .. })) => {
+                assert_eq!(got, status);
+            }
+            other => panic!("expected HTTP {status}, got {other:?}"),
+        }
+    }
 }

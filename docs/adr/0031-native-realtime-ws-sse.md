@@ -221,15 +221,13 @@ stranger's whole channel name, which is precisely what a bridge on `*` hands
 
 **Not built.**
 
-- **A dropped subscription is never re-established.** `run` returns `Ok(())` when
-  the Redis stream ends, so a pod that loses its connection for a moment goes on
-  publishing and stops receiving — silently, and for good. `ConnectionManager`
-  reconnects the publish side; the pub/sub side is a plain connection and does
-  not. Whether the adapter should reconnect itself or return an error the
-  composition root is told to restart is the **owner's call**: the current
-  signature promises neither, and the six proofs run against a server that stays
-  up, so nothing here is measured under a Redis that goes away and comes back.
-
+- **Resolved 2026-12-23: a dropped subscription is established again.** `RedisBridge::run`
+  used to return when the Redis stream ended, and that pod stopped receiving for good. It
+  now subscribes again, waiting longer after each failure. What was published meanwhile is
+  lost to that pod: Redis pub/sub keeps nothing.
+- **Resolved 2026-12-23: a connection ends with its session.** `Authenticated::until`
+  carries the moment the token expires; a WebSocket then closes with code 1008 and an SSE
+  stream ends. A connection opened without it lives on, as before.
 - **No distributed presence adapter.** `PresenceBackend` ships with `NoPresence`
   and nothing else, so cross-pod presence is a seam a deployment must fill. The
   Redis bridge is the obvious neighbour for it and does not implement it.

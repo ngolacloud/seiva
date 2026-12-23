@@ -355,7 +355,8 @@ inteira e ignorar o `exclude` do workspace.
   supertrait fecha o buraco e parte todo o backend futuro que quisesse entregar
   primeiro a fila.
 - **Sem métricas além do relatório da passagem.** O `PassReport` conta; nada
-  exporta.
+  exporta. Desde 2026-12-23 o `job_pass` regista cada falha: um aviso por nova tentativa e
+  um erro quando desiste, com o tipo, a tentativa e o motivo, nunca o conteúdo.
 
 O estado é **Aceite (2026-12-18; construído em parte — ver «Estado da
 implementação»)**.

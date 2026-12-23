@@ -122,8 +122,23 @@ impl<C: Clock> NotificationStore for InMemoryNotificationStore<C> {
                 .cmp(&a.created_at())
                 .then_with(|| b.id().0.cmp(&a.id().0))
         });
+        if let Some(id) = query.starts_before() {
+            let at = found.iter().position(|n| n.id() == id);
+            found.drain(..at.map_or(found.len(), |at| at + 1));
+        }
         found.truncate(query.limit());
         Ok(found)
+    }
+
+    async fn get(
+        &self,
+        scope: &Scope,
+        recipient: &str,
+        id: Id,
+    ) -> PortResult<Option<Notification>> {
+        let state = self.lock();
+        let mut mine = state.iter().filter(|n| Self::visible(n, scope, recipient));
+        Ok(mine.find(|n| n.id() == id).cloned())
     }
 
     async fn unread_count(&self, scope: &Scope, recipient: &str) -> PortResult<u64> {

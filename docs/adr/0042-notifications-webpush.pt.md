@@ -205,10 +205,9 @@ como está:
   vez de depender de uma preferência, porque o `Channel::InApp` está sempre
   incluído e guardá-lo é entregá-lo. Um utilizador que queira a caixa de entrada
   mas não o aviso ao vivo não tem como o dizer.
-- **Não há store durável.** O único `NotificationStore` é a dupla em memória
-  atrás da feature `testing`, pelo que uma caixa de entrada não sobrevive a um
-  reinício — a mesma lacuna que o estado do ADR 0034 regista para a fila por
-  baixo.
+- **Resolvido a 2026-12-23: a caixa de entrada é durável.** O `SqlxNotificationStore` e o
+  `SqlxNotificationPreferences` (`seiva-data-sqlx`, feature `notifications`) guardam-na em
+  Postgres. O porto ganhou `get`, `mark_all_read` e páginas com `InboxQuery::before`.
 - **Não há superfície HTTP**: nem `/notifications`, nem endpoint de marcar como
   lida, nem endpoints de preferências. Os portos existem; nada os serve.
 - Os **mapeadores de evento→notificação** e os templates são política do produto
@@ -217,5 +216,5 @@ como está:
   esse subscritor.
 
 O estado passa, portanto, a **Aceite, construído em parte**: a caixa de entrada,
-o encaminhamento e o canal de email são reais e estão provados; o Web Push, o
-push in-app ao vivo, a durabilidade e os endpoints não.
+o encaminhamento e o canal de email são reais e estão provados e, desde 2026-12-23,
+também a durabilidade; o Web Push e os endpoints não.

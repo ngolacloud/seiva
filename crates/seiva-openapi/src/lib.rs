@@ -193,7 +193,8 @@ pub fn openapi_document(info: ApiInfo, facades: &[FacadeDescriptor]) -> Value {
 /// A path convention, not a linguistics engine, but it must match the route the
 /// `#[seiva::controller]` macro generates: a name already ending in `s` is taken
 /// as plural (`Notes` → `notes`), a consonant + `y` becomes `ies` (`Inventory` →
-/// `inventories`), otherwise `s` is appended (`Account` → `accounts`).
+/// `inventories`), `ch`, `sh`, `x` and `z` take `es` (`Search` → `searches`), otherwise
+/// `s` is appended (`Account` → `accounts`).
 pub fn resource_of(facade_name: &str) -> String {
     let lower = facade_name.to_ascii_lowercase();
     let bytes = lower.as_bytes();
@@ -204,6 +205,11 @@ pub fn resource_of(facade_name: &str) -> String {
         && !matches!(bytes[bytes.len() - 2], b'a' | b'e' | b'i' | b'o' | b'u')
     {
         format!("{}ies", &lower[..lower.len() - 1])
+    } else if ["ch", "sh", "x", "z"]
+        .iter()
+        .any(|end| lower.ends_with(end))
+    {
+        format!("{lower}es")
     } else {
         format!("{lower}s")
     }
@@ -864,5 +870,7 @@ mod tests {
         assert_eq!(resource_of("Inventory"), "inventories"); // consonant + y → ies
         assert_eq!(resource_of("Category"), "categories");
         assert_eq!(resource_of("Day"), "days"); // vowel + y → + s
+        assert_eq!(resource_of("Search"), "searches"); // ch, sh, x, z → + es
+        assert_eq!(resource_of("Box"), "boxes");
     }
 }

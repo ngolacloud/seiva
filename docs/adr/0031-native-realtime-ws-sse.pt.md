@@ -260,12 +260,11 @@ que uma ponte em `*` entrega ao `deliver_local` quando a remoção falha.
   segurar uma chamada ao backend dentro da sua difusão — ou um ceifeiro que a raiz
   de composição lança. É **decisão do dono**, e é a única falha que torna um roster
   agregado errado com o tempo, em vez de apenas incompleto.
-- **Uma subscrição que cai nunca se volta a estabelecer.** O `run` devolve
-  `Ok(())` quando o fluxo do Redis acaba, por isso um pod que perca a ligação por
-  um instante continua a publicar e deixa de receber — em silêncio, e para sempre.
-  O `ConnectionManager` volta a ligar o lado da publicação; o lado do pub/sub é
-  uma ligação simples e não volta. Se o adaptador se deve voltar a ligar sozinho,
-  ou devolver um erro que se manda a raiz de composição reiniciar, é **decisão do
-  dono**: a assinatura actual não promete nem uma coisa nem outra, e as seis provas
-  correm contra um servidor que se mantém de pé, pelo que nada aqui está medido
-  com um Redis que se vai embora e volta.
+- **Resolvido a 2026-12-23: uma subscrição que cai volta a estabelecer-se.** O
+  `RedisBridge::run` devolvia quando o fluxo do Redis acabava, e esse pod deixava de
+  receber para sempre. Agora volta a subscrever, esperando mais a cada falha. O que foi
+  publicado entretanto perde-se para esse pod: o pub/sub do Redis não guarda nada.
+- **Resolvido a 2026-12-23: uma ligação acaba com a sua sessão.** O
+  `Authenticated::until` leva o momento em que o token expira; um WebSocket fecha então
+  com o código 1008 e um fluxo SSE termina. Uma ligação aberta sem ele continua, como
+  antes.

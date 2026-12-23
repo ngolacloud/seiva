@@ -15,6 +15,7 @@
 //! upgrade, so an unauthenticated peer never reaches the hub.
 
 use std::collections::{HashMap, HashSet};
+use std::time::SystemTime;
 
 use async_trait::async_trait;
 use seiva_identity::Principal;
@@ -30,13 +31,29 @@ pub struct Authenticated {
     pub principal: Principal,
     /// The isolation scope (tenant or global) the connection is pinned to.
     pub scope: Scope,
+    /// When the credential behind this identity stops being valid. The transports
+    /// close the connection then; `None` leaves it open for as long as it lives.
+    pub expires_at: Option<SystemTime>,
 }
 
 impl Authenticated {
     /// Bind a connection to `principal` under `scope`.
     #[must_use]
     pub fn new(principal: Principal, scope: Scope) -> Self {
-        Self { principal, scope }
+        Self {
+            principal,
+            scope,
+            expires_at: None,
+        }
+    }
+
+    /// End the connection at `at`, normally the expiry of the token it was opened
+    /// with. Without it a socket outlives the session: a member who signed out, or
+    /// was banned, would go on receiving what the topic says.
+    #[must_use]
+    pub fn until(mut self, at: SystemTime) -> Self {
+        self.expires_at = Some(at);
+        self
     }
 }
 

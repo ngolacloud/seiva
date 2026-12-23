@@ -30,12 +30,12 @@
 //! on the ones that are.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures_util::StreamExt;
-use redis::aio::ConnectionManager;
+use redis::aio::{ConnectionManager, PubSub};
 use sha2::{Digest, Sha256};
 
 use crate::bridge::{BridgeError, BroadcastBackend};
@@ -96,8 +96,11 @@ impl RedisBridge {
     }
 
     /// The receive loop: subscribe to the topic namespace and deliver every frame
-    /// arriving **from another pod** into `hub` locally. Spawn this once per pod;
-    /// it runs until the Redis connection drops.
+    /// arriving **from another pod** into `hub` locally. Spawn this once per pod.
+    ///
+    /// A connection that drops afterwards is made again, waiting from one second up
+    /// to thirty between attempts, so a Redis restart costs the frames published
+    /// meanwhile and not every frame from then on. It never returns `Ok`.
     ///
     /// A frame this bridge published itself is dropped here: `Hub::publish`
     /// delivered it to the local subscribers already, and Redis echoes a publish
@@ -106,13 +109,37 @@ impl RedisBridge {
     ///
     /// # Errors
     ///
-    /// [`BridgeError`] if the subscription cannot be established.
+    /// [`BridgeError`] if the first subscription cannot be established: a wrong
+    /// address fails where somebody is looking.
     pub async fn run(&self, hub: Hub) -> Result<(), BridgeError> {
+        let mut pubsub = self.listen().await?;
+        loop {
+            self.deliver(pubsub, &hub).await;
+            tracing::warn!("realtime bridge lost its subscription; subscribing again");
+            let mut wait = Duration::from_secs(1);
+            pubsub = loop {
+                tokio::time::sleep(wait).await;
+                match self.listen().await {
+                    Ok(pubsub) => break pubsub,
+                    Err(error) => tracing::warn!(%error, "realtime bridge cannot subscribe"),
+                }
+                wait = (wait * 2).min(Duration::from_secs(30));
+            };
+            tracing::info!("realtime bridge subscribed again");
+        }
+    }
+
+    async fn listen(&self) -> Result<PubSub, BridgeError> {
         let mut pubsub = self.client.get_async_pubsub().await.map_err(bridge_err)?;
         pubsub
             .psubscribe(format!("{}*", self.prefix))
             .await
             .map_err(bridge_err)?;
+        Ok(pubsub)
+    }
+
+    /// Delivers until the connection drops.
+    async fn deliver(&self, mut pubsub: PubSub, hub: &Hub) {
         let mut messages = pubsub.on_message();
         while let Some(msg) = messages.next().await {
             let channel = msg.get_channel_name().to_owned();
@@ -130,7 +157,6 @@ impl RedisBridge {
             }
             let _ = hub.deliver_local(&Topic::new(topic), &frame);
         }
-        Ok(())
     }
 }
 

@@ -28,6 +28,8 @@ keywords = ["server", "runtime", "web", "backend", "framework"]
 categories = ["web-programming::http-server"]
 
 [features]
+# HTTP/2 without TLS in front of it (a proxy that speaks h2c), WebSockets included.
+http2 = ["axum/http2", "hyper/http2", "hyper-util/http2"]
 # Native observability (ADR 0027), wired ONLY here at the composition root so the
 # default build links no exporter and pays nothing. `metrics` serves a Prometheus
 # `/metrics` scrape surface on a separate bind (`Server::with_metrics`);
@@ -57,6 +59,11 @@ seiva-config = { version = "0.4.0", path = "../seiva-config" }
 seiva = { version = "0.4.0", path = "../seiva", default-features = false, features = ["worker"] }
 
 axum = "0.8"
+# The connection loop (`connections`): axum's own offers no header timeout. All three are
+# already in the tree under axum.
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["server-auto", "http1", "service", "tokio"] }
+tower = { version = "0.5", features = ["util"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "signal", "macros", "sync", "time"] }
 # Structured logging to stdout (12-factor: logs are an event stream). `json` for
 # machine-parseable lines, `env-filter` to honour RUST_LOG.
@@ -66,8 +73,6 @@ tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
 [dev-dependencies]
 # Raw HTTP/1.1 over a live socket in `tests/shutdown_drain.rs` (AsyncRead/Write).
 tokio = { version = "1", features = ["io-util"] }
-# Drives the router without a live server: `ServiceExt::oneshot`.
-tower = { version = "0.5", features = ["util"] }
 serde_json = "1"
 # The `accounts` example composition, exercised in tests only — the runtime
 # itself ships demo-free. Dev-dependencies on example crates are stripped on
