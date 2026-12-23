@@ -193,9 +193,9 @@ library adapter serves the CLI, so it is a feature of `seiva-cli`. The rest of A
 4. data, events, auth, mail, AI and the rest, one group for each pull request.
 5. The scaffold, the examples, the documentation and the adoption canary; then `0.6.0`.
 
-## Implementation status (2026-12-23)
+## Implementation status (2026-12-24)
 
-**Built in part.** The figures in Context were measured on this date, over the tree at
+**Built in part.** The figures in Context were measured on 2026-12-23, over the tree at
 `7af1ce7`, the crates.io API and its index.
 
 ### Built
@@ -219,9 +219,34 @@ library adapter serves the CLI, so it is a feature of `seiva-cli`. The rest of A
   binary is the second one of `seiva-cli`. `seiva` no longer holds the generators. The tree
   has 53 crates and the retiring list 32.
 
+- **Slice 3: http and server.** Eight of the nine crates are modules of `seiva`, behind the
+  features `http`, `server`, `http2`, `mtls`, `metrics`, `tracing-otlp`, `worker`,
+  `resilience` and `client`. The default is `server`. `seiva-controller-test` is a test of
+  `seiva`. The tree has 43 crates and the retiring list 23.
+- **`seiva-cqrs` went to `seiva-core`, not to `seiva`** (2026-12-24, a correction to the
+  table of decision 2). An `application` dispatches commands through it, and decision 5 says
+  an `application` may not name `seiva`.
+- **The lint of decision 5.** A `facade` that depends on `seiva` is refused. In `interface` and
+  `infrastructure` the lint reads the source, and refuses an `interface` that names a data
+  module. The list of data modules is `sqlx` and `orm`; a test fails when `seiva` gains a
+  module nobody has classified. Until slice 4 the data layer is still separate crates, so
+  this rule guards names that do not exist yet.
+- **CI checks each feature alone,** and builds a generated module and its service with `-p`.
+- **Build time, before and after,** on `apps/shop-api`, 18 cores, debug, median of three cold
+  builds and of five edits, the two trees alternated on 2026-12-24:
+
+    | build | before | after |
+    | --- | --- | --- |
+    | cold | 17.2 s | 15.4 s |
+    | after an edit in the HTTP code | 1.20 s | 1.47 s |
+    | after an edit in the worker loop | 1.36 s | 1.33 s |
+    | after an edit in an application's module | 1.11 s | 1.07 s |
+
+    Cold builds varied by up to 4 s, so that difference is noise. The cost is a quarter of a
+    second when the framework's own HTTP code changes, and nothing when a project's does.
+
 ### Not built
 
-- Slices 3 to 5: the other merges and the lint of decision 5, so a facade that names `seiva`
-  is not refused yet.
+- Slices 4 and 5.
 - `seiva upgrade` does not rewrite a project's old crate names. The CHANGELOG gives the
   replacements; the command has to do it before `0.6.0`.

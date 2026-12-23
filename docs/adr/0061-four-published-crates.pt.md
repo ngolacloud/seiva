@@ -193,9 +193,9 @@ D5 serve a CLI, por isso é uma feature do `seiva-cli`. O resto da ADR 0056 mant
 4. dados, eventos, auth, mail, IA e o resto, um grupo por pull request.
 5. O scaffold, os exemplos, a documentação e o canário de adopção; depois a `0.6.0`.
 
-## Estado da implementação (2026-12-23)
+## Estado da implementação (2026-12-24)
 
-**Construído em parte.** Os números do Contexto foram medidos nesta data, sobre a árvore em
+**Construído em parte.** Os números do Contexto foram medidos a 2026-12-23, sobre a árvore em
 `7af1ce7`, a API do crates.io e o seu índice.
 
 ### Construído
@@ -219,9 +219,34 @@ D5 serve a CLI, por isso é uma feature do `seiva-cli`. O resto da ADR 0056 mant
   dele é o segundo do `seiva-cli`. O `seiva` já não contém os geradores. A árvore tem 53
   crates e a lista de nomes a retirar 32.
 
+- **Fatia 3: http e servidor.** Oito dos nove crates são módulos do `seiva`, atrás das
+  features `http`, `server`, `http2`, `mtls`, `metrics`, `tracing-otlp`, `worker`,
+  `resilience` e `client`. A predefinida é a `server`. O `seiva-controller-test` é um teste do
+  `seiva`. A árvore tem 43 crates e a lista de nomes a retirar 23.
+- **O `seiva-cqrs` foi para o `seiva-core`, e não para o `seiva`** (2026-12-24, uma correcção à
+  tabela da decisão 2). Uma `application` despacha comandos através dele, e a decisão 5 diz que
+  uma `application` não pode nomear o `seiva`.
+- **O lint da decisão 5.** Uma `facade` que dependa do `seiva` é recusada. Em `interface` e
+  `infrastructure` o lint lê o código-fonte, e recusa uma `interface` que nomeie um módulo de
+  dados. A lista de módulos de dados é `sqlx` e `orm`; um teste falha quando o `seiva` ganha um
+  módulo que ninguém classificou. Até à fatia 4 a camada de dados ainda são crates à parte, por
+  isso esta regra guarda nomes que ainda não existem.
+- **A CI verifica cada feature sozinha,** e compila com `-p` um módulo gerado e o seu serviço.
+- **Tempo de compilação, antes e depois,** na `apps/shop-api`, 18 núcleos, debug, mediana de três
+  compilações a frio e de cinco edições, com as duas árvores alternadas a 2026-12-24:
+
+    | compilação | antes | depois |
+    | --- | --- | --- |
+    | a frio | 17,2 s | 15,4 s |
+    | depois de uma edição no código HTTP | 1,20 s | 1,47 s |
+    | depois de uma edição no ciclo do worker | 1,36 s | 1,33 s |
+    | depois de uma edição num módulo da aplicação | 1,11 s | 1,07 s |
+
+    As compilações a frio variaram até 4 s, por isso essa diferença é ruído. O custo é um quarto
+    de segundo quando muda o código HTTP do próprio framework, e nada quando muda o de um projecto.
+
 ### Não construído
 
-- Fatias 3 a 5: as outras fusões e o lint da decisão 5, por isso uma fachada que nomeie o
-  `seiva` ainda não é recusada.
+- Fatias 4 e 5.
 - O `seiva upgrade` não reescreve os nomes antigos num projecto. O CHANGELOG dá as
   substituições; o comando tem de o fazer antes da `0.6.0`.

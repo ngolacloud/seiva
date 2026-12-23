@@ -164,6 +164,23 @@ fn a_lite_module_goes_to_five_crates_and_back_and_builds_both_ways() {
     cargo_builds(&root);
 }
 
+/// A module as `module new` writes it becomes lite: its layers ask `seiva` for different
+/// features, and the one crate asks for all of them.
+#[test]
+fn a_freshly_generated_layered_module_becomes_lite() {
+    let tmp = scratch("fresh-layered");
+    seiva(&tmp, &["project", "new", "shop", "--data", "sqlx"]);
+    let root = tmp.join("shop");
+    seiva(&root, &["module", "new", "notes"]);
+    seiva(&root, &["module", "reshape", "notes", "--to", "lite"]);
+    let manifest = read(root.join("modules/notes/Cargo.toml"));
+    let seiva_line = manifest
+        .lines()
+        .find(|l| l.starts_with("seiva = "))
+        .unwrap_or_else(|| panic!("no seiva in {manifest}"));
+    assert!(seiva_line.contains("\"http\""), "{seiva_line}");
+}
+
 /// What the rewrite cannot carry over is refused with its file, and nothing is
 /// written; a module already in the shape is refused too.
 #[test]

@@ -1,7 +1,7 @@
 //! The `seiva-server` binary: a thin `main` over the [`seiva::server`] library.
 //!
 //! It reads [`ServerConfig`] from the environment, installs a shutdown signal
-//! (Ctrl-C, and `SIGTERM` on unix), and runs the HTTP server ([`serve`]) and the
+//! (Ctrl-C, and `SIGTERM` on unix), and runs the HTTP server ([`Server::serve`]) and the
 //! background worker host ([`run_workers`]) concurrently, sharing the shutdown.
 //! On a configuration error it prints every problem and exits non-zero; on a
 //! serve error it reports it and exits non-zero.

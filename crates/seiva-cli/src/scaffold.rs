@@ -963,11 +963,17 @@ fn lite_cargo_toml(module: &str, manifests: &[String]) -> String {
                 continue;
             }
             let lines = &mut sections[index].1;
-            if !lines
-                .iter()
-                .any(|l| l.split_once(" = ").map(|(n, _)| n) == Some(name))
+            match lines
+                .iter_mut()
+                .find(|l| l.split_once(" = ").map(|(n, _)| n) == Some(name))
             {
-                lines.push(trimmed.to_owned());
+                None => lines.push(trimmed.to_owned()),
+                // The same dependency with features on top: `interface` asks `seiva`
+                // for `http`, and the layer before it asked for none.
+                Some(line) if trimmed.starts_with(line.trim_end_matches(" }")) => {
+                    trimmed.clone_into(line);
+                }
+                Some(_) => {}
             }
         }
     }
@@ -3999,14 +4005,24 @@ mod tests {
         // commits one transaction and emits the event via the `seiva-core`
         // doubles), so the test's dev-dependencies and the transaction/event shape
         // are verified to compile, not just the production code.
-        let status = std::process::Command::new(cargo_bin)
-            .args(["build", "--tests"])
-            .current_dir(&work)
-            .env("CARGO_TARGET_DIR", &target_dir)
-            .status()
-            .expect("run cargo build on the generated project");
+        let cargo = |args: &[&str]| {
+            std::process::Command::new(&cargo_bin)
+                .args(args)
+                .current_dir(&work)
+                .env("CARGO_TARGET_DIR", &target_dir)
+                .status()
+                .expect("run cargo on the generated project")
+        };
+        // The module alone first: in the project cargo unifies features, so the
+        // composition root lends a module the ones its manifest forgot (ADR 0061).
+        let alone = cargo(match shape {
+            ModuleShape::Layered => &["check", "-p", "notes-interface"],
+            ModuleShape::Lite => &["check", "-p", "notes"],
+        });
+        let status = cargo(&["build", "--tests"]);
 
         let _ = std::fs::remove_dir_all(&work);
+        assert!(alone.success(), "the module must compile on its own");
         assert!(
             status.success(),
             "the generated project must compile standalone (rc {:?})",
