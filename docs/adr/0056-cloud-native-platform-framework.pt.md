@@ -4,7 +4,7 @@
 - Data: 2026-12-16
 - Decisores: NgolaCloud
 - Substitui: ADR 0030 (a camada de dados plugável)
-- Emenda proposta: [ADR 0061](0061-four-published-crates.md) (2026-12-23; o ORM e o adaptador de git como features, não crates publicados)
+- Emendada por: [ADR 0061](0061-four-published-crates.md) (2026-12-23; o ORM e o adaptador de git como features, não crates publicados)
 - Segue: ADR 0004 (o gateway de dados DORM), ADR 0055 (o schema do projecto, independente do ORM)
 
 ## Contexto
