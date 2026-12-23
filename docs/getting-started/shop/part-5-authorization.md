@@ -17,8 +17,8 @@ by default.
 
 A token carrying `catalog.read` can browse the catalogue but not add a product; a
 back-office token with `catalog.manage` can do both. The `payments.charge`
-permission is deliberately narrow — the charge reaction in the order flow runs
-under a service identity that holds exactly that, nothing else.
+permission is deliberately narrow: a service that only charges can hold exactly that,
+and nothing else.
 
 ## Deny by default
 

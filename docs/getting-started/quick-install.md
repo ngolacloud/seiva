@@ -6,7 +6,7 @@ A recent stable Rust toolchain. You can manage it with `rustup` and Cargo, or
 with [**`dx`**](https://ngolacloud.github.io/dx/) — Delonix's UV-style Rust
 package manager, fully Cargo-compatible (it drives `cargo`/`rustc` under the
 hood). This guide shows both; pick one. A database is optional — a scaffolded
-project runs in-memory until you enable the data layer.
+project runs in memory until you connect one.
 
 ## Install the CLI
 
@@ -23,20 +23,25 @@ $ seiva --version
 > instead of a global install, use `dx tool install --path crates/seiva-cli` and
 > run it with `dx tool run seiva …`.
 
+!!! note "This site follows `main`"
+    crates.io has 0.4.0. `seiva service add`, `--shape lite`, `seiva client generate`
+    and the rest of [what changed since 0.4.0](../reference/cheatsheet.md) need the next
+    release, or a CLI installed from a checkout.
+
 ## Create and run a project
 
 ```console
 $ seiva project new demo
 $ cd demo
 $ seiva module new notes       # a module, auto-wired into the composition root
-$ seiva start                  # run it (add --watch for hot-reload)
+$ seiva start                  # run it (hot-reloads when cargo-watch is installed)
 ```
 
-The service serves `/health`, `/openapi.json`, the interactive docs
+The service serves `/health/live`, `/health/ready`, `/openapi.json`, the interactive docs
 (`/docs` = Swagger UI, `/redoc` = ReDoc, `/scalar` = Scalar) and the module's
 `POST /v1/notes`. (`/admin` is an optional extension — see
 [API documents](../topics/api-documents.md); the base returns `404` for it.)
-Check `seiva doctor` for the framework version and which data layer is linked.
+`seiva doctor` checks the toolchain, the project's data layer and the tools it needs.
 
 ## Verify
 

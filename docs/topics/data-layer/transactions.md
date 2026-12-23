@@ -1,50 +1,81 @@
 # Transactions and the unit of work
 
-A use case that changes data does so inside a **transaction**, through the
-`UnitOfWork` port — so the application layer expresses atomicity without naming the
-database.
+A use case that changes data runs inside **one transaction**, through the
+`UnitOfWork` port, so the application says what is atomic without naming a database.
 
 ## The `UnitOfWork` port
 
-`seiva-ports` defines a scope-based unit of work: the application runs its changes
-inside `transaction(|| async { … })`. The body returning `Ok` commits; returning
-`Err` rolls back. The application depends only on the trait; the DORM gateway
-implements it.
-
 ```rust
-unit_of_work.transaction(|| async {
-    repository.save(&record).await?;          // business change
-    events.publish("notes.created", &data).await?;  // event, same tx
-    Ok(())
-}).await?;
+unit_of_work
+    .transaction(scope, || async {
+        repository.save(&record).await?;                // the change
+        events.publish("notes.created", &data).await?;  // its event, same transaction
+        Ok(())
+    })
+    .await?;
 ```
 
-## The DORM-backed unit of work
+`Ok` commits; `Err` rolls everything back, the event included.
 
-The gateway maps the port onto DORM's closure-scoped executor: `with_session`
-(a per-module session — strict mode requires one) plus `db::atomic` (a real
-database transaction). The boundary error is bridged to a DORM error so `atomic`
-rolls back, and back to the port's `BoxError` on the way out (ADR 0004). Proven
-live: a committing transaction persists; a failing one leaves nothing behind.
+## The scope
+
+The first argument says whose data the transaction touches:
+
+- `Scope::tenant("acme")` — one tenant. It returns `None` for an empty name.
+- `Scope::Global` — no tenant: a system table, a job over everything.
+
+In a request, take it from the caller: `ctx.scope()` is the tenant of the
+authenticated principal, and `None` when there is no tenant. Refuse the request in
+that case, rather than falling back to `Global`. `seiva lint` rejects a literal
+`Scope::Global` in a use case unless the line carries `// seiva:allow-global`.
+
+## On sqlx
+
+`SqlxUnitOfWork::new(pool)` opens a real transaction and makes it available to the
+repository through `with_current_tx` ([making queries](queries.md)). The repository
+receives no transaction handle, so its port stays free of database types.
 
 ## The transactional outbox
 
-The `EventPublisher` port, when DORM-backed, writes the event to a transactional
-**outbox** *in the same transaction* as the business change — so the event and the
-change commit together or not at all (no lost or phantom events). A relay worker
-forwards outbox events to the broker afterwards. This is why `publish` must be
-called inside `transaction`; see [messaging and events](../messaging-and-events.md).
+`SqlxOutboxPublisher` writes the event to the `seiva_outbox` table in the same
+transaction: the change and its event are saved together, or neither is. Publishing
+outside a transaction is an error. `SqlxOutboxRelay` delivers the events afterwards;
+without it they stay in the table. See
+[messaging and events](../messaging-and-events.md).
 
-## Interactive vs scope-based
+## Row-level security
 
-The port is scope-based (a closure) rather than a handle you pass around, which is
-what makes the application layer testable (a fake unit of work just runs the
-body) and keeps the transaction boundary explicit and lexical.
+A forgotten `WHERE tenant_id` shows one tenant's rows to another. PostgreSQL can
+refuse that itself:
+
+```rust
+use seiva_data_sqlx::rls::{tenant_policy_sql, BypassAccess, RlsConfig, RlsUnitOfWork};
+
+let config = RlsConfig::new();
+// paste these statements into a migration
+for statement in tenant_policy_sql("orders", "tenant_id", None, BypassAccess::None, &config)? {
+    println!("{statement};");
+}
+// and use this unit of work instead of `SqlxUnitOfWork`
+let unit_of_work = RlsUnitOfWork::new(pool, config)?;
+```
+
+`RlsUnitOfWork` tells the database which tenant each transaction belongs to, and the
+policy hides every other tenant's rows. A superuser, or a role with `BYPASSRLS`,
+ignores the policies: connect as an ordinary role, or name one with
+`RlsConfig::role`. Reads must go through the unit of
+work too, because a read straight from the pool carries no tenant and finds nothing.
+
+## Keep the transaction short
+
+Do not call another service or send mail inside it: the row locks last as long as the
+slowest call. Publish an event and react to it, or
+[queue a job](../durable-jobs.md).
 
 ## Related
 
 - [Making queries](queries.md) · [Messaging and events](../messaging-and-events.md)
-- [The data layer](index.md) · [ADR 0004 — DORM gateway](../../adr/0004-dorm-data-layer-gateway.md)
+- [The data layer](index.md) · [ADR 0044 — native RLS](../../adr/0044-native-rls.md)
 
 ---
 

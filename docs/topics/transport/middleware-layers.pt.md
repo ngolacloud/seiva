@@ -7,7 +7,7 @@ omissão.
 ## A ordem (a mais externa primeiro)
 
 ```
-request_id → security_headers → authn → rate limit → CORS → body-size limit → route
+request_id → security_headers → authn → rate limit → CORS → timeout → body-size limit → route
 ```
 
 - **`request_id`** e **`security_headers`** são as camadas **mais externas** de
@@ -18,8 +18,9 @@ request_id → security_headers → authn → rate limit → CORS → body-size 
 - **`authn`** fica dentro das camadas de cabeçalhos (para que um `401` ainda os
   carregue) mas **fora** das rotas (para que corra antes do `permission_guard` de
   cada rota). Ver [Autenticação](../authentication.md).
-- **rate limit**, **CORS** (só quando as origens estão configuradas) e o **limite
-  de tamanho do corpo** (1 MiB por omissão) seguem-se.
+- **rate limit** (300 pedidos por minuto por cliente), **CORS** (só quando as origens
+  estão configuradas), o **limite de tempo** (30 s até a resposta começar, depois `408`)
+  e o **limite de tamanho do corpo** (1 MiB, depois `413`) seguem-se.
 
 ## A única regra que importa: fundir antes de aplicar as camadas
 
@@ -40,10 +41,26 @@ acertas na ordem por omissão. Ver
 
 ## Configurar a postura
 
-`HttpSecurity` controla as defesas ao nível do transporte (OWASP API8): os
-cabeçalhos de resposta estão sempre ligados; o CORS é montado só quando defines
-origens permitidas; o rate limit é definido por `HttpSecurity`. A opção por omissão
-é segura e de mesma-origem. Ver [Segurança](../security.md).
+`HttpSecurity` controla as defesas ao nível do transporte (OWASP API8). Um `main` gerado
+tira-o de `config.security`, por isso ajusta-lo com variáveis e não com código:
+`SEIVA_CORS_ALLOWED_ORIGINS`, `SEIVA_RATE_LIMIT_MAX_REQUESTS`,
+`SEIVA_TRUST_FORWARDED_FOR`, `SEIVA_REQUEST_TIMEOUT_SECS` e `SEIVA_EXPOSE_DOCS`
+([definições](../../reference/settings.md)). Os cabeçalhos de resposta estão sempre
+ligados. A opção por omissão é segura e de mesma-origem. Ver [Segurança](../security.md).
+
+## Limitar uma rota cara
+
+Um limite mais apertado para um caminho, por cima dos anteriores (ADR 0026):
+
+```rust
+let modules = with_route_controls(
+    modules,
+    RouteControls::new().route(
+        "/v1/reports",
+        RouteLimit::new().timeout(Duration::from_secs(5)).max_in_flight(8),
+    ),
+);
+```
 
 ## Relacionado
 

@@ -16,7 +16,7 @@ You write a *facade* — a versioned trait annotated with `#[seiva::facade]`:
 #[facade(version = "v1")]
 pub trait Notes {
     #[requires("notes.create")]
-    async fn create(&self, cmd: CreateNote) -> Result<NoteDto, String>;
+    async fn create(&self, cmd: CreateNote) -> Result<NoteDto, NotesError>;
 }
 ```
 
@@ -32,10 +32,11 @@ From that one declaration Seiva derives:
 No reflection: it is all known at compile time, and every macro has a documented
 hand-written equivalent ("no hidden magic").
 
-## A module is five crates
+## A module is five layers
 
-The compiler enforces the architecture — you cannot violate the dependency rule
-and still build (see [Architecture](../architecture.md)):
+By default each layer is a crate, so the compiler enforces the architecture — you
+cannot violate the dependency rule and still build (see
+[Architecture](../architecture.md)):
 
 ```
 interface ─▶ application ─▶ domain
@@ -47,19 +48,26 @@ interface ─▶ application ─▶ domain
 - **domain** — entities and rules; depends on nothing but the shared kernel.
 - **application** — the use case over trait-only *ports*; transport- and
   data-layer-free, so it unit-tests with no server or database.
-- **infrastructure** — adapters (in-memory by default; DORM-backed via a feature).
+- **infrastructure** — adapters (a new module starts in memory; `seiva-data-sqlx` for Postgres).
 - **interface** — the `#[seiva::controller]` and the OpenAPI generation.
+
+A small module can keep the five layers in **one** crate (`seiva module new <name>
+--shape lite`); `seiva lint` then checks the same rule.
 
 ## What you get
 
 - **Language / runtime** — Rust, no GC, a single compiled binary.
 - **Auto OpenAPI + docs UI** — faithful, generated from the contract.
 - **Type-driven validation** — `serde` + `Validate`, RFC 9457 problems.
-- **ORM / data layer** — DORM, optional and feature-gated.
+- **Data layer** — sqlx by default, with a transactional outbox; SeaORM, DORM
+  (experimental) or your own source by choice. `seiva db` drives the migrations.
 - **Project scaffolding** — `seiva project new` / `seiva module new`.
-- **Built-in auth** — verified JWT/OIDC via `seiva-identity`, deny-by-default.
-- **Cloud-native build** — distroless, non-root, `/health`.
-- **Migrations and an admin** — in progress (see [progress](../progress.md)).
+- **Built-in auth** — verified JWT/OIDC, API keys and rotating sessions via
+  `seiva-identity`, deny-by-default.
+- **Work outside the request** — events, workers, durable jobs, mail, notifications.
+- **Files and live updates** — object storage (local or S3), WebSocket and SSE.
+- **Cloud-native build** — distroless, non-root, `/health/live` and `/health/ready`.
+- **Admin console** — an opt-in extension, `seiva ext add seiva-console-admin`.
 
 Seiva's bet: **an ergonomic, batteries-included developer experience, without a
 GC, deployed as one distroless binary.** For an honest, measured scorecard
@@ -67,12 +75,12 @@ against other stacks, see the [competitive landscape](../competitive-landscape.m
 
 ## What exists today
 
-Seiva is at founding stage. Working today: the facade/controller/OpenAPI pipeline
-(with faithful `WireSchema` schemas), deny-by-default OIDC/JWT authentication,
-object-level authorization, the five-layer scaffolder, a standalone-compiling
-generated project, and distroless packaging. In progress: the DORM data-layer
-cutover, migrations, and an admin. The [engineering log](../progress.md) and the
-[ADRs](../internals/adrs.md) track it honestly.
+Everything listed above is built and tested. Seiva is **pre-1.0**, so a minor
+release may still change the API ([stability](../stability.md)). Decided and only
+partly built: a native ORM, `seiva-orm`, and a crate graph drawn around a
+`seiva-core` with no I/O ([ADR 0056](../adr/0056-cloud-native-platform-framework.md)).
+The [engineering log](../progress.md) and the [ADRs](../internals/adrs.md) keep the
+record.
 
 ---
 

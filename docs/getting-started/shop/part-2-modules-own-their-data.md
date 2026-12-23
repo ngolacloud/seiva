@@ -37,7 +37,7 @@ pub trait Inventory {
     async fn reserve(&self, cmd: Reserve) -> Result<StockDto, InventoryError>;       // inventory.reserved
 
     #[requires("inventory.read")]
-    async fn available(&self, id: ProductId) -> Result<StockDto, InventoryError>;
+    async fn available(&self, q: ProductId) -> Result<StockDto, InventoryError>;
 }
 // ReceiveStock { product_id, qty }   Reserve { product_id, qty }   StockDto { product_id, available }
 ```
@@ -51,7 +51,7 @@ below what is requested — a domain rule, not a database constraint.
 #[facade(version = "v1")]
 pub trait Orders {
     #[requires("orders.manage")]
-    async fn place(&self, cmd: PlaceOrder) -> Result<OrderDto, OrdersError>;  // orders.placed
+    async fn place(&self, ctx: &Ctx, cmd: PlaceOrder) -> Result<OrderDto, OrdersError>;  // orders.placed.v1
 
     #[requires("orders.read")]
     async fn get(&self, id: OrderId) -> Result<OrderDto, OrdersError>;
@@ -62,6 +62,9 @@ pub trait Orders {
 // PlaceOrder { customer, lines: Vec<LineDto> }   LineDto { product_id, qty }
 // OrderDto { id, customer, lines, status }   // status starts at "placed"
 ```
+
+`&Ctx` is the caller (principal, tenant, `Idempotency-Key`). The controller supplies it
+from the request, so it is not part of the wire contract.
 
 Note `lines` is a `Vec<LineDto>` — a nested wire DTO. Because `LineDto` derives
 `WireSchema`, the order's real shape (a list of line items) is published to the

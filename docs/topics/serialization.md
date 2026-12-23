@@ -13,6 +13,12 @@ never leaks onto the wire by accident. The `accounts` example makes this concret
 its `UserDto` has only `id` and `username`, so a password hash *cannot* be
 serialised out — there is nowhere for it to sit.
 
+## Ids and unknown fields
+
+A generated id is a `u128`, which JavaScript cannot hold exactly beyond 2^53. Publish
+an id as a string when a browser reads it (ADR 0018). A write body with a field the DTO
+does not declare is refused with `422`, not silently dropped.
+
 ## Versioning
 
 The contract is versioned at the facade (`v1`, `v2` side by side), so a wire
@@ -23,7 +29,7 @@ shows consumers exactly what to expect.
 ## JSON today
 
 HTTP bodies are JSON. The proto3 document (`seiva proto`) is generated from the
-same descriptors for a future gRPC transport; events use the CloudEvents JSON
+same descriptors, for a gRPC server you build with `tonic`; events use the CloudEvents JSON
 envelope (see [messaging](messaging-and-events.md)).
 
 ## Related

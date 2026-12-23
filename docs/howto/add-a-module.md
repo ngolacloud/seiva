@@ -14,18 +14,35 @@ That is the whole recipe. It:
    interface/infrastructure deps to `apps/<name>-api/Cargo.toml` and merges its
    router in `main.rs` (at the managed anchors).
 
-So the module's route appears immediately — confirm with `seiva openapi`.
+So the module's routes appear immediately — confirm with `seiva routes`.
+
+For a small module, keep the same five layers in one crate:
+
+```console
+$ seiva module new billing --shape lite
+$ seiva module reshape billing --to layered --dry-run   # later, when it outgrows one crate
+```
+
+Its files are `modules/billing/src/facade.rs`, `domain.rs` and so on, and `seiva lint`
+checks the layer rule that the compiler checks between crates.
 
 ## Then
 
 - Edit `modules/billing/facade/src/lib.rs` to shape the contract (methods, DTOs,
   `#[requires(...)]`). See [Facades](../topics/transport/facades.md).
-- Edit the `namespace billing` block in `schema/<project>.schema` for the model,
-  and run `seiva db dev` to migrate it ([Migrations](../topics/data-layer/migrations.md)).
+- Add an operation through every layer at once:
+
+  ```console
+  $ seiva generate operation billing archive
+  ```
+
+- The repository starts in memory. To keep the data, author a migration with
+  `seiva db dev <name>`, apply it with `seiva db migrate`, and write the adapter:
+  [persist a module with Postgres](persist-a-module.md).
 
 ## Related
 
-- [Tutorial part 1](../getting-started/shop/part-1-the-modular-monolith.md)
+- [Migrations](../topics/data-layer/migrations.md) · [Tutorial part 1](../getting-started/shop/part-1-the-modular-monolith.md)
 
 ---
 

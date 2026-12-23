@@ -1,7 +1,8 @@
 # Logging and observability
 
 A Seiva service is observable by default: structured logs, a correlation id on
-every request, and tracing spans — set up by the runtime, not by each team.
+every request, and tracing spans — set up by the runtime, not by each team. Metrics
+and trace export are opt-in.
 
 ## Structured logs
 
@@ -31,9 +32,19 @@ end. See [middleware and the layer stack](transport/middleware-layers.md).
 ## Tracing spans
 
 The framework and the worker runtime emit `tracing` spans (near-zero cost when no
-subscriber is installed). `observability::init()` installs a subscriber; point it
-at your collector in production. Spans give you latency and causality without
-hand-rolled timing.
+subscriber is installed). `observability::init()` installs one that writes logs. To
+export spans to a collector over OTLP, enable the `tracing` feature of
+`seiva-observability` and call `seiva_observability::tracing::init` **instead of**
+`observability::init()`: the first global subscriber wins. The endpoint and the
+sampling come from the standard `OTEL_*` variables. With the `trace-context` feature
+of `seiva-http`, a request continues the caller's trace.
+
+## Metrics
+
+The HTTP layer and the workers record metrics at no cost until an exporter is
+installed. The `metrics` feature of `seiva-observability` provides a Prometheus one:
+`install_recorder()` and a `/metrics` server. Give it an address of its own, so the
+scrape surface never shares the public port (ADR 0027).
 
 ## Health as an operational signal
 

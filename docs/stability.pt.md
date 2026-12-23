@@ -69,15 +69,18 @@ transporte, no CLI ou nos adaptadores que vêm ao lado.
 
 O **DORM**, a camada de dados opcional por trás da característica `dorm`, é
 **experimental e não está provado em produção**
-([ADR 0030](adr/0030-pluggable-data-layer.md)). Está excluído da compilação por
+([ADR 0030](adr/0030-pluggable-data-layer.md), substituído pelo
+[ADR 0056](adr/0056-cloud-native-platform-framework.md), que prevê trazê-lo para dentro
+como o `seiva-orm` nativo; ainda por construir). Está excluído da compilação por
 omissão, e o núcleo do framework nunca depende dele. Trate a API, a DSL de
 esquema e as migrações como sujeitas a mudar sem as garantias acima.
 
 O `seiva project new` gera **sqlx** a não ser que peça outra coisa, que é o
 caminho provado em produção.
 
-**Onze dos cinquenta e cinco crates da árvore não estão no crates.io** — a árvore
-medida a 2026-12-18, o registo a 2026-12-15, quando tinha 35 deles na `0.4.0` — e
+**Treze dos cinquenta e sete crates da árvore nunca foram publicados** — a árvore
+medida a 2026-12-23, o registo a 2026-12-15, quando tinha 35 deles na `0.4.0`; outros
+nove só esperam pela próxima versão — e
 não carregam promessa nenhuma de compatibilidade. O que trava cada um não é a mesma coisa:
 
 - O `seiva-mcp` e o `seiva-rag-worker` dependem do DORM por **revisão de git**, e
@@ -87,10 +90,11 @@ não carregam promessa nenhuma de compatibilidade. O que trava cada um não é a
   fronteira do DORM; o último é um crate de prova para a macro
   `#[seiva::controller]`, não um produto.
 - O `seiva-auth-webauthn`, o `seiva-llm-reqwest`, o `seiva-rag-pgvector`, o
-  `seiva-jobs-sqlx` e o `seiva-mail-smtp` podiam ser publicados e simplesmente
+  `seiva-jobs-sqlx`, o `seiva-mail-smtp`, o `seiva-mail-dns` e o `seiva-duckdb` podiam ser publicados e simplesmente
   não foram. Estão fora do workspace por omissão (uma dependência MPL-2.0 e Rust
   1.89, no primeiro; uma pilha HTTP/TLS pesada, no segundo; um cliente de
-  Postgres, nos dois seguintes; e o `lettre` com a pilha de TLS dele, no último),
+  Postgres, nos dois seguintes; o `lettre` com a pilha de TLS dele; o
+  `hickory-resolver`; e uma compilação em C++, no último),
   e cada um compila num job de CI próprio.
 
 Há uma consequência que vale a pena dizer por extenso. O
@@ -98,7 +102,7 @@ Há uma consequência que vale a pena dizer por extenso. O
 scaffold só regista a camada no `seiva.toml` — mas o adaptador de referência do
 SeaORM, o `seiva-data-seaorm`, não se instala a partir do crates.io, enquanto o
 irmão `seiva-data-sqlx` instala. Até isso mudar, «primeira classe» no
-[ADR 0030](adr/0030-pluggable-data-layer.pt.md) quer dizer *na árvore e sob CI*,
+[ADR 0030](adr/0030-pluggable-data-layer.md) quer dizer *na árvore e sob CI*,
 não *no crates.io*.
 
 As etiquetas de maturidade por crate, para o resto do workspace, não estão
@@ -117,7 +121,7 @@ integração, para que o número declarado não possa divergir do verdadeiro.
 - Subi-lo nunca é uma release de patch, e nunca é silencioso.
 - Excepções conhecidas acima do piso, por causa das dependências delas próprias:
   a característica `aws` do `seiva-kms` e os seus testes (1.94.1), o
-  `seiva-data-sqlx` e o `seiva-rag-pgvector` (1.94), e o `seiva-auth-webauthn`
+  `seiva-data-sqlx`, o `seiva-jobs-sqlx` e o `seiva-rag-pgvector` (1.94), e o `seiva-auth-webauthn`
   (1.89).
 
 O Seiva segue o Rust estável. Não há compromisso com um número fixo de releases

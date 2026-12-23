@@ -4,14 +4,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-**Delonix Seiva** is a Rust backend framework (the service/distribution/domain layer around a data source). A project is built from **modules that own their data**; the same module code runs as a modular monolith or as a microservice by composition alone. It is a cargo workspace of `seiva-*` crates plus `examples/` reference modules. The default (optional) data layer is [DORM](https://github.com/ngolacloud/dorm), a separate public product (Apache-2.0; `dorm-core`/`dorm-outbox` on crates.io).
+**Delonix Seiva** is a Rust backend framework (the service/distribution/domain layer around a data source). A project is built from **modules that own their data**; the same module code runs as a modular monolith or as a microservice by composition alone. It is a cargo workspace of `seiva-*` crates plus `examples/` reference modules. The data layer is pluggable: **sqlx is the default** (`seiva-data-sqlx`), SeaORM is a reference adapter, and [DORM](https://github.com/ngolacloud/dorm) — a separate public product (Apache-2.0; `dorm-core`/`dorm-outbox` on crates.io) — is experimental.
 
 ## The direction changed on 2026-12-16 — read this before the Architecture section
 
 **ADR 0056 supersedes ADR 0030.** DORM becomes Seiva's native ORM, renamed `seiva-orm`;
 the crate graph is redrawn around a no-I/O `seiva-core`; `seiva module split` becomes
 `seiva service add`; `seiva-git` becomes a port; and `examples/ngolacloud-mini` becomes
-the living proof. **Nothing of that is built.** Everything in "Architecture" below is
+the living proof. **It is built in part** (checked 2026-12-23): the publication gate (D3),
+`seiva service add/remove` with `module split/merge` as deprecated aliases (D4), the
+no-I/O rule and its gate on the crates that declare themselves core (D2), and the
+`seiva-git` port with its in-memory double (D5). **Not built:** `seiva-orm` (D1), the
+`seiva-core` crate, a real git adapter, `examples/ngolacloud-mini`. "Architecture" below is
 still literally true of the code today, and the rules there still hold for a change made
 today — but do not "fix" the code towards ADR 0030, and do not describe the DORM boundary
 as a permanent property. Order of work: `cargo test -p cargo-seiva --test
@@ -31,7 +35,7 @@ cargo run -q -p seiva-cli --bin seiva -- doctor   # CLI smoke test
 - **Single test:** `cargo test -p <crate> <substring>` (e.g. `cargo test -p shop-orders-application place`). Test a single crate: `cargo test -p seiva-http`.
 - **Supply-chain gate** (`audit` job): `cargo deny check` and `cargo deny --all-features check` (config in `deny.toml`).
 - **Docs gate** (`docs` job, intra-doc links are errors): `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace --document-private-items`.
-- **`seiva` CLI** (dev without installing): `cargo run -p seiva-cli --bin seiva -- <cmd>` — key commands: `project new <name>`, `module new <name>`, `module split <name>` (monolith→microservice), `start`, `openapi`, `proto`, `lint` (architecture fitness functions), `db init`/`db dev`, `user create`.
+- **`seiva` CLI** (dev without installing): `cargo run -p seiva-cli --bin seiva -- <cmd>` — key commands: `project new <name>`, `module new <name>`, `module new <name> --shape lite`, `module reshape <name> --to layered|lite`, `service add <module>` (monolith→microservice), `start`, `openapi`, `proto`, `lint` (architecture fitness functions), `db init`/`db dev`/`db migrate`, `client generate`, `check`, `user create`.
 
 ### The documentation site (`docs/`, MkDocs)
 
@@ -50,23 +54,23 @@ mkdocs build     # EN at site/, pt at site/pt/   (mkdocs serve to preview)
 
 **The DORM boundary is the central structural fact.** The framework core never depends on DORM. DORM enters only through the `seiva-data-dorm` gateway behind the **`dorm` cargo feature**; the dependency is one-way (Seiva → DORM, never the reverse). The DORM-coupled crates (`seiva-data-dorm`, `seiva-outbox-relay`, `seiva-rag-worker`, `seiva-mcp`, `apps/dorm-e2e`, `apps/admin-data-e2e`) are **`exclude`d from the workspace** (see `Cargo.toml`) so the whole default build is DORM-free. They are built only by the dedicated `dorm-gateway` / `rag-worker` / `dorm-e2e` CI jobs, which need no secret: DORM is public, resolved from crates.io (and, for `seiva-rag-worker`/`seiva-mcp`, from a pinned public git revision). **Do not add these crates to the default workspace members and do not make core crates depend on them.**
 
-**A module is five crates, one per layer** (`examples/notes`, `examples/accounts`, `examples/polls`, `examples/shop/<module>` are the canonical shapes — copy them). The dependency rule is enforced by the crate graph and checked by `seiva lint` (ADR 0003):
+**A module is five layers, by default one crate each** (`examples/notes`, `examples/accounts`, `examples/polls`, `examples/shop/<module>` are the canonical shapes — copy them). The dependency rule is enforced by the crate graph and checked by `seiva lint` (ADR 0003). The **lite** shape (ADR 0058, `examples/bookmarks`) keeps the same five layers as modules of one crate; there only `seiva lint` enforces the rule. The layers:
 
-- `facade` — the versioned contract: a `#[seiva::facade(version="v1")]` trait whose methods carry `#[requires("perm")]`, plus the wire DTOs (`#[derive(WireSchema)]`). May depend only on the shared kernel + the Seiva macros.
+- `facade` — the versioned contract: a `#[seiva::facade(version="v1")]` trait whose methods carry `#[requires("perm")]`, plus the wire DTOs (`#[derive(WireSchema)]`). May depend only on the shared kernel, `seiva-contract` (`Ctx`, `Problem`) and the Seiva macros — never on `seiva-http`.
 - `domain` — entities and rules; constructed via `new()` so a rule is always enforced. Also defines the module's repository port (a trait framed in a domain `RepositoryError`). Depends on nothing but the shared kernel.
 - `application` — the use-case service implementing the facade, generic over **ports** from `seiva-ports` (`UnitOfWork`, `IdGenerator`, `EventPublisher`, `Clock`) plus the repository port that its `domain` defines and `application` re-exports (ADR 0003). It must **not** name `seiva` directly, must be transport- and database-free, and unit-tests against the in-memory doubles in `seiva-testing`.
-- `infrastructure` — adapters for the ports (in-memory by default; DORM-backed behind the feature).
+- `infrastructure` — adapters for the ports (in-memory in the scaffold; sqlx is written by hand over `seiva_data_sqlx::with_current_tx`, see `docs/howto/persist-a-module.md`; DORM-backed behind the feature).
 - `interface` — the transport shell; `#[seiva::controller]` generates the facade-driven `axum` router. Must not depend on `infrastructure` or `domain`.
 
 **The contract is the single source of truth.** From one facade trait, a compile-time descriptor drives the HTTP routes + permission guard (`#[seiva::controller]`), the OpenAPI 3.1 document (`seiva-openapi`, served at `/openapi.json`), and the gRPC proto (`seiva-grpc`). No reflection — everything is known at compile time. Contract fidelity: DTO fields are published to OpenAPI via `WireSchema` (ADR 0007).
 
-**Use cases are one transaction each, and modules cooperate through events, not calls.** A write use case runs its body inside `UnitOfWork::transaction` and publishes its domain event *inside* that transaction (with DORM, into a transactional outbox, so data and event commit atomically). Modules never import each other's crates: each shop module publishes its own event (`orders.placed.v1`, `inventory.reserved`, `payments.captured`/`payments.declined`, `notifications.sent`) and only the composition root routes an event to a reaction. Today `apps/shop-api` routes **one** hop — `orders.placed.v1` → the `InventorySubscriber` that lives in the root (`apps/shop-api/src/lib.rs`, ADR 0021 Fase 3); the other events are published but not yet routed to anyone, so don't describe the full `orders → inventory → payments → notifications` chain as live. This independence is what makes `seiva module split` a composition change, not a rewrite.
+**Use cases are one transaction each, and modules cooperate through events, not calls.** A write use case runs its body inside `UnitOfWork::transaction(scope, …)` and publishes its domain event *inside* that transaction (with sqlx or DORM, into a transactional outbox, so data and event commit atomically; `SqlxOutboxRelay` delivers it on sqlx). Modules never import each other's crates: each shop module publishes its own event (`orders.placed.v1`, `inventory.reserved`, `payments.captured`/`payments.declined`, `notifications.sent`) and only the composition root routes an event to a reaction. Today `apps/shop-api` routes **one** hop — `orders.placed.v1` → the `InventorySubscriber` that lives in the root (`apps/shop-api/src/lib.rs`, ADR 0021 Fase 3); the other events are published but not yet routed to anyone, so don't describe the full `orders → inventory → payments → notifications` chain as live. This independence is what makes `seiva service add` a composition change, not a rewrite.
 
 `seiva-server` is the runtime that boots a service (HTTP app + `/openapi.json` + `/health` + worker host + graceful shutdown, 12-factor config). `seiva-cli` scaffolds/lints/runs. The architecture decisions are recorded in `docs/adr/`; roadmap state in `docs/progress.md`.
 
 ## Conventions and gotchas
 
-- **Adding a module/example = adding its five crates to the `members` list in the root `Cargo.toml`.** Copy the layering and macro usage from an existing `examples/` module.
+- **Adding a module/example = adding its crates (five, or one if lite) to the `members` list in the root `Cargo.toml`.** Copy the layering and macro usage from an existing `examples/` module.
 - **Do not name a DTO `Send`** (or any std marker trait): the application ports bound futures `+ Send`, so a type called `Send` collides and fails to compile — use a qualified name (e.g. `SendNotification`).
 - `WireSchema` supports primitives, `Vec<T>`, `Option<T>` and nested derived structs (`crates/seiva/src/schema.rs`).
 - Commits follow **Conventional Commits** (Portuguese or English subject). Branch for feature work; `main` is the integration branch (trunk-based, merged via PR).

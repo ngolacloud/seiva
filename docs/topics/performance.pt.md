@@ -19,7 +19,7 @@ binário e as suas bibliotecas de runtime, sem shell, sem gestor de pacotes, a c
 como uid 65532. Implementar é "copiar um binário", não "entregar um runtime
 Python/Node e a sua árvore de dependências". Imagem mais pequena, superfície de
 ataque menor, arranque a frio mais rápido. Ver
-[tutorial parte 6](../getting-started/shop/part-9-monolith-to-microservices.md).
+[tutorial parte 9](../getting-started/shop/part-9-monolith-to-microservices.md).
 
 ## Prontidão e drenagem graciosa
 
@@ -30,10 +30,11 @@ pronto.
 
 ## Eficiente por construção
 
-- Os corpos validados são delimitados (um limite de tamanho de corpo por omissão)
-  antes de um handler correr.
-- A camada de dados usa joins SQL, não buscas por linha (sem N+1 — ver
-  [consultas](data-layer/queries.md)), e paginação por keyset para listas.
+- Os corpos são delimitados (1 MiB) e os pedidos têm limite de tempo (30 s) por omissão.
+  Aperta mais uma rota cara com `with_route_controls` (ADR 0026).
+- Com o sqlx escreves tu o SQL, por isso uma lista é uma consulta e não uma por linha;
+  pagina-a por [keyset](pagination.md).
+- O trabalho lento sai do pedido: entrega-o a um [job durável](durable-jobs.md).
 - O middleware de cache de consultas do CQRS faz cache de leituras onde a invalidação
   é conhecida ([caching](caching.md)).
 

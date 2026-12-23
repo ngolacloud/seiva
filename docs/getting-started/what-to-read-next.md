@@ -14,17 +14,22 @@ The [topic guides](../topics/index.md) — one per concern:
 - [Validation](../topics/validation.md), [Authentication](../topics/authentication.md),
   [Authorization](../topics/authorization.md), [Security](../topics/security.md),
   [Observability](../topics/observability.md).
+- [Events](../topics/messaging-and-events.md), [durable jobs](../topics/durable-jobs.md),
+  [object storage](../topics/object-storage.md), [real time](../topics/real-time.md),
+  [notifications](../topics/notifications.md), [outbound HTTP](../topics/outbound-http.md).
 
 ## Look something up
 
-The [reference](../reference/index.md): the [CLI](../reference/cli.md),
+The [reference](../reference/index.md): the [CLI](../reference/cli.md) and its
+[cheatsheet](../reference/cheatsheet.md),
 [settings](../reference/settings.md), the
 [contract descriptor](../reference/contract-descriptor.md),
 [wire schema](../reference/wire-schema.md), and the [crates](../reference/crates/index.md).
 
 ## Get a specific task done
 
-The [how-to guides](../howto/index.md): add a module, switch to DORM, add
+The [how-to guides](../howto/index.md): add a module, [persist it with
+Postgres](../howto/persist-a-module.md), add
 authentication, write a fitness function, deploy distroless.
 
 ## Understand the design

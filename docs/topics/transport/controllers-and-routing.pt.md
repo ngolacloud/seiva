@@ -6,11 +6,15 @@ o `impl` com `#[seiva::controller]`; a macro gera um construtor
 
 ```rust
 #[seiva::controller]
-impl<R, G> Notes for NotesController<R, G>
+impl<R, G, U, E> Notes for NotesController<R, G, U, E>
 where R: RecordRepository + Send + Sync + 'static,
       G: IdGenerator + Send + Sync + 'static,
+      U: UnitOfWork + Send + Sync + 'static,
+      E: EventPublisher + Send + Sync + 'static,
 {
-    async fn create(&self, cmd: CreateNote) -> Result<NoteDto, String> { /* … */ }
+    async fn create(&self, cmd: CreateNote) -> Result<NoteDto, NoteError> {
+        self.0.create(cmd).await      // the application service
+    }
 }
 // generates: pub fn notes_router(service) -> axum::Router
 ```
@@ -27,6 +31,16 @@ minúsculas e no plural; a versão é a do descriptor:
 | `list` | `GET` | `/{version}/{resource}` | consulta opcional |
 | *outro* | `POST` | `/{version}/{resource}/{method}` | o corpo do DTO |
 
+### O plural
+
+Um nome que acaba em `s` fica como está; uma consoante seguida de `y` passa a `ies`; `ch`,
+`sh`, `x` e `z` levam `es`; o resto leva `s`. Assim, `Orders` serve `/v1/orders`,
+`Category` serve `/v1/categories` e `Search` serve `/v1/searches`. O `seiva routes` lista
+os caminhos que o teu projecto serve de facto.
+
+Duas fachadas que caiam na mesma versão e no mesmo recurso impedem o arranque, com uma
+mensagem que nomeia as duas.
+
 ## O handler gerado
 
 Para cada rota o handler puxa o serviço injectado a partir do estado do axum,
@@ -38,13 +52,32 @@ extrai o pedido, invoca o método da fachada e mapeia o resultado:
   `{cmd: …}`).
 - **`get`** lê o id com `axum::extract::Path<T>`; **`list`** um
   `axum::extract::Query<T>` opcional.
+- um parâmetro **`ctx: &Ctx`** é fornecido a partir do pedido: quem chama, o tenant e a
+  `Idempotency-Key`. Não faz parte do contrato de fio.
 - o valor `Ok` é serializado para JSON; o `Err` mapeia para um `Problem` RFC 9457.
 
 ## Permissão por rota
 
 A permissão exigida de cada rota é o `#[requires("…")]` do método, lido do
 descriptor em tempo de execução e imposto por `seiva_http::permission_guard` —
-nunca codificado à mão. Um `requires` vazio é uma rota pública.
+nunca codificado à mão. Uma rota que qualquer um pode chamar di-lo com `#[public]` em vez
+de `#[requires]`. Quem não traz credencial recebe `401`; quem não tem a permissão recebe
+`403`.
+
+## Uma rota que a convenção não cobre
+
+Um download de ficheiro ou um WebSocket não é um método de fachada. Escreve um handler
+axum, recebe quem chama com o `RequestCtx`, e junta-o a `modules` para que as camadas do
+framework o cubram:
+
+```rust
+async fn export(RequestCtx(ctx): RequestCtx) -> Response { /* ctx.scope(), ctx.principal() */ }
+
+let modules = modules.route("/v1/notes/export", get(export));
+```
+
+A guarda de permissões lê fachadas, por isso verifica tu a permissão com `ctx.has(…)`. A
+rota também não aparece no documento OpenAPI.
 
 ## Composição
 

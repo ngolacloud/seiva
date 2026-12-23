@@ -15,8 +15,14 @@ não boilerplate.
 > e depois o [Guia de instalação rápida](getting-started/quick-install.md). Vens
 > de uma framework dinâmica? Começa pelo [teu primeiro dia](first-day.md). Queres
 > construir algo ponta-a-ponta? O [tutorial](getting-started/shop/part-1-the-modular-monolith.md)
-> constrói uma app de sondagens como monólito e depois separa um módulo num
-> microserviço.
+> constrói uma loja de cinco módulos como monólito e depois dá a um módulo o seu
+> próprio microserviço.
+
+!!! note "Este site acompanha o `main`"
+    Parte do que descreve é mais recente do que a versão no crates.io: a CLI que lá
+    está é a 0.4.0. O [cheatsheet](reference/cheatsheet.md) lista o que mudou desde
+    então; para usar isso hoje, instala a CLI a partir de um checkout
+    ([instalação rápida](getting-started/quick-install.md)).
 
 ## Porquê o Seiva
 
@@ -89,7 +95,7 @@ secções se encaixam.)
     ---
 
     Receitas orientadas a tarefas para problemas específicos: adicionar um módulo,
-    mudar para DORM, implantar distroless.
+    guardar os seus dados em Postgres, implantar distroless.
 
     [:octicons-arrow-right-24: Receitas](howto/index.md)
 
@@ -119,13 +125,14 @@ secções se encaixam.)
 - [Seiva num relance](getting-started/seiva-at-a-glance.md)
 - [Guia de instalação rápida](getting-started/quick-install.md) · o
   [quickstart](quickstart.md) mais completo
-- O tutorial: [1 · O teu primeiro módulo](getting-started/shop/part-1-the-modular-monolith.md)
-  → [2 · Validação](getting-started/shop/part-2-modules-own-their-data.md)
-  → [3 · Camada de dados](getting-started/shop/part-4-the-data-layer.md)
-  → [4 · Autenticação](getting-started/shop/part-5-authorization.md)
-  → [5 · Testes](getting-started/shop/part-8-testing.md)
-  → [6 · Empacotamento & implantação](getting-started/shop/part-9-monolith-to-microservices.md)
-  → [7 · Do monólito ao microserviço](getting-started/shop/part-9-monolith-to-microservices.md)
+- O tutorial: [1 · Um monólito modular](getting-started/shop/part-1-the-modular-monolith.md)
+  → [2 · Contratos](getting-started/shop/part-2-modules-own-their-data.md)
+  → [3 · Eventos](getting-started/shop/part-3-events-between-modules.md)
+  → [4 · Camada de dados](getting-started/shop/part-4-the-data-layer.md)
+  → [5 · Autorização](getting-started/shop/part-5-authorization.md)
+  → [8 · Testes](getting-started/shop/part-8-testing.md)
+  → [9 · Do monólito aos microserviços](getting-started/shop/part-9-monolith-to-microservices.md)
+  ([as onze partes](getting-started/shop/index.md))
 - [A vir de uma framework dinâmica](first-day.md)
 
 ## As camadas (guias temáticos)
@@ -134,14 +141,19 @@ Um guia por preocupação que um backend tem de resolver:
 
 | O que precisas | Guia |
 | --- | --- |
-| Guardar e consultar dados | [A camada de dados (DORM)](topics/data-layer/index.md) |
+| Guardar e consultar dados | [A camada de dados](topics/data-layer/index.md) |
 | Expor HTTP & gRPC | [A camada de transporte](topics/transport/index.md) |
 | Validar dados de entrada | [Validação e DTOs](topics/validation.md) |
 | Documentar a API | [Documentos da API (OpenAPI / UI de docs / proto)](topics/api-documents.md) |
 | Autenticar & autorizar | [Autenticação](topics/authentication.md) · [Autorização](topics/authorization.md) |
 | Endurecer por omissão | [Segurança](topics/security.md) |
 | Ver o que se passa | [Observabilidade](topics/observability.md) |
-| Reagir a eventos & correr trabalho | [Mensagens & eventos](topics/messaging-and-events.md) · [Workers em segundo plano](topics/background-workers.md) |
+| Reagir a eventos & correr trabalho | [Mensagens & eventos](topics/messaging-and-events.md) · [Workers em segundo plano](topics/background-workers.md) · [Jobs duráveis](topics/durable-jobs.md) |
+| Guardar ficheiros | [Armazenamento de objectos](topics/object-storage.md) |
+| Enviar para os browsers | [Tempo real](topics/real-time.md) |
+| Avisar um utilizador | [Notificações](topics/notifications.md) · [Enviar email](topics/sending-email.md) |
+| Chamar outros serviços em segurança | [HTTP de saída e webhooks](topics/outbound-http.md) |
+| Usar modelos de linguagem | [Modelos de linguagem](topics/language-models.md) · [Agentes](topics/agents.md) · [Recuperação](topics/retrieval.md) |
 | Separar leituras de escritas | [Despacho CQRS](topics/cqrs.md) |
 | Testar sem servidor nem BD | [Testes](topics/testing.md) |
 | Configurar para produção | [Configuração](topics/configuration.md) |
@@ -149,7 +161,7 @@ Um guia por preocupação que um backend tem de resolver:
 
 ## Referência
 
-- [A CLI `seiva`](reference/cli.md)
+- [A CLI `seiva`](reference/cli.md) · [Cheatsheet do CLI](reference/cheatsheet.md)
 - [Definições e ambiente](reference/settings.md)
 - [O descritor de contrato](reference/contract-descriptor.md) ·
   [Esquema de fio](reference/wire-schema.md)
@@ -167,5 +179,4 @@ Um guia por preocupação que um backend tem de resolver:
 ---
 
 *Esta documentação segue o modelo [Diátaxis](https://diataxis.fr).
-As páginas marcadas como “planeadas” trazem o esboço pretendido; as capacidades da
-framework são seguidas com honestidade em [progress.md](progress.md) e nos ADRs.*
+O que está construído e o que não está é seguido em [progress.md](progress.md) e nos ADRs.*

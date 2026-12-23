@@ -97,7 +97,7 @@ application expresses atomicity as a closure without naming the database, which
 keeps use cases testable (a fake unit of work just runs the body).
 
 ```rust
-unit_of_work.transaction(|| async {
+unit_of_work.transaction(scope, || async {     // the tenant, or Scope::Global
     repository.save(&record).await?;                 // business change
     events.publish("notes.created", &data).await?;   // event, same tx
     Ok(())

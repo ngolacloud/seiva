@@ -22,12 +22,14 @@ Como o Seiva funciona por dentro, e como trabalhar nele — o material dos
 2. **Sem magia escondida.** Cada macro tem um equivalente documentado escrito à
    mão; corre `seiva expand` para o ver.
 3. **O compilador impõe a arquitectura.** As camadas são o grafo de crates; não a
-   consegues violar e ainda assim fazer build.
+   consegues violar e ainda assim fazer build. Num módulo lite, impõe-na o `seiva lint`.
 4. **Honesto por omissão.** Os contratos gerados correspondem ao que o servidor
    aceita; os placeholders estão rotulados; as capacidades são seguidas no log e
    nos ADRs.
-5. **O núcleo nunca depende da camada de dados.** O DORM entra apenas através de
-   uma feature.
+5. **O núcleo nunca depende da camada de dados.** Um adaptador implementa portas; é a
+   raiz de composição que o escolhe. (O
+   [ADR 0056](../adr/0056-cloud-native-platform-framework.md) prevê um ORM nativo, ainda
+   fora do núcleo.)
 
 ---
 

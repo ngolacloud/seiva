@@ -1,67 +1,81 @@
 # Migrations
 
-Seiva's migrations are DORM's, driven from your project's schema. Because a Seiva
-project is DORM-compatible (`seiva db init` sets up the data layer under `data/`),
-the workflow matches Prisma's `migrate dev`/`deploy`: an author step that
-generates the next migration and a deploy step that applies the recorded chain.
+`seiva db` is one set of commands over the migration tool of your data layer. This
+page follows sqlx, the default, and ends with what changes on the others.
 
-## Set up the data layer once
+## The workflow on sqlx
 
-```console
-$ seiva db init          # scaffolds data/ (dorm.schema, migrations/, the lanes)
-```
-
-`db init` writes `data/dorm.schema` from your project's `schema/<project>.schema`
-— the module `namespace`s and their models — and generates the model code. Your
-project schema is the source of truth; `data/` is the migration engine.
-
-## The dev loop
+It needs the `sqlx` command (`cargo install sqlx-cli --no-default-features --features
+rustls,postgres`; `seiva doctor` tells you if it is missing).
 
 ```console
-$ seiva module new notes       # adds a `namespace notes { model Record … }`
-$ seiva db dev add_notes       # sync schema → generate → author + apply migration
+$ export DATABASE_URL=postgres://seiva:seiva@127.0.0.1:5432/shop
+$ seiva db init                 # create the database
+$ seiva db dev create_notes     # an empty pair: migrations/<timestamp>_create_notes.{up,down}.sql
+$ seiva db migrate              # apply what is pending, after you fill the pair in
 ```
 
-`seiva db dev <name>` does three things in order:
+`seiva db dev` creates the two files and stops: the SQL is yours. `up` makes the
+change, and `down` undoes it.
 
-1. **sync** — rewrites `data/dorm.schema` from `schema/<project>.schema`, so every
-   module's models are current;
-2. **generate** — regenerates the model code from that schema;
-3. **migrate dev** — diffs the models against the recorded history in
-   `data/migrations/`, writes the new migration, and applies it.
+```sql
+-- <timestamp>_create_notes.up.sql
+CREATE TABLE notes_records (
+    id    text PRIMARY KEY,
+    title text NOT NULL
+);
 
-It needs a database: set the variable your schema's `datasource db` names
-(`DATABASE_URL` in a new project; `DELONIX_ORM_DSN` in a schema without a `url`).
-PostgreSQL, or any PG-wire engine such as CockroachDB — see
-[multiple databases](multiple-databases.md).
-
-## Deploy
-
-```console
-$ seiva db migrate       # apply the recorded chain (prisma migrate deploy)
+-- <timestamp>_create_notes.down.sql
+DROP TABLE notes_records;
 ```
 
-`seiva db migrate` applies the migrations already authored in `data/migrations/`,
-in order, recording each in the `orm_schema_migrations` ledger. It authors
-nothing and needs no schema sync — it is the production lane, safe to run on every
-deploy (it is idempotent: already-applied migrations are skipped).
+Commit both files. `seiva db migrate` records what it applied, so running it on every
+deploy is safe: applied migrations are skipped.
 
-## What is recorded
+## The framework's own tables
 
-- `data/migrations/NNNN_<name>.json` — the ordered migration files (the SQL, a
-  reversible `down`, and a schema snapshot). Commit these.
-- `orm_schema_migrations` (in the database) — the ledger of applied versions.
+Some adapters need a table: the outbox, idempotency keys, audit, sessions,
+notifications. `seiva-data-sqlx` returns their DDL, which you paste into a migration:
+
+```rust
+for statement in seiva_data_sqlx::outbox_migrations() {
+    println!("{statement};");
+}
+```
+
+| Function | For |
+|---|---|
+| `outbox_migrations` | Events (`SqlxOutboxPublisher` and `SqlxOutboxRelay`) |
+| `idempotency_migrations` | `SqlxIdempotencyStore` |
+| `audit_migrations` | `SqlxAuditSink` |
+| `chained_audit_migrations` | The audit log whose rows are chained by hash |
+| `refresh_token_migrations` | `SqlxRefreshTokenStore` |
+| `notification_migrations` | The inbox (feature `notifications`) |
+
+They can run again on a table from an earlier version: `outbox_migrations` then adds
+the columns the relay needs.
 
 ## Status and rollback
 
-The underlying DORM lanes also offer `migrate status` (what the DB has applied),
-`migrate down <version>` (reverse, when the migration is reversible) and a
-rolling-upgrade safety lint; these are available through the `dorm` CLI in
-`data/` and will surface as `seiva db` subcommands as the workflow matures.
+```console
+$ seiva db status                         # what is applied
+$ seiva db rollback                       # undo the last one
+$ seiva db rollback --to 20261208120000   # undo down to a version, and keep it
+```
+
+## On the other layers
+
+| | sqlx | SeaORM | DORM |
+|---|---|---|---|
+| `db init` | Creates the database | Creates the migration crate | Creates `data/` |
+| `db dev` | Writes an empty pair | Writes a migration file | Writes the migration from the schema, and applies it |
+| `db rollback` | The last, or `--to` | The last | Only with `--to` |
+
+DORM's details are in [its migrations page](../../dorm/migrations.md).
 
 ## Related
 
-- [Models and schema](models.md) · [The data layer](index.md)
+- [How to persist a module](../../howto/persist-a-module.md) · [Models and schema](models.md)
 - [Multiple databases](multiple-databases.md) · [The `seiva` CLI](../../reference/cli.md)
 
 ---

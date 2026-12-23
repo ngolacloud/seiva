@@ -2,7 +2,7 @@
 
 A loja começa a vida como **um binário** — um monólito modular. Obténs a
 simplicidade de um único deploy e, como cada preocupação é um módulo separado com
-o seu próprio contrato, mantens a opção de a separar mais tarde (Parte 7) sem uma
+o seu próprio contrato, mantens a opção de a separar mais tarde (Parte 9) sem uma
 reescrita.
 
 ## Montar o projecto
@@ -40,16 +40,17 @@ shop/
 │   ├── payments/                # payments
 │   └── notifications/           # sent messages
 ├── schema/
-│   └── shop.schema              # the DORM schema (Part 4)
+│   └── shop.schema              # the databases and namespaces of the project
 ├── Delonixfile                  # distroless image
 └── compose.yaml                 # local run
 ```
 
 Cada módulo são cinco crates (`facade`, `domain`, `application`, `infrastructure`,
 `interface`) e o compilador impõe a regra de dependência entre eles — ver
-[Arquitectura](../../architecture.md). Os módulos são **independentes**: nenhum
+[Arquitectura](../../architecture.md). (Um módulo pequeno pode manter as cinco camadas
+num só crate: `seiva module new <name> --shape lite`.) Os módulos são **independentes**: nenhum
 depende dos crates de outro módulo. Essa independência é o que faz da separação da
-Parte 7 uma mudança de composição em vez de uma refactorização.
+Parte 9 uma mudança de composição em vez de uma refactorização.
 
 ## Correr
 
@@ -57,12 +58,13 @@ Parte 7 uma mudança de composição em vez de uma refactorização.
 $ seiva start
 ```
 
-O único binário serve `/health`, `/openapi.json`, os docs interactivos e as rotas
-de cada módulo sob `/v1/<module>`. A loja inteira é um documento OpenAPI, um
+O único binário serve `/health/live` e `/health/ready`, `/openapi.json`, os docs interactivos e as rotas
+de cada módulo sob `/v1/<resource>`, o plural do nome da fachada: `/v1/catalogs`,
+`/v1/inventories`, `/v1/orders`. A loja inteira é um documento OpenAPI, um
 processo, um deploy — por agora.
 
 ```console
-$ seiva openapi | grep -oE '"/v1/(catalog|inventory|orders|payments|notifications)[^"]*"' | sort -u
+$ seiva openapi | grep -oE '"/v1/[^"]*"' | sort -u
 ```
 
 ## Seguinte

@@ -4,11 +4,17 @@ Cache deliberately, at the layer that owns the invalidation.
 
 ## Query caching (application layer)
 
-The CQRS mediator ([CQRS](cqrs.md)) supports **typed query-cache middleware**:
-a query handler's result is cached keyed by the query value, with the middleware
-owning the lifetime. This is the first-class caching seam — it caches *use-case
-reads*, where the module knows when a result is stale (it wrote the change), so
-invalidation is correct rather than guessed.
+The CQRS mediator ([CQRS](cqrs.md)) ships `CacheQueries`, a **typed query-cache
+middleware**: it wraps a query handler and keeps each result under the query's value.
+Two limits decide where it fits:
+
+- **It never evicts.** There is no expiry, no size limit and no invalidation, so use it
+  for reads that do not change while the process runs and have few distinct keys.
+- **The key is the query.** Put the tenant in it. A query that leaves the tenant out
+  serves one tenant's result to another.
+
+For anything that changes, write your own middleware of the same shape, where the module
+that writes the change also drops the entry.
 
 ## HTTP caching (transport)
 
@@ -23,8 +29,9 @@ where stale-data bugs live, because the cache does not know when a write
 invalidated an entry. Cache where the write happens (the application layer), or at
 the edge for immutable/public responses.
 
-> Scope: the CQRS query-cache middleware is the supported path today; richer
-> cache backends and HTTP-cache helpers are an area that grows with real use.
+> Scope: Seiva ships no shared cache backend. `/openapi.json` carries an `ETag`, and
+> `serve_object` in [object storage](object-storage.md) answers byte ranges; caching
+> headers on your own routes are yours to set.
 
 ## Related
 

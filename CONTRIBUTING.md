@@ -13,9 +13,11 @@ change is ready; everything below just helps you get there.
 - Open an issue before a large change. For a new architectural pattern, boundary
   or public contract, we write an [ADR](docs/adr/) first (see the
   `seiva-community-adr` discipline) — propose it in the issue.
-- Keep the DORM boundary intact: the framework core never depends on DORM. DORM
-  enters only through the `seiva-data-dorm` gateway behind the `dorm` feature.
-  See [CLAUDE.md](CLAUDE.md) and the architecture guide for why this matters.
+- Keep the DORM boundary intact in a change made today: the framework core never
+  depends on DORM, which enters only through the `seiva-data-dorm` gateway behind the
+  `dorm` feature. [ADR 0056](docs/adr/0056-cloud-native-platform-framework.md) redraws
+  this boundary, and that part is not built yet. See [CLAUDE.md](CLAUDE.md) and the
+  architecture guide.
 
 ## Getting started
 
@@ -76,10 +78,12 @@ in `.claude/skills/`.
 
 ## Adding a module or example
 
-A module is **five crates, one per layer** (`domain`, `application`, `facade`,
-`infrastructure`, `interface`). Copy the shape from `examples/notes` or
-`examples/accounts`, add the crates to the root `Cargo.toml` `members`, and run
-`seiva lint` (the architecture fitness functions) before pushing.
+A module has **five layers** (`domain`, `application`, `facade`,
+`infrastructure`, `interface`). By default each one is a crate: copy the shape from
+`examples/notes` or `examples/accounts`. A small module can keep the five as modules
+of one crate, the *lite* shape: copy `examples/bookmarks`. Either way, add the crates
+to the root `Cargo.toml` `members`, and run `seiva lint` (the architecture fitness
+functions) before pushing.
 
 ## Reporting bugs and requesting features
 

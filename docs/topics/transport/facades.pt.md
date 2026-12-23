@@ -19,7 +19,7 @@ pub struct NoteDto { pub id: u128, pub title: String }
 #[facade(version = "v1")]
 pub trait Notes {
     #[requires("notes.create")]
-    async fn create(&self, cmd: CreateNote) -> Result<NoteDto, String>;
+    async fn create(&self, cmd: CreateNote) -> Result<NoteDto, NoteError>;
 }
 ```
 
@@ -29,7 +29,44 @@ pub trait Notes {
   este método. Lida do descriptor e imposta antes de o handler correr.
 - **Os DTOs** são os tipos do wire: derivam `serde` e
   [`WireSchema`](../../reference/wire-schema.md) para que o documento OpenAPI
-  carregue os seus campos reais (não um placeholder opaco).
+  carregue os seus campos reais (não um placeholder opaco). Um DTO de escrita também
+  implementa [`Validate`](../validation.md).
+- **Cada método diz quem o pode chamar:** `#[requires("…")]`, ou `#[public]` para
+  qualquer um.
+
+## O erro é um tipo
+
+Dá à fachada uma variante de erro por cada maneira de falhar, e associa cada uma a um
+estado. É o tipo que decide a resposta, nunca o texto de uma mensagem:
+
+```rust
+pub enum NoteError { Invalid(String), Internal }
+
+impl From<NoteError> for Problem {
+    fn from(error: NoteError) -> Self {
+        match error {
+            NoteError::Invalid(detail) => Problem::unprocessable_entity(detail),     // 422
+            NoteError::Internal => Problem::internal("an internal error occurred"),  // 500
+        }
+    }
+}
+```
+
+O `Problem`, o `Validate` e o `Ctx` vêm do `seiva-contract`, que não traz transporte: uma
+fachada depende dele, do `seiva` e do `serde`, e não do axum.
+
+## Saber quem chama
+
+Um método que precise de quem chama ou do tenant recebe primeiro o contexto do pedido:
+
+```rust
+#[requires("notes.create")]
+async fn create(&self, ctx: &Ctx, cmd: CreateNote) -> Result<NoteDto, NoteError>;
+```
+
+O `ctx.principal()` é quem está a chamar e o `ctx.scope()` é o tenant para a transacção. O
+contexto vem do token verificado, por isso não faz parte do corpo nem do contrato
+publicado. Ver [Autorização](../authorization.md).
 
 ## O que gera (sem magia escondida)
 
@@ -49,7 +86,9 @@ A fachada é o topo das cinco camadas de um módulo: `domain` (entidades/regras)
 `application` (o caso de uso sobre portas), `infrastructure` (adaptadores) e
 `interface` (o controlador). Os DTOs e o trait da fachada são o que os outros
 módulos e os transportes vêem; a implementação fica privada. Ver
-[Arquitectura](../../architecture.md).
+[Arquitectura](../../architecture.md). As camadas são cinco crates por omissão, ou cinco
+módulos de um só crate com `seiva module new <name> --shape lite`; a fachada escreve-se da
+mesma forma nos dois casos.
 
 ## Relacionado
 
