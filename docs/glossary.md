@@ -1,7 +1,7 @@
 # Glossary
 
 **Facade** — a module's versioned public contract: a trait annotated with
-`#[seiva::facade]`. The single source of truth from which the transports, the
+`#[seiva_core::facade]`. The single source of truth from which the transports, the
 OpenAPI document and the permission checks are derived.
 
 **FacadeDescriptor** — the machine-readable form of a facade (name, version,
@@ -22,7 +22,7 @@ converts between them.
 five layers: enforced by the compiler in a layered module, by `seiva lint` in a
 lite one. See [Architecture](architecture.md).
 
-**Port** — a trait-only boundary (in `seiva-ports`: `UnitOfWork`, `EventPublisher`,
+**Port** — a trait-only boundary (in `seiva-core`: `UnitOfWork`, `EventPublisher`,
 `Clock`, `IdGenerator`, plus a module's repository trait) that the application layer
 codes against, so it is testable with no server or database.
 

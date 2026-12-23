@@ -35,7 +35,7 @@
 //! the typed publish land first; they are what a `#[derive(Event)]` would target and
 //! what `seiva events` would read.
 
-use seiva_ports::{BoxError, EventPublisher, PortResult};
+use crate::ports::{BoxError, EventPublisher, PortResult};
 use serde_json::Value;
 
 use crate::schema::WireSchema;
@@ -51,8 +51,8 @@ use crate::schema::WireSchema;
 /// topic:
 ///
 /// ```
-/// use seiva::event::DomainEvent;
-/// use seiva::WireSchema;
+/// use seiva_core::event::DomainEvent;
+/// use seiva_core::WireSchema;
 /// use serde::Serialize;
 ///
 /// #[derive(Serialize, WireSchema)]
@@ -195,11 +195,11 @@ pub fn unversioned_event_topics() -> Vec<&'static str> {
 /// declares it from its `facade` crate (where the event type lives), next to the
 /// payload: it expands to an [`inventory::submit!`](crate::inventory), so the call
 /// must sit at item position (module scope), exactly like
-/// [`register_seed!`](crate::register_seed).
+/// `seiva::register_seed!`.
 ///
 /// ```
-/// use seiva::event::DomainEvent;
-/// use seiva::WireSchema;
+/// use seiva_core::event::DomainEvent;
+/// use seiva_core::WireSchema;
 /// use serde::Serialize;
 ///
 /// #[derive(Serialize, WireSchema)]
@@ -207,7 +207,7 @@ pub fn unversioned_event_topics() -> Vec<&'static str> {
 /// impl DomainEvent for RecordCreated {
 ///     const TOPIC: &'static str = "notes.record.created.v1";
 /// }
-/// seiva::register_event!(RecordCreated);
+/// seiva_core::register_event!(RecordCreated);
 /// ```
 #[macro_export]
 macro_rules! register_event {
@@ -260,7 +260,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use seiva_testing::RecordingEventPublisher;
+    use crate::testing::RecordingEventPublisher;
     use serde::Serialize;
 
     // A sample module's event, declared exactly as a producing module would in its

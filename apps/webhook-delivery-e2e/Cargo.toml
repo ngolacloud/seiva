@@ -42,8 +42,7 @@ seiva-webhook-delivery = { path = "../../crates/seiva-webhook-delivery" }
 # dispatch dedups against.
 seiva-events = { path = "../../crates/seiva-events" }
 seiva-messaging = { path = "../../crates/seiva-messaging", default-features = false }
-seiva-ports = { path = "../../crates/seiva-ports" }
-seiva-testing = { path = "../../crates/seiva-testing" }
+seiva-core = { path = "../../crates/seiva-core", features = ["testing"] }
 # A multi-thread runtime so the local TLS server and the engine's POST run truly
 # concurrently (the server must accept while the tick is awaiting the response).
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }

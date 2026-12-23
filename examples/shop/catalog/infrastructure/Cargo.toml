@@ -1,5 +1,5 @@
 # Infrastructure layer of the `catalog` shop example: the repository adapter.
-# Depends on application + domain + seiva-ports. Not on interface (ADR 0003).
+# Depends on application + domain + seiva-core. Not on interface (ADR 0003).
 [package]
 name = "shop-catalog-infrastructure"
 version.workspace = true
@@ -10,12 +10,12 @@ publish = false
 [dependencies]
 shop-catalog-application = { path = "../application" }
 shop-catalog-domain = { path = "../domain" }
-seiva-ports = { workspace = true }
+seiva-core = { workspace = true }
 
 [dev-dependencies]
 # Composition-level test: drive the module through the REAL in-memory adapter
 # (not the application's FakeRepo) via the public facade, the shape a running
 # composition root uses.
 shop-catalog-facade = { path = "../facade" }
-seiva-testing = { workspace = true }
+seiva-core = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["macros", "rt"] }

@@ -9,4 +9,4 @@ license.workspace = true
 publish = false
 
 [dependencies]
-seiva = { workspace = true }
+seiva-core = { workspace = true }

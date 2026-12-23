@@ -482,8 +482,8 @@ fn add_test(src: &str, op: &str, request: &str) -> String {
 mod tests {
     use super::*;
 
-    const FACADE: &str = r#"use seiva::{facade, WireSchema};
-use seiva_contract::{Problem, Validate, ValidationError};
+    const FACADE: &str = r#"use seiva_core::{facade, WireSchema};
+use seiva_core::wire::{Problem, Validate, ValidationError};
 use serde::{Deserialize, Serialize};
 
 /// The `catalog` module's versioned public contract.

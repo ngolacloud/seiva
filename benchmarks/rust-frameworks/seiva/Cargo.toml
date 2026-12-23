@@ -20,13 +20,11 @@ members = [
 # `SEIVA_FRAMEWORK_DIR=/path/to/seiva` to point elsewhere.
 [patch.crates-io]
 seiva = { path = "../../../crates/seiva" }
-seiva-contract = { path = "../../../crates/seiva-contract" }
+seiva-core = { path = "../../../crates/seiva-core" }
 seiva-http = { path = "../../../crates/seiva-http" }
-seiva-ports = { path = "../../../crates/seiva-ports" }
 seiva-openapi = { path = "../../../crates/seiva-openapi" }
 seiva-grpc = { path = "../../../crates/seiva-grpc" }
 seiva-server = { path = "../../../crates/seiva-server" }
-seiva-testing = { path = "../../../crates/seiva-testing" }
 seiva-config = { path = "../../../crates/seiva-config" }
 seiva-events = { path = "../../../crates/seiva-events" }
 seiva-messaging = { path = "../../../crates/seiva-messaging" }

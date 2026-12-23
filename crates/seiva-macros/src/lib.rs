@@ -306,11 +306,11 @@ pub fn facade(attr: TokenStream, item: TokenStream) -> TokenStream {
         } = method;
         let param_descs = params.iter().map(|ParamInfo { name, ty }| {
             quote! {
-                ::seiva::contract::Param { name: #name, ty: #ty }
+                ::seiva_core::contract::Param { name: #name, ty: #ty }
             }
         });
         quote! {
-            ::seiva::contract::MethodDescriptor {
+            ::seiva_core::contract::MethodDescriptor {
                 name: #name,
                 requires: #requires,
                 params: &[ #(#param_descs),* ],
@@ -323,12 +323,12 @@ pub fn facade(attr: TokenStream, item: TokenStream) -> TokenStream {
         let (effect, description) = method.tool.as_ref()?;
         let name = &method.name;
         let effect = if effect == "write" {
-            quote!(::seiva::contract::ToolEffect::Write)
+            quote!(::seiva_core::contract::ToolEffect::Write)
         } else {
-            quote!(::seiva::contract::ToolEffect::Read)
+            quote!(::seiva_core::contract::ToolEffect::Read)
         };
         Some(quote! {
-            ::seiva::contract::ToolDescriptor { method: #name, effect: #effect, description: #description }
+            ::seiva_core::contract::ToolDescriptor { method: #name, effect: #effect, description: #description }
         })
     });
 
@@ -341,22 +341,22 @@ pub fn facade(attr: TokenStream, item: TokenStream) -> TokenStream {
         #[doc = #doc]
         #vis struct #facade_ty;
 
-        impl ::seiva::contract::Facade for #facade_ty {
-            const DESCRIPTOR: ::seiva::contract::FacadeDescriptor =
-                ::seiva::contract::FacadeDescriptor {
+        impl ::seiva_core::contract::Facade for #facade_ty {
+            const DESCRIPTOR: ::seiva_core::contract::FacadeDescriptor =
+                ::seiva_core::contract::FacadeDescriptor {
                     name: #name_str,
                     version: #version,
                     methods: &[ #(#method_descs),* ],
                 };
-            const TOOLS: &'static [::seiva::contract::ToolDescriptor] = &[ #(#tool_descs),* ];
+            const TOOLS: &'static [::seiva_core::contract::ToolDescriptor] = &[ #(#tool_descs),* ];
         }
 
         // Register the facade in the link-time inventory so the runtime can
         // discover every mounted facade for `/openapi.json` (OWASP API9) without
         // a hand-maintained list.
-        ::seiva::inventory::submit! {
-            ::seiva::contract::FacadeRegistration {
-                descriptor: <#facade_ty as ::seiva::contract::Facade>::DESCRIPTOR,
+        ::seiva_core::inventory::submit! {
+            ::seiva_core::contract::FacadeRegistration {
+                descriptor: <#facade_ty as ::seiva_core::contract::Facade>::DESCRIPTOR,
             }
         }
     }
@@ -425,9 +425,9 @@ pub fn derive_wire_schema(item: TokenStream) -> TokenStream {
                     if serde.flatten {
                         let schema_ty = field.ty.clone();
                         field_descs.push(quote! {
-                            ::seiva::schema::Field {
+                            ::seiva_core::schema::Field {
                                 name: "",
-                                schema: <#schema_ty as ::seiva::schema::WireSchema>::schema,
+                                schema: <#schema_ty as ::seiva_core::schema::WireSchema>::schema,
                                 required: false,
                                 flatten: true,
                             }
@@ -461,15 +461,15 @@ pub fn derive_wire_schema(item: TokenStream) -> TokenStream {
                     // field, or any field under a container-level `#[serde(default)]`.
                     let required = !is_option && !serde.not_required && !container.default;
                     field_descs.push(quote! {
-                        ::seiva::schema::Field {
+                        ::seiva_core::schema::Field {
                             name: #wire_name,
-                            schema: <#schema_ty as ::seiva::schema::WireSchema>::schema,
+                            schema: <#schema_ty as ::seiva_core::schema::WireSchema>::schema,
                             required: #required,
                             flatten: false,
                         }
                     });
                 }
-                quote! { ::seiva::schema::object_schema(&[ #(#field_descs),* ]) }
+                quote! { ::seiva_core::schema::object_schema(&[ #(#field_descs),* ]) }
             }
             _ => {
                 return syn::Error::new_spanned(
@@ -521,7 +521,7 @@ pub fn derive_wire_schema(item: TokenStream) -> TokenStream {
                 };
                 variant_names.push(wire_name);
             }
-            quote! { ::seiva::schema::enum_schema(&[ #(#variant_names),* ]) }
+            quote! { ::seiva_core::schema::enum_schema(&[ #(#variant_names),* ]) }
         }
         Data::Union(_) => {
             return syn::Error::new_spanned(ident, "WireSchema does not support a union")
@@ -531,8 +531,8 @@ pub fn derive_wire_schema(item: TokenStream) -> TokenStream {
     };
 
     quote! {
-        impl ::seiva::schema::WireSchema for #ident {
-            fn schema() -> ::seiva::serde_json::Value {
+        impl ::seiva_core::schema::WireSchema for #ident {
+            fn schema() -> ::seiva_core::serde_json::Value {
                 #schema_body
             }
         }
@@ -540,10 +540,10 @@ pub fn derive_wire_schema(item: TokenStream) -> TokenStream {
         // Register the type by name so a generator with only a type-name string
         // (the facade descriptor carries names, not shapes) resolves the real
         // schema through `seiva::schema::registered_schema`.
-        ::seiva::inventory::submit! {
-            ::seiva::schema::SchemaRegistration {
+        ::seiva_core::inventory::submit! {
+            ::seiva_core::schema::SchemaRegistration {
                 name: #name_str,
-                schema: <#ident as ::seiva::schema::WireSchema>::schema,
+                schema: <#ident as ::seiva_core::schema::WireSchema>::schema,
             }
         }
     }
@@ -870,7 +870,7 @@ fn is_ctx_type(ty: &Type) -> bool {
 ///
 /// For every route the handler extracts the injected service from axum state,
 /// deserialises the request into the facade's parameter DTO, calls the facade
-/// method, maps the error to a transport-neutral `seiva_contract::Problem` and
+/// method, maps the error to a transport-neutral `seiva_core::wire::Problem` and
 /// serialises the `Ok` value to JSON (the HTTP edge wraps the `Problem` in
 /// `seiva_http::ProblemResponse` to render it — ADR 0003):
 ///
@@ -888,9 +888,9 @@ fn is_ctx_type(ty: &Type) -> bool {
 ///   implement `serde::Deserialize` + `seiva_http::Validate`, a `get`/`list`
 ///   parameter must implement `serde::Deserialize`, and every `Ok` type must
 ///   implement `serde::Serialize`.
-/// - The method's **error** type must implement `Into<seiva_contract::Problem>`,
+/// - The method's **error** type must implement `Into<seiva_core::wire::Problem>`,
 ///   so each facade maps its failures to an RFC 9457 document (define
-///   `impl From<MyError> for seiva_contract::Problem` in the facade) WITHOUT
+///   `impl From<MyError> for seiva_core::wire::Problem` in the facade) WITHOUT
 ///   depending on any transport crate; the HTTP edge wraps it in
 ///   `seiva_http::ProblemResponse`.
 /// - A `&Ctx`/`Ctx` parameter is a framework context and is **skipped** when
@@ -1022,7 +1022,7 @@ pub fn controller(attr: TokenStream, item: TokenStream) -> TokenStream {
             }
         }
         if uses_ctx {
-            // `Ctx` is transport-neutral data (`seiva-contract`); its axum
+            // `Ctx` is transport-neutral data (`seiva-core`); its axum
             // extractor is the `RequestCtx` newtype, destructured here so the
             // call below still receives a plain `Ctx`.
             extractor.push(quote!(::seiva_http::RequestCtx(__ctx): ::seiva_http::RequestCtx));
@@ -1112,7 +1112,7 @@ pub fn controller(attr: TokenStream, item: TokenStream) -> TokenStream {
                             #(, #extractor)*
                         | async move {
                             // Both arms yield an `axum::Response`. The error maps
-                            // to a transport-neutral `seiva_contract::Problem` (via
+                            // to a transport-neutral `seiva_core::wire::Problem` (via
                             // the facade's `Into<Problem>`) and the HTTP edge wraps
                             // it in `ProblemResponse` — so the facade never names a
                             // transport crate (ADR 0003, F1).
@@ -1200,7 +1200,7 @@ pub fn controller(attr: TokenStream, item: TokenStream) -> TokenStream {
 ///
 /// The same shapes as the controller: at most one parameter besides an optional
 /// `&Ctx`, a `serde::Deserialize` parameter, a `serde::Serialize` `Ok` type and an
-/// error type that is `Into<seiva_contract::Problem>`. The crate using it depends
+/// error type that is `Into<seiva_core::wire::Problem>`. The crate using it depends
 /// on `seiva-mcp-server`.
 #[proc_macro_attribute]
 pub fn tools(attr: TokenStream, item: TokenStream) -> TokenStream {

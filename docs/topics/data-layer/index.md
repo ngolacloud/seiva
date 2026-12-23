@@ -3,7 +3,7 @@
 > This is Seiva's **data layer** — where models, queries and persistence live.
 
 A use case never names a database. It codes against **trait-only ports**
-(`seiva-ports`: `UnitOfWork`, `EventPublisher`, `Clock`, `IdGenerator`, and the
+(`seiva-core`: `UnitOfWork`, `EventPublisher`, `Clock`, `IdGenerator`, and the
 repository trait its own domain defines), and an adapter in `infrastructure`
 implements them. That is what keeps a use case testable with no database (see
 [Testing](../testing.md)).

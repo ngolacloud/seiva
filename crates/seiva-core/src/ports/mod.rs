@@ -13,8 +13,6 @@
 //! [`IdempotencyStore`] (ADR 0011), plus the analytical read port
 //! [`AnalyticalQueries`] (ADR 0057).
 
-#![forbid(unsafe_code)]
-
 use async_trait::async_trait;
 
 mod analytics;
@@ -631,7 +629,7 @@ impl<T: RateLimitStore + ?Sized> RateLimitStore for std::sync::Arc<T> {
 /// repeats even though the broker may deliver more than once.
 ///
 /// ```
-/// use seiva_ports::inbox_key;
+/// use seiva_core::ports::inbox_key;
 /// assert_eq!(inbox_key("billing", "evt-123"), "inbox:billing:evt-123");
 /// ```
 #[must_use]

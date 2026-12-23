@@ -1,6 +1,6 @@
 # Application layer of the `accounts` example: the service (facade impl), the
 # outbound port, and the use cases. Depends on domain, its own facade (DTOs +
-# trait), seiva-ports and seiva-auth (for Argon2id hashing). Not on
+# trait), seiva-core and seiva-auth (for Argon2id hashing). Not on
 # infrastructure, interface, or seiva directly (ADR 0003).
 #
 # NOTE (temp isolated workspace): framework crates are declared by explicit path
@@ -17,7 +17,7 @@ publish = false
 [dependencies]
 accounts-domain = { path = "../domain" }
 accounts-facade = { path = "../facade" }
-seiva-ports = { path = "../../../crates/seiva-ports" }
+seiva-core = { path = "../../../crates/seiva-core" }
 seiva-auth = { path = "../../../crates/seiva-auth" }
 # The domain event is published as a JSON envelope (the DORM outbox publisher
 # parses the payload as JSON).
@@ -29,6 +29,5 @@ tracing = "0.1"
 [dev-dependencies]
 # The mapping test renders the facade error as the RFC 9457 `Problem` the
 # controller sends.
-seiva-contract = { path = "../../../crates/seiva-contract" }
-seiva-testing = { path = "../../../crates/seiva-testing" }
+seiva-core = { path = "../../../crates/seiva-core", features = ["testing"] }
 tokio = { version = "1", features = ["rt", "macros"] }

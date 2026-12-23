@@ -37,7 +37,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
-use seiva_ports::BoxError;
+use seiva_core::ports::BoxError;
 use serde::{Deserialize, Serialize};
 use url::Url;
 use uuid::Uuid;

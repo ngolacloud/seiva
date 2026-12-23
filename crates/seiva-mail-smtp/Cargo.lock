@@ -354,6 +354,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "http"
+version = "1.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a07dc2d082802d1782faa5b3c8ac252f3a4fc89f51e76c3f37dc2d1a5b857c05"
+dependencies = [
+ "bytes",
+ "itoa",
+]
+
+[[package]]
 name = "httpdate"
 version = "1.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -461,6 +471,15 @@ checksum = "cb68373c0d6620ef8105e855e7745e18b0d00d3bdb07fb532e434244cdb9a714"
 dependencies = [
  "icu_normalizer",
  "icu_properties",
+]
+
+[[package]]
+name = "inventory"
+version = "0.3.27"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5e1441be27a32db5bbd5cc938e6f105fb6b3b89a00b89640c85faed43d1287fe"
+dependencies = [
+ "rustversion",
 ]
 
 [[package]]
@@ -920,6 +939,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
+name = "seiva-core"
+version = "0.5.1"
+dependencies = [
+ "async-trait",
+ "http",
+ "inventory",
+ "seiva-macros",
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
 name = "seiva-egress"
 version = "0.5.1"
 dependencies = [
@@ -932,9 +964,18 @@ name = "seiva-jobs"
 version = "0.5.1"
 dependencies = [
  "async-trait",
- "seiva-ports",
+ "seiva-core",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "seiva-macros"
+version = "0.5.1"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -942,8 +983,8 @@ name = "seiva-mail"
 version = "0.5.1"
 dependencies = [
  "async-trait",
+ "seiva-core",
  "seiva-jobs",
- "seiva-ports",
  "serde",
  "serde_json",
 ]
@@ -958,11 +999,10 @@ dependencies = [
  "rand",
  "rcgen",
  "rsa",
+ "seiva-core",
  "seiva-egress",
  "seiva-jobs",
  "seiva-mail",
- "seiva-ports",
- "seiva-testing",
  "seiva-worker",
  "sha2",
  "tokio",
@@ -972,26 +1012,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-ports"
-version = "0.5.1"
-dependencies = [
- "async-trait",
-]
-
-[[package]]
-name = "seiva-testing"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "seiva-ports",
-]
-
-[[package]]
 name = "seiva-worker"
 version = "0.5.1"
 dependencies = [
  "metrics",
- "seiva-ports",
+ "seiva-core",
  "tokio",
  "tracing",
 ]

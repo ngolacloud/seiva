@@ -6,15 +6,15 @@
 //! `orders` — it learns about products only through the `product_id` a caller
 //! passes (and, in the microservice story, through events).
 //!
-//! The generated `#[seiva::controller]` (wired in `shop-inventory-interface`)
+//! The generated `#[seiva_core::controller]` (wired in `shop-inventory-interface`)
 //! uses these DTOs as the wire types: the write DTOs derive `serde` and implement
-//! [`seiva_contract::Validate`], the response DTO derives [`serde::Serialize`], and
+//! [`seiva_core::wire::Validate`], the response DTO derives [`serde::Serialize`], and
 //! the error maps to an RFC 9457 [`Problem`] here.
 
 #![allow(async_fn_in_trait)]
 
-use seiva::{facade, WireId, WireSchema};
-use seiva_contract::{Problem, Validate, ValidationError};
+use seiva_core::wire::{Problem, Validate, ValidationError};
+use seiva_core::{facade, WireId, WireSchema};
 use serde::{Deserialize, Serialize};
 
 /// Command DTO: receive stock for a product (a delivery arriving).

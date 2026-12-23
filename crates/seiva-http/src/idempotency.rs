@@ -2,7 +2,7 @@
 //!
 //! The durable guarantee itself lives in the **application layer**, inside the
 //! `UnitOfWork` transaction, so the reservation commits atomically with the
-//! domain mutation and the outbox write (`seiva_ports::IdempotencyStore`, proven
+//! domain mutation and the outbox write (`seiva_core::ports::IdempotencyStore`, proven
 //! against a real database by `seiva_data_dorm::DormIdempotencyStore`). A generic
 //! outer middleware could not keep that atomicity — it runs above any
 //! transaction — so this module gives the transport only its half:
@@ -16,7 +16,7 @@
 //! 3. [`fingerprint`] — a canonical SHA-256 of the request's semantically
 //!    relevant arguments (method, path, query, and the body as canonical JSON —
 //!    `serde_json`'s default sorts object keys). The store answers
-//!    [`Mismatch`](seiva_ports::IdempotencyOutcome::Mismatch) when the same key
+//!    [`Mismatch`](seiva_core::ports::IdempotencyOutcome::Mismatch) when the same key
 //!    arrives with a different fingerprint.
 //! 4. [`mismatch_problem`] / [`in_progress_problem`] — map the non-`Fresh`
 //!    outcomes to RFC 9457 responses.
@@ -37,9 +37,9 @@ use sha2::{Digest, Sha256};
 use crate::problem::{problem_type, Problem, ProblemResponse};
 
 // The key type, the header name and the length bound are transport-neutral data
-// carried on `Ctx`, so they live in the core (`seiva-contract`) beside it and are
+// carried on `Ctx`, so they live in the core (`seiva-core`) beside it and are
 // re-exported here at their old paths.
-pub use seiva_contract::{IdempotencyKey, IDEMPOTENCY_HEADER, MAX_KEY_LEN};
+pub use seiva_core::wire::{IdempotencyKey, IDEMPOTENCY_HEADER, MAX_KEY_LEN};
 
 fn bad_key(detail: &str) -> Problem {
     Problem::new(StatusCode::BAD_REQUEST, "Bad Idempotency-Key")

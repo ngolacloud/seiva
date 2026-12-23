@@ -1,7 +1,7 @@
 # Glossário
 
 **Fachada** — o contrato público versionado de um módulo: um trait anotado com
-`#[seiva::facade]`. A única fonte de verdade a partir da qual os transportes, o
+`#[seiva_core::facade]`. A única fonte de verdade a partir da qual os transportes, o
 documento OpenAPI e as verificações de permissão são derivados.
 
 **FacadeDescriptor** — a forma legível por máquina de uma fachada (nome, versão,
@@ -22,7 +22,7 @@ reshape` converte entre os dois.
 cinco camadas: imposta pelo compilador num módulo layered, pelo `seiva lint` num
 lite. Ver [Arquitectura](architecture.md).
 
-**Porta** — uma fronteira só-trait (em `seiva-ports`: `UnitOfWork`,
+**Porta** — uma fronteira só-trait (em `seiva-core`: `UnitOfWork`,
 `EventPublisher`, `Clock`, `IdGenerator`, mais o trait de repositório de um módulo)
 contra a qual a camada de aplicação programa, para ser testável sem servidor nem
 base de dados.

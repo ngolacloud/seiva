@@ -8,6 +8,25 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ## [Unreleased]
 
+### Upgrading
+
+- **`seiva-ports`, `seiva-contract`, `seiva-testing` and `seiva-git` are now one crate,
+  `seiva-core`** (ADR 0061). In each manifest, replace the four names with `seiva-core`, and
+  where `seiva-testing` was, add `features = ["testing"]`. In the source:
+
+  | before | after |
+  | --- | --- |
+  | `seiva_ports::X` | `seiva_core::ports::X` |
+  | `seiva_contract::X` | `seiva_core::wire::X` |
+  | `seiva_testing::X` | `seiva_core::testing::X` |
+  | `seiva_testing::llm::X` (feature `llm`) | `seiva_llm::testing::X` (feature `testing` of `seiva-llm`) |
+  | `seiva_git::X` | `seiva_core::git::X` |
+
+  `seiva upgrade` does not do this yet.
+- **A crate that uses `#[facade]` or `#[derive(WireSchema)]` must depend on `seiva-core`.**
+  The code they generate names it. `seiva::facade` and `seiva::WireSchema` still resolve, and
+  a facade no longer needs `seiva` at all.
+
 ### Changed
 
 - **Twelve crates that were never on crates.io are marked `publish = false`** (ADR 0061).

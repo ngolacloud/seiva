@@ -1,9 +1,9 @@
 //! The analytical read port over a real DuckDB (ADR 0057, D2).
 #![cfg(feature = "analytics")]
 
+use seiva_core::ports::{AnalyticalQueries, Question, Value};
 use seiva_duckdb::analytics::{Analytics, AskError};
 use seiva_duckdb::bulk::Engine;
-use seiva_ports::{AnalyticalQueries, Question, Value};
 use tempfile::TempDir;
 
 /// An engine with a small usage table in it.

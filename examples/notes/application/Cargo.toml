@@ -1,6 +1,6 @@
 # Application layer of the `notes` example: the service (facade impl) and the
 # outbound port. Depends on domain, its own facade (DTOs + trait) and
-# seiva-ports. Not on infrastructure, interface, or seiva directly
+# seiva-core. Not on infrastructure, interface, or seiva directly
 # (ADR 0003).
 [package]
 name = "notes-application"
@@ -12,11 +12,11 @@ publish = false
 [dependencies]
 notes-domain = { path = "../domain" }
 notes-facade = { path = "../facade" }
-seiva-ports = { workspace = true }
+seiva-core = { workspace = true }
 # The domain event is published as a JSON envelope (the DORM outbox publisher
 # parses the payload as JSON).
 serde_json = "1"
 
 [dev-dependencies]
-seiva-testing = { workspace = true }
+seiva-core = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["rt", "macros"] }

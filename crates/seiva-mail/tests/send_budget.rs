@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use seiva_core::ports::{PortResult, RateLimitDecision, RateLimitStore, Scope};
+use seiva_core::testing::{FixedClock, InMemoryRateLimitStore};
 use seiva_jobs::testing::InMemoryJobQueue;
 use seiva_jobs::{job_pass, Backoff, JobHandlers, JobPolicy};
 use seiva_mail::budget::budget_key;
@@ -17,14 +19,12 @@ use seiva_mail::{
     Address, BudgetOnError, Mail, MailJobHandler, Outbox, SendBudget, SendCap, SendError,
     MAIL_JOB_KIND,
 };
-use seiva_ports::{PortResult, RateLimitDecision, RateLimitStore, Scope};
-use seiva_testing::{FixedClock, InMemoryRateLimitStore};
 
 /// A limiter double that records what it was asked and answers from a script.
 ///
 /// Local to this test on purpose. `seiva-auth-mfa` exposes an equivalent behind
 /// its `testing` feature for products composing *that* crate; the right long-term
-/// home for one double is `seiva-testing`, next to `InMemoryRateLimitStore`, and
+/// home for one double is `seiva-core`, next to `InMemoryRateLimitStore`, and
 /// that move is worth doing when a third crate wants it rather than now.
 #[derive(Clone, Default)]
 struct Recorder {

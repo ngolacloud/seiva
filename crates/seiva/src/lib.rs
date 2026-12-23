@@ -7,7 +7,7 @@
 //! default bus) is fixed by ADR 0001, the core ports and their test doubles by
 //! ADR 0002, and the runtime (HTTP/gRPC, the application-layer command/query
 //! dispatch, the worker runtime) is built on top in later phases. The ports an
-//! application codes against are re-exported here from [`seiva_ports`] so
+//! application codes against are re-exported here from [`seiva_core::ports`] so
 //! downstream code has a single import.
 //!
 //! The core never depends on DORM: the ORM enters only through the
@@ -21,17 +21,15 @@ extern crate self as seiva;
 
 /// The trait-only boundary the application layer codes against.
 pub mod ports {
-    pub use seiva_ports::*;
+    pub use seiva_core::ports::*;
 }
 
 pub mod admin;
-pub mod contract;
-pub mod event;
-pub mod id;
 pub mod manifest;
 pub mod scaffold;
-pub mod schema;
 pub mod seed;
+
+pub use seiva_core::{contract, event, id, register_event, schema};
 
 /// The framework worker runtime (the loop half of the data-layer boundary),
 /// re-exported from the standalone [`seiva_worker`] crate so downstream code and
@@ -41,7 +39,7 @@ pub use seiva_worker as worker;
 
 /// A 128-bit identifier that crosses the wire as a JSON string (ADR 0018), so no
 /// client loses precision above 2^53. Use it for id fields on wire DTOs.
-pub use id::WireId;
+pub use seiva_core::WireId;
 
 /// Marks a trait as a module's versioned public contract (ADR 0001). See
 /// [`contract`] for what it generates and the hand-written equivalent.
@@ -50,22 +48,22 @@ pub use id::WireId;
 /// subsystem). It is the module's **inbound port / Published Language** — the one
 /// versioned, permission-guarded contract other modules and the HTTP/gRPC
 /// transports see. "facade" is the project's established term for that role.
-pub use seiva_macros::facade;
+pub use seiva_core::facade;
 
 /// Re-exported so the code `#[seiva::facade]` generates can submit each facade
-/// into the discovery inventory via `::seiva::inventory::submit!` without
+/// into the discovery inventory via `inventory::submit!` without
 /// the facade crate depending on `inventory` directly.
-pub use inventory;
+pub use seiva_core::inventory;
 
 /// Re-exported so `#[derive(WireSchema)]` output can name `serde_json::Value`
-/// (`::seiva::serde_json::Value`) without the DTO's crate depending on
+/// without the DTO's crate depending on
 /// `serde_json` directly.
-pub use serde_json;
+pub use seiva_core::serde_json;
 
 /// Derives [`schema::WireSchema`] for a DTO — the type contributes its own JSON
 /// Schema fragment and registers it by name for the OpenAPI generator (ADR 0007).
 /// See [`schema`] for what it generates and the hand-written equivalent.
-pub use seiva_macros::WireSchema;
+pub use seiva_core::WireSchema;
 
 /// Generates a facade-driven axum router from an `impl <Facade> for <Service>`
 /// block: one route per method, its path version and required permission read

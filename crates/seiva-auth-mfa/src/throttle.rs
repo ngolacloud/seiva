@@ -42,7 +42,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use seiva_ports::{RateLimitDecision, RateLimitStore};
+use seiva_core::ports::{RateLimitDecision, RateLimitStore};
 
 use crate::{MfaError, MfaResult};
 

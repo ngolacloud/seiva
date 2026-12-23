@@ -15,7 +15,7 @@ shop-inventory-facade = { path = "../facade" }
 shop-inventory-application = { path = "../application" }
 seiva = { workspace = true }
 seiva-http = { path = "../../../../crates/seiva-http" }
-seiva-ports = { workspace = true }
+seiva-core = { workspace = true }
 async-trait = { workspace = true }
 axum = "0.8"
 

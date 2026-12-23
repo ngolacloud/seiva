@@ -15,4 +15,4 @@ notes-facade = { path = "../facade" }
 # `application` (never `infrastructure`/`domain`) and the HTTP/ports kernel.
 notes-application = { path = "../application" }
 seiva-http = { path = "../../../crates/seiva-http" }
-seiva-ports = { workspace = true }
+seiva-core = { workspace = true }

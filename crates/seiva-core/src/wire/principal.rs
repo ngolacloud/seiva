@@ -2,7 +2,7 @@
 //!
 //! [`Principal`] is built by an authenticator (`seiva-identity`) from verified
 //! credentials and read by every transport and by the request context
-//! ([`Ctx`](crate::Ctx)). It lives in this core crate, not in `seiva-identity`,
+//! ([`Ctx`](super::Ctx)). It lives in this core crate, not in `seiva-identity`,
 //! because it is plain data — a subject, an optional tenant, a permission set —
 //! and a `facade` that names the request context must not pull a JWT stack or a
 //! transport in to do so.

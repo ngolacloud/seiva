@@ -140,7 +140,7 @@ macro_rules! register_seed {
 
 /// A stable, deterministic 128-bit id for a textual key.
 ///
-/// The implementation moved to [`seiva_ports::external_id`] so a satellite crate
+/// The implementation moved to [`seiva_core::ports::external_id`] so a satellite crate
 /// can derive the same id without depending on this facade — `seiva-scim`'s
 /// idempotent sync by `externalId` needs exactly this, and a satellite depending
 /// on `seiva` would invert the dependency direction (ADR 0056).
@@ -152,8 +152,8 @@ macro_rules! register_seed {
 /// `seiva::seed::external_id`, measured, not guessed. `#[doc(inline)]` does not
 /// change that.
 #[must_use]
-pub fn external_id(scope: &str, key: &str) -> seiva_ports::Id {
-    seiva_ports::external_id(scope, key)
+pub fn external_id(scope: &str, key: &str) -> seiva_core::ports::Id {
+    seiva_core::ports::external_id(scope, key)
 }
 
 /// [`external_id`] as the `u128` every domain entity/DTO stores for its id.

@@ -31,9 +31,9 @@ um projecto, afirma que o manifesto não traz secção de patch, e compila-o.
 
 ## Fora do crates.io
 
-Vinte e dois dos 57 crates da árvore não estão no crates.io (medido a 2026-12-23), e a
+Vinte e dois dos 54 crates da árvore não estão no crates.io (medido a 2026-12-23), e a
 [ADR 0061](adr/0061-four-published-crates.md) mantém-nos assim: o Seiva publica quatro
-crates, e não se acrescenta nenhum nome. Dezoito levam `publish = false`, por isso o cargo
+crates, e não se acrescenta nenhum nome. Dezassete levam `publish = false`, por isso o cargo
 recusa enviá-los:
 
 | Crate | Porquê |
@@ -42,9 +42,11 @@ recusa enviá-los:
 | `seiva-data-dorm`, `seiva-outbox-relay` | `publish = false`: a fronteira do DORM, mantida fora da superfície publicada ([ADR 0004](adr/0004-dorm-data-layer-gateway.md)) |
 | `seiva-data-seaorm` | `publish = false`, ao contrário do irmão de sqlx. O `--data seaorm` regista a camada e o projecto compila, mas o adaptador de referência não se instala a partir do registo |
 | `seiva-controller-test` | `publish = false`: um crate de prova para a macro `#[seiva::controller]`, não um produto |
-| `seiva-auth-mfa`, `seiva-auth-webauthn`, `seiva-duckdb`, `seiva-git`, `seiva-jobs-sqlx`, `seiva-llm-reqwest`, `seiva-mail-dns`, `seiva-mail-smtp`, `seiva-mail-templates`, `seiva-oauth`, `seiva-rag-pgvector`, `seiva-scim` | `publish = false`: nunca publicados. Todos menos o `seiva-duckdb` e o `seiva-auth-webauthn` passam a fazer parte de um dos quatro |
+| `seiva-auth-mfa`, `seiva-auth-webauthn`, `seiva-duckdb`, `seiva-jobs-sqlx`, `seiva-llm-reqwest`, `seiva-mail-dns`, `seiva-mail-smtp`, `seiva-mail-templates`, `seiva-oauth`, `seiva-rag-pgvector`, `seiva-scim` | `publish = false`: nunca publicados. Todos menos o `seiva-duckdb` e o `seiva-auth-webauthn` passam a fazer parte de um dos quatro |
 
-Os outros quatro são o `seiva-egress`, o `seiva-jobs`, o `seiva-mail` e o
+O `seiva-core` é um dos quatro e espera pela `0.6.0`. Substitui o `seiva-ports`, o
+`seiva-contract` e o `seiva-testing`, que ficam no registo na `0.4.0`. Os outros quatro são o
+`seiva-egress`, o `seiva-jobs`, o `seiva-mail` e o
 `seiva-notifications`. Há crates no crates.io que dependem deles, por isso continuam
 publicáveis até serem integrados. Não os publiques. O portão `published_names` falha quando
 qualquer outro nome pode ser publicado.

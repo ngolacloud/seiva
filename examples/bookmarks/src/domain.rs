@@ -4,7 +4,7 @@
 //! must not be empty — lives here, and so does the REPOSITORY PORT: classic DDD
 //! puts the repository interface in the domain (its ubiquitous language), framed
 //! in a DOMAIN error, not the framework's (ADR 0003). The application adapts it
-//! to the cross-cutting `seiva-ports`. Must NOT depend on any other layer, the
+//! to the cross-cutting `seiva-core`. Must NOT depend on any other layer, the
 //! framework or DORM.
 
 use std::future::Future;
@@ -48,7 +48,7 @@ impl std::error::Error for DomainError {}
 
 /// A repository operation failed. A DOMAIN-level error: the repository is part
 /// of the domain's language, so it speaks in domain terms, not the framework's.
-/// The application maps it to `seiva_ports::PortResult` at the use-case boundary.
+/// The application maps it to `seiva_core::ports::PortResult` at the use-case boundary.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepositoryError(pub String);
 

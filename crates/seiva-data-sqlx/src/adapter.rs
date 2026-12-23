@@ -1,7 +1,7 @@
 //! The sqlx adapter proper, gated behind the `sqlx` feature.
 
 use async_trait::async_trait;
-use seiva_ports::{
+use seiva_core::ports::{
     AuditEntry, AuditLog, AuditQuery, AuditSink, BoxError, EventPublisher, IdempotencyOutcome,
     IdempotencyStore, PortResult, Scope, UnitOfWork,
 };

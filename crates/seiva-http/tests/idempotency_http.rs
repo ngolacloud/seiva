@@ -21,12 +21,12 @@ use axum::{Json, Router};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
+use seiva_core::ports::{IdempotencyOutcome, IdempotencyStore};
+use seiva_core::testing::InMemoryIdempotencyStore;
 use seiva_http::{
     fingerprint, in_progress_problem, mismatch_problem, scoped_key, OptionalIdempotencyKey,
     Principal, Problem, ProblemResponse,
 };
-use seiva_ports::{IdempotencyOutcome, IdempotencyStore};
-use seiva_testing::InMemoryIdempotencyStore;
 
 #[derive(Clone)]
 struct App {

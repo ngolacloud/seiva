@@ -32,8 +32,8 @@ use tower::ServiceExt;
 
 use seiva_http::{
     router_with_modules, AuthConfig, Health, HttpSecurity,
-    authn, permission_guard, rate_limit, request_id, track_metrics, Authenticator, Authn, Ctx,
-    Principal, RateLimit, RateLimiter, RequiredPermission, TokenAuthenticator, Valid, Validate,
+    authn, permission_guard, rate_limit, request_id, track_metrics, Authenticator, Authn,
+    Principal, RateLimit, RateLimiter, RequestCtx, RequiredPermission, TokenAuthenticator, Valid, Validate,
     ValidationError,
 };
 
@@ -69,7 +69,7 @@ async fn seiva_ping() -> Response {
 /// Handler on the guarded path: extracting `Ctx` is what deep-clones the
 /// `Principal` a second time (the guard already cloned it once) — exactly the
 /// cost E2 removes. `Valid<T>` runs deserialization + validation.
-async fn seiva_demo(ctx: Ctx, Valid(body): Valid<DemoBody>) -> Response {
+async fn seiva_demo(RequestCtx(ctx): RequestCtx, Valid(body): Valid<DemoBody>) -> Response {
     // Touch the principal so the extraction is never optimized away.
     let subject = ctx.principal().subject.clone();
     (

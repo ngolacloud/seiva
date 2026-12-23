@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 
 use async_trait::async_trait;
-use seiva_ports::Clock;
+use seiva_core::ports::Clock;
 
 /// What a budget is kept for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -226,7 +226,7 @@ impl BudgetStore for InMemoryBudget {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use seiva_testing::FixedClock;
+    use seiva_core::testing::FixedClock;
 
     fn store(clock: &FixedClock) -> InMemoryBudget {
         InMemoryBudget::new(Arc::new(clock.clone()), Duration::from_secs(3600))

@@ -42,7 +42,7 @@
 //! ```
 //! # #[cfg(feature = "testing")] {
 //! use seiva_mail::{Address, Mail};
-//! use seiva_ports::Scope;
+//! use seiva_core::ports::Scope;
 //!
 //! let mail = Mail::builder(
 //!     Address::named("Seiva", "no-reply@example.test").expect("a valid sender"),
@@ -67,7 +67,7 @@
 use core::fmt;
 
 use async_trait::async_trait;
-use seiva_ports::BoxError;
+use seiva_core::ports::BoxError;
 
 mod address;
 pub mod budget;

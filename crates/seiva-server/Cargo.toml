@@ -80,7 +80,7 @@ serde_json = "1"
 accounts-interface = { path = "../../examples/accounts/interface" }
 accounts-infrastructure = { path = "../../examples/accounts/infrastructure" }
 # In-memory port doubles to drive the idempotency-purge worker without a database.
-seiva-testing = { version = "0.5.1", path = "../seiva-testing" }
+seiva-core = { version = "0.5.1", path = "../seiva-core", features = ["testing"] }
 # `serve_router_mtls` end to end (feature `mtls`): throwaway PKI and a TLS client.
 rcgen = "0.13"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }

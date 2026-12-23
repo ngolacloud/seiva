@@ -67,8 +67,8 @@ use axum::{Json, Router};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
 use seiva::admin::{admin_registry_conflicts, registered_admin_resources, AdminResource};
+use seiva_core::ports::{AuditEntry, AuditLog, AuditQuery};
 use seiva_identity::Principal;
-use seiva_ports::{AuditEntry, AuditLog, AuditQuery};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
@@ -976,8 +976,8 @@ mod audit_tests {
     use axum::body::Body;
     use axum::http::Request;
     use http_body_util::BodyExt;
-    use seiva_ports::{AuditEntry, AuditSink};
-    use seiva_testing::RecordingAuditSink;
+    use seiva_core::ports::{AuditEntry, AuditSink};
+    use seiva_core::testing::RecordingAuditSink;
     use tower::ServiceExt;
 
     /// A sink pre-loaded with three entries across two tenants, recorded oldest →

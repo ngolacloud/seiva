@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use seiva_ports::Scope;
+use seiva_core::ports::Scope;
 use seiva_resilience::RetryPolicy;
 use seiva_storage::{
     ByteReader, MultipartUpload, ObjectMeta, ObjectRef, ObjectStore, PartTag, PresignVerb,

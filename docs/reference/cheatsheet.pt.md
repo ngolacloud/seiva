@@ -175,7 +175,7 @@ Está no `main`, ainda por publicar. O
 | Um script que repõe uma base de dados noutra máquina | Junta `--confirm-target <host/base>` |
 | Um script que remove um serviço com alterações por gravar no git | Grava-as primeiro, ou junta `--allow-dirty` |
 | Um módulo gerado antes disto, com um id `u128` no DTO | Usa `WireId` no DTO, e `.into()` onde ele é construído; os clientes passam a receber uma string |
-| Um facade que depende de `seiva-http` | Passa a depender de `seiva-contract` |
+| Um facade que depende de `seiva-http` | Passa a depender de `seiva-core` |
 | Handlers escritos à mão que recebem `Ctx` | Recebe `RequestCtx(ctx): RequestCtx` |
 | Código que usa `seiva::worker` com `default-features = false` | Junta `features = ["worker"]` |
 | Um `JobQueue` teu | Implementa `renew` |

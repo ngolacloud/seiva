@@ -1193,8 +1193,8 @@ name = "seiva"
 version = "0.5.1"
 dependencies = [
  "inventory",
+ "seiva-core",
  "seiva-macros",
- "seiva-ports",
  "seiva-worker",
  "serde",
  "serde_json",
@@ -1210,9 +1210,9 @@ dependencies = [
  "futures-core",
  "futures-util",
  "regex",
+ "seiva-core",
  "seiva-identity",
  "seiva-llm",
- "seiva-ports",
  "serde_json",
  "thiserror",
  "tokio",
@@ -1220,11 +1220,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-contract"
+name = "seiva-core"
 version = "0.5.1"
 dependencies = [
+ "async-trait",
  "http",
- "seiva-ports",
+ "inventory",
+ "seiva-macros",
+ "serde",
  "serde_json",
  "tracing",
 ]
@@ -1235,8 +1238,7 @@ version = "0.5.1"
 dependencies = [
  "getrandom 0.3.4",
  "jsonwebtoken",
- "seiva-contract",
- "seiva-ports",
+ "seiva-core",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -1266,13 +1268,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-ports"
-version = "0.5.1"
-dependencies = [
- "async-trait",
-]
-
-[[package]]
 name = "seiva-rag"
 version = "0.5.1"
 dependencies = [
@@ -1298,11 +1293,10 @@ dependencies = [
  "dorm-rag",
  "seiva",
  "seiva-ai-gateway",
+ "seiva-core",
  "seiva-identity",
  "seiva-llm",
- "seiva-ports",
  "seiva-rag",
- "seiva-testing",
  "tokio",
 ]
 
@@ -1316,21 +1310,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-testing"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "seiva-llm",
- "seiva-ports",
- "serde_json",
-]
-
-[[package]]
 name = "seiva-worker"
 version = "0.5.1"
 dependencies = [
  "metrics",
- "seiva-ports",
+ "seiva-core",
  "tokio",
  "tracing",
 ]

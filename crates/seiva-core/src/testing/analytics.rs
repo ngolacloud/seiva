@@ -8,8 +8,8 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use crate::ports::{AnalyticalQueries, Answer, PortResult, Question};
 use async_trait::async_trait;
-use seiva_ports::{AnalyticalQueries, Answer, PortResult, Question};
 
 /// An [`AnalyticalQueries`] that answers from a script and records what it was
 /// asked.
@@ -94,7 +94,7 @@ impl AnalyticalQueries for ScriptedAnalytics {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use seiva_ports::Value;
+    use crate::ports::Value;
 
     fn one_row() -> Answer {
         Answer::new(

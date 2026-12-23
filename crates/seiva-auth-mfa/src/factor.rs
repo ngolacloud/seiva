@@ -13,7 +13,7 @@
 //! [`Mfa::admit_across`]: crate::Mfa::admit_across
 
 use async_trait::async_trait;
-use seiva_ports::PortResult;
+use seiva_core::ports::PortResult;
 
 /// Which factor satisfied a step-up.
 ///

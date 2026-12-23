@@ -14,7 +14,7 @@ permissões dessa pessoa, e não muda nada sem ela.
 Nada é ferramenta por omissão. Um método opta por o ser e diz o que a chamada faz:
 
 ```rust
-#[seiva::facade(version = "v1")]
+#[seiva_core::facade(version = "v1")]
 pub trait Payments {
     /// Show a payment by its id.
     #[requires("payments.read")]

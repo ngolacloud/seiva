@@ -1,5 +1,5 @@
 # Infrastructure layer of the `accounts` example: the repository adapter.
-# Depends on application + domain + seiva-ports. Not on interface (ADR 0003).
+# Depends on application + domain + seiva-core. Not on interface (ADR 0003).
 #
 # DORM-FREE: this crate depends on NO `dorm-*` crate and NOT on
 # `seiva-data-dorm`, so it builds as a plain workspace member without DORM. A DORM-backed `CredentialRepository` is provided via
@@ -15,4 +15,4 @@ publish = false
 [dependencies]
 accounts-application = { path = "../application" }
 accounts-domain = { path = "../domain" }
-seiva-ports = { path = "../../../crates/seiva-ports" }
+seiva-core = { path = "../../../crates/seiva-core" }

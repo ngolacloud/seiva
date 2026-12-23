@@ -16,11 +16,11 @@ use seiva_agent::mcp::{
     self, InMemoryPins, McpClient, McpError, McpServerConfig, PinState, PinStore,
 };
 use seiva_agent::{Agent, CallOutcome, Cancel};
+use seiva_core::testing::RecordingAuditSink;
 use seiva_identity::{Principal, TokenAuthenticator};
+use seiva_llm::testing::ScriptedModel;
 use seiva_llm::{Endpoint, StaticCredentials};
 use seiva_mcp_server::{McpServer, ToolSet};
-use seiva_testing::llm::ScriptedModel;
-use seiva_testing::RecordingAuditSink;
 use serde_json::{json, Value};
 
 fn seiva_server() -> (RouterTransport, PaymentsService) {

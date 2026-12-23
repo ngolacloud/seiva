@@ -1,7 +1,7 @@
 # seiva-data-dorm — the DORM data-layer gateway (Parte C; Seiva ADR 0004).
 #
 # ALL coupling to DORM lives in this one crate (the Gateway pattern): the rest of
-# Seiva knows only `seiva-ports`. Switching the DORM data layer off is not
+# Seiva knows only `seiva-core`. Switching the DORM data layer off is not
 # compiling this crate.
 #
 # Dependency on DORM is by **published crate version** (owner decision, roadmap
@@ -20,7 +20,7 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [dependencies]
-seiva-ports = { path = "../seiva-ports" }
+seiva-core = { path = "../seiva-core" }
 # The outbox stores CloudEvents (the shape the relay reconstructs), so the
 # gateway wraps the application's event data in a CloudEvent envelope here.
 seiva-messaging = { path = "../seiva-messaging" }

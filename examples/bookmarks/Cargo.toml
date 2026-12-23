@@ -14,9 +14,8 @@ description = "Reference module in the lite shape (ADR 0058): one crate, the fiv
 
 [dependencies]
 seiva = { workspace = true }
-seiva-contract = { path = "../../crates/seiva-contract" }
+seiva-core = { path = "../../crates/seiva-core" }
 serde = { workspace = true }
-seiva-ports = { workspace = true }
 serde_json = "1"
 tracing = "0.1"
 async-trait = { workspace = true }
@@ -26,4 +25,4 @@ axum = "0.8"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt", "macros"] }
-seiva-testing = { workspace = true }
+seiva-core = { workspace = true, features = ["testing"] }

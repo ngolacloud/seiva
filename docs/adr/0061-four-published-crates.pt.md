@@ -210,7 +210,16 @@ D5 serve a CLI, por isso é uma feature do `seiva-cli`. O resto da ADR 0056 mant
   e o `seiva-notifications`. Há crates publicados que dependem deles, e a regra de publicação
   da ADR 0056 recusa isso num crate com `publish = false`; esperam pelas fatias 3 e 4.
 
+- **Fatia 2, primeira metade: o `seiva-core`.** Contém `ports`, `wire`, `git`, `testing` e os
+  descritores `contract`, `schema`, `event` e `id`, que saíram do `seiva`. O `seiva-ports`, o
+  `seiva-contract`, o `seiva-testing` e o `seiva-git` desapareceram, por isso a árvore tem 54
+  crates e a lista de nomes a retirar 33. O duplo de LLM é o `seiva_llm::testing`. As fachadas
+  de referência e as geradas dependem do `seiva-core` e não do `seiva`.
+
 ### Não construído
 
-- As fatias 2 a 5: o `seiva-core`, a mudança do scaffold e do lint, todas as fusões, e o lint
-  da decisão 5. A árvore continua com 57 crates.
+- Fatia 2, segunda metade: o scaffold e o lint continuam no `seiva` e no `cargo-seiva`.
+- Fatias 3 a 5: as outras fusões e o lint da decisão 5, por isso uma fachada que nomeie o
+  `seiva` ainda não é recusada.
+- O `seiva upgrade` não reescreve os nomes antigos num projecto. O CHANGELOG dá as
+  substituições; o comando tem de o fazer antes da `0.6.0`.

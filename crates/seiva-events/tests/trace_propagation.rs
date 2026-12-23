@@ -32,12 +32,12 @@ use opentelemetry_sdk::trace::{InMemorySpanExporter, SdkTracerProvider};
 use tracing::Instrument;
 use tracing_subscriber::prelude::*;
 
+use seiva_core::ports::{EventPublisher, PortResult};
+use seiva_core::testing::InMemoryIdempotencyStore;
 use seiva_events::{
     drain_in_process, EventSubscriber, InMemoryOutbox, InMemoryOutboxPublisher, SubscriberRegistry,
 };
 use seiva_messaging::CloudEvent;
-use seiva_ports::{EventPublisher, PortResult};
-use seiva_testing::InMemoryIdempotencyStore;
 
 /// A subscriber that records it was run — the observable effect we parent to the
 /// emitter's trace.

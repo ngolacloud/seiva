@@ -25,7 +25,7 @@ use crate::application::{RecordRepository, RecordService};
 use crate::facade::{Bookmarks, BookmarksFacade, CreateRecord, RecordDto, RecordError, RecordList};
 use seiva::contract::Facade;
 use seiva::controller;
-use seiva_ports::{EventPublisher, IdGenerator, UnitOfWork};
+use seiva_core::ports::{EventPublisher, IdGenerator, UnitOfWork};
 
 /// Transport adapter: a concrete `Bookmarks` service exposed over HTTP,
 /// generic over the repository port `R` and the id-generator port `G`.

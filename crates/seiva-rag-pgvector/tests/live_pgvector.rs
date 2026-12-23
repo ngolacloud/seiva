@@ -8,6 +8,7 @@
 use std::sync::Arc;
 
 use seiva_identity::Principal;
+use seiva_llm::testing::HashEmbedder;
 use seiva_rag::{
     Access, AccessFilter, Chunk, Document, InMemoryIndex, Ingestor, Provenance, RagError,
     SearchQuery, VectorIndex,
@@ -15,7 +16,6 @@ use seiva_rag::{
 use seiva_rag_pgvector::sqlx::postgres::PgPoolOptions;
 use seiva_rag_pgvector::sqlx::{self, PgPool};
 use seiva_rag_pgvector::{AnnIndex, PgVectorConfig, PgVectorIndex};
-use seiva_testing::llm::HashEmbedder;
 
 const DSN: &str = "SEIVA_PGVECTOR_TEST_DSN";
 const MODEL: &str = "hash-8";

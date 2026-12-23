@@ -4,7 +4,7 @@ Seiva's macros follow one rule (ADR 0001): a macro keeps your code as written an
 only **adds** generated items, and everything it generates has a documented
 hand-written equivalent. Run `seiva expand` to see the output for any input.
 
-## `#[seiva::facade(version = "v1")]`
+## `#[seiva_core::facade(version = "v1")]`
 
 Applied to a trait. It re-emits the trait unchanged (minus the helper attributes
 `#[requires]`/`#[policy]`/`#[cached]`, which it consumes) and adds:

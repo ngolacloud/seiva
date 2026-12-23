@@ -17,8 +17,8 @@
 //! not delivered because it came off our own queue.
 
 use async_trait::async_trait;
+use seiva_core::ports::Scope;
 use seiva_jobs::{Enqueued, HandlerError, JobError, JobHandler, JobQueue, LeasedJob, NewJob};
-use seiva_ports::Scope;
 use serde::{Deserialize, Serialize};
 
 use crate::precheck::{check_recipients, MxPreCheck};

@@ -389,7 +389,7 @@ pub fn persist_in_app_manifest(cargo: &str) -> Result<String, ScaffoldError> {
         }
         out = replaced(&out, &line, &with_worker, what)?;
     }
-    for name in ["seiva-ports", "seiva-events", "seiva-data-sqlx"] {
+    for name in ["seiva-core", "seiva-events", "seiva-data-sqlx"] {
         let present = |line: &str| {
             line.strip_prefix(name)
                 .is_some_and(|rest| rest.starts_with([' ', '=', '.']))
@@ -443,10 +443,10 @@ const POOL: &str = r##"    // The database of the modules that persist (ADR 0060
 "##;
 
 const SEEDED: &str = r##"    let @module@_repo = @module@_infrastructure::SqlxRecordRepository::new(pool.clone());
-    let @module@_seeded = seiva_ports::UnitOfWork::transaction(
+    let @module@_seeded = seiva_core::ports::UnitOfWork::transaction(
         &seiva_data_sqlx::SqlxUnitOfWork::new(pool.clone()),
         // seiva:allow-global — reference data, the same for every tenant
-        seiva_ports::Scope::Global,
+        seiva_core::ports::Scope::Global,
         || async { Ok(@module@_infrastructure::load_seed(&@module@_repo).await?) },
     )
     .await;

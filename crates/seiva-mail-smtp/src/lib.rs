@@ -152,9 +152,9 @@ use lettre::transport::smtp::authentication::Credentials;
 use lettre::transport::smtp::client::{Certificate, Tls, TlsParameters};
 use lettre::transport::smtp::PoolConfig;
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
+use seiva_core::ports::{Scope, TenantId};
 use seiva_egress::{EgressError, EgressPolicy};
 use seiva_mail::{Address, Mail, MailError, MailResult, Mailer};
-use seiva_ports::{Scope, TenantId};
 
 /// How many connections a mailer keeps when nothing says otherwise.
 pub const DEFAULT_POOL_SIZE: u32 = 4;

@@ -12,11 +12,11 @@ use notes_application::{NotesService, RepositoryError};
 use notes_domain::{Note, NoteRepository};
 use notes_facade::CreateNote;
 use sea_orm::{ConnectionTrait, DatabaseBackend, Statement, Value};
+use seiva_core::ports::{BoxError, Scope};
+use seiva_core::testing::SequenceIdGenerator;
 use seiva_data_seaorm::{
     connect, with_current_tx, SeaOrmConfig, SeaOrmOutboxPublisher, SeaOrmUnitOfWork,
 };
-use seiva_ports::{BoxError, Scope};
-use seiva_testing::SequenceIdGenerator;
 use std::future::Future;
 
 /// A SeaORM-backed `NoteRepository` — the module's `infrastructure` adapter. It

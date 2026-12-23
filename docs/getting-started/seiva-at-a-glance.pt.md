@@ -10,7 +10,7 @@ segurança por omissão e um gerador de projectos.
 **Um módulo é dono dos seus dados e expõe um único contrato legível por máquina.
 Todo o transporte é derivado desse contrato — nunca escrito à mão.**
 
-Escreves uma *fachada* — um trait versionado anotado com `#[seiva::facade]`:
+Escreves uma *fachada* — um trait versionado anotado com `#[seiva_core::facade]`:
 
 ```rust
 #[facade(version = "v1")]

@@ -6,7 +6,7 @@
 //! job that exists is a job that can be retried.
 
 use async_trait::async_trait;
-use seiva_ports::{PortResult, Scope};
+use seiva_core::ports::{PortResult, Scope};
 
 use crate::Channel;
 

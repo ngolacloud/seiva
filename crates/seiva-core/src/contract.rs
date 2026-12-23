@@ -1,6 +1,6 @@
 //! The machine-readable shape of a module's public contract.
 //!
-//! `#[seiva::facade]` turns a trait into a [`Facade`]: it keeps the trait as the
+//! `#[seiva_core::facade]` turns a trait into a [`Facade`]: it keeps the trait as the
 //! source of truth and generates a zero-sized `<Trait>Facade` type whose
 //! [`DESCRIPTOR`](Facade::DESCRIPTOR) lists the facade's name, version and
 //! methods, each with the permission it requires. Later phases read this
@@ -14,13 +14,13 @@
 //! equivalent of the generated code:
 //!
 //! ```
-//! use seiva::contract::{Facade, FacadeDescriptor, MethodDescriptor, Param};
+//! use seiva_core::contract::{Facade, FacadeDescriptor, MethodDescriptor, Param};
 //!
 //! pub trait Notes {
 //!     // async fn create(&self, cmd: CreateNote) -> Result<NoteDto, String>;
 //! }
 //!
-//! // What `#[seiva::facade(version = "v1")]` generates:
+//! // What `#[seiva_core::facade(version = "v1")]` generates:
 //! pub struct NotesFacade;
 //! impl Facade for NotesFacade {
 //!     const DESCRIPTOR: FacadeDescriptor = FacadeDescriptor {
@@ -99,7 +99,7 @@ impl FacadeDescriptor {
 
     /// The URL path segment this facade's routes are mounted under: its name,
     /// lowercased and pluralised. This is the single source of truth for the rule
-    /// `#[seiva::controller]` applies, so route generation and collision detection
+    /// `#[seiva_core::controller]` applies, so route generation and collision detection
     /// never drift apart.
     ///
     /// - a name already ending in `s` is taken as already plural;
@@ -213,7 +213,7 @@ pub fn route_collision_report(facades: &[FacadeDescriptor]) -> Option<String> {
 
 /// A facade's registration in the link-time inventory.
 ///
-/// `#[seiva::facade]` emits one `inventory::submit!` of this per facade, so
+/// `#[seiva_core::facade]` emits one `inventory::submit!` of this per facade, so
 /// every facade *linked into a binary* is discoverable through
 /// [`registered_facades`] without a hand-maintained list. This is how the
 /// runtime's `/openapi.json` lists every mounted facade (OWASP API9: Improper
@@ -225,7 +225,7 @@ pub struct FacadeRegistration {
 
 inventory::collect!(FacadeRegistration);
 
-/// Every facade registered by `#[seiva::facade]` and linked into the current
+/// Every facade registered by `#[seiva_core::facade]` and linked into the current
 /// binary, sorted by `(name, version)` so the order is deterministic regardless
 /// of link order.
 ///
@@ -242,7 +242,7 @@ pub fn registered_facades() -> Vec<FacadeDescriptor> {
     facades
 }
 
-/// Implemented by the `<Trait>Facade` type that `#[seiva::facade]` generates.
+/// Implemented by the `<Trait>Facade` type that `#[seiva_core::facade]` generates.
 /// Read [`DESCRIPTOR`](Facade::DESCRIPTOR) to inspect the contract without any
 /// macro expansion.
 pub trait Facade {
@@ -281,14 +281,14 @@ impl ToolEffect {
 /// `WireSchema`, and its permission is the method's `requires`.
 ///
 /// ```
-/// #[seiva::facade(version = "v1")]
+/// #[seiva_core::facade(version = "v1")]
 /// pub trait Payments {
 ///     /// Refund a captured payment, fully or partly.
 ///     #[requires("payments.refund")]
 ///     #[tool(effect = "write")]
 ///     async fn refund(&self, cmd: String) -> Result<String, String>;
 /// }
-/// use seiva::contract::{Facade, ToolEffect};
+/// use seiva_core::contract::{Facade, ToolEffect};
 /// let tool = &PaymentsFacade::TOOLS[0];
 /// assert_eq!((tool.method, tool.effect), ("refund", ToolEffect::Write));
 /// assert_eq!(tool.description, "Refund a captured payment, fully or partly.");
@@ -297,7 +297,7 @@ impl ToolEffect {
 /// The effect is required:
 ///
 /// ```compile_fail
-/// #[seiva::facade(version = "v1")]
+/// #[seiva_core::facade(version = "v1")]
 /// pub trait Payments {
 ///     /// Refund a payment.
 ///     #[requires("payments.refund")]
@@ -309,7 +309,7 @@ impl ToolEffect {
 /// A tool needs a description the model can read:
 ///
 /// ```compile_fail
-/// #[seiva::facade(version = "v1")]
+/// #[seiva_core::facade(version = "v1")]
 /// pub trait Payments {
 ///     #[requires("payments.refund")]
 ///     #[tool(effect = "write")]
@@ -320,7 +320,7 @@ impl ToolEffect {
 /// And a write tool is never public:
 ///
 /// ```compile_fail
-/// #[seiva::facade(version = "v1")]
+/// #[seiva_core::facade(version = "v1")]
 /// pub trait Payments {
 ///     /// Refund a payment.
 ///     #[public]

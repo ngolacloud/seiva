@@ -34,7 +34,7 @@ use crate::bridge::{BroadcastBackend, NoBridge};
 use crate::presence::{merge_rosters, NoPresence, PresenceBackend, PresenceEntry, PresenceError};
 use crate::{ConnectionId, Frame, RealtimeError, Topic};
 
-/// The sentinel tenant bucket for a [`Scope::Global`](seiva_ports::Scope::Global)
+/// The sentinel tenant bucket for a [`Scope::Global`](seiva_core::ports::Scope::Global)
 /// connection, kept out of any real tenant's namespace by a non-identifier prefix.
 const GLOBAL_TENANT_KEY: &str = "\0global";
 
@@ -176,7 +176,7 @@ impl Hub {
     /// one. Use it with [`subscriber_count`](Hub::subscriber_count) and
     /// [`deliver_local`](Hub::deliver_local) on a tenant-scoped hub.
     #[must_use]
-    pub fn scoped_topic(&self, scope: &seiva_ports::Scope, topic: impl Into<Topic>) -> Topic {
+    pub fn scoped_topic(&self, scope: &seiva_core::ports::Scope, topic: impl Into<Topic>) -> Topic {
         self.file_under(&tenant_key(scope), topic.into())
     }
 
@@ -369,7 +369,7 @@ impl Hub {
     /// local subscribers keep their frame.
     ///
     /// On a [tenant-scoped](Hub::tenant_scoped) hub this publishes as
-    /// [`Scope::Global`](seiva_ports::Scope::Global), reaching only connections
+    /// [`Scope::Global`](seiva_core::ports::Scope::Global), reaching only connections
     /// registered with the global scope; publish to a tenant with
     /// [`publish_to`](Hub::publish_to).
     ///
@@ -395,7 +395,7 @@ impl Hub {
     /// [`RealtimeError::FrameTooLarge`] if the frame exceeds `max_frame_size`.
     pub async fn publish_to(
         &self,
-        scope: &seiva_ports::Scope,
+        scope: &seiva_core::ports::Scope,
         topic: impl Into<Topic>,
         frame: Frame,
     ) -> Result<Delivery, RealtimeError> {
@@ -622,7 +622,7 @@ impl Hub {
     #[must_use]
     pub fn roster_for(
         &self,
-        scope: &seiva_ports::Scope,
+        scope: &seiva_core::ports::Scope,
         topic: impl Into<Topic>,
     ) -> Vec<PresenceEntry> {
         let topic = self.scoped_topic(scope, topic);
@@ -643,7 +643,7 @@ impl Hub {
     /// question could not be answered.
     pub async fn roster(
         &self,
-        scope: &seiva_ports::Scope,
+        scope: &seiva_core::ports::Scope,
         topic: impl Into<Topic>,
     ) -> Result<Vec<PresenceEntry>, PresenceError> {
         let topic = self.scoped_topic(scope, topic);
@@ -729,7 +729,7 @@ impl HubBuilder {
 
 /// The tenant bucket a scope counts against: the tenant id, or a reserved
 /// sentinel for a global (cross-tenant) connection.
-fn tenant_key(scope: &seiva_ports::Scope) -> String {
+fn tenant_key(scope: &seiva_core::ports::Scope) -> String {
     scope
         .tenant_id()
         .map_or_else(|| GLOBAL_TENANT_KEY.to_owned(), |t| t.to_string())

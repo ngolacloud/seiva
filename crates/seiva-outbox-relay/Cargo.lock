@@ -1485,13 +1485,26 @@ name = "seiva"
 version = "0.5.1"
 dependencies = [
  "inventory",
+ "seiva-core",
  "seiva-macros",
- "seiva-ports",
  "seiva-worker",
  "serde",
  "serde_json",
  "thiserror",
  "toml",
+]
+
+[[package]]
+name = "seiva-core"
+version = "0.5.1"
+dependencies = [
+ "async-trait",
+ "http",
+ "inventory",
+ "seiva-macros",
+ "serde",
+ "serde_json",
+ "tracing",
 ]
 
 [[package]]
@@ -1502,9 +1515,9 @@ dependencies = [
  "chrono",
  "dorm-core",
  "dorm-outbox",
+ "seiva-core",
  "seiva-messaging",
  "seiva-observability",
- "seiva-ports",
  "seiva-webhooks",
  "serde_json",
  "uuid",
@@ -1524,9 +1537,9 @@ version = "0.5.1"
 dependencies = [
  "async-trait",
  "seiva",
+ "seiva-core",
  "seiva-messaging",
  "seiva-observability",
- "seiva-ports",
  "seiva-resilience",
  "tokio",
  "tracing",
@@ -1572,24 +1585,16 @@ dependencies = [
  "opentelemetry",
  "opentelemetry_sdk",
  "seiva",
+ "seiva-core",
  "seiva-data-dorm",
  "seiva-events",
  "seiva-messaging",
  "seiva-observability",
- "seiva-ports",
- "seiva-testing",
  "serde_json",
  "tokio",
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
-]
-
-[[package]]
-name = "seiva-ports"
-version = "0.5.1"
-dependencies = [
- "async-trait",
 ]
 
 [[package]]
@@ -1602,22 +1607,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-testing"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "seiva-ports",
-]
-
-[[package]]
 name = "seiva-webhooks"
 version = "0.5.1"
 dependencies = [
  "async-trait",
  "base64",
  "hmac 0.12.1",
+ "seiva-core",
  "seiva-egress",
- "seiva-ports",
  "seiva-resilience",
  "sha2 0.10.9",
  "thiserror",
@@ -1630,7 +1627,7 @@ name = "seiva-worker"
 version = "0.5.1"
 dependencies = [
  "metrics",
- "seiva-ports",
+ "seiva-core",
  "tokio",
  "tracing",
 ]

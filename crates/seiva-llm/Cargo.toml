@@ -31,6 +31,8 @@ anthropic = []
 openai-compatible = []
 # Google Gemini through its OpenAI-compatible endpoint: a preset of the above.
 gemini = ["openai-compatible"]
+# `ScriptedModel` and a deterministic embedder: doubles for code that calls a model.
+testing = []
 
 [dependencies]
 # The traits are object-safe (`Arc<dyn ChatProvider>` in a route table).

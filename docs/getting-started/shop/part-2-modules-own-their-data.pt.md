@@ -1,6 +1,6 @@
 # Parte 2: Os módulos possuem os seus dados
 
-Cada módulo expõe **um contrato** — um trait `#[seiva::facade]` cujos métodos
+Cada módulo expõe **um contrato** — um trait `#[seiva_core::facade]` cujos métodos
 declaram cada um a permissão que o chamador tem de possuir. As rotas HTTP, o
 OpenAPI e as verificações de permissão derivam todos dele. Aqui estão os cinco,
 exactamente como aparecem em

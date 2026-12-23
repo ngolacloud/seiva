@@ -1,14 +1,14 @@
 # Fachadas: o contrato
 
 Uma **fachada** é o contrato público versionado de um módulo: um trait anotado com
-`#[seiva::facade]`. É a única fonte de verdade — as rotas HTTP, o documento
+`#[seiva_core::facade]`. É a única fonte de verdade — as rotas HTTP, o documento
 OpenAPI, o serviço proto e as verificações de permissão derivam-se todos dela,
 nunca são escritos à mão.
 
 ## Declarar uma fachada
 
 ```rust
-use seiva::{facade, WireId, WireSchema};
+use seiva_core::{facade, WireId, WireSchema};
 
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize, WireSchema)]
 pub struct CreateNote { pub title: String }
@@ -52,7 +52,7 @@ impl From<NoteError> for Problem {
 }
 ```
 
-O `Problem`, o `Validate` e o `Ctx` vêm do `seiva-contract`, que não traz transporte: uma
+O `Problem`, o `Validate` e o `Ctx` vêm do `seiva-core`, que não traz transporte: uma
 fachada depende dele, do `seiva` e do `serde`, e não do axum.
 
 ## Saber quem chama

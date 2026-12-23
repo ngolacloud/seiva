@@ -1,10 +1,10 @@
 //! Application layer of the `polls` module: the `PollsService` (which implements
 //! the public facade) and the `PollRepository` outbound port.
 //!
-//! Depends on `domain`, its own `facade` (DTOs + trait) and `seiva-ports`. It
+//! Depends on `domain`, its own `facade` (DTOs + trait) and `seiva-core`. It
 //! names no `seiva::` item — the framework coupling is the facade's
 //! concern (ADR 0003). The service consumes the framework's cross-cutting ports
-//! (`UnitOfWork`, `IdGenerator`, `EventPublisher`) through `seiva-ports`.
+//! (`UnitOfWork`, `IdGenerator`, `EventPublisher`) through `seiva-core`.
 //!
 //! This is the Seiva equivalent of the Django tutorial's views: `list` is the
 //! index view, `detail`/`results` are the detail/results views, and `vote`
@@ -17,7 +17,7 @@ pub use polls_domain::{PollRepository, RepositoryError};
 use polls_facade::{
     AddChoice, ChoiceDto, CreateQuestion, GetQuestion, Polls, QuestionDetail, QuestionDto, Vote,
 };
-use seiva_ports::{BoxError, EventPublisher, IdGenerator, PortResult, Scope, UnitOfWork};
+use seiva_core::ports::{BoxError, EventPublisher, IdGenerator, PortResult, Scope, UnitOfWork};
 
 /// The application service. It implements the [`Polls`] facade by running each
 /// use case over the ports and mapping the domain entities to DTOs.
@@ -198,7 +198,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use seiva_testing::{
+    use seiva_core::testing::{
         InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator, TxOutcome,
     };
     use std::sync::Mutex;

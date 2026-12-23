@@ -8,12 +8,12 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
+use seiva_core::ports::{Clock, Scope};
 use seiva_jobs::testing::InMemoryJobQueue;
 use seiva_jobs::{
     job_pass, Backoff, HandlerError, JobHandler, JobHandlers, JobPolicy, JobQueue, LeasedJob,
     NewJob, PassReport,
 };
-use seiva_ports::{Clock, Scope};
 use tokio::time::Instant;
 
 const LEASE: Duration = Duration::from_secs(60);

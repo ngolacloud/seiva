@@ -79,16 +79,16 @@
 //! [`Validate`]: seiva_cqrs::Validate
 //! [`Validated`]: seiva_cqrs::Validated
 //! [`Transactional`]: seiva_cqrs::Transactional
-//! [`UnitOfWork`]: seiva_ports::UnitOfWork
+//! [`UnitOfWork`]: seiva_core::ports::UnitOfWork
 
 use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
+use seiva_core::ports::{BoxError, IdempotencyOutcome, IdempotencyStore, PortResult};
 use seiva_cqrs::{Command, CommandHandler, Query, QueryHandler};
 use seiva_identity::Principal;
-use seiva_ports::{BoxError, IdempotencyOutcome, IdempotencyStore, PortResult};
 
 use crate::ctx::Ctx;
 use crate::guard::require_permission;

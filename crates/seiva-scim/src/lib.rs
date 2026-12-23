@@ -9,7 +9,7 @@
 //! # No mapping table
 //!
 //! The internal [`Id`] is **derived** from the provider's `externalId` with
-//! [`seiva_ports::external_id`], the same deterministic FNV-1a the seed loader
+//! [`seiva_core::ports::external_id`], the same deterministic FNV-1a the seed loader
 //! uses. There is therefore no `scim_external_ids` table to keep in step, no row
 //! to lose, and no divergence between pods: the same `externalId` derives the
 //! same id everywhere, forever.
@@ -46,7 +46,7 @@
 
 use serde::{Deserialize, Serialize};
 
-pub use seiva_ports::Id;
+pub use seiva_core::ports::Id;
 
 pub mod patch;
 pub mod query;
@@ -85,13 +85,13 @@ pub const GROUP_SCOPE: &str = "scim.group";
 /// The internal id a user's `externalId` derives to.
 #[must_use]
 pub fn user_id(external_id: &str) -> Id {
-    seiva_ports::external_id(USER_SCOPE, external_id)
+    seiva_core::ports::external_id(USER_SCOPE, external_id)
 }
 
 /// The internal id a group's `externalId` derives to.
 #[must_use]
 pub fn group_id(external_id: &str) -> Id {
-    seiva_ports::external_id(GROUP_SCOPE, external_id)
+    seiva_core::ports::external_id(GROUP_SCOPE, external_id)
 }
 
 /// Renders an [`Id`] as the lowercase-hex string SCIM carries over the wire.

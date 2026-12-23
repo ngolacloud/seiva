@@ -25,7 +25,7 @@ path = "src/main.rs"
 
 [dependencies]
 seiva = { path = "../../crates/seiva", default-features = false }
-seiva-ports = { path = "../../crates/seiva-ports" }
+seiva-core = { path = "../../crates/seiva-core" }
 seiva-http = { path = "../../crates/seiva-http" }
 seiva-server = { path = "../../crates/seiva-server" }
 seiva-console-admin = { path = "../../crates/seiva-console-admin" }

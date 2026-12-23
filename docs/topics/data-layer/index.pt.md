@@ -3,7 +3,7 @@
 > Esta é a **camada de dados** do Seiva — onde vivem os modelos, as consultas e a persistência.
 
 Um caso de uso nunca nomeia uma base de dados. Programa contra **portas só-trait**
-(`seiva-ports`: `UnitOfWork`, `EventPublisher`, `Clock`, `IdGenerator`, e o trait de
+(`seiva-core`: `UnitOfWork`, `EventPublisher`, `Clock`, `IdGenerator`, e o trait de
 repositório que o seu próprio domínio define), e um adaptador em `infrastructure`
 implementa-as. É isso que mantém um caso de uso testável sem base de dados (ver
 [Testes](../testing.md)).

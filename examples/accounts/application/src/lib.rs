@@ -3,11 +3,11 @@
 //! [`Scope`]), the `CredentialRepository` outbound port, and the create/get use
 //! cases.
 //!
-//! Depends on `domain`, its own `facade` (DTOs + trait), `seiva-ports` and
+//! Depends on `domain`, its own `facade` (DTOs + trait), `seiva-core` and
 //! `seiva-auth`. It names no `seiva::` item — the framework coupling is
 //! the facade's concern (ADR 0003). The service consumes the framework's
 //! cross-cutting ports (`UnitOfWork`, `IdGenerator`, `EventPublisher`) through
-//! `seiva-ports`, and hashes the plaintext password with `seiva-auth`
+//! `seiva-core`, and hashes the plaintext password with `seiva-auth`
 //! (Argon2id) so the domain and the repository only ever see the PHC hash.
 
 #![forbid(unsafe_code)]
@@ -20,7 +20,7 @@ use accounts_domain::{DomainError, User};
 pub use accounts_domain::{CredentialRepository, RepositoryError};
 use accounts_facade::{CreateUser, GetUser, UserDto, UserError};
 use seiva_auth::hash_password;
-use seiva_ports::{BoxError, EventPublisher, IdGenerator, PortResult, Scope, UnitOfWork};
+use seiva_core::ports::{BoxError, EventPublisher, IdGenerator, PortResult, Scope, UnitOfWork};
 
 /// An application-level failure that is not a domain-rule violation.
 ///
@@ -190,7 +190,7 @@ pub fn to_user_error(err: BoxError) -> UserError {
 mod tests {
     use super::*;
     use seiva_auth::verify_password;
-    use seiva_testing::{
+    use seiva_core::testing::{
         InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator, TxOutcome,
     };
     use std::collections::HashMap;
@@ -377,7 +377,7 @@ mod tests {
         let err = to_user_error(BoxError::from(leaked));
         assert_eq!(err, UserError::Internal);
 
-        let problem = seiva_contract::Problem::from(err);
+        let problem = seiva_core::wire::Problem::from(err);
         assert_eq!(problem.status.as_u16(), 500);
         let rendered = problem.to_json().to_string();
         assert!(

@@ -1,14 +1,14 @@
 //! Application layer of the `orders` module: the `OrdersService` (which
 //! implements the public facade) and the `OrderRepository` outbound port.
 //!
-//! Depends on `domain`, its own `facade` (DTOs + trait) and `seiva-ports`. It
+//! Depends on `domain`, its own `facade` (DTOs + trait) and `seiva-core`. It
 //! names no `seiva::` item (ADR 0003) and consumes the framework's
 //! cross-cutting ports (`UnitOfWork`, `IdGenerator`, `EventPublisher`) through
-//! `seiva-ports`.
+//! `seiva-core`.
 
 #![allow(async_fn_in_trait)]
 
-use seiva_ports::{EventPublisher, IdGenerator, Scope, UnitOfWork};
+use seiva_core::ports::{EventPublisher, IdGenerator, Scope, UnitOfWork};
 use shop_orders_domain::{Line, Order};
 // Classic DDD (ADR 0003): the repository PORT is defined in the DOMAIN. Re-exported
 // here so `interface`/`cqrs` import it from `application` (never naming `domain`),
@@ -164,7 +164,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use seiva_testing::{
+    use seiva_core::testing::{
         InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator, TxOutcome,
     };
     use std::sync::Mutex;

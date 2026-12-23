@@ -42,9 +42,9 @@ use std::time::SystemTime;
 
 use async_trait::async_trait;
 use seiva::worker::{run_worker, WorkerConfig, WorkerReport};
+use seiva_core::ports::{BoxError, PortResult, Scope};
 use seiva_events::EventSubscriber;
 use seiva_messaging::CloudEvent;
-use seiva_ports::{BoxError, PortResult, Scope};
 use seiva_webhooks::delivery::{
     DeliveryEngine, DeliveryId, DeliveryLedger, HttpSender, NewDelivery, SigningSecrets,
 };
@@ -265,8 +265,8 @@ impl Subscriptions for InMemorySubscriptions {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use seiva_core::testing::InMemoryIdempotencyStore;
     use seiva_events::{dispatch, SubscriberRegistry};
-    use seiva_testing::InMemoryIdempotencyStore;
     use seiva_webhooks::delivery::{DeliveryStatus, InMemoryLedger};
 
     const ENDPOINT_A: &str = "https://a.hooks.example.com/ingest";

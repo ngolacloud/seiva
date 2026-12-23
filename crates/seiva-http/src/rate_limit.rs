@@ -50,8 +50,8 @@ use axum::extract::{ConnectInfo, Request, State};
 use axum::http::{HeaderMap, HeaderValue};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use seiva_core::ports::Clock;
 use seiva_identity::Principal;
-use seiva_ports::Clock;
 
 use crate::problem::{problem_type, Problem, ProblemResponse};
 use crate::request_id::RequestIdExt;
@@ -352,7 +352,7 @@ fn rate_limited_response(
 /// What [`rate_limit_with_store`] does when the shared store itself **errors**
 /// (e.g. a Redis outage) — distinct from the store *returning* a decision.
 ///
-/// This is a call-site choice (the [`RateLimitStore`](seiva_ports::RateLimitStore)
+/// This is a call-site choice (the [`RateLimitStore`](seiva_core::ports::RateLimitStore)
 /// port documents the default as fail-open); pick [`FailClosed`](Self::FailClosed)
 /// for a deployment where losing the ceiling is worse than shedding load.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -373,11 +373,11 @@ pub enum StoreErrorPolicy {
 
 /// A **distributed** rate limiter: the same window + proxy-trust policy as the
 /// in-process [`RateLimiter`], but the budget lives in a shared
-/// [`RateLimitStore`](seiva_ports::RateLimitStore) (e.g. Redis) so it holds
+/// [`RateLimitStore`](seiva_core::ports::RateLimitStore) (e.g. Redis) so it holds
 /// across replicas (ADR 0015). Build one and mount [`rate_limit_with_store`].
 #[derive(Clone)]
 pub struct DistributedRateLimit {
-    store: std::sync::Arc<dyn seiva_ports::RateLimitStore>,
+    store: std::sync::Arc<dyn seiva_core::ports::RateLimitStore>,
     limit: RateLimit,
     trust_forwarded_for: bool,
     on_store_error: StoreErrorPolicy,
@@ -389,7 +389,10 @@ impl DistributedRateLimit {
     /// On a store error it defaults to [`StoreErrorPolicy::FailOpen`]; call
     /// [`on_store_error`](Self::on_store_error) to shed load instead.
     #[must_use]
-    pub fn new(store: std::sync::Arc<dyn seiva_ports::RateLimitStore>, limit: RateLimit) -> Self {
+    pub fn new(
+        store: std::sync::Arc<dyn seiva_core::ports::RateLimitStore>,
+        limit: RateLimit,
+    ) -> Self {
         Self {
             store,
             limit,
@@ -433,8 +436,8 @@ pub async fn rate_limit_with_store(
         .check(&key, cfg.limit.max_requests, cfg.limit.window)
         .await
     {
-        Ok(seiva_ports::RateLimitDecision::Permitted) => next.run(request).await,
-        Ok(seiva_ports::RateLimitDecision::Limited { retry_after }) => {
+        Ok(seiva_core::ports::RateLimitDecision::Permitted) => next.run(request).await,
+        Ok(seiva_core::ports::RateLimitDecision::Limited { retry_after }) => {
             let request_id = request.extensions().request_id();
             rate_limited_response(retry_after, request.uri().path(), request_id)
         }
@@ -505,7 +508,7 @@ mod tests {
     use axum::middleware::from_fn_with_state;
     use axum::routing::get;
     use axum::Router;
-    use seiva_testing::FixedClock;
+    use seiva_core::testing::FixedClock;
     use tower::ServiceExt; // for `oneshot`
 
     fn app(limiter: RateLimiter) -> Router {
@@ -544,7 +547,7 @@ mod tests {
 
     #[tokio::test]
     async fn store_backed_limiter_permits_up_to_the_limit_then_429s_and_exempts_health() {
-        use seiva_testing::InMemoryRateLimitStore;
+        use seiva_core::testing::InMemoryRateLimitStore;
         let store = std::sync::Arc::new(InMemoryRateLimitStore::new());
         let cfg = DistributedRateLimit::new(
             store,
@@ -783,13 +786,13 @@ mod tests {
     /// A `RateLimitStore` that always errors — stands in for a Redis outage.
     struct FailingStore;
     #[async_trait::async_trait]
-    impl seiva_ports::RateLimitStore for FailingStore {
+    impl seiva_core::ports::RateLimitStore for FailingStore {
         async fn check(
             &self,
             _key: &str,
             _limit: u32,
             _window: Duration,
-        ) -> seiva_ports::PortResult<seiva_ports::RateLimitDecision> {
+        ) -> seiva_core::ports::PortResult<seiva_core::ports::RateLimitDecision> {
             Err("rate-limit store unreachable".into())
         }
     }

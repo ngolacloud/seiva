@@ -32,9 +32,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rcgen::{BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair};
+use seiva_core::ports::Scope;
 use seiva_mail::{Address, Attachment, Mail, MailError, Mailer};
 use seiva_mail_smtp::{ConfigError, SmtpMailer};
-use seiva_ports::Scope;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer};
@@ -1027,10 +1027,10 @@ mod through_the_queue {
     use std::sync::Arc;
     use std::time::Duration;
 
+    use seiva_core::testing::FixedClock;
     use seiva_jobs::testing::InMemoryJobQueue;
     use seiva_jobs::{job_pass, Backoff, JobHandlers, JobPolicy};
     use seiva_mail::{enqueue_mail, MailJobHandler, MAIL_JOB_KIND};
-    use seiva_testing::FixedClock;
 
     fn policy() -> JobPolicy {
         JobPolicy::new(5, Duration::from_secs(60), Backoff::default())
@@ -1127,9 +1127,9 @@ mod dkim {
     use ed25519_dalek::SigningKey;
     use rsa::pkcs1::{EncodeRsaPrivateKey, LineEnding};
     use rsa::RsaPrivateKey;
+    use seiva_core::ports::{Scope, TenantId};
     use seiva_mail::{Address, Mail, Mailer};
     use seiva_mail_smtp::{ConfigError, SigningAlgorithm, SigningIdentity, SmtpMailer};
-    use seiva_ports::{Scope, TenantId};
     use sha2::{Digest, Sha256};
     use std::collections::BTreeMap;
 
@@ -1716,9 +1716,9 @@ mod dkim {
 /// one built.
 mod envelope {
     use super::{headers_of, Relay};
+    use seiva_core::ports::{Scope, TenantId};
     use seiva_mail::{Address, Mail, Mailer};
     use seiva_mail_smtp::{ConfigError, EnvelopeSender, SmtpMailer};
-    use seiva_ports::{Scope, TenantId};
 
     fn address(address: &str) -> Address {
         Address::new(address).expect("an address")

@@ -50,7 +50,7 @@ use runtime::{DirectUnitOfWork, NoopEventPublisher, SystemIds};
 /// service without the DORM data layer.
 mod runtime {
     use async_trait::async_trait;
-    use seiva_ports::{EventPublisher, Id, IdGenerator, PortResult, Scope, UnitOfWork};
+    use seiva_core::ports::{EventPublisher, Id, IdGenerator, PortResult, Scope, UnitOfWork};
     use std::future::Future;
     use std::time::{SystemTime, UNIX_EPOCH};
 

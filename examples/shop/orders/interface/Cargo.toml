@@ -15,7 +15,7 @@ shop-orders-facade = { path = "../facade" }
 shop-orders-application = { path = "../application" }
 seiva = { workspace = true }
 seiva-http = { path = "../../../../crates/seiva-http" }
-seiva-ports = { workspace = true }
+seiva-core = { workspace = true }
 # The command bus the controller dispatches `place` through (ADR 0020): the
 # `Mediator`, the transport-free `Validate`/`Transactional` behaviors and the
 # `CommandHandler` the controller implements. CQRS is allowed in this layer.
@@ -29,6 +29,6 @@ serde_json = "1"
 shop-orders-infrastructure = { path = "../infrastructure" }
 shop-orders-domain = { path = "../domain" }
 # In-memory idempotency store + unit-of-work doubles for the bus tests.
-seiva-testing = { workspace = true }
+seiva-core = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["rt", "macros"] }
 tower = { version = "0.5", features = ["util"] }

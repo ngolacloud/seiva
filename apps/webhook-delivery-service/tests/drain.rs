@@ -27,6 +27,7 @@ use axum::body::Bytes;
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
 use axum::Router;
+use seiva_core::ports::{BoxError, Scope, UnitOfWork};
 use seiva_data_dorm::{
     connect, delivery_migrations, idempotency_migrations, DormConfig, DormDeliveryLedger,
     DormIdempotencyStore, DormUnitOfWork,
@@ -35,7 +36,6 @@ use seiva_egress::resolve::StaticResolver;
 use seiva_egress::EgressPolicy;
 use seiva_events::{dispatch, SubscriberRegistry};
 use seiva_messaging::CloudEvent;
-use seiva_ports::{BoxError, Scope, UnitOfWork};
 use seiva_webhook_delivery::{
     delivery_id, DeliverySubscriber, InMemorySubscriptions, Subscription,
 };

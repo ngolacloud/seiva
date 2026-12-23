@@ -6,15 +6,15 @@
 //! crate with the others — in the microservice story it reacts to their events
 //! (an order placed, a payment captured) rather than calling into them.
 //!
-//! The generated `#[seiva::controller]` (wired in `shop-notifications-interface`)
+//! The generated `#[seiva_core::controller]` (wired in `shop-notifications-interface`)
 //! uses these DTOs as the wire types: the write DTO derives `serde` and
-//! implements [`seiva_contract::Validate`], the response DTO derives
+//! implements [`seiva_core::wire::Validate`], the response DTO derives
 //! [`serde::Serialize`], and the error maps to an RFC 9457 [`Problem`] here.
 
 #![allow(async_fn_in_trait)]
 
-use seiva::{facade, WireId, WireSchema};
-use seiva_contract::{Problem, Validate, ValidationError};
+use seiva_core::wire::{Problem, Validate, ValidationError};
+use seiva_core::{facade, WireId, WireSchema};
 use serde::{Deserialize, Serialize};
 
 /// Command DTO: send a notification to a recipient.

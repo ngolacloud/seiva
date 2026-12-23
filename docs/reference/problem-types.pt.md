@@ -38,7 +38,7 @@ com as suas palavras — e a prosa do servidor nunca chega a um ecrã.
 
 ## A lista publicada
 
-As constantes vivem em `seiva_contract::problem_type`, e o `problem_type::ALL` é
+As constantes vivem em `seiva_core::wire::problem_type`, e o `problem_type::ALL` é
 a lista inteira, para um cliente que queira conferir o seu catálogo contra ela.
 
 | `type` | Estado | Quer dizer |

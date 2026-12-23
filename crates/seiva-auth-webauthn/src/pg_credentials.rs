@@ -78,7 +78,7 @@
 //! ```
 
 use async_trait::async_trait;
-use seiva_ports::BoxError;
+use seiva_core::ports::BoxError;
 use sqlx::{AssertSqlSafe, Row};
 use uuid::Uuid;
 

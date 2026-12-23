@@ -9,7 +9,7 @@
 //! compiling and the HTTP `Valid<T>` extractor runs the same check.
 //!
 //! ```
-//! use seiva_contract::{Validate, ValidationError};
+//! use seiva_core::wire::{Validate, ValidationError};
 //!
 //! struct CreateRecord { title: String }
 //! impl Validate for CreateRecord {
@@ -22,8 +22,6 @@
 //! }
 //! assert!(CreateRecord { title: "  ".into() }.validate().is_err());
 //! ```
-
-#![forbid(unsafe_code)]
 
 // The request context a facade method may take as `&Ctx`, and the two pieces of
 // data it carries: the authenticated caller and the validated idempotency key.
@@ -85,8 +83,8 @@ impl std::error::Error for ValidationError {}
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::ports::BoxError;
 use http::StatusCode;
-use seiva_ports::BoxError;
 
 /// Whether a `500` may carry the internal error's text to the client. **Off by
 /// default (fail-closed):** an internal error that reaches [`From<BoxError>`] is
@@ -525,7 +523,7 @@ mod tests {
         // The one thing the compiler cannot check: a constant added above and
         // forgotten below is a published type no client can discover. Counted
         // from the source, because there is no reflection to count it with.
-        let source = include_str!("lib.rs");
+        let source = include_str!("mod.rs");
         let start = source
             .find("pub mod problem_type {")
             .expect("the module is there");

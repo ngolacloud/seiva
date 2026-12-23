@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use seiva_ports::{Clock, Scope};
+use seiva_core::ports::{Clock, Scope};
 use seiva_storage::{
     byte_reader, ByteRange, LocalFsObjectStore, ObjectMeta, ObjectStore, PresignVerb, StorageError,
     StoreLimits,

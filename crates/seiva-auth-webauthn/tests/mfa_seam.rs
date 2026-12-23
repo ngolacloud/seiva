@@ -21,7 +21,7 @@ use seiva_auth_webauthn::step_up::{step_up_subject, verified};
 use seiva_auth_webauthn::{
     Authenticated, CredentialStore, Passkeys, RelyingParty, StoredCredential,
 };
-use seiva_ports::{BoxError, Clock};
+use seiva_core::ports::{BoxError, Clock};
 
 const RP_ID: &str = "app.example.test";
 const ORIGIN: &str = "https://app.example.test";

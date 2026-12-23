@@ -24,7 +24,7 @@ tracked broker-client debt in `docs/progress.md`.
 | API6 | Unrestricted Access to Sensitive Business Flows | Webhooks: HMAC-SHA256, constant-time compare, replay window (`seiva-webhooks`). CHECK: a new sensitive flow has an equivalent guard. |
 | API7 | Server Side Request Forgery | No outbound HTTP client in the framework yet. When one lands, require a destination allowlist. |
 | API8 | Security Misconfiguration | `security::security_headers` (CSP/HSTS/nosniff/X-Frame/Referrer) + CORS by explicit allowlist (`seiva-http/src/security.rs`). CHECK: headers still applied; CORS default stays same-origin (empty allowlist → no layer). |
-| API9 | Improper Inventory Management | Link-time facade discovery (`#[seiva::facade]` → `registered_facades()`); runtime `/openapi.json` lists every mounted facade. CHECK: a new facade appears in the served document. |
+| API9 | Improper Inventory Management | Link-time facade discovery (`#[seiva_core::facade]` → `registered_facades()`); runtime `/openapi.json` lists every mounted facade. CHECK: a new facade appears in the served document. |
 | API10 | Unsafe Consumption of APIs | Inbound HMAC verified. Same allowlist as API7 when an outbound client exists. |
 
 ## How to run

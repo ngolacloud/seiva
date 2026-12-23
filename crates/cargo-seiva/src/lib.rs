@@ -234,18 +234,18 @@ fn forbidden_layer_dep(module: &str, layer: &str, dep: &str) -> Option<String> {
     let suffix = layer_suffix(dep);
     match layer {
         // Depends only on shared kernel types.
-        "domain" => (dep == "seiva" || dep == "seiva-ports" || is_dorm(dep) || suffix.is_some())
+        "domain" => (dep == "seiva" || dep == "seiva-core" || is_dorm(dep) || suffix.is_some())
             .then(|| format!("`domain` depends only on shared kernel types, not `{dep}`")),
         // The public contract: shared kernel + the Seiva macros only, and no
         // transport — the same contract drives HTTP, gRPC and MCP, so naming one
         // of them would drag it into every caller. The request context `Ctx`,
-        // `Problem` and `Validate` live in `seiva-contract` (ADR 0003, amended
+        // `Problem` and `Validate` live in `seiva-core` (ADR 0003, amended
         // 2026-12-22), so a facade never needs the HTTP crate to name them.
         "facade" => {
             if is_transport_dep(dep) {
                 Some(format!(
                     "`facade` is the public contract and must name no transport, not `{dep}`: \
-                     take `Ctx`, `Problem` and `Validate` from `seiva-contract`"
+                     take `Ctx`, `Problem` and `Validate` from `seiva-core`"
                 ))
             } else {
                 (is_dorm(dep)
@@ -256,7 +256,7 @@ fn forbidden_layer_dep(module: &str, layer: &str, dep: &str) -> Option<String> {
                 .then(|| format!("`facade` is the public contract and must not depend on `{dep}`"))
             }
         }
-        // Use cases + ports: its own domain/facade and `seiva-ports`; never the
+        // Use cases + ports: its own domain/facade and `seiva-core`; never the
         // framework runtime, the data layer, lower layers, or another module.
         "application" => {
             if dep == "seiva" || is_dorm(dep) {
@@ -329,7 +329,7 @@ const NEUTRALITY_SCANNED_LAYERS: [&str; 3] = ["application", "domain", "facade"]
 /// Checks the data-layer neutrality rule (ADR 0030): an `application`, `domain` or
 /// `facade` crate must name no data-layer crate — not a Seiva data adapter
 /// (`seiva-data-*`) and not an ORM/driver (`sqlx`, `sea-orm`, `diesel`,
-/// `tokio-postgres`, …). The pure layers code against the ports in `seiva-ports` and
+/// `tokio-postgres`, …). The pure layers code against the ports in `seiva-core` and
 /// their own repository port, and the contract is expressed in wire DTOs — never a
 /// concrete backend. Pure; deterministic. The DORM-specific edge is also caught by
 /// [`check_layers`]; this check is the broader neutrality gate that turns "don't
@@ -348,7 +348,7 @@ pub fn check_data_layer_neutrality(modules: &[ModuleLayers]) -> Vec<Violation> {
                         module: format!("{}::{layer}", m.module),
                         message: format!(
                             "`{layer}` must stay ORM-free and name no data-layer crate, not `{dep}` \
-                             (ADR 0030): code against `seiva-ports` and the module's repository port, \
+                             (ADR 0030): code against `seiva-core` and the module's repository port, \
                              and bind the backend in `infrastructure`"
                         ),
                     });
@@ -812,7 +812,7 @@ mod tests {
                 ("domain", &["kernel"]),
                 (
                     "application",
-                    &["notes-domain", "notes-facade", "seiva-ports"],
+                    &["notes-domain", "notes-facade", "seiva-core"],
                 ),
                 (
                     "infrastructure",
@@ -835,7 +835,7 @@ mod tests {
             "notes",
             &[(
                 "facade",
-                &["seiva", "seiva-contract", "seiva-http", "axum", "http"],
+                &["seiva", "seiva-core", "seiva-http", "axum", "http"],
             )],
         );
         let violations = check_layers(&[m]);
@@ -849,9 +849,7 @@ mod tests {
             })
             .collect();
         assert_eq!(flagged, ["seiva-http", "axum"], "{violations:?}");
-        assert!(violations
-            .iter()
-            .all(|v| v.message.contains("seiva-contract")));
+        assert!(violations.iter().all(|v| v.message.contains("seiva-core")));
     }
 
     #[test]
@@ -864,7 +862,7 @@ mod tests {
                 ("domain", &["kernel"]),
                 (
                     "application",
-                    &["notes-domain", "notes-facade", "seiva-ports"],
+                    &["notes-domain", "notes-facade", "seiva-core"],
                 ),
                 (
                     "infrastructure",
@@ -914,7 +912,7 @@ mod tests {
         assert!(super::is_data_adapter("seiva-data-dorm"));
         // Not ORMs: a lookalike name that is not part of a known family.
         assert!(!super::is_orm_crate("my-sql-builder")); // not the `mysql` family
-        assert!(!super::is_orm_crate("seiva-ports"));
+        assert!(!super::is_orm_crate("seiva-core"));
         assert!(!super::is_orm_crate("serde"));
     }
 
@@ -942,7 +940,7 @@ mod tests {
                     "identity-domain",      // another module's domain
                     "seiva",                // the framework runtime
                     "notes-domain",         // OK: own domain
-                    "seiva-ports",          // OK
+                    "seiva-core",           // OK
                 ],
             )],
         );
@@ -1427,7 +1425,7 @@ impl CrateLayering {
     /// Reads a manifest's D2 facts.
     ///
     /// `workspace_deps` maps a name in the root's `[workspace.dependencies]` to
-    /// itself; a member writing `seiva-ports = { workspace = true }` names no
+    /// itself; a member writing `seiva-core = { workspace = true }` names no
     /// path of its own, so without this the dependency would be invisible.
     ///
     /// # Errors
@@ -1884,6 +1882,11 @@ pub const CORE_ALLOWED: &[&str] = &[
     "ryu",
     "memchr",
     "zmij",
+    // The link-time registry behind `registered_facades()` and its siblings: each
+    // entry is a static that joins an in-memory list before `main`. `rustversion`
+    // is its compile-time `cfg` on the compiler's version and links nothing.
+    "inventory",
+    "rustversion",
     // Types, not transports. `http` is the request/response *vocabulary* — a
     // status code and a header map — and opens no connection; `bytes` is a
     // buffer. The crate that would carry a socket is `hyper`, and it is on
@@ -2108,7 +2111,7 @@ pub enum Walk {
 ///   workspace member's dev-dependencies alongside its real ones — it has no
 ///   column for the difference — so starting there would disqualify every crate
 ///   whose tests use `#[tokio::test]`, which is the false positive that gets a
-///   gate switched off. Measured: it reported `seiva-git → tokio` on the first
+///   gate switched off. Measured: it reported `seiva-core → tokio` on the first
 ///   run, through a dev-dependency.
 /// - **A crate of this workspace is walked through its manifest; everything else
 ///   through the resolved graph**, which is the only place a transitive runtime

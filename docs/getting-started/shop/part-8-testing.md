@@ -2,7 +2,7 @@
 
 Five modules, and the whole thing still tests without a server or a database. The
 shop's modules code against ports, so their use cases run against in-memory fakes
-from `seiva-testing` — the same three levels the first tutorial introduced, now
+from `seiva-core` — the same three levels the first tutorial introduced, now
 across a system.
 
 ## Unit-test each use case

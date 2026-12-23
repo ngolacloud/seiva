@@ -1,9 +1,9 @@
 //! Application layer: the service implementing the facade over an outbound
-//! repository port and the framework's cross-cutting `seiva-ports`
+//! repository port and the framework's cross-cutting `seiva-core`
 //! (`UnitOfWork`, `IdGenerator`, `EventPublisher`).
 //!
 //! Depends on `domain`, this module's `facade` (DTOs + trait) and
-//! `seiva-ports`. It names NO transport, framework-runtime or DORM item —
+//! `seiva-core`. It names NO transport, framework-runtime or DORM item —
 //! the HTTP coupling lives in `interface`, the persistence in
 //! `infrastructure`. This is what keeps the use case independently testable.
 //!
@@ -20,7 +20,7 @@ use crate::domain::{DomainError, Record};
 // `RepositoryError` to the framework's `PortResult` at the use-case boundary.
 pub use crate::domain::{RecordRepository, RepositoryError};
 use crate::facade::{Bookmarks, CreateRecord, RecordDto, RecordError, RecordList};
-use seiva_ports::{BoxError, EventPublisher, IdGenerator, PortResult, Scope, UnitOfWork};
+use seiva_core::ports::{BoxError, EventPublisher, IdGenerator, PortResult, Scope, UnitOfWork};
 
 /// The `bookmarks.record.created` event payload. The id travels as a string: a
 /// `u128` does not fit a JSON number every consumer reads exactly.
@@ -33,7 +33,7 @@ struct RecordCreated<'a> {
 /// The application service: it implements the [`Bookmarks`] facade by running
 /// the use case and mapping the domain entity to the DTO. Generic over the
 /// repository port and the cross-cutting ports (`IdGenerator`, `UnitOfWork`,
-/// `EventPublisher`), so it unit-tests with the `seiva-testing` doubles.
+/// `EventPublisher`), so it unit-tests with the `seiva-core` doubles.
 pub struct RecordService<R, G, U, E> {
     /// The outbound persistence port.
     pub repository: R,
@@ -144,7 +144,7 @@ fn to_record_error(err: BoxError) -> RecordError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use seiva_testing::{
+    use seiva_core::testing::{
         InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator, TxOutcome,
     };
     use std::sync::Mutex;

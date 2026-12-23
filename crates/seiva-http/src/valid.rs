@@ -14,10 +14,10 @@ use crate::problem::{problem_type, Problem, ProblemResponse};
 use crate::request_id::RequestIdExt;
 
 // `Validate`/`ValidationError` are transport-neutral contract types: they moved to
-// `seiva-contract` so a module's `facade` validates without depending on this HTTP
+// `seiva-core` so a module's `facade` validates without depending on this HTTP
 // crate (ADR 0003). Re-exported here, so `seiva_http::{Validate, ValidationError}`
 // and the `Valid<T>` extractor below are unchanged for every existing caller.
-pub use seiva_contract::{Validate, ValidationError};
+pub use seiva_core::wire::{Validate, ValidationError};
 
 /// A request body that deserialized into `T` and passed `T`'s [`Validate`]
 /// check. Destructure it as `Valid(value)` in a handler.

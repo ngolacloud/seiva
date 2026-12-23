@@ -11,13 +11,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use seiva_core::ports::{Id, Scope};
+use seiva_core::testing::FixedClock;
 use seiva_jobs::testing::{InMemoryJobQueue, RecordingHandler};
 use seiva_jobs::{
     job_pass, Backoff, DeadJob, DeadLetterQueue, JobHandlers, JobPolicy, JobQueue, JobStatus,
     NewJob, DEFAULT_DEAD_PAGE, MAX_DEAD_PAGE,
 };
-use seiva_ports::{Id, Scope};
-use seiva_testing::FixedClock;
 
 /// What a real payload looks like: the body of a transactional mail, which is to
 /// say a one-time code.

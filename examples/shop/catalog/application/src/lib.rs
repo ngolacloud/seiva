@@ -1,14 +1,14 @@
 //! Application layer of the `catalog` module: the `CatalogService` (which
 //! implements the public facade) and the `ProductRepository` outbound port.
 //!
-//! Depends on `domain`, its own `facade` (DTOs + trait) and `seiva-ports`. It
+//! Depends on `domain`, its own `facade` (DTOs + trait) and `seiva-core`. It
 //! names no `seiva::` item — the framework coupling is the facade's
 //! concern (ADR 0003). The service consumes the framework's cross-cutting ports
-//! (`UnitOfWork`, `IdGenerator`, `EventPublisher`) through `seiva-ports`.
+//! (`UnitOfWork`, `IdGenerator`, `EventPublisher`) through `seiva-core`.
 
 #![allow(async_fn_in_trait)]
 
-use seiva_ports::{BoxError, EventPublisher, IdGenerator, PortResult, Scope, UnitOfWork};
+use seiva_core::ports::{BoxError, EventPublisher, IdGenerator, PortResult, Scope, UnitOfWork};
 use shop_catalog_domain::Product;
 use shop_catalog_facade::{Catalog, CatalogError, CreateProduct, ProductDto, ProductId};
 
@@ -108,7 +108,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use seiva_testing::{
+    use seiva_core::testing::{
         InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator, TxOutcome,
     };
     use std::sync::Mutex;

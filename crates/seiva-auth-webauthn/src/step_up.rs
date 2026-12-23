@@ -19,7 +19,7 @@
 
 use async_trait::async_trait;
 use seiva_auth_mfa::{EnrolledFactor, FactorKind, VerifiedElsewhere};
-use seiva_ports::PortResult;
+use seiva_core::ports::PortResult;
 use uuid::Uuid;
 
 use crate::{Authenticated, ChallengeStore, CredentialStore, Passkeys};

@@ -1,0 +1,36 @@
+# The nucleus of Seiva (ADR 0056 D2, ADR 0061): what a module's `facade` and
+# `application` are written against. It performs no I/O and its dependency tree
+# reaches no runtime, transport or driver; `core_layer_stays_pure` holds it to that.
+[package]
+name = "seiva-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+description = "The core of the Delonix Seiva framework: ports, wire contract, facade and event descriptors, and the in-memory test doubles. No I/O."
+keywords = ["ports", "hexagonal", "contract", "framework", "backend"]
+categories = ["rust-patterns"]
+
+[package.metadata.seiva]
+layer = "core"
+
+[features]
+# The in-memory doubles of the ports and of git. For tests, and for the in-memory
+# adapters a new module starts with.
+testing = []
+
+[dependencies]
+seiva-macros = { workspace = true }
+async-trait = { workspace = true }
+http = "1"
+inventory = "0.3"
+serde = { workspace = true }
+serde_json = "1"
+tracing = "0.1"
+
+[dev-dependencies]
+seiva-core = { path = ".", features = ["testing"] }
+tokio = { workspace = true, features = ["rt", "macros"] }

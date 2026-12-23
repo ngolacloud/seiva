@@ -91,7 +91,7 @@ fn lint_fails_when_facade_names_an_orm() {
     scratch.write("modules/billing/domain/Cargo.toml", &cargo("domain", ""));
     scratch.write(
         "modules/billing/application/Cargo.toml",
-        &cargo("application", "seiva-ports = \"1\"\n"),
+        &cargo("application", "seiva-core = \"1\"\n"),
     );
     scratch.write(
         "modules/billing/facade/Cargo.toml",
@@ -132,7 +132,7 @@ fn lint_fails_when_application_names_a_seiva_data_adapter() {
 fn lint_passes_for_a_pure_module_in_the_same_shape() {
     let scratch = Scratch::new("pure");
     // Same shape, but the application names only the ports crate — clean.
-    write_module(&scratch, "notes", "seiva-ports");
+    write_module(&scratch, "notes", "seiva-core");
 
     let report = lint_project(Path::new(&scratch.0)).expect("lint scan must not error");
     assert_eq!(report.modules_checked, 1);

@@ -3,7 +3,7 @@
 # The DORM-free half of "modules cooperate through events, not calls": a registry
 # of subscribers keyed by CloudEvent type, and a `dispatch` that fans one event
 # out to its subscribers, deduplicating each delivery through the same inbox key
-# (`seiva_ports::inbox_key` + `IdempotencyStore`) the broker consumer uses. It is
+# (`seiva_core::ports::inbox_key` + `IdempotencyStore`) the broker consumer uses. It is
 # the in-process twin of `seiva-outbox-relay::drain`, so a subscriber handler is
 # byte-identical whether the monolith dispatches it in-process or a split service
 # drains it off a broker.
@@ -38,7 +38,7 @@ testing = ["dep:serde_json"]
 # The result/error boundary (`PortResult`, `BoxError`), the inbox key helper and
 # the `IdempotencyStore` port the dispatcher dedupes through. No runtime, no data
 # layer rides in here.
-seiva-ports = { workspace = true }
+seiva-core = { workspace = true }
 # The CloudEvents 1.0 envelope. `default-features = false` so none of the broker
 # backends (NATS/AMQP/Kafka) are pulled — we reuse only the data-layer-free
 # envelope so a subscriber sees the SAME event type as the broker path.
@@ -84,7 +84,7 @@ seiva-resilience = { version = "0.5.1", path = "../seiva-resilience" }
 # no runtime of its own.
 tokio = { workspace = true, features = ["rt", "macros"] }
 # The in-memory `IdempotencyStore` double, so the dedup logic is proved OFFLINE.
-seiva-testing = { version = "0.5.1", path = "../seiva-testing" }
+seiva-core = { version = "0.5.1", path = "../seiva-core", features = ["testing"] }
 # The trace-propagation proof turns ON the facade's real runtime: this dev edge
 # enables `seiva-observability/tracing`, so for the TEST build the no-op facade
 # becomes the real W3C propagation (feature unification) while a plain

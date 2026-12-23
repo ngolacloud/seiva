@@ -5,22 +5,22 @@
 //! versioned, permission-guarded contract others see.
 //!
 //! This is what other modules and the HTTP/gRPC transports see. The
-//! `#[seiva::facade]` macro (imported here as `facade`) keeps the trait as
+//! `#[seiva_core::facade]` macro (imported here as `facade`) keeps the trait as
 //! the single source of truth and generates the `BookmarksFacade`
 //! descriptor read by the OpenAPI/proto generators and the contract checks.
 //!
 //! The generated controller uses the facade's OWN DTOs as the wire types,
-//! so the write DTO derives `serde` and implements `seiva_contract::Validate`,
+//! so the write DTO derives `serde` and implements `seiva_core::wire::Validate`,
 //! the response DTO derives `serde::Serialize`, and the error maps to an
-//! RFC 9457 `seiva_contract::Problem` — all transport-neutral contract types
+//! RFC 9457 `seiva_core::wire::Problem` — all transport-neutral contract types
 //! (ADR 0003), so this layer depends on `seiva`, `serde` and
-//! `seiva-contract`, and NOT on any transport crate. The HTTP edge renders
+//! `seiva-core`, and NOT on any transport crate. The HTTP edge renders
 //! the `Problem` as `application/problem+json`; another transport maps it
 //! its own way.
 #![allow(async_fn_in_trait)]
 
-use seiva::{facade, WireSchema};
-use seiva_contract::{Problem, Validate, ValidationError};
+use seiva_core::wire::{Problem, Validate, ValidationError};
+use seiva_core::{facade, WireSchema};
 use serde::{Deserialize, Serialize};
 
 /// Command DTO: the JSON body of `create`, validated by the controller's

@@ -70,7 +70,7 @@ Created module `catalog` (facade v1, 5 layer crates). Registered in the workspac
 Os nomes são snake_case minúsculo (`shop`, `order_items`). O `project new` dispõe
 `modules/`, `apps/shop-api`, `schema/`, `shared/kernel` e `seiva.toml`. O
 `seiva module new` escreve depois as cinco camadas já ligadas à framework:
-`#[seiva::facade]` no contrato, `#[seiva::controller]` no adaptador de interface
+`#[seiva_core::facade]` no contrato, `#[seiva::controller]` no adaptador de interface
 (o router axum), e os auxiliares de interface que geram o OpenAPI e o `.proto` do
 módulo a partir do descritor. O repositório é em memória, por isso o projecto
 compila e corre sem base de dados nenhuma.

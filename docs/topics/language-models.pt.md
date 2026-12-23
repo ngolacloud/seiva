@@ -239,7 +239,7 @@ texto), tal como o `dimensions` (a rota decide o modelo).
 ## Testes
 
 ```rust
-use seiva_testing::llm::ScriptedModel;   // feature "llm"
+use seiva_llm::testing::ScriptedModel;   // feature "testing"
 
 let model = Arc::new(ScriptedModel::new("fake").reply_text("Olá!"));
 // … build the router over `model`, run the use case …

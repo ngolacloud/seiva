@@ -7,7 +7,7 @@
 ## O fluxo
 
 ```
-facade trait (#[seiva::facade])            ← the single source of truth
+facade trait (#[seiva_core::facade])            ← the single source of truth
       │  generates FacadeDescriptor (name, version, methods, requires)
       ▼
 #[seiva::controller] on the impl           → <trait>_router(service): axum::Router

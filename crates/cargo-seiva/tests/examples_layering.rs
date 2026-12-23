@@ -138,7 +138,7 @@ fn example_facades_link_no_runtime_and_no_transport() {
             reached.is_empty(),
             "`{facade}` links {reached:?}: a facade is the public contract and must pull \
              no async runtime or transport (declare `seiva` with `default-features = false` \
-             and take `Ctx`/`Problem`/`Validate` from `seiva-contract`)"
+             and take `Ctx`/`Problem`/`Validate` from `seiva-core`)"
         );
     }
 }
@@ -173,7 +173,7 @@ fn the_lite_example_is_read_layer_by_layer_from_its_source() {
     assert_eq!(siblings("interface"), vec!["application", "facade"]);
     // Crates are read too. Note what is NOT seen: the interface never spells
     // `seiva_http` — `#[seiva::controller]` names it in its expansion — so a
-    // source scan sees `seiva` and `seiva-ports` there, not the transport. That
+    // source scan sees `seiva` and `seiva-core` there, not the transport. That
     // is the macro blind spot ADR 0058 records.
     assert_eq!(
         lite.layers["interface"],
@@ -181,8 +181,8 @@ fn the_lite_example_is_read_layer_by_layer_from_its_source() {
             "bookmarks-application",
             "bookmarks-facade",
             "seiva",
+            "seiva-core",
             "seiva-openapi",
-            "seiva-ports",
             "serde-json",
         ]
     );

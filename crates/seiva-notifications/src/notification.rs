@@ -8,7 +8,7 @@
 use core::fmt;
 
 use async_trait::async_trait;
-use seiva_ports::{Id, PortResult, Scope};
+use seiva_core::ports::{Id, PortResult, Scope};
 use serde::{Deserialize, Serialize};
 
 /// Why a notification or a fan-out was refused.
@@ -29,7 +29,7 @@ pub enum NotificationError {
     /// whose recipient ids collide would otherwise share one inbox topic.
     UnscopedHub,
     /// The store or the queue failed.
-    Backend(seiva_ports::BoxError),
+    Backend(seiva_core::ports::BoxError),
 }
 
 impl fmt::Display for NotificationError {
@@ -65,8 +65,8 @@ impl std::error::Error for NotificationError {
     }
 }
 
-impl From<seiva_ports::BoxError> for NotificationError {
-    fn from(error: seiva_ports::BoxError) -> Self {
+impl From<seiva_core::ports::BoxError> for NotificationError {
+    fn from(error: seiva_core::ports::BoxError) -> Self {
         NotificationError::Backend(error)
     }
 }

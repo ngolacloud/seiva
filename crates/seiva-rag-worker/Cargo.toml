@@ -20,7 +20,7 @@ publish = false
 # The framework's worker runtime (the loop/shutdown/metrics) and the boundary
 # error type. `seiva` is data-layer-free, so no DORM feature is pulled.
 seiva = { path = "../seiva", default-features = false, features = ["worker"] }
-seiva-ports = { path = "../seiva-ports" }
+seiva-core = { path = "../seiva-core" }
 # DORM's RAG indexing library — the one-pass `run_once` and the `Embedder` trait.
 # Pinned to the same git revision as seiva-mcp's dorm-mcp (one DORM revision in
 # Seiva); `eb7fcfb` carries the scope-seam fix for DORM's own search (dorm#50).
@@ -38,10 +38,11 @@ async-trait = "0.1"
 [dev-dependencies]
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros"] }
 # The live end-to-end: a `#[derive(Model, Rag)]` model, its table DDL, a real
-# in-process gateway (budget, masking, audit) over seiva-testing's HashEmbedder,
+# in-process gateway (budget, masking, audit) over seiva-core's HashEmbedder,
 # and the reader's principal.
 dorm-derive = { git = "https://github.com/ngolacloud/dorm", rev = "eb7fcfbd646b6b579b71864a5edc5d46599097f8" }
 dorm-migrations = { git = "https://github.com/ngolacloud/dorm", rev = "eb7fcfbd646b6b579b71864a5edc5d46599097f8" }
 seiva-ai-gateway = { path = "../seiva-ai-gateway" }
 seiva-identity = { path = "../seiva-identity" }
-seiva-testing = { path = "../seiva-testing", features = ["llm"] }
+seiva-core = { path = "../seiva-core", features = ["testing"] }
+seiva-llm = { path = "../seiva-llm", features = ["testing"] }

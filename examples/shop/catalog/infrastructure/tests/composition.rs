@@ -4,7 +4,7 @@
 //! the whole module through its public [`Catalog`] facade — the same shape a
 //! composition root in `apps/` assembles.
 
-use seiva_testing::{InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator};
+use seiva_core::testing::{InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator};
 use shop_catalog_application::CatalogService;
 use shop_catalog_facade::{Catalog, CreateProduct, ProductId};
 use shop_catalog_infrastructure::InMemoryProductRepository;

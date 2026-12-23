@@ -5,8 +5,8 @@ página diz o que cada um detém. A API ao nível dos tipos está na
 [referência da API](https://ngolacloud.github.io/seiva/api/), e o `cargo doc --no-deps`
 gera-a para a tua versão.
 
-Um projecto novo começa com `seiva`, `seiva-contract`, `seiva-ports`, `seiva-http`,
-`seiva-server`, `seiva-openapi`, `seiva-grpc` e, para os testes, `seiva-testing`. Tudo o resto se acrescenta quando um
+Um projecto novo começa com `seiva`, `seiva-core`, `seiva-http`,
+`seiva-server`, `seiva-openapi` e `seiva-grpc`. Tudo o resto se acrescenta quando um
 módulo precisa.
 
 ## O contrato
@@ -14,8 +14,7 @@ módulo precisa.
 | Crate | Detém |
 | --- | --- |
 | `seiva` | O ponto de entrada de que os teus módulos dependem: as macros `facade`, `controller` e `WireSchema`, o descritor `contract`, os dados de seed, e o runtime de workers (feature `worker`). |
-| `seiva-contract` | Os tipos de que uma fachada precisa, sem transporte: `Problem` (RFC 9457), `Validate`, `Ctx`, `Principal`. |
-| `seiva-ports` | Os traits contra os quais a camada de aplicação programa: `UnitOfWork`, `EventPublisher`, `Clock`, `IdGenerator`, `Scope`, e os traits de armazenamento. |
+| `seiva-core` | Aquilo contra que se escrevem uma fachada e um caso de uso, sem transporte: as portas (`UnitOfWork`, `EventPublisher`, `Clock`, `IdGenerator`), os tipos do contrato (`Problem`, `Validate`, `Ctx`), as macros do contrato, o git como porta, e os doubles em memória na feature `testing`. |
 | `seiva-macros` | As macros procedurais, reexportadas pelo `seiva`. |
 | `seiva-openapi` | O documento OpenAPI 3.1, a partir das fachadas. |
 | `seiva-grpc` | Os documentos proto3, a partir das fachadas; conversão de erros para um `Status` gRPC (feature `tonic`). |
@@ -104,8 +103,6 @@ O sqlx é o predefinido. Os adaptadores marcados *não publicado* só se compila
 | --- | --- |
 | `seiva-cli` | O comando `seiva`: `cargo install seiva-cli`. |
 | `cargo-seiva` | As regras de arquitectura por trás do `seiva lint`, também como `cargo seiva lint`. |
-| `seiva-testing` | Doubles em memória das portas, para os teus testes. |
-| `seiva-git` | O git como porta, com um double em memória (feature `testing`). Ainda não tem um adaptador real. *Não publicado.* |
 | `seiva-controller-test` | A prova da macro de controlador, deste repositório. *Não publicado.* |
 
 ## Relacionado

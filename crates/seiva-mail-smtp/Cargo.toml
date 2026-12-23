@@ -39,11 +39,11 @@ keywords = ["smtp", "email", "mailer", "seiva"]
 categories = ["email", "network-programming"]
 
 [dependencies]
-# The port, the validated message and the error this crate speaks. `seiva-ports`
+# The port, the validated message and the error this crate speaks. `seiva-core`
 # is here for `Scope`: the DKIM identity is chosen per tenant, and that is the
 # only thing in this transport that reads the message's scope.
 seiva-mail = { version = "0.5.1", path = "../seiva-mail" }
-seiva-ports = { version = "0.5.1", path = "../seiva-ports" }
+seiva-core = { version = "0.5.1", path = "../seiva-core" }
 # The shared egress guard (ADR 0045), for the relay host check at start-up. Only
 # `check_host` is used, which is in its default build: no HTTP client, no DNS, no
 # runtime comes in with it — `cargo tree` proves that, and it is why a guard crate
@@ -112,7 +112,7 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 # produced.
 seiva-jobs = { version = "0.5.1", path = "../seiva-jobs", features = ["testing"] }
 seiva-worker = { version = "0.5.1", path = "../seiva-worker" }
-seiva-testing = { version = "0.5.1", path = "../seiva-testing" }
+seiva-core = { version = "0.5.1", path = "../seiva-core", features = ["testing"] }
 # So the start-up warning is proved by reading it, not by claiming it. A test
 # that asserted only "the mailer still builds" would pass just as well with the
 # `warn!` deleted, which is the whole point of the slice gone.

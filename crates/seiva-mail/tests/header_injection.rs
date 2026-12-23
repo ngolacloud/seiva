@@ -6,8 +6,8 @@
 //! `From:`. The defence is **construction**, so every one of these is a refusal
 //! at the point the value is supplied, not at the point it would be rendered.
 
+use seiva_core::ports::Scope;
 use seiva_mail::{Address, Attachment, Mail, MailError, MAX_RECIPIENTS};
-use seiva_ports::Scope;
 
 fn scope() -> Scope {
     Scope::tenant("acme").expect("acme is a valid tenant id")
@@ -409,7 +409,9 @@ fn an_address_renders_as_a_header_would_write_it() {
 fn the_message_keeps_the_tenant_it_was_built_for() {
     let mail = message();
     assert_eq!(
-        mail.scope().tenant_id().map(seiva_ports::TenantId::as_str),
+        mail.scope()
+            .tenant_id()
+            .map(seiva_core::ports::TenantId::as_str),
         Some("acme"),
         "a per-tenant send budget and an audit trail both read this"
     );

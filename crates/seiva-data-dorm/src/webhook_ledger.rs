@@ -37,7 +37,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use dorm_core::db::{with_session, Database};
 use dorm_core::value::Value;
-use seiva_ports::Scope;
+use seiva_core::ports::Scope;
 use seiva_webhooks::delivery::{
     ClaimToken, Delivery, DeliveryId, DeliveryLedger, DeliveryStatus, DeliveryUpdate, LedgerError,
     LedgerResult, NewDelivery,

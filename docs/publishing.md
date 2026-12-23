@@ -31,9 +31,9 @@ builds it.
 
 ## Not on crates.io
 
-Twenty-two of the 57 crates in the tree are not on crates.io (measured 2026-12-23), and
+Twenty-two of the 54 crates in the tree are not on crates.io (measured 2026-12-23), and
 [ADR 0061](adr/0061-four-published-crates.md) keeps it that way: Seiva publishes four
-crates, and no new name is added. Eighteen carry `publish = false`, so cargo refuses to
+crates, and no new name is added. Seventeen carry `publish = false`, so cargo refuses to
 upload them:
 
 | Crate | Why |
@@ -42,9 +42,11 @@ upload them:
 | `seiva-data-dorm`, `seiva-outbox-relay` | `publish = false`: the DORM boundary, kept out of the published surface ([ADR 0004](adr/0004-dorm-data-layer-gateway.md)) |
 | `seiva-data-seaorm` | `publish = false`, unlike its sqlx sibling. `--data seaorm` records the layer and the project builds, but the reference adapter cannot be installed from the registry |
 | `seiva-controller-test` | `publish = false`: a proof crate for the `#[seiva::controller]` macro, not a product |
-| `seiva-auth-mfa`, `seiva-auth-webauthn`, `seiva-duckdb`, `seiva-git`, `seiva-jobs-sqlx`, `seiva-llm-reqwest`, `seiva-mail-dns`, `seiva-mail-smtp`, `seiva-mail-templates`, `seiva-oauth`, `seiva-rag-pgvector`, `seiva-scim` | `publish = false`: never published. All but `seiva-duckdb` and `seiva-auth-webauthn` become part of one of the four |
+| `seiva-auth-mfa`, `seiva-auth-webauthn`, `seiva-duckdb`, `seiva-jobs-sqlx`, `seiva-llm-reqwest`, `seiva-mail-dns`, `seiva-mail-smtp`, `seiva-mail-templates`, `seiva-oauth`, `seiva-rag-pgvector`, `seiva-scim` | `publish = false`: never published. All but `seiva-duckdb` and `seiva-auth-webauthn` become part of one of the four |
 
-The other four are `seiva-egress`, `seiva-jobs`, `seiva-mail` and `seiva-notifications`.
+`seiva-core` is one of the four and waits for `0.6.0`. It replaces `seiva-ports`,
+`seiva-contract` and `seiva-testing`, which stay on the registry at `0.4.0`. The other four
+are `seiva-egress`, `seiva-jobs`, `seiva-mail` and `seiva-notifications`.
 Crates that are on crates.io depend on them, so they stay publishable until they are folded
 in. Do not publish them. The `published_names` gate fails when any other name can be
 published.

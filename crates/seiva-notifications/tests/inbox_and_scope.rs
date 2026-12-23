@@ -4,10 +4,10 @@
 //! **tenant-scoped**." The scope is the part that is easy to write and easy to
 //! forget, so most of these are about it.
 
+use seiva_core::ports::{Clock, Scope};
+use seiva_core::testing::FixedClock;
 use seiva_notifications::testing::InMemoryNotificationStore;
 use seiva_notifications::{InboxQuery, NewNotification, NotificationStore, MAX_PAGE};
-use seiva_ports::{Clock, Scope};
-use seiva_testing::FixedClock;
 
 fn acme() -> Scope {
     Scope::tenant("acme").expect("acme is a valid tenant id")
@@ -181,7 +181,7 @@ async fn marking_a_missing_id_read_is_not_an_error() {
         .mark_read(
             &acme(),
             "user-7",
-            seiva_ports::Id([9; 16]),
+            seiva_core::ports::Id([9; 16]),
             FixedClock::at_unix_secs(2_000).now(),
         )
         .await
@@ -274,7 +274,10 @@ fn the_debug_of_a_notification_does_not_print_the_product_payload() {
         .subject("Ana accepted your invitation")
         .data(serde_json::json!({ "token": "inv_live_do_not_log" }));
     let stored = new
-        .into_notification(seiva_ports::Id([1; 16]), FixedClock::at_unix_secs(1).now())
+        .into_notification(
+            seiva_core::ports::Id([1; 16]),
+            FixedClock::at_unix_secs(1).now(),
+        )
         .expect("valid");
 
     let rendered = format!("{stored:?}");

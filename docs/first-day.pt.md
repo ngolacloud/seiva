@@ -14,9 +14,9 @@ funciona hoje, e é honesta sobre o que ainda falta.
 
 | Um hábito que tens | No Seiva | Porquê a diferença |
 | --- | --- | --- |
-| Um decorador de rota numa função (`@post("/notes")`) | Um método numa *facade* (`#[seiva::facade]`); a rota é gerada do descritor | O contrato é a fonte da verdade; o transporte é derivado, não escrito à mão |
+| Um decorador de rota numa função (`@post("/notes")`) | Um método numa *facade* (`#[seiva_core::facade]`); a rota é gerada do descritor | O contrato é a fonte da verdade; o transporte é derivado, não escrito à mão |
 | Um modelo de corpo tipado | `Valid<T>` + `impl Validate` | Validação rigorosa à entrada; uma recusa é um problema `422` RFC 9457 |
-| `Depends(get_db)` por rota | Portas (`UnitOfWork`, `IdGenerator`, `EventPublisher`, `Clock`) injectadas no construtor do serviço da camada `application` | Injecção estática, verificada em compilação, trocável por *test doubles* (`seiva-testing`) |
+| `Depends(get_db)` por rota | Portas (`UnitOfWork`, `IdGenerator`, `EventPublisher`, `Clock`) injectadas no construtor do serviço da camada `application` | Injecção estática, verificada em compilação, trocável por *test doubles* (`seiva-core`) |
 | `/docs` (Swagger UI) e `/redoc` automáticos | `GET /docs` (Swagger UI), `/redoc` (ReDoc) e `/scalar` (Scalar) sobre o `/openapi.json` do serviço | ✅ hoje |
 | Um `/openapi.json` automático | `GET /openapi.json`, gerado de **todas** as fachadas montadas (descobertas em tempo de link) | ✅ hoje |
 | `HTTPException` | `Problem` (RFC 9457 `application/problem+json`) | Um formato só, que carrega o `request_id` de correlação |

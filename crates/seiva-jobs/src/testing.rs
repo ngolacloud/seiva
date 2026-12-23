@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
-use seiva_ports::{Clock, Id, Scope};
+use seiva_core::ports::{Clock, Id, Scope};
 
 use crate::{
     check_claim_arguments, check_new_job, dead_page_size, idempotency_scope, ClaimToken, DeadJob,

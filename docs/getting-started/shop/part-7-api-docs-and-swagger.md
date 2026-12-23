@@ -31,7 +31,7 @@ from the contracts:
 
 ![Swagger UI listing the shop's auto-generated endpoints](img/swagger-overview.png)
 
-Each route came from a `#[seiva::facade]` method: `POST /v1/orders/place` from
+Each route came from a `#[seiva_core::facade]` method: `POST /v1/orders/place` from
 `Orders::place`, `GET /v1/catalogs/{id}` from `Catalog::get`, and so on. The HTTP
 method, the path and the version (`v1`) are read from the descriptor — you wrote no
 routing and no annotations.
@@ -61,7 +61,7 @@ no-reflection binary.
 Nothing to write for the docs. They come from the contracts you already have:
 
 ```text
-modules/<module>/facade/src/lib.rs   # the #[seiva::facade] trait + WireSchema DTOs
+modules/<module>/facade/src/lib.rs   # the #[seiva_core::facade] trait + WireSchema DTOs
 apps/shop-api/src/main.rs            # composes the modules; seiva-server serves /openapi.json + /docs
 ```
 

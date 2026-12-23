@@ -40,7 +40,7 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use seiva_ports::{Clock, Id};
+use seiva_core::ports::{Clock, Id};
 use sha2::{Digest, Sha256};
 
 mod client;

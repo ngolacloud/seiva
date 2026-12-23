@@ -20,7 +20,7 @@ authors = ["NgolaCloud <angolar.devops@gmail.com>"]
 [dependencies]
 # `Clock` and `PortResult`: the verifier reads time through the injected clock,
 # so a skew-window test is arithmetic and not a sleep.
-seiva-ports = { workspace = true }
+seiva-core = { workspace = true }
 async-trait = { workspace = true }
 # RFC 2104 HMAC and the two hashes RFC 6238 allows. SHA-1 is the default because
 # it is what every authenticator app computes; HMAC-SHA1 does not rest on SHA-1's
@@ -50,5 +50,5 @@ testing = []
 
 [dev-dependencies]
 seiva-auth-mfa = { path = ".", features = ["testing"] }
-seiva-testing = { workspace = true }
+seiva-core = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["rt", "macros"] }

@@ -1,6 +1,6 @@
 //! The HTTP side of the framework request context.
 //!
-//! [`Ctx`] itself is transport-neutral data and lives in `seiva-contract`, so a
+//! [`Ctx`] itself is transport-neutral data and lives in `seiva-core`, so a
 //! module's `facade` can name it without depending on this crate or on axum
 //! (ADR 0003, amended 2026-12-22). It is re-exported here, so
 //! `seiva_http::Ctx` is the same type it always was.
@@ -20,7 +20,7 @@ use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use seiva_identity::Principal;
 
-pub use seiva_contract::Ctx;
+pub use seiva_core::wire::Ctx;
 
 use crate::idempotency::{IdempotencyKey, IDEMPOTENCY_HEADER};
 

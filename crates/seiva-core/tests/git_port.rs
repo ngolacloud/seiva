@@ -13,8 +13,10 @@
 
 use std::sync::Arc;
 
-use seiva_git::testing::InMemoryGit;
-use seiva_git::{check_ref_name, Author, GitError, GitRepo, RefNameError, Remote, MAX_REF_NAME};
+use seiva_core::git::testing::InMemoryGit;
+use seiva_core::git::{
+    check_ref_name, Author, GitError, GitRepo, RefNameError, Remote, MAX_REF_NAME,
+};
 
 const TOKEN: &str = "ghp_6f2b19ad4c8e07b35d91fa26c40e8b7d35a9";
 

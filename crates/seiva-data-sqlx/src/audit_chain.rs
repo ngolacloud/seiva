@@ -4,7 +4,7 @@
 //! `seiva_audit`: a deployment that must prove its audit was not tampered with
 //! wires [`SqlxChainedAuditSink`] behind the same [`AuditSink`] port, and reads
 //! the chain back with [`SqlxAuditChain`] (to verify it with
-//! [`seiva_ports::verify_chain`], or to export it).
+//! [`seiva_core::ports::verify_chain`], or to export it).
 //!
 //! **The database keeps the chain**, in a `BEFORE INSERT` trigger: it takes a
 //! transaction-scoped advisory lock on the chain (one per tenant, plus the
@@ -13,12 +13,12 @@
 //! writers at once cannot fork the chain. Other triggers refuse `UPDATE`,
 //! `DELETE` and `TRUNCATE` to **every** role, the table's owner included: an
 //! entry is only changed by first dropping a trigger, a schema change. The
-//! hash is the one [`seiva_ports::audit_canonical`] defines, computed in SQL
+//! hash is the one [`seiva_core::ports::audit_canonical`] defines, computed in SQL
 //! here and re-checked in Rust by the verifier, so a mismatch between the two
 //! is itself a break.
 
 use async_trait::async_trait;
-use seiva_ports::{AuditChainLog, AuditEntry, AuditSink, ChainedAuditEntry, PortResult};
+use seiva_core::ports::{AuditChainLog, AuditEntry, AuditSink, ChainedAuditEntry, PortResult};
 use seiva_sql_ambient_tx::boxed;
 use sqlx::postgres::PgPool;
 use sqlx::Row;
@@ -69,7 +69,7 @@ pub fn chained_audit_migrations() -> Vec<String> {
                                                ''::bytea ORDER BY key COLLATE \"C\"), \
                                     ''::bytea) \
                    FROM jsonb_each_text(d) $$",
-        // `seiva_ports::audit_canonical`, hashed.
+        // `seiva_core::ports::audit_canonical`, hashed.
         "CREATE OR REPLACE FUNCTION seiva_audit_hash(\
              prev bytea, tenant text, seq bigint, id bigint, at_ms bigint, actor text, \
              operation text, object text, outcome text, request_id text, details jsonb) \
@@ -168,7 +168,7 @@ impl AuditSink for SqlxChainedAuditSink {
 }
 
 /// The chain read back (ADR 0043): the [`AuditChainLog`] over
-/// `seiva_audit_chain`, for [`seiva_ports::verify_chain`] and for export.
+/// `seiva_audit_chain`, for [`seiva_core::ports::verify_chain`] and for export.
 pub struct SqlxAuditChain {
     pool: PgPool,
 }
@@ -265,6 +265,6 @@ mod tests {
     #[test]
     fn the_sql_hash_names_the_rust_format() {
         let ddl = chained_audit_migrations().join("\n");
-        assert!(ddl.contains(&format!("'{}'", seiva_ports::AUDIT_CHAIN_FORMAT)));
+        assert!(ddl.contains(&format!("'{}'", seiva_core::ports::AUDIT_CHAIN_FORMAT)));
     }
 }

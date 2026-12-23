@@ -37,7 +37,7 @@ language, with its own wording — and the server's prose never reaches a screen
 
 ## The published list
 
-The constants live in `seiva_contract::problem_type`, and `problem_type::ALL`
+The constants live in `seiva_core::wire::problem_type`, and `problem_type::ALL`
 is the whole list for a client that wants to check its catalogue against it.
 
 | `type` | Status | Means |

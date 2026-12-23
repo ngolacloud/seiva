@@ -1,7 +1,7 @@
 //! Infrastructure layer of the `accounts` module: adapters that implement the
 //! application's outbound ports.
 //!
-//! Depends on `application` + `domain` + `seiva-ports`. **DORM-free**: in a real
+//! Depends on `application` + `domain` + `seiva-core`. **DORM-free**: in a real
 //! module the repository is DORM-backed (provided via `seiva-data-dorm` behind
 //! the `dorm` feature); here it is an in-memory adapter, so the wiring is
 //! provable without a database and the crate builds without DORM.

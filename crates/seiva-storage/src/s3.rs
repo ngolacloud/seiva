@@ -22,7 +22,7 @@ use aws_sdk_s3::presigning::PresigningConfig;
 use aws_sdk_s3::primitives::ByteStream;
 use aws_sdk_s3::types::{CompletedMultipartUpload, CompletedPart};
 use aws_sdk_s3::Client;
-use seiva_ports::Scope;
+use seiva_core::ports::Scope;
 use tokio::io::AsyncReadExt;
 
 use crate::error::{StorageError, StorageResult};

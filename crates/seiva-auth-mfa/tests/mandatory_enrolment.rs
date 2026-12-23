@@ -16,8 +16,8 @@ use seiva_auth_mfa::{
     is_enrolment_action, Admission, Mfa, MfaPolicy, Provisioning, Totp, TotpSecret, DISARM_ACTION,
     ENROLMENT_ACTIONS,
 };
-use seiva_ports::Clock;
-use seiva_testing::FixedClock;
+use seiva_core::ports::Clock;
+use seiva_core::testing::FixedClock;
 
 type Factor = Mfa<InMemoryMfaSecretStore, InMemoryBackupCodeStore, NotSealed, FixedClock>;
 

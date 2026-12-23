@@ -13,7 +13,7 @@ use std::sync::Mutex;
 
 use async_trait::async_trait;
 
-use crate::{check_ref_name, Author, Commit, Diff, GitError, GitRepo, GitResult, Remote};
+use super::{check_ref_name, Author, Commit, Diff, GitError, GitRepo, GitResult, Remote};
 
 #[derive(Default)]
 struct State {

@@ -78,7 +78,7 @@ thiserror = "2"
 # The port this crate implements under `analytics`. By path AND version, like
 # every excluded sibling: the path is what the workspace builds against, the
 # version is what a published crate would resolve.
-seiva-ports = { version = "0.5.1", path = "../seiva-ports", optional = true }
+seiva-core = { version = "0.5.1", path = "../seiva-core", optional = true }
 async-trait = { version = "0.1", optional = true }
 # `rt` for spawn_blocking and nothing else: this crate starts no runtime, it
 # borrows the caller's.
@@ -94,19 +94,19 @@ default = []
 # read-only invariant of D5 as well: `attach_read_only` is the only attach there
 # is.
 bulk = ["dep:duckdb"]
-# The analytical read port (D2): the adapter behind `seiva_ports::AnalyticalQueries`.
+# The analytical read port (D2): the adapter behind `seiva_core::ports::AnalyticalQueries`.
 # Builds on `bulk` because it answers over the same engine — the one that has the
 # caller's read-only stores attached and its Parquet imported.
 #
 # DuckDB's API is blocking and the port is async, so this is where `tokio` comes
 # in: one `spawn_blocking` per question. An analytical scan is exactly the work
 # that must not sit on a runtime worker.
-analytics = ["bulk", "dep:seiva-ports", "dep:async-trait", "dep:tokio"]
+analytics = ["bulk", "dep:seiva-core", "dep:async-trait", "dep:tokio"]
 
 [dev-dependencies]
 tempfile = "3"
 # The analytics tests await the port, so they need an executor. Current-thread
-# plus the macro, like `seiva-testing` does.
+# plus the macro, like `seiva-core` does.
 tokio = { version = "1", default-features = false, features = [
   "rt",
   "macros",

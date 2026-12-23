@@ -506,10 +506,10 @@ async fn a_real_assertion_satisfies_a_real_step_up_challenge() {
     use seiva_auth_mfa::testing::{InMemoryBackupCodeStore, InMemoryMfaSecretStore, NotSealed};
     use seiva_auth_mfa::{FactorKind, Mfa, MfaPolicy};
     use seiva_auth_webauthn::step_up::{step_up_subject, verified};
-    use seiva_ports::Clock as _;
+    use seiva_core::ports::Clock as _;
 
     struct Frozen(std::time::SystemTime);
-    impl seiva_ports::Clock for Frozen {
+    impl seiva_core::ports::Clock for Frozen {
         fn now(&self) -> std::time::SystemTime {
             self.0
         }

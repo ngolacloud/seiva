@@ -10,7 +10,7 @@ scaffolder.
 **A module owns its data and exposes a single, machine-readable contract. Every
 transport is derived from that contract — never hand-written.**
 
-You write a *facade* — a versioned trait annotated with `#[seiva::facade]`:
+You write a *facade* — a versioned trait annotated with `#[seiva_core::facade]`:
 
 ```rust
 #[facade(version = "v1")]

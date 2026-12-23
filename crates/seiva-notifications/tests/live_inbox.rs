@@ -9,6 +9,8 @@
 
 use std::sync::Arc;
 
+use seiva_core::ports::Scope;
+use seiva_core::testing::FixedClock;
 use seiva_identity::Principal;
 use seiva_jobs::testing::InMemoryJobQueue;
 use seiva_notifications::testing::{
@@ -19,9 +21,7 @@ use seiva_notifications::{
     LiveNotice, NewNotification, NoLivePush, NotificationError, NotificationPreferences,
     NotificationStore, SupportedChannels, INBOX_TOPIC_PREFIX,
 };
-use seiva_ports::Scope;
 use seiva_realtime::{Authenticated, Frame, Hub, HubConfig, NoBridge};
-use seiva_testing::FixedClock;
 
 const TOKEN: &str = "inv-7-secret-token";
 
@@ -461,7 +461,7 @@ fn a_notice_is_cheap_enough_to_push_on_every_notification() {
     // Sanity on the shape rather than on a timing: the notice is five fields and
     // no payload, so a frame is bounded by the subject the product wrote.
     let json = serde_json::to_string(&LiveNotice {
-        id: seiva_ports::Id([0; 16]),
+        id: seiva_core::ports::Id([0; 16]),
         kind: "invitation.accepted".to_owned(),
         subject: "Ana accepted your invitation".to_owned(),
         actor: Some("ana".to_owned()),

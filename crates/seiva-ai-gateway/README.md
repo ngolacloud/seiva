@@ -22,7 +22,7 @@ Identify → Authorize → Budget.reserve → Mask → Guard.input
 | Settle, Audit | real usage counted (the hold for a failed call or unreported usage); one record per call, refusals and dropped calls too, never a value | — |
 
 The order is fixed (a correctness invariant, asserted by a test); what each stage does is
-pluggable: `Detector`, `Guardrail`, `BudgetStore`, and the `AuditSink` of `seiva-ports`.
+pluggable: `Detector`, `Guardrail`, `BudgetStore`, and the `AuditSink` of `seiva-core`.
 
 **Embeddings** (G7) take the same path: `Gateway::embed` (or `gateway.embedder(caller)`,
 an `Embedder` for `seiva-rag`) runs Identify → Authorize (permission, the route's kind,

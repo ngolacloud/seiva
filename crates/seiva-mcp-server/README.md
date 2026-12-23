@@ -5,7 +5,7 @@ phase G4 of [ADR 0048](https://github.com/ngolacloud/seiva/blob/main/docs/adr/00
 DORM-free.
 
 ```rust
-#[seiva::facade(version = "v1")]
+#[seiva_core::facade(version = "v1")]
 pub trait Payments {
     /// Refund a captured payment, fully or partly.
     #[requires("payments.refund")]

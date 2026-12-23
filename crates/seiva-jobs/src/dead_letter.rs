@@ -40,7 +40,7 @@
 use std::time::SystemTime;
 
 use async_trait::async_trait;
-use seiva_ports::{Id, Scope};
+use seiva_core::ports::{Id, Scope};
 
 use crate::JobResult;
 

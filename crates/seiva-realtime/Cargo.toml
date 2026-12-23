@@ -41,7 +41,7 @@ tokio = { version = "1", default-features = false, features = ["sync", "time", "
 # same identity model every Seiva transport builds on (ADR 0006). Both are core,
 # data-layer-free crates: no runtime rides in through them.
 seiva-identity = { version = "0.5.1", path = "../seiva-identity" }
-seiva-ports = { version = "0.5.1", path = "../seiva-ports" }
+seiva-core = { version = "0.5.1", path = "../seiva-core" }
 # Hash the dev connection-token at rest, exactly like `seiva-identity`'s token map.
 sha2 = "0.10"
 

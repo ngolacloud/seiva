@@ -40,8 +40,8 @@ tokio = { workspace = true, features = ["time", "sync", "macros"] }
 tracing = { version = "0.1" }
 
 [dev-dependencies]
-seiva-testing = { workspace = true, features = ["llm"] }
-seiva-contract = { path = "../seiva-contract" }
+seiva-core = { workspace = true, features = ["testing"] }
+seiva-llm = { path = "../seiva-llm", features = ["testing"] }
 seiva-http = { path = "../seiva-http" }
 serde = { workspace = true }
 tokio = { workspace = true, features = ["rt", "macros", "time", "test-util"] }

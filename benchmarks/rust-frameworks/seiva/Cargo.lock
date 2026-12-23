@@ -593,8 +593,7 @@ version = "0.1.0"
 dependencies = [
  "notes-domain",
  "notes-facade",
- "seiva-ports",
- "seiva-testing",
+ "seiva-core",
  "serde",
  "serde_json",
  "tokio",
@@ -610,7 +609,7 @@ name = "notes-facade"
 version = "0.1.0"
 dependencies = [
  "seiva",
- "seiva-contract",
+ "seiva-core",
  "serde",
 ]
 
@@ -622,7 +621,7 @@ dependencies = [
  "notes-application",
  "notes-domain",
  "seiva",
- "seiva-ports",
+ "seiva-core",
  "tracing",
 ]
 
@@ -634,9 +633,9 @@ dependencies = [
  "notes-application",
  "notes-facade",
  "seiva",
+ "seiva-core",
  "seiva-http",
  "seiva-openapi",
- "seiva-ports",
  "serde_json",
 ]
 
@@ -811,8 +810,8 @@ name = "seiva"
 version = "0.5.1"
 dependencies = [
  "inventory",
+ "seiva-core",
  "seiva-macros",
- "seiva-ports",
  "seiva-worker",
  "serde",
  "serde_json",
@@ -825,11 +824,14 @@ name = "seiva-config"
 version = "0.5.1"
 
 [[package]]
-name = "seiva-contract"
+name = "seiva-core"
 version = "0.5.1"
 dependencies = [
+ "async-trait",
  "http",
- "seiva-ports",
+ "inventory",
+ "seiva-macros",
+ "serde",
  "serde_json",
  "tracing",
 ]
@@ -838,7 +840,7 @@ dependencies = [
 name = "seiva-cqrs"
 version = "0.5.1"
 dependencies = [
- "seiva-ports",
+ "seiva-core",
 ]
 
 [[package]]
@@ -856,11 +858,10 @@ dependencies = [
  "metrics",
  "pin-project-lite",
  "seiva",
- "seiva-contract",
+ "seiva-core",
  "seiva-cqrs",
  "seiva-identity",
  "seiva-openapi",
- "seiva-ports",
  "serde",
  "serde_ignored",
  "serde_json",
@@ -878,8 +879,7 @@ version = "0.5.1"
 dependencies = [
  "getrandom 0.3.4",
  "jsonwebtoken",
- "seiva-contract",
- "seiva-ports",
+ "seiva-core",
  "serde",
  "serde_json",
  "sha2",
@@ -904,13 +904,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-ports"
-version = "0.5.1"
-dependencies = [
- "async-trait",
-]
-
-[[package]]
 name = "seiva-server"
 version = "0.5.1"
 dependencies = [
@@ -927,19 +920,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-testing"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "seiva-ports",
-]
-
-[[package]]
 name = "seiva-worker"
 version = "0.5.1"
 dependencies = [
  "metrics",
- "seiva-ports",
+ "seiva-core",
  "tokio",
  "tracing",
 ]

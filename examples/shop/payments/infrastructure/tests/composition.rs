@@ -3,7 +3,7 @@
 //! framework's test ports, then drive the module through its public [`Payments`]
 //! facade.
 
-use seiva_testing::{InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator};
+use seiva_core::testing::{InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator};
 use shop_payments_application::PaymentsService;
 use shop_payments_facade::{Charge, PaymentId, Payments};
 use shop_payments_infrastructure::InMemoryPaymentRepository;

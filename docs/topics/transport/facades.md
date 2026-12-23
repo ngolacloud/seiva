@@ -1,14 +1,14 @@
 # Facades: the contract
 
 A **facade** is a module's versioned public contract: a trait annotated with
-`#[seiva::facade]`. It is the single source of truth — the HTTP routes, the
+`#[seiva_core::facade]`. It is the single source of truth — the HTTP routes, the
 OpenAPI document, the proto service and the permission checks are all derived from
 it, never hand-written.
 
 ## Declaring a facade
 
 ```rust
-use seiva::{facade, WireId, WireSchema};
+use seiva_core::{facade, WireId, WireSchema};
 
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize, WireSchema)]
 pub struct CreateNote { pub title: String }
@@ -51,7 +51,7 @@ impl From<NoteError> for Problem {
 }
 ```
 
-`Problem`, `Validate` and `Ctx` come from `seiva-contract`, which brings no transport:
+`Problem`, `Validate` and `Ctx` come from `seiva-core`, which brings no transport:
 a facade depends on it, on `seiva` and on `serde`, and not on axum.
 
 ## Knowing the caller

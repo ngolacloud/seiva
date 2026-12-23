@@ -7,7 +7,7 @@
 # layer. It depends on the contract (`seiva`, default features OFF so the
 # `dorm` toggle stays off) and the trait-only ports.
 #
-# still resolving the `../seiva` and `../seiva-ports` path dependencies,
+# still resolving the `../seiva` and `../seiva-core` path dependencies,
 # which keep their membership in the parent Seiva workspace.
 
 [package]
@@ -28,12 +28,11 @@ categories = ["web-programming::http-server"]
 # and the permission guard. default-features = false keeps the `dorm` toggle off.
 seiva = { version = "0.5.1", path = "../seiva", default-features = false }
 # The trait-only ports: we map their opaque `BoxError` into an RFC 9457 problem.
-seiva-ports = { version = "0.5.1", path = "../seiva-ports" }
+seiva-core = { version = "0.5.1", path = "../seiva-core" }
 # The transport-neutral contract types: `Validate`/`ValidationError` live here so
 # the `facade` layer validates without naming this transport crate (ADR 0003). We
 # re-export them (`seiva_http::{Validate, ValidationError}`) and the `Valid<T>`
 # extractor runs the check.
-seiva-contract = { version = "0.5.1", path = "../seiva-contract" }
 # The CQRS dispatch core: the `CommandHandler`/`QueryHandler` traits the pipeline
 # behaviors (`bus`) implement, so `Authorize`/`Idempotent` compose with the
 # transport-free `Validate`/`Transactional` behaviors that live there (ADR 0020).
@@ -121,7 +120,7 @@ tower = { version = "0.5", features = ["util"] }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "net", "io-util", "time", "test-util"] }
 futures-util = { version = "0.3", default-features = false }
 # A controllable `Clock` so the rate-limiter's window is tested without sleeping.
-seiva-testing = { version = "0.5.1", path = "../seiva-testing" }
+seiva-core = { version = "0.5.1", path = "../seiva-core", features = ["testing"] }
 # A test double of `RateLimitStore` that errors, to exercise the fail-open /
 # fail-closed policy on a store outage.
 async-trait = { workspace = true }

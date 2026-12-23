@@ -16,7 +16,7 @@
 use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
-use seiva_ports::Scope;
+use seiva_core::ports::Scope;
 
 /// Where a delivery is in its lifecycle.
 ///

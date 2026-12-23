@@ -6,8 +6,8 @@
 //! stores it, consults the preferences, and enqueues. Nothing in the producer's
 //! transaction waits on a push service.
 
+use seiva_core::ports::{Id, Scope};
 use seiva_jobs::{JobQueue, NewJob};
-use seiva_ports::{Id, Scope};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -221,14 +221,14 @@ impl SupportedChannels {
     }
 }
 
-/// `seiva_ports::Id` on the wire, as lowercase hex.
+/// `seiva_core::ports::Id` on the wire, as lowercase hex.
 ///
 /// `Id` carries no serde impl, and the two obvious workarounds are both worse:
 /// a `[u8; 16]` renders as sixteen numbers, and a second id type would be a
 /// second id type. Hex is what `Id`'s own `Debug` prints, so a dead-lettered
 /// payload can be grepped for the id an operator is holding.
 pub(crate) mod id_hex {
-    use seiva_ports::Id;
+    use seiva_core::ports::Id;
     use serde::de::Error as _;
     use serde::{Deserialize, Deserializer, Serializer};
 

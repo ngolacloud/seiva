@@ -1,6 +1,6 @@
 # Part 2: Modules own their data
 
-Each module exposes **one contract** — a `#[seiva::facade]` trait whose methods
+Each module exposes **one contract** — a `#[seiva_core::facade]` trait whose methods
 each declare the permission a caller must hold. The HTTP routes, the OpenAPI and
 the permission checks are all derived from it. Here are the five, exactly as they
 appear in [`examples/shop`](https://github.com/ngolacloud/seiva/tree/main/examples/shop).

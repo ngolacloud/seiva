@@ -93,7 +93,7 @@ Depois traz para o teu projecto:
 1. **As migrações,** todos os ficheiros de `migrations/`. Se o teu projecto já tiver um
    `seiva_outbox`, deixa de fora o par que o cria.
 2. **As dependências:** as linhas de `seiva-data-sqlx`, `sqlx` e `uuid` no manifesto do
-   módulo; em `apps/shop-api/Cargo.toml`, `seiva-data-sqlx`, `seiva-events`, `seiva-ports`
+   módulo; em `apps/shop-api/Cargo.toml`, `seiva-data-sqlx`, `seiva-events`, `seiva-core`
    e a feature `worker` do `seiva`. Se o `Cargo.toml` do teu workspace tiver uma tabela
    `[patch.crates-io]`, também a sua linha `seiva-data-sqlx`.
 3. **O adaptador:** na camada de infra-estrutura, o `load_seed` e tudo desde

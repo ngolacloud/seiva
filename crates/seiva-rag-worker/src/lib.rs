@@ -61,7 +61,7 @@ use seiva::worker::{run_worker, WorkerConfig, WorkerReport};
 /// ONNX, Ollama, an OpenAI-compatible endpoint) stays the caller's. It is shared
 /// across passes behind an [`Arc`]; `rag_cfg` is cloned per pass. A DORM error
 /// from a pass is bridged to the worker's boundary error type
-/// ([`seiva_ports::BoxError`]) — [`run_worker`] logs and counts it but never
+/// ([`seiva_core::ports::BoxError`]) — [`run_worker`] logs and counts it but never
 /// treats it as fatal, so the worker outlives a transient failure.
 ///
 /// ```no_run
@@ -103,7 +103,7 @@ where
                 .await
                 .map(|stats| stats.processed)
                 // Bridge the DORM error to the worker's boundary error type.
-                .map_err(|e| Box::new(e) as seiva_ports::BoxError)
+                .map_err(|e| Box::new(e) as seiva_core::ports::BoxError)
         }
     })
     .await

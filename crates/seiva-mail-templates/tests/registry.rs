@@ -7,10 +7,10 @@
 //! become a header injection. Those are the registry's reason to exist; the
 //! interpolation is the easy half.
 
+use seiva_core::ports::{Scope, TenantId};
 use seiva_mail::testing::MemoryMailer;
 use seiva_mail::{Address, Mail, MailError, Mailer};
 use seiva_mail_templates::{MailTemplates, Rendered, TemplateError, TemplateSet};
-use seiva_ports::{Scope, TenantId};
 use serde::Serialize;
 
 #[derive(Serialize)]

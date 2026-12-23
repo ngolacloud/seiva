@@ -11,6 +11,8 @@
 
 use std::time::Duration;
 
+use seiva_core::ports::Scope;
+use seiva_core::testing::FixedClock;
 use seiva_jobs::testing::InMemoryJobQueue;
 use seiva_jobs::JobQueue;
 use seiva_mail::precheck::{check_recipients, recipient_domains};
@@ -19,8 +21,6 @@ use seiva_mail::{
     enqueue_mail, enqueue_mail_checked, Address, DomainVerdict, EnqueueError, Mail, MailError,
     MAIL_JOB_KIND,
 };
-use seiva_ports::Scope;
-use seiva_testing::FixedClock;
 
 fn scope() -> Scope {
     Scope::tenant("acme").expect("acme is a valid tenant id")

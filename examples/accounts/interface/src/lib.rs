@@ -2,7 +2,7 @@
 //!
 //! LAYERING DECISION: the `#[seiva::controller]` lives HERE, not in
 //! `application`, so the application layer stays transport-free (it depends only
-//! on `domain`, `facade` and `seiva-ports`, like `examples/notes`). The
+//! on `domain`, `facade` and `seiva-core`, like `examples/notes`). The
 //! controller [`AccountsController<R>`] is GENERIC over the repository port `R`,
 //! so this layer depends only on `application` (for the service and the
 //! `CredentialRepository` port) and never on the `infrastructure` crate — the
@@ -51,8 +51,8 @@ use seiva::{controller, register_admin};
 
 use accounts_application::{AccountsService, CredentialRepository};
 use accounts_facade::{Accounts, AccountsFacade, CreateUser, GetUser, UserDto, UserError};
+use seiva_core::ports::{EventPublisher, IdGenerator, Scope, UnitOfWork};
 use seiva_http::Ctx;
-use seiva_ports::{EventPublisher, IdGenerator, Scope, UnitOfWork};
 
 // Make `accounts` visible to the optional admin console (ADR 0009). This couples
 // the module only to the framework contract (`seiva`), NOT to the admin
@@ -87,7 +87,7 @@ use runtime::{DirectUnitOfWork, NoopEventPublisher, SystemIds};
 /// the two behind a shared crate is a follow-up.
 mod runtime {
     use async_trait::async_trait;
-    use seiva_ports::{EventPublisher, Id, IdGenerator, PortResult, Scope, UnitOfWork};
+    use seiva_core::ports::{EventPublisher, Id, IdGenerator, PortResult, Scope, UnitOfWork};
     use std::future::Future;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -194,7 +194,7 @@ where
     R: CredentialRepository + Send + Sync + 'static,
 {
     // `UnitOfWork::transaction` returns a `Send` future (RPITIT with a `+ Send`
-    // bound in `seiva-ports`), so the use-case future is `Send` in this axum
+    // bound in `seiva-core`), so the use-case future is `Send` in this axum
     // handler and is awaited directly — no boxing or `spawn_blocking`. (Argon2id
     // hashing runs inline here; offloading that CPU-bound step is a separate
     // performance concern, not a `Send` requirement.)
@@ -265,8 +265,8 @@ mod tests {
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
     use seiva_auth::verify_password;
+    use seiva_core::testing::{InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator};
     use seiva_http::{Principal, PROBLEM_JSON};
-    use seiva_testing::{InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator};
     use serde_json::Value;
     use tower::ServiceExt;
 
@@ -287,7 +287,7 @@ mod tests {
     // --- The composed in-memory service, driven as plain Rust via AccountsApi --
 
     /// Builds a ready `AccountsApi` from the in-memory infrastructure wired to
-    /// the `seiva-testing` port doubles — the composition the real `apps/`
+    /// the `seiva-core` port doubles — the composition the real `apps/`
     /// composition root performs, proven end to end here.
     fn composed_api() -> AccountsApi<
         InMemoryCredentialRepository,

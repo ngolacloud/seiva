@@ -17,11 +17,11 @@
 #![cfg(feature = "sqlx")]
 
 use async_trait::async_trait;
+use seiva_core::ports::{AuditEntry, AuditSink, BoxError, PortResult, Scope, UnitOfWork};
 use seiva_data_sqlx::{
     ensure_role, refuse_rls_bypassing_login, tenant_policy_sql, unprotected_tables, verify_tables,
     with_current_tx, BypassAccess, RlsConfig, RlsError, RlsProblem, RlsUnitOfWork, SqlxUnitOfWork,
 };
-use seiva_ports::{AuditEntry, AuditSink, BoxError, PortResult, Scope, UnitOfWork};
 use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};
 use sqlx::Row;
 use std::str::FromStr;

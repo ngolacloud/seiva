@@ -213,7 +213,7 @@ async fn a_registry_that_cannot_be_read_is_a_server_error_and_not_a_refusal() {
 
     #[async_trait::async_trait]
     impl ClientStore for Down {
-        async fn find(&self, _client_id: &str) -> seiva_ports::PortResult<Option<Client>> {
+        async fn find(&self, _client_id: &str) -> seiva_core::ports::PortResult<Option<Client>> {
             Err("the client registry is down".into())
         }
     }

@@ -1,6 +1,6 @@
 //! The DuckDB adapter behind the analytical read port (ADR 0057, D2).
 //!
-//! The port in `seiva-ports` says a question is **a name and its arguments**.
+//! The port in `seiva-core` says a question is **a name and its arguments**.
 //! This is the half that knows what each name means: a registry of named
 //! statements, the parameters each one takes and in what order, and the
 //! conversion from DuckDB's types into the port's [`Value`].
@@ -23,7 +23,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use seiva_ports::{AnalyticalQueries, Answer, PortResult, Question, Value};
+use seiva_core::ports::{AnalyticalQueries, Answer, PortResult, Question, Value};
 
 use crate::bulk::Engine;
 
@@ -240,8 +240,8 @@ impl AnalyticalQueries for Analytics {
         let question = question.clone();
         tokio::task::spawn_blocking(move || me.ask_blocking(&question))
             .await
-            .map_err(|joined| -> seiva_ports::BoxError { Box::new(joined) })?
-            .map_err(|error| -> seiva_ports::BoxError { Box::new(error) })
+            .map_err(|joined| -> seiva_core::ports::BoxError { Box::new(joined) })?
+            .map_err(|error| -> seiva_core::ports::BoxError { Box::new(error) })
     }
 }
 

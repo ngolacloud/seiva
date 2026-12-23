@@ -41,7 +41,7 @@ seiva = { path = "../../crates/seiva", default-features = false, features = ["wo
 accounts-application = { path = "../../examples/accounts/application" }
 accounts-domain = { path = "../../examples/accounts/domain" }
 # The trait-only boundary (BoxError, PortResult, the ports).
-seiva-ports = { path = "../../crates/seiva-ports" }
+seiva-core = { path = "../../crates/seiva-core" }
 # DORM used DIRECTLY: raw SQL (db::run/db::fetch/Value/Row) for the real
 # repository, and RelayConfig for the relay worker. Depended on by published
 # version (owner decision, roadmap P0-1), same as the gateway; resolved from crates.io.

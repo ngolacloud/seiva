@@ -84,6 +84,8 @@ mod model;
 pub mod providers;
 mod router;
 mod stream;
+#[cfg(feature = "testing")]
+pub mod testing;
 mod transport;
 mod types;
 

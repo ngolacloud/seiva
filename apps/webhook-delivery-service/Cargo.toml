@@ -76,7 +76,7 @@ seiva-events = { path = "../../crates/seiva-events" }
 seiva-messaging = { path = "../../crates/seiva-messaging", default-features = false }
 # The unit of work + the DORM inbox the e2e enqueues inside, plus the idempotency
 # DDL. `DormDeliveryLedger`/`connect`/`DormConfig` come from the main dep above.
-seiva-ports = { path = "../../crates/seiva-ports" }
+seiva-core = { path = "../../crates/seiva-core" }
 # `StaticResolver`: the lookup a test binds to drive the guarded client at its own
 # server, and to make a name answer a blocked address on purpose. `testing` is a
 # dev-only feature; the binary links the system resolver.

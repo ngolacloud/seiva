@@ -26,12 +26,12 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 
+use seiva_core::ports::{PortResult, Scope};
+use seiva_core::testing::{InMemoryIdempotencyStore, InMemoryUnitOfWork, TxOutcome};
 use seiva_cqrs::{Command, CommandHandler, Mediator, Transactional, Validate, Validated};
 use seiva_http::bus::{Authorize, Idempotent};
 use seiva_http::{Ctx, IdempotencyKey, Problem, RequiredPermission};
 use seiva_identity::Principal;
-use seiva_ports::{PortResult, Scope};
-use seiva_testing::{InMemoryIdempotencyStore, InMemoryUnitOfWork, TxOutcome};
 
 // ----- The use case under test ---------------------------------------------
 
@@ -133,7 +133,7 @@ fn ctx_for(principal: Principal, idempotency_key: Option<&str>) -> Ctx {
 
 /// The status a port error maps to at the HTTP edge — exercises the downcast-aware
 /// `From<BoxError> for Problem`, proving the behavior's status is **not remapped**.
-fn status_of(err: seiva_ports::BoxError) -> StatusCode {
+fn status_of(err: seiva_core::ports::BoxError) -> StatusCode {
     Problem::from(err).status
 }
 

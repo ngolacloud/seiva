@@ -29,7 +29,7 @@ categories = ["email", "template-engine"]
 [dependencies]
 # The scope a template is looked up under, and the message a rendering becomes.
 seiva-mail = { version = "0.5.1", path = "../seiva-mail" }
-seiva-ports = { version = "0.5.1", path = "../seiva-ports" }
+seiva-core = { version = "0.5.1", path = "../seiva-core" }
 serde = "1"
 # Jinja2 syntax, pure Rust, and `AutoEscape` per template — which is the one
 # thing this registry cannot do without, because the HTML body must be escaped

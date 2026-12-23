@@ -6,7 +6,7 @@ database**, and so the **architecture itself is tested** — not just the behavi
 ## Unit-testing a use case (no server, no DB)
 
 The application layer codes against trait-only ports, so you test a use case with
-in-memory fakes from `seiva-testing`:
+in-memory fakes from `seiva-core`:
 
 ```rust
 #[tokio::test]

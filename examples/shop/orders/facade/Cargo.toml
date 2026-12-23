@@ -10,10 +10,9 @@ license.workspace = true
 publish = false
 
 [dependencies]
-seiva = { workspace = true }
 # `Validate`, `Problem` and the request context `&Ctx`: transport-neutral, so the
 # contract names no transport (`seiva lint` refuses `seiva-http` and axum here).
-seiva-contract = { path = "../../../../crates/seiva-contract" }
+seiva-core = { path = "../../../../crates/seiva-core" }
 serde = { workspace = true }
 # For `StatusCode` in the `From<OrdersError> for Problem` mapping (the `409`
 # idempotency conflict): the `http` vocabulary crate `Problem` itself uses, not a

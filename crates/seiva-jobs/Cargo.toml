@@ -31,7 +31,7 @@ authors = ["NgolaCloud <angolar.devops@gmail.com>"]
 [dependencies]
 # `Scope`, `Id`, `Clock`, `PortResult` — the queue stamps a tenant on every job
 # and reads time through the injected clock, so a test is deterministic.
-seiva-ports = { workspace = true }
+seiva-core = { workspace = true }
 # The port's methods are async and the trait must be object-safe (a `job_pass`
 # takes `&dyn`-able handlers, and a product holds `Arc<dyn JobQueue>`).
 async-trait = { workspace = true }
@@ -51,7 +51,7 @@ testing = []
 
 [dev-dependencies]
 seiva-jobs = { path = ".", features = ["testing"] }
-seiva-testing = { workspace = true }
+seiva-core = { workspace = true, features = ["testing"] }
 # The loop this crate's pass is shaped for. A dev-dependency and not a
 # dependency: `seiva-jobs` must not pull a loop into a product that only
 # enqueues. It is here so one test drives `job_pass` through the REAL

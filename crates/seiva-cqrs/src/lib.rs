@@ -6,7 +6,7 @@
 //! The [`Mediator`] routes a message to its handler and `await`s it, so a caller
 //! (an HTTP controller, a gRPC service, a worker) depends on the mediator and
 //! never on the concrete handler. This crate is **DORM-free**: it knows only the
-//! result/error boundary from `seiva-ports`.
+//! result/error boundary from `seiva-core`.
 //!
 //! # Static dispatch, not a runtime registry
 //!
@@ -55,7 +55,7 @@
 // This is a framework, not a `dyn`-dispatched object: handlers are always used
 // generically (the [`Mediator`] is monomorphised over the concrete handler), so
 // the returned future never needs boxing. `async fn` in these traits is exactly
-// the ergonomic, zero-cost form we want; `seiva-ports`' `UnitOfWork` allows it
+// the ergonomic, zero-cost form we want; `seiva-core`' `UnitOfWork` allows it
 // for the same reason. We require `+ Send` on the returned future explicitly so
 // handlers stay usable across `.await` points on a multi-threaded executor.
 #![allow(async_fn_in_trait)]
@@ -66,7 +66,7 @@ use std::hash::Hash;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use seiva_ports::{PortResult, Scope, UnitOfWork};
+use seiva_core::ports::{PortResult, Scope, UnitOfWork};
 
 /// A message that *changes* state. Its [`Output`](Command::Output) is what the
 /// handler returns on success (an id, a DTO, or `()`), carried back through the
@@ -114,7 +114,7 @@ pub trait QueryHandler<Q: Query>: Send + Sync {
 ///
 /// ```
 /// use seiva_cqrs::{Command, CommandHandler, Mediator};
-/// use seiva_ports::PortResult;
+/// use seiva_core::ports::PortResult;
 ///
 /// // A command and the use case that carries it out.
 /// struct Add(u64, u64);
@@ -415,7 +415,7 @@ where
 /// This is the *transactional scope* of ADR 0020. It holds the inner handler and a
 /// [`UnitOfWork`] `U`, and implements [`CommandHandler`] by driving
 /// `inner.handle(cmd)` through
-/// [`U::transaction`](seiva_ports::UnitOfWork::transaction). Because that port is
+/// [`U::transaction`](seiva_core::ports::UnitOfWork::transaction). Because that port is
 /// **scope-based** — it commits when the body returns `Ok` and rolls back when the
 /// body returns `Err` — the behavior inherits exactly that semantics for free: an
 /// `Ok` from the handler commits, any `Err` rolls back. Statements the handler
@@ -430,7 +430,7 @@ where
 ///
 /// ## Why the `Send` bounds work out
 ///
-/// [`transaction`](seiva_ports::UnitOfWork::transaction) takes a closure
+/// [`transaction`](seiva_core::ports::UnitOfWork::transaction) takes a closure
 /// `FnOnce() -> Fut` where both the closure and the `Fut` it returns must be
 /// `Send + 'a`, and it returns a boxed `Send` future. The closure captures the
 /// owned `cmd` (`C: Command`, hence `C: Send`) and a shared reference to the inner
@@ -742,7 +742,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_ok_command_commits_the_transaction_and_runs_the_handler() {
-        use seiva_testing::{InMemoryUnitOfWork, TxOutcome};
+        use seiva_core::testing::{InMemoryUnitOfWork, TxOutcome};
 
         let handler = RecordingAdder::new();
         let calls = handler.calls();
@@ -763,7 +763,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_failing_command_rolls_the_transaction_back() {
-        use seiva_testing::{InMemoryUnitOfWork, TxOutcome};
+        use seiva_core::testing::{InMemoryUnitOfWork, TxOutcome};
 
         // `Failing` always returns `Err`, so the transaction body fails.
         let uow = InMemoryUnitOfWork::new();

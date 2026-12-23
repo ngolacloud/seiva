@@ -9,10 +9,10 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use seiva_ai_gateway::server::{hash_key, router, GatewayKeys, KeyEntry, ServerState};
 use seiva_ai_gateway::{BudgetScope, Gateway, InMemoryBudget};
+use seiva_core::testing::{FixedClock, RecordingAuditSink};
 use seiva_identity::Principal;
+use seiva_llm::testing::ScriptedModel;
 use seiva_llm::{ChatResponse, Content, Residency, Route, Router, StopReason, Usage};
-use seiva_testing::llm::ScriptedModel;
-use seiva_testing::{FixedClock, RecordingAuditSink};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 

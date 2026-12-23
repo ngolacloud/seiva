@@ -10,7 +10,7 @@
 use polls_application::PollsService;
 use polls_facade::{AddChoice, CreateQuestion, GetQuestion, Polls, Vote};
 use polls_infrastructure::InMemoryPollRepository;
-use seiva_testing::{InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator};
+use seiva_core::testing::{InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator};
 
 fn service() -> PollsService<
     InMemoryPollRepository,

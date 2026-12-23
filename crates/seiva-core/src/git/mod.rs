@@ -31,8 +31,6 @@
 //! `testing` feature is what exists today, which makes the *callers* testable
 //! and nothing else.
 
-#![forbid(unsafe_code)]
-
 mod refname;
 mod remote;
 

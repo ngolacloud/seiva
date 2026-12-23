@@ -9,7 +9,7 @@
 #
 # Data-layer-free (DORM-FREE): this crate touches no database. It is a leaf with
 # zero third-party dependencies — std only — so it is safe to depend on from any
-# layer, including the otherwise dependency-free `seiva-ports` consumers.
+# layer, including the otherwise dependency-free `seiva-core` consumers.
 [package]
 name = "seiva-config"
 version = "0.5.1"

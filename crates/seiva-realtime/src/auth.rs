@@ -18,8 +18,8 @@ use std::collections::{HashMap, HashSet};
 use std::time::SystemTime;
 
 use async_trait::async_trait;
+use seiva_core::ports::Scope;
 use seiva_identity::Principal;
-use seiva_ports::Scope;
 
 use crate::RealtimeError;
 

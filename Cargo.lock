@@ -9,9 +9,7 @@ dependencies = [
  "accounts-domain",
  "accounts-facade",
  "seiva-auth",
- "seiva-contract",
- "seiva-ports",
- "seiva-testing",
+ "seiva-core",
  "serde_json",
  "tokio",
  "tracing",
@@ -25,8 +23,7 @@ version = "0.1.0"
 name = "accounts-facade"
 version = "0.1.0"
 dependencies = [
- "seiva",
- "seiva-contract",
+ "seiva-core",
  "serde",
  "thiserror 2.0.21",
 ]
@@ -37,7 +34,7 @@ version = "0.1.0"
 dependencies = [
  "accounts-application",
  "accounts-domain",
- "seiva-ports",
+ "seiva-core",
 ]
 
 [[package]]
@@ -51,9 +48,8 @@ dependencies = [
  "axum",
  "seiva",
  "seiva-auth",
+ "seiva-core",
  "seiva-http",
- "seiva-ports",
- "seiva-testing",
  "serde_json",
  "tokio",
  "tower",
@@ -1023,11 +1019,9 @@ dependencies = [
  "async-trait",
  "axum",
  "seiva",
- "seiva-contract",
+ "seiva-core",
  "seiva-http",
  "seiva-openapi",
- "seiva-ports",
- "seiva-testing",
  "serde",
  "serde_json",
  "tokio",
@@ -2719,8 +2713,7 @@ version = "0.5.1"
 dependencies = [
  "notes-domain",
  "notes-facade",
- "seiva-ports",
- "seiva-testing",
+ "seiva-core",
  "serde_json",
  "tokio",
 ]
@@ -2733,8 +2726,7 @@ version = "0.5.1"
 name = "notes-facade"
 version = "0.5.1"
 dependencies = [
- "seiva",
- "seiva-contract",
+ "seiva-core",
 ]
 
 [[package]]
@@ -2743,7 +2735,7 @@ version = "0.5.1"
 dependencies = [
  "notes-application",
  "notes-domain",
- "seiva-ports",
+ "seiva-core",
 ]
 
 [[package]]
@@ -2752,8 +2744,8 @@ version = "0.5.1"
 dependencies = [
  "notes-application",
  "notes-facade",
+ "seiva-core",
  "seiva-http",
- "seiva-ports",
 ]
 
 [[package]]
@@ -3099,8 +3091,7 @@ version = "0.5.1"
 dependencies = [
  "polls-domain",
  "polls-facade",
- "seiva-ports",
- "seiva-testing",
+ "seiva-core",
  "serde_json",
  "tokio",
 ]
@@ -3113,7 +3104,7 @@ version = "0.5.1"
 name = "polls-facade"
 version = "0.5.1"
 dependencies = [
- "seiva",
+ "seiva-core",
 ]
 
 [[package]]
@@ -3123,8 +3114,7 @@ dependencies = [
  "polls-application",
  "polls-domain",
  "polls-facade",
- "seiva-ports",
- "seiva-testing",
+ "seiva-core",
  "tokio",
 ]
 
@@ -3867,9 +3857,8 @@ name = "seiva"
 version = "0.5.1"
 dependencies = [
  "inventory",
+ "seiva-core",
  "seiva-macros",
- "seiva-ports",
- "seiva-testing",
  "seiva-worker",
  "serde",
  "serde_json",
@@ -3887,12 +3876,11 @@ dependencies = [
  "futures-util",
  "seiva",
  "seiva-ai-gateway",
- "seiva-contract",
+ "seiva-core",
  "seiva-http",
  "seiva-identity",
  "seiva-llm",
  "seiva-mcp-server",
- "seiva-testing",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -3911,10 +3899,9 @@ dependencies = [
  "futures-core",
  "futures-util",
  "regex",
+ "seiva-core",
  "seiva-identity",
  "seiva-llm",
- "seiva-ports",
- "seiva-testing",
  "serde_json",
  "sha2 0.10.9",
  "thiserror 2.0.21",
@@ -3941,9 +3928,8 @@ dependencies = [
  "getrandom 0.3.4",
  "hmac 0.12.1",
  "seiva-auth-mfa",
+ "seiva-core",
  "seiva-kms",
- "seiva-ports",
- "seiva-testing",
  "sha1 0.10.7",
  "sha2 0.10.9",
  "subtle",
@@ -3962,9 +3948,9 @@ dependencies = [
  "seiva",
  "seiva-auth",
  "seiva-config",
+ "seiva-core",
  "seiva-identity",
  "seiva-openapi",
- "seiva-ports",
  "serde_json",
  "toml",
 ]
@@ -3992,10 +3978,9 @@ dependencies = [
  "base64 0.22.1",
  "http-body-util",
  "seiva",
+ "seiva-core",
  "seiva-http",
  "seiva-identity",
- "seiva-ports",
- "seiva-testing",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -4005,21 +3990,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-contract"
-version = "0.5.1"
-dependencies = [
- "http",
- "seiva-ports",
- "serde_json",
- "tracing",
-]
-
-[[package]]
 name = "seiva-controller-test"
 version = "0.5.1"
 dependencies = [
  "axum",
  "seiva",
+ "seiva-core",
  "seiva-http",
  "serde",
  "serde_json",
@@ -4028,11 +4004,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "seiva-core"
+version = "0.5.1"
+dependencies = [
+ "async-trait",
+ "http",
+ "inventory",
+ "seiva-core",
+ "seiva-macros",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "seiva-cqrs"
 version = "0.5.1"
 dependencies = [
- "seiva-ports",
- "seiva-testing",
+ "seiva-core",
  "tokio",
 ]
 
@@ -4057,25 +4047,15 @@ dependencies = [
  "opentelemetry",
  "opentelemetry_sdk",
  "seiva",
+ "seiva-core",
  "seiva-messaging",
  "seiva-observability",
- "seiva-ports",
  "seiva-resilience",
- "seiva-testing",
  "serde_json",
  "tokio",
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
-]
-
-[[package]]
-name = "seiva-git"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "seiva-git",
- "tokio",
 ]
 
 [[package]]
@@ -4085,8 +4065,7 @@ dependencies = [
  "http",
  "notes-facade",
  "seiva",
- "seiva-contract",
- "seiva-ports",
+ "seiva-core",
  "tonic 0.12.3",
  "tracing",
 ]
@@ -4108,13 +4087,11 @@ dependencies = [
  "rcgen",
  "rustls",
  "seiva",
- "seiva-contract",
+ "seiva-core",
  "seiva-cqrs",
  "seiva-identity",
  "seiva-observability",
  "seiva-openapi",
- "seiva-ports",
- "seiva-testing",
  "serde",
  "serde_ignored",
  "serde_json",
@@ -4138,9 +4115,7 @@ dependencies = [
  "async-trait",
  "getrandom 0.3.4",
  "jsonwebtoken",
- "seiva-contract",
- "seiva-ports",
- "seiva-testing",
+ "seiva-core",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -4152,9 +4127,8 @@ name = "seiva-jobs"
 version = "0.5.1"
 dependencies = [
  "async-trait",
+ "seiva-core",
  "seiva-jobs",
- "seiva-ports",
- "seiva-testing",
  "seiva-worker",
  "tokio",
  "tracing",
@@ -4214,10 +4188,9 @@ name = "seiva-mail"
 version = "0.5.1"
 dependencies = [
  "async-trait",
+ "seiva-core",
  "seiva-jobs",
  "seiva-mail",
- "seiva-ports",
- "seiva-testing",
  "seiva-worker",
  "serde",
  "serde_json",
@@ -4229,8 +4202,8 @@ name = "seiva-mail-templates"
 version = "0.5.1"
 dependencies = [
  "minijinja",
+ "seiva-core",
  "seiva-mail",
- "seiva-ports",
  "serde",
  "serde_json",
  "tokio",
@@ -4243,11 +4216,9 @@ dependencies = [
  "async-trait",
  "axum",
  "seiva",
- "seiva-contract",
+ "seiva-core",
  "seiva-http",
  "seiva-identity",
- "seiva-ports",
- "seiva-testing",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -4274,13 +4245,12 @@ name = "seiva-notifications"
 version = "0.5.1"
 dependencies = [
  "async-trait",
+ "seiva-core",
  "seiva-identity",
  "seiva-jobs",
  "seiva-mail",
  "seiva-notifications",
- "seiva-ports",
  "seiva-realtime",
- "seiva-testing",
  "seiva-worker",
  "serde",
  "serde_json",
@@ -4294,9 +4264,8 @@ dependencies = [
  "async-trait",
  "base64 0.23.1",
  "getrandom 0.3.4",
+ "seiva-core",
  "seiva-oauth",
- "seiva-ports",
- "seiva-testing",
  "serde",
  "sha2 0.10.9",
  "tokio",
@@ -4329,13 +4298,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-ports"
-version = "0.5.1"
-dependencies = [
- "async-trait",
-]
-
-[[package]]
 name = "seiva-rag"
 version = "0.5.1"
 dependencies = [
@@ -4344,9 +4306,9 @@ dependencies = [
  "seiva",
  "seiva-agent",
  "seiva-ai-gateway",
+ "seiva-core",
  "seiva-identity",
  "seiva-llm",
- "seiva-testing",
  "serde_json",
  "sha2 0.10.9",
  "thiserror 2.0.21",
@@ -4359,7 +4321,7 @@ version = "0.5.1"
 dependencies = [
  "async-trait",
  "redis",
- "seiva-ports",
+ "seiva-core",
  "tokio",
 ]
 
@@ -4374,8 +4336,8 @@ dependencies = [
  "dashmap",
  "futures-util",
  "redis",
+ "seiva-core",
  "seiva-identity",
- "seiva-ports",
  "sha2 0.10.9",
  "tokio",
  "tracing",
@@ -4397,9 +4359,9 @@ dependencies = [
  "async-trait",
  "axum",
  "http-body-util",
+ "seiva-core",
  "seiva-http",
  "seiva-identity",
- "seiva-ports",
  "seiva-scim",
  "serde",
  "serde_json",
@@ -4420,9 +4382,9 @@ dependencies = [
  "rustls",
  "seiva",
  "seiva-config",
+ "seiva-core",
  "seiva-http",
  "seiva-observability",
- "seiva-testing",
  "serde_json",
  "tokio",
  "tokio-rustls",
@@ -4435,7 +4397,7 @@ dependencies = [
 name = "seiva-sql-ambient-tx"
 version = "0.5.1"
 dependencies = [
- "seiva-ports",
+ "seiva-core",
  "tokio",
 ]
 
@@ -4449,7 +4411,7 @@ dependencies = [
  "aws-smithy-http-client",
  "axum",
  "getrandom 0.3.4",
- "seiva-ports",
+ "seiva-core",
  "seiva-resilience",
  "sha2 0.10.9",
  "tokio",
@@ -4458,26 +4420,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-testing"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "seiva-llm",
- "seiva-ports",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "seiva-webhook-delivery"
 version = "0.5.1"
 dependencies = [
  "async-trait",
  "seiva",
+ "seiva-core",
  "seiva-events",
  "seiva-messaging",
- "seiva-ports",
- "seiva-testing",
  "seiva-webhooks",
  "serde_json",
  "tokio",
@@ -4491,8 +4441,8 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "hmac 0.12.1",
+ "seiva-core",
  "seiva-egress",
- "seiva-ports",
  "seiva-resilience",
  "sha2 0.10.9",
  "thiserror 2.0.21",
@@ -4505,7 +4455,7 @@ name = "seiva-worker"
 version = "0.5.1"
 dependencies = [
  "metrics",
- "seiva-ports",
+ "seiva-core",
  "tokio",
  "tracing",
 ]
@@ -4693,12 +4643,11 @@ dependencies = [
  "async-trait",
  "axum",
  "seiva-console-admin",
+ "seiva-core",
  "seiva-events",
  "seiva-http",
  "seiva-messaging",
- "seiva-ports",
  "seiva-server",
- "seiva-testing",
  "serde_json",
  "shop-catalog-infrastructure",
  "shop-catalog-interface",
@@ -4721,8 +4670,7 @@ dependencies = [
 name = "shop-catalog-application"
 version = "0.5.1"
 dependencies = [
- "seiva-ports",
- "seiva-testing",
+ "seiva-core",
  "serde_json",
  "shop-catalog-domain",
  "shop-catalog-facade",
@@ -4737,8 +4685,7 @@ version = "0.5.1"
 name = "shop-catalog-facade"
 version = "0.5.1"
 dependencies = [
- "seiva",
- "seiva-contract",
+ "seiva-core",
  "serde",
 ]
 
@@ -4746,8 +4693,7 @@ dependencies = [
 name = "shop-catalog-infrastructure"
 version = "0.5.1"
 dependencies = [
- "seiva-ports",
- "seiva-testing",
+ "seiva-core",
  "shop-catalog-application",
  "shop-catalog-domain",
  "shop-catalog-facade",
@@ -4761,8 +4707,8 @@ dependencies = [
  "async-trait",
  "axum",
  "seiva",
+ "seiva-core",
  "seiva-http",
- "seiva-ports",
  "serde_json",
  "shop-catalog-application",
  "shop-catalog-facade",
@@ -4775,8 +4721,7 @@ dependencies = [
 name = "shop-inventory-application"
 version = "0.5.1"
 dependencies = [
- "seiva-ports",
- "seiva-testing",
+ "seiva-core",
  "serde_json",
  "shop-inventory-domain",
  "shop-inventory-facade",
@@ -4791,8 +4736,7 @@ version = "0.5.1"
 name = "shop-inventory-facade"
 version = "0.5.1"
 dependencies = [
- "seiva",
- "seiva-contract",
+ "seiva-core",
  "serde",
 ]
 
@@ -4800,8 +4744,7 @@ dependencies = [
 name = "shop-inventory-infrastructure"
 version = "0.5.1"
 dependencies = [
- "seiva-ports",
- "seiva-testing",
+ "seiva-core",
  "shop-inventory-application",
  "shop-inventory-domain",
  "shop-inventory-facade",
@@ -4815,8 +4758,8 @@ dependencies = [
  "async-trait",
  "axum",
  "seiva",
+ "seiva-core",
  "seiva-http",
- "seiva-ports",
  "serde_json",
  "shop-inventory-application",
  "shop-inventory-facade",
@@ -4829,8 +4772,7 @@ dependencies = [
 name = "shop-notifications-application"
 version = "0.5.1"
 dependencies = [
- "seiva-ports",
- "seiva-testing",
+ "seiva-core",
  "serde_json",
  "shop-notifications-domain",
  "shop-notifications-facade",
@@ -4845,8 +4787,7 @@ version = "0.5.1"
 name = "shop-notifications-facade"
 version = "0.5.1"
 dependencies = [
- "seiva",
- "seiva-contract",
+ "seiva-core",
  "serde",
 ]
 
@@ -4854,8 +4795,7 @@ dependencies = [
 name = "shop-notifications-infrastructure"
 version = "0.5.1"
 dependencies = [
- "seiva-ports",
- "seiva-testing",
+ "seiva-core",
  "shop-notifications-application",
  "shop-notifications-domain",
  "shop-notifications-facade",
@@ -4869,8 +4809,8 @@ dependencies = [
  "async-trait",
  "axum",
  "seiva",
+ "seiva-core",
  "seiva-http",
- "seiva-ports",
  "serde_json",
  "shop-notifications-application",
  "shop-notifications-facade",
@@ -4883,9 +4823,8 @@ dependencies = [
 name = "shop-orders-application"
 version = "0.5.1"
 dependencies = [
+ "seiva-core",
  "seiva-cqrs",
- "seiva-ports",
- "seiva-testing",
  "serde_json",
  "shop-orders-domain",
  "shop-orders-facade",
@@ -4901,8 +4840,7 @@ name = "shop-orders-facade"
 version = "0.5.1"
 dependencies = [
  "http",
- "seiva",
- "seiva-contract",
+ "seiva-core",
  "serde",
 ]
 
@@ -4911,8 +4849,7 @@ name = "shop-orders-infrastructure"
 version = "0.5.1"
 dependencies = [
  "seiva",
- "seiva-ports",
- "seiva-testing",
+ "seiva-core",
  "serde_json",
  "shop-orders-application",
  "shop-orders-domain",
@@ -4927,10 +4864,9 @@ dependencies = [
  "async-trait",
  "axum",
  "seiva",
+ "seiva-core",
  "seiva-cqrs",
  "seiva-http",
- "seiva-ports",
- "seiva-testing",
  "serde_json",
  "shop-orders-application",
  "shop-orders-domain",
@@ -4944,8 +4880,7 @@ dependencies = [
 name = "shop-payments-application"
 version = "0.5.1"
 dependencies = [
- "seiva-ports",
- "seiva-testing",
+ "seiva-core",
  "serde_json",
  "shop-payments-domain",
  "shop-payments-facade",
@@ -4960,8 +4895,7 @@ version = "0.5.1"
 name = "shop-payments-facade"
 version = "0.5.1"
 dependencies = [
- "seiva",
- "seiva-contract",
+ "seiva-core",
  "serde",
 ]
 
@@ -4969,8 +4903,7 @@ dependencies = [
 name = "shop-payments-infrastructure"
 version = "0.5.1"
 dependencies = [
- "seiva-ports",
- "seiva-testing",
+ "seiva-core",
  "shop-payments-application",
  "shop-payments-domain",
  "shop-payments-facade",
@@ -4984,8 +4917,8 @@ dependencies = [
  "async-trait",
  "axum",
  "seiva",
+ "seiva-core",
  "seiva-http",
- "seiva-ports",
  "serde_json",
  "shop-payments-application",
  "shop-payments-facade",
