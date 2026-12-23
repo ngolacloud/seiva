@@ -4,7 +4,7 @@
 # DORM-free and data-layer-free.
 [package]
 name = "seiva-identity"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 authors = ["NgolaCloud <angolar.devops@gmail.com>"]
@@ -50,7 +50,7 @@ sha2 = "0.10"
 seiva-ports = { workspace = true }
 # `Principal` is plain data and lives in the transport-neutral core, so a facade
 # can name the request context without this crate's JWT stack; re-exported here.
-seiva-contract = { version = "0.5.0", path = "../seiva-contract" }
+seiva-contract = { version = "0.5.1", path = "../seiva-contract" }
 # 256 bits of OS entropy per refresh secret. `getrandom` and not `rand`: this
 # crate needs the operating system's CSPRNG and nothing else — no distributions,
 # no seeding, no generic `Rng` surface to misuse. 0.3 is already in the graph.

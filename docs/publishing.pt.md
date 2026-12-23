@@ -153,6 +153,10 @@ secção «Upgrading» do CHANGELOG diz como migrar.
   quem constrói o seu JWKS com a 9 deixa de compilar, enquanto o caminho do tipo na
   assinatura fica igual. Todo o resto da release é correcção; a secção «Upgrading»
   do CHANGELOG diz quem tem de agir.
+- **2026-12-23** — `0.5.0` e `0.5.1`: com tag no GitHub, **não** no crates.io, onde a
+  `0.4.0` continua a ser a última. Instala a CLI com
+  `cargo install --git https://github.com/ngolacloud/seiva --tag v0.5.1 seiva-cli --locked`;
+  os projectos que ela gera vão buscar o framework à mesma revisão de git.
 
 ## Nota
 

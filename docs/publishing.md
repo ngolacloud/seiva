@@ -148,6 +148,10 @@ job runs `cargo-semver-checks` on every pull request against its own base, and t
   caller that builds its JWKS with 9 stops compiling while the signature's type
   path stays identical. Everything else in the release is a fix; the CHANGELOG's
   "Upgrading" section says who has to act.
+- **2026-12-23** — `0.5.0` and `0.5.1`: tagged on GitHub, **not** on crates.io, where
+  `0.4.0` is still the latest. Install the CLI with
+  `cargo install --git https://github.com/ngolacloud/seiva --tag v0.5.1 seiva-cli --locked`;
+  the projects it generates take the framework from the same git revision.
 
 ## Note
 

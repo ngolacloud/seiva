@@ -1190,7 +1190,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "seiva"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "inventory",
  "seiva-macros",
@@ -1204,7 +1204,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-ai-gateway"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "async-trait",
  "futures-core",
@@ -1221,7 +1221,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-contract"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "http",
  "seiva-ports",
@@ -1231,7 +1231,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-identity"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "getrandom 0.3.4",
  "jsonwebtoken",
@@ -1244,7 +1244,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-llm"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "async-trait",
  "futures-core",
@@ -1258,7 +1258,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-macros"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1267,14 +1267,14 @@ dependencies = [
 
 [[package]]
 name = "seiva-ports"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "async-trait",
 ]
 
 [[package]]
 name = "seiva-rag"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "async-trait",
  "regex",
@@ -1289,7 +1289,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-rag-worker"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "async-trait",
  "dorm-core",
@@ -1308,7 +1308,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-resilience"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "thiserror",
  "tokio",
@@ -1317,7 +1317,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-testing"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "async-trait",
  "seiva-llm",
@@ -1327,7 +1327,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-worker"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "metrics",
  "seiva-ports",

@@ -20,7 +20,7 @@
 # is now `apps/webhook-delivery-service`.
 [package]
 name = "seiva-jobs"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2021"
 rust-version.workspace = true
 license = "MIT OR Apache-2.0"
