@@ -18,7 +18,8 @@ $ seiva start --service payments      # only payments, on its own port
 composition root (`apps/payments-service`), its own image, its own port and its own
 database (`PAYMENTS_DATABASE_URL`), while the **exact same** `modules/payments/` crates
 compile into it. The monolith is not touched: it still serves `payments` too, so you
-can move the traffic when you are ready. `seiva service remove payments` undoes it.
+can move the traffic when you are ready. `seiva service remove payments` undoes it;
+if you changed the service, commit it first, or the command refuses to delete it.
 
 Nothing inside `modules/payments/` changed — not the facade, not the domain rule,
 not the use case. That is the whole point of coding the application layer against

@@ -60,7 +60,8 @@ $ seiva lint
 Falha a build se o `interface` de um módulo depende da sua `infrastructure`, se uma
 `application` nomeia `seiva` directamente, ou — o que mais importa com
 vários módulos — se um módulo importa o crate de outro módulo. Num módulo lite lê as
-mesmas regras do código-fonte, porque aí o compilador não consegue. A fronteira da
+mesmas regras do código-fonte, porque aí o compilador não consegue. Falha também
+numa pasta de módulo que o `seiva.toml` não regista, porque nada a serve. A fronteira da
 Parte 2 é imposta, não esperada.
 
 ## Seguinte

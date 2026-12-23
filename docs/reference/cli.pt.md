@@ -84,7 +84,7 @@ Data). O `-h` é o resumo de uma linha; o `--help` acrescenta **EXAMPLES** e
 - `--json` imprime saída para máquinas onde se imprimiria uma tabela
   (`seiva routes --json`, `doctor --json`, `version --json`); `--dry-run` lista
   o que um gerador escreveria (`seiva new`, `generate`, `module new`,
-  `module reshape`, `service add`).
+  `module reshape`, `service add`), e o que o `service remove` apagaria.
 - O `-q` cala as notas de progresso do próprio seiva («building …», «starting …»),
   mas os erros e a saída do comando continuam a ser impressos. O `-v` mostra cada
   comando externo, com as aspas da shell, antes de o correr:
@@ -167,7 +167,7 @@ $ seiva g module orders --dry-run  # lista os ficheiros que criaria e editaria; 
 ```
 
 O `--dry-run` também funciona no `seiva new`, `project new`, `module new`,
-`module reshape` e `service add`.
+`module reshape`, `service add` e `service remove`.
 
 O `--kind` escolhe outra natureza de projecto: `api` (por omissão), `worker`, `gateway`
 ou `event` (ADR 0024).
@@ -217,6 +217,9 @@ de migrações.
 O módulo corre logo sobre adaptadores em memória, seja qual for a camada de dados.
 Persisti-lo é escrever o repositório: ver
 [a camada de dados](../topics/data-layer/index.md).
+
+Um nome com que o código gerado não compilaria é recusado, e nada é escrito: uma palavra
+reservada de Rust (`type`), ou um tipo ou crate que esse código usa (`result`, `tokio`).
 
 ### Um crate em vez de cinco — `--shape lite`
 

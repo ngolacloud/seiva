@@ -81,7 +81,7 @@ for that command — for example `seiva module new --help`.
 - `--json` prints machine-readable output where a table would be printed
   (`seiva routes --json`, `doctor --json`, `version --json`); `--dry-run` lists
   what a generator would write (`seiva new`, `generate`, `module new`,
-  `module reshape`, `service add`).
+  `module reshape`, `service add`), and what `service remove` would delete.
 - `-q` silences seiva's own progress notes ("building …", "starting …"), but
   errors and the command's output still print. `-v` echoes every external
   command, shell-quoted, before it runs: `+ cargo run --quiet --bin shop-api`.
@@ -162,7 +162,7 @@ $ seiva g module orders --dry-run  # list the files it would create and edit; wr
 ```
 
 `--dry-run` also works on `seiva new`, `project new`, `module new`,
-`module reshape` and `service add`.
+`module reshape`, `service add` and `service remove`.
 
 `--kind` picks another nature of project: `api` (the default), `worker`, `gateway` or
 `event` (ADR 0024).
@@ -211,6 +211,9 @@ migration tool.
 
 The module runs at once on in-memory adapters, whatever the data layer. Persisting it
 means writing the repository: see [the data layer](../topics/data-layer/index.md).
+
+A name the generated code could not compile with is refused, and nothing is written: a
+Rust keyword (`type`), or a type or crate that code uses (`result`, `tokio`).
 
 ### One crate instead of five — `--shape lite`
 
