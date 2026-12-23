@@ -5,6 +5,6 @@ edition = "2026"
 lib = "src/orders_interface.az"
 
 [dependencies]
-seiva_contract = { path = "../../pkgs/seiva_contract" }
+ondjango_contract = { path = "../../pkgs/ondjango_contract" }
 orders_facade = { path = "../orders_facade" }
 orders_application = { path = "../orders_application" }

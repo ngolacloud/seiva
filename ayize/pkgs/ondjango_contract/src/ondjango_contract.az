@@ -1,4 +1,4 @@
-// seiva_contract — the transport-neutral contract: Problem (RFC 9457), Principal,
+// ondjango_contract — the transport-neutral contract: Problem (RFC 9457), Principal,
 // Ctx, the wire schema and the facade descriptor.
 //
 // In Rust the descriptor comes out of `#[seiva::facade]` and the schema out of
@@ -399,7 +399,7 @@ fn bind(f, handlers) {
     return Ok(Bound { facade: f, handlers: handlers })
 }
 
-/// Pluralised resource segment, the same rule as `seiva_openapi::resource_of`.
+/// Pluralised resource segment, the same rule as `ondjango_openapi::resource_of`.
 fn resource_of(name: string) -> string {
     let l = name.lower()
     if l.ends_with("s") {

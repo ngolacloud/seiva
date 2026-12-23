@@ -1,4 +1,4 @@
-// seiva_store — the data port, the unit of work, the transactional outbox and its
+// ondjango_store — the data port, the unit of work, the transactional outbox and its
 // relay, over an in-memory adapter.
 //
 // WHY AN ACTOR. `http.serve` runs each connection in its own task with its own
@@ -291,14 +291,14 @@ fn deliver(store: Store, sub, event) {
     let handle = sub.handle
     return unit_of_work(store).transaction(global_scope(), fn(tx) {
     let key = "${sub.id}:${event["id"]}"
-    if tx.get("seiva_inbox", key) != nil {
+    if tx.get("ondjango_inbox", key) != nil {
         return Ok("duplicate")
     }
     let done = handle(joined(tx), event)
     if is_err(done) {
         return done
     }
-    tx.put("seiva_inbox", key, {"done": true})
+    tx.put("ondjango_inbox", key, {"done": true})
     return Ok("delivered")
 })
 }

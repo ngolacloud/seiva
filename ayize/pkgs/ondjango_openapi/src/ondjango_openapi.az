@@ -1,6 +1,6 @@
-// seiva_openapi — the OpenAPI 3.1 document, generated from the facade descriptors.
+// ondjango_openapi — the OpenAPI 3.1 document, generated from the facade descriptors.
 // Same shape as the Rust crate; `parity/check.py` compares the two documents.
-import seiva_contract
+import ondjango_contract
 
 fn media(kind: string, schema) {
     let out = {}
@@ -15,7 +15,7 @@ fn failure(description: string) {
 fn operation(f, m, route) {
     let op = {"operationId": "${f.name.lower()}_${m.name}"}
     let responses = {}
-    responses[str(route["status"])] = {"description": if route["status"] == 201 { "Created" } else { "OK" }, "content": media("application/json", seiva_contract.json_schema(m.output))}
+    responses[str(route["status"])] = {"description": if route["status"] == 201 { "Created" } else { "OK" }, "content": media("application/json", ondjango_contract.json_schema(m.output))}
     if m.requires != "" {
         responses["401"] = failure("Unauthorized — missing or invalid bearer credential")
         responses["403"] = failure("Forbidden — the caller lacks the required permission")
@@ -23,9 +23,9 @@ fn operation(f, m, route) {
         op["x-seiva-requires"] = m.requires
     }
     if route["param"] != nil {
-        op["parameters"] = [{"name": route["param"], "in": "path", "required": true, "schema": seiva_contract.json_schema(m.input)}]
+        op["parameters"] = [{"name": route["param"], "in": "path", "required": true, "schema": ondjango_contract.json_schema(m.input)}]
     } else if m.input != nil {
-        op["requestBody"] = {"required": true, "content": media("application/json", seiva_contract.json_schema(m.input))}
+        op["requestBody"] = {"required": true, "content": media("application/json", ondjango_contract.json_schema(m.input))}
         responses["422"] = failure("Unprocessable Entity — the request body failed to parse or validate")
     }
     op["responses"] = responses
@@ -37,7 +37,7 @@ fn document(title: string, version: string, facades) {
     let mut guarded = false
     for f in facades {
         for m in f.methods {
-            let route = seiva_contract.route_of(f, m)
+            let route = ondjango_contract.route_of(f, m)
             if m.requires != "" {
                 guarded = true
             }

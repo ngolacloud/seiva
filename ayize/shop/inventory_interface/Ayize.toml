@@ -5,6 +5,6 @@ edition = "2026"
 lib = "src/inventory_interface.az"
 
 [dependencies]
-seiva_contract = { path = "../../pkgs/seiva_contract" }
+ondjango_contract = { path = "../../pkgs/ondjango_contract" }
 inventory_facade = { path = "../inventory_facade" }
 inventory_application = { path = "../inventory_application" }

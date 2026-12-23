@@ -14,7 +14,7 @@ fn may_import(layer) {
             return []
         }
         "facade" => {
-            return ["seiva_contract"]
+            return ["ondjango_contract"]
         }
         "application" => {
             return ["domain", "facade"]
@@ -23,7 +23,7 @@ fn may_import(layer) {
             return ["domain"]
         }
         "interface" => {
-            return ["seiva_contract", "facade", "application"]
+            return ["ondjango_contract", "facade", "application"]
         }
         _ => {
             return nil
@@ -51,10 +51,10 @@ fn main() {
             problems.push("${package}: `${layer}` is not a layer")
             continue
         }
-        let names = allowed.map(fn(a) => if a == "seiva_contract" { a } else { "${module}_${a}" })
+        let names = allowed.map(fn(a) => if a == "ondjango_contract" { a } else { "${module}_${a}" })
         let manifest = io.read_to_string("shop/${package}/Ayize.toml")?
         for name in imports_of("shop/${package}/src/${package}.az") {
-            let ours = packages.contains(name) || name.starts_with("seiva_")
+            let ours = packages.contains(name) || name.starts_with("ondjango_")
             if ours && !names.contains(name) {
                 problems.push("${package}: must not import `${name}`")
             }

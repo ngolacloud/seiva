@@ -1,8 +1,15 @@
-# Seiva em Ayize
+# Ondjango
 
-Port do Seiva para a linguagem [Ayize](https://github.com/angolardevops/ayize), na
-branch `seiva/ayize`. Serve duas coisas: ter o Seiva em Ayize, e **medir se a Ayize está
-ao nível do Rust, do Go e do Python** num serviço backend real, não em exemplos.
+A framework do Seiva escrita em [Ayize](https://github.com/angolardevops/ayize). Tem nome
+próprio para não se confundir com o **Delonix Seiva**, que é o projecto em Rust: são dois
+produtos com o mesmo desenho. *Ondjango*, em umbundu, é a casa redonda onde a comunidade se
+reúne para conversar e decidir.
+
+Serve duas coisas: ter este desenho em Ayize, e **medir se a Ayize está ao nível do Rust, do
+Go e do Python** num serviço backend real, não em exemplos.
+
+O contrato HTTP é o mesmo do Seiva. Por isso os tipos de erro continuam `urn:seiva:*` e a
+extensão OpenAPI `x-seiva-requires`: um cliente do Seiva funciona sem mudar nada.
 
 O juiz é o Seiva em Rust: os dois serviços recebem os mesmos pedidos e têm de responder o
 mesmo.
@@ -12,20 +19,20 @@ mesmo.
 | Pergunta | Resposta |
 |---|---|
 | Consegue exprimir a arquitectura do Seiva? | **Sim.** Cinco camadas, contrato único, outbox, coreografia por eventos |
-| Dá as mesmas respostas que o Rust? | **Quase.** 43 de 52 verificações idênticas, incluindo o `openapi.json`; 9 diferenças, todas declaradas |
+| Dá as mesmas respostas que o Rust? | **Quase.** 43 de 52 verificações idênticas, incluindo o `openapi.json` (só muda o nome do serviço); 9 diferenças, todas declaradas |
 | É correcta sob concorrência? | **Sim, no que se mediu.** 50 clientes, 300 unidades: exactamente 300 reservas e uma encomenda por chave, também com 8 núcleos no `main` |
 | Tem o desempenho do Rust e do Go? | **Não.** Nas rotas com lógica, 8 a 23 vezes menos pedidos/s na 0.53.0, e 2 a 6 vezes no `main` |
 | Tem o desempenho do Python? | **Na 0.53.0 não. No `main`, 0,6 a 1,4 vezes o Python**, conforme a rota e a ronda |
-| Está pronta para produção? | **Ainda não.** Bloqueiam a memória que cresce com closures (lacuna 1) e a falta de `recover` (lacuna 2) |
+| Está pronta para produção? | **Ainda não.** Bloqueiam a falta de `recover` (lacuna 2) e o `ayize build` (lacuna 3); a fuga de memória (lacuna 1) está corrigida numa branch da Ayize, por integrar |
 
 ## O que está portado
 
 | Pacote | Equivalente em Rust |
 |---|---|
-| `pkgs/seiva_contract` | `seiva-contract`, `#[seiva::facade]`, `WireSchema` |
-| `pkgs/seiva_http` | `seiva-http` e `#[seiva::controller]`: autenticação, permissões, validação, RFC 9457, cabeçalhos de segurança |
-| `pkgs/seiva_openapi` | `seiva-openapi` |
-| `pkgs/seiva_store` | `seiva-ports` e `seiva-events`: unidade de trabalho, outbox, inbox, relay, dead letters |
+| `pkgs/ondjango_contract` | `seiva-contract`, `#[seiva::facade]`, `WireSchema` |
+| `pkgs/ondjango_http` | `seiva-http` e `#[seiva::controller]`: autenticação, permissões, validação, RFC 9457, cabeçalhos de segurança |
+| `pkgs/ondjango_openapi` | `seiva-openapi` |
+| `pkgs/ondjango_store` | `seiva-ports` e `seiva-events`: unidade de trabalho, outbox, inbox, relay, dead letters |
 | `shop/inventory_*`, `shop/orders_*` | `examples/shop/{inventory,orders}`, um pacote por camada |
 | `apps/shop_api` | `apps/shop-api`, com o relay ligado |
 | `lint.az` | a regra de camadas do `seiva lint`, escrita em Ayize |
@@ -67,6 +74,8 @@ deixe de existir também, para a lista não envelhecer.
 
 ## Desempenho
 
+Medido antes da correcção da lacuna 1.
+
 Apple M5 Pro, 32 ligações keep-alive, 2 s por medição, um servidor de cada vez, com o
 gerador de carga na mesma máquina. Pedidos por segundo, primeira e segunda ronda:
 
@@ -97,9 +106,11 @@ Todas confirmadas a correr código. As marcadas com ● foram repetidas no `main
 
 ### Bloqueiam produção
 
-1. ● **Closures num handler fazem a memória crescer sem parar.** Cerca de 200 bytes por
-   pedido em `gaps/closure_cycle_leak.az`: 65, 93, 117 e 140 MB em medições de 5 s
-   seguidas. Nem fechar as ligações nem `AYIZE_GC=1` a devolvem. Sem closures, fica estável.
+1. ● **Closures num handler faziam a memória crescer sem parar.** *Corrigido em `da9872ad`,
+   na branch `fix/closure-cycle-leak` da Ayize; a 0.53.0 ainda tem a fuga.* Cada ligação é uma
+   tarefa que acaba ao fim de 1000 pedidos, e os ciclos por recolher perdiam-se com ela. Em
+   30 s, com 16 ligações e 8 threads, a memória subia de 99 para 707 MB; agora estabiliza
+   entre 120 e 172 MB. Reprodução em `gaps/closure_cycle_leak.az`.
 2. **Não há `recover`.** Um erro de execução numa tarefa dona de estado termina o serviço,
    e num relay deixa o serviço a correr sem relay. O Go tem `recover`, o Rust `catch_unwind`, o
    Python `except`.
@@ -152,7 +163,7 @@ Todas confirmadas a correr código. As marcadas com ● foram repetidas no `main
 
 ## A seguir
 
-1. Resolver as lacunas 1 a 3 na Ayize e repetir o `check.sh` e o `bench/run.sh`.
+1. Integrar a correcção da lacuna 1, resolver a 2 e a 3 na Ayize, e repetir o `check.sh` e o `bench/run.sh`.
 2. Adaptador PostgreSQL do store, com o commit numa única transacção da base de dados.
 3. Limitador de taxa, que o Rust liga por omissão.
 4. Medir com o AOT.

@@ -1,3 +1,3 @@
-module seiva/bench/load
+module ondjango/bench/load
 
 go 1.27

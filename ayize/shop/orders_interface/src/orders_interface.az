@@ -19,7 +19,7 @@ fn digest(parts) -> string {
 
 impl Replay {
     fn find(self, tx) {
-        let row = tx.get("seiva_idempotency", self.key)
+        let row = tx.get("ondjango_idempotency", self.key)
         if row == nil || row["expires"] < time.unix_secs() {
             return Ok(nil)
         }
@@ -29,7 +29,7 @@ impl Replay {
         return Ok(row["response"])
     }
     fn store(self, tx, response) {
-        tx.put("seiva_idempotency", self.key, {"fingerprint": self.fingerprint, "response": response, "expires": time.unix_secs() + 86400})
+        tx.put("ondjango_idempotency", self.key, {"fingerprint": self.fingerprint, "response": response, "expires": time.unix_secs() + 86400})
     }
 }
 

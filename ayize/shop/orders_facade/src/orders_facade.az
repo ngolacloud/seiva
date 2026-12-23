@@ -1,6 +1,6 @@
 // Facade of `orders`: the versioned contract, its DTO schemas, its errors and the
 // event it publishes.
-import seiva_contract
+import ondjango_contract
 
 /// Topic of the event `place` publishes: `{id, customer, lines}`.
 fn placed_topic() -> string {
@@ -8,11 +8,11 @@ fn placed_topic() -> string {
 }
 
 fn line_dto() {
-    return seiva_contract.t_record("LineDto", [("product_id", seiva_contract.t_wire_id()), ("qty", seiva_contract.t_u64())])
+    return ondjango_contract.t_record("LineDto", [("product_id", ondjango_contract.t_wire_id()), ("qty", ondjango_contract.t_u64())])
 }
 
 fn order_dto() {
-    return seiva_contract.t_record("OrderDto", [("id", seiva_contract.t_wire_id()), ("customer", seiva_contract.t_string()), ("lines", seiva_contract.t_list(line_dto())), ("status", seiva_contract.t_string())])
+    return ondjango_contract.t_record("OrderDto", [("id", ondjango_contract.t_wire_id()), ("customer", ondjango_contract.t_string()), ("lines", ondjango_contract.t_list(line_dto())), ("status", ondjango_contract.t_string())])
 }
 
 fn validate_place(cmd) {
@@ -51,13 +51,13 @@ fn conflict(message: string) {
 fn to_problem(error) {
     match error {
         Invalid(m) => {
-            return seiva_contract.unprocessable(m)
+            return ondjango_contract.unprocessable(m)
         }
         NotFound(m) => {
-            return seiva_contract.not_found(m)
+            return ondjango_contract.not_found(m)
         }
         Conflict(m) => {
-            return seiva_contract.conflict(m)
+            return ondjango_contract.conflict(m)
         }
     }
 }
@@ -69,12 +69,12 @@ contract Orders {
 }
 
 fn descriptor() {
-    let place = seiva_contract.t_record("PlaceOrder", [("customer", seiva_contract.t_string()), ("lines", seiva_contract.t_list(line_dto()))])
-    let id = seiva_contract.t_record("OrderId", [("id", seiva_contract.t_u128())])
-    return seiva_contract.facade("Orders", "v1", [seiva_contract.method("place", "orders.manage", place, order_dto(), validate_place), seiva_contract.method("get", "orders.read", id, order_dto(), nil), seiva_contract.method("list", "orders.read", nil, seiva_contract.t_list(order_dto()), nil)])
+    let place = ondjango_contract.t_record("PlaceOrder", [("customer", ondjango_contract.t_string()), ("lines", ondjango_contract.t_list(line_dto()))])
+    let id = ondjango_contract.t_record("OrderId", [("id", ondjango_contract.t_u128())])
+    return ondjango_contract.facade("Orders", "v1", [ondjango_contract.method("place", "orders.manage", place, order_dto(), validate_place), ondjango_contract.method("get", "orders.read", id, order_dto(), nil), ondjango_contract.method("list", "orders.read", nil, ondjango_contract.t_list(order_dto()), nil)])
 }
 
 fn bind(service: Orders) {
     let mapped = fn(r) => match r { Ok(v) => { Ok(v) }, Err(e) => { Err(to_problem(e)) } }
-    return seiva_contract.bind(descriptor(), {"place": fn(ctx, cmd) => mapped(service.place(ctx, cmd)), "get": fn(_ctx, id) => mapped(service.get(id)), "list": fn(_ctx, _cmd) => mapped(service.list_all())})
+    return ondjango_contract.bind(descriptor(), {"place": fn(ctx, cmd) => mapped(service.place(ctx, cmd)), "get": fn(_ctx, id) => mapped(service.get(id)), "list": fn(_ctx, _cmd) => mapped(service.list_all())})
 }

@@ -164,6 +164,8 @@ def main():
     got = call(ayize, "GET", "/openapi.json", {}, None)[2]
     # The Rust binary also links catalog, payments and notifications.
     want["paths"] = {p: v for p, v in want["paths"].items() if p.startswith(("/v1/inventories", "/v1/orders"))}
+    # The product name is the one intended difference; anything else in `info` must match.
+    want["info"]["title"] = "Ondjango service"
     if want == got:
         print(f"ok    openapi.json ({len(got['paths'])} paths, identical)")
     else:

@@ -1,9 +1,9 @@
-// The composition without a socket: requests go straight to `seiva_http.handle`, over
+// The composition without a socket: requests go straight to `ondjango_http.handle`, over
 // the in-memory store. The twin of `apps/shop-api/tests/*_e2e.rs`.
 import shop
-import seiva_contract
-import seiva_http
-import seiva_store
+import ondjango_contract
+import ondjango_http
+import ondjango_store
 import inventory_domain
 import inventory_facade
 import orders_domain
@@ -14,7 +14,7 @@ fn send(store, verb, path, body, headers) {
         h[k] = v
     }
     let app = shop.compose(store, shop.tokens())
-    return seiva_http.handle(app, {"method": verb, "path": path, "headers": h, "body": body})
+    return ondjango_http.handle(app, {"method": verb, "path": path, "headers": h, "body": body})
 }
 
 fn post(store, path, body) {
@@ -30,7 +30,7 @@ fn order(qty) {
 }
 
 fn stocked(qty) {
-    let store = seiva_store.memory()
+    let store = ondjango_store.memory()
     let r = post(store, "/v1/inventories/receive", "{\"product_id\":\"42\",\"qty\":${qty}}")
     assert(r["status"] == 200, "stock seeded")
     return store
@@ -39,7 +39,7 @@ fn stocked(qty) {
 fn relay(store) {
     // The stock movements are events too, with nobody listening: count the orders.
     let orders = store.call("outbox", 100).filter(fn(e) => e["topic"] == "orders.placed.v1").len()
-    seiva_store.drain(store, shop.subscribers(), 3, 0.0)
+    ondjango_store.drain(store, shop.subscribers(), 3, 0.0)
     return orders
 }
 
@@ -63,39 +63,39 @@ fn test_domain_order_rules() {
 fn test_bind_refuses_a_missing_and_an_extra_handler() {
     let f = inventory_facade.descriptor()
     let h = fn(_c, _q) => Ok(nil)
-    assert(is_err(seiva_contract.bind(f, {"receive": h, "reserve": h})), "`available` is missing")
-    assert(is_err(seiva_contract.bind(f, {"receive": h, "reserve": h, "available": h, "drop": h})), "`drop` is extra")
-    assert(is_ok(seiva_contract.bind(f, {"receive": h, "reserve": h, "available": h})), "exact")
+    assert(is_err(ondjango_contract.bind(f, {"receive": h, "reserve": h})), "`available` is missing")
+    assert(is_err(ondjango_contract.bind(f, {"receive": h, "reserve": h, "available": h, "drop": h})), "`drop` is extra")
+    assert(is_ok(ondjango_contract.bind(f, {"receive": h, "reserve": h, "available": h})), "exact")
 }
 
 fn test_a_type_name_sent_as_text_does_not_pass_for_that_type() {
     for name in ["integer", "map", "list", "nil"] {
-        assert(is_err(seiva_contract.decode(seiva_contract.t_u64(), name, "", [])), name)
-        assert(is_ok(seiva_contract.decode(seiva_contract.t_string(), name, "", [])), name)
+        assert(is_err(ondjango_contract.decode(ondjango_contract.t_u64(), name, "", [])), name)
+        assert(is_ok(ondjango_contract.decode(ondjango_contract.t_string(), name, "", [])), name)
     }
 }
 
 fn test_u128_bounds() {
-    assert(seiva_contract.is_u128("340282366920938463463374607431768211455"), "max")
-    assert(!seiva_contract.is_u128("340282366920938463463374607431768211456"), "max + 1")
-    assert(seiva_contract.is_u128("000000000000000000000000000000000000000000001"), "leading zeros")
-    assert(!seiva_contract.is_u128("") && !seiva_contract.is_u128("-1") && !seiva_contract.is_u128("1a"), "not digits")
+    assert(ondjango_contract.is_u128("340282366920938463463374607431768211455"), "max")
+    assert(!ondjango_contract.is_u128("340282366920938463463374607431768211456"), "max + 1")
+    assert(ondjango_contract.is_u128("000000000000000000000000000000000000000000001"), "leading zeros")
+    assert(!ondjango_contract.is_u128("") && !ondjango_contract.is_u128("-1") && !ondjango_contract.is_u128("1a"), "not digits")
 }
 
 fn test_a_mount_that_disagrees_with_its_facade_fails_at_boot() {
-    let build = fn() => seiva_contract.bind(inventory_facade.descriptor(), {})
-    assert(is_err(seiva_http.app("t", "1", [seiva_http.mount("v1", "Inventory", build)], {}).build_all()), "no handlers")
-    assert(is_ok(shop.compose(seiva_store.memory(), {}).build_all()), "the real one is complete")
+    let build = fn() => ondjango_contract.bind(inventory_facade.descriptor(), {})
+    assert(is_err(ondjango_http.app("t", "1", [ondjango_http.mount("v1", "Inventory", build)], {}).build_all()), "no handlers")
+    assert(is_ok(shop.compose(ondjango_store.memory(), {}).build_all()), "the real one is complete")
 }
 
 // ── guard and tenancy ──
 fn test_permission_and_tenant_fail_closed() {
     let store = stocked(1)
     let known = {}
-    known[seiva_http.token_key("reader")] = seiva_contract.in_tenant("r", "demo", ["orders.read"])
-    known[seiva_http.token_key("homeless")] = seiva_contract.without_tenant("h", ["orders.manage"])
+    known[ondjango_http.token_key("reader")] = ondjango_contract.in_tenant("r", "demo", ["orders.read"])
+    known[ondjango_http.token_key("homeless")] = ondjango_contract.without_tenant("h", ["orders.manage"])
     let app = shop.compose(store, known)
-    let place = fn(token) => seiva_http.handle(app, {"method": "POST", "path": "/v1/orders/place", "body": order(1), "headers": {"authorization": "Bearer ${token}"}})
+    let place = fn(token) => ondjango_http.handle(app, {"method": "POST", "path": "/v1/orders/place", "body": order(1), "headers": {"authorization": "Bearer ${token}"}})
     assert(place("reader")["status"] == 403, "no permission")
     assert(place("reader")["body"]["type"] == "urn:seiva:permission-required", "says which failure")
     let r = place("homeless")
@@ -105,26 +105,26 @@ fn test_permission_and_tenant_fail_closed() {
 
 // ── unit of work ──
 fn test_a_failed_transaction_writes_nothing() {
-    let store = seiva_store.memory()
-    let r = seiva_store.unit_of_work(store).transaction(seiva_store.global_scope(), fn(tx) {
+    let store = ondjango_store.memory()
+    let r = ondjango_store.unit_of_work(store).transaction(ondjango_store.global_scope(), fn(tx) {
     tx.put("t", "k", {"n": 1})
     tx.publish("x", {})
     return Err("no")
 })
     assert(is_err(r), "the error comes back")
-    assert(seiva_store.begin(store).get("t", "k") == nil, "no row")
+    assert(ondjango_store.begin(store).get("t", "k") == nil, "no row")
     assert(len(store.call("outbox", 10)) == 0, "no event")
 }
 
 fn test_a_concurrent_write_makes_the_transaction_run_again() {
-    let store = seiva_store.memory()
+    let store = ondjango_store.memory()
     let runs = []
-    let r = seiva_store.unit_of_work(store).transaction(seiva_store.global_scope(), fn(tx) {
+    let r = ondjango_store.unit_of_work(store).transaction(ondjango_store.global_scope(), fn(tx) {
     let row = tx.get("t", "k")
     let n = if row == nil { 0 } else { row["n"] }
     runs.push(n)
     if len(runs) == 1 {
-        let other = seiva_store.begin(store)
+        let other = ondjango_store.begin(store)
         other.put("t", "k", {"n": 10})
         assert(other.commit() == "ok", "the other one commits first")
     }
@@ -144,7 +144,7 @@ fn test_placing_an_order_reserves_stock_once() {
     assert(relay(store) == 1, "one order event")
     assert(available(store) == 7, "three reserved")
     // Redelivery of the very same event.
-    let again = seiva_store.deliver(store, shop.subscribers()[0], event)
+    let again = ondjango_store.deliver(store, shop.subscribers()[0], event)
     assert(again == Ok("duplicate") && available(store) == 7, "no second effect")
 }
 

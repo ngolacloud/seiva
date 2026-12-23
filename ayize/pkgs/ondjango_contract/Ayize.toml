@@ -1,7 +1,7 @@
 [package]
-name = "seiva_store"
+name = "ondjango_contract"
 version = "0.1.0"
 edition = "2026"
-lib = "src/seiva_store.az"
+lib = "src/ondjango_contract.az"
 
 [dependencies]

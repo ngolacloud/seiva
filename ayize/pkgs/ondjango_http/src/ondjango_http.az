@@ -1,10 +1,10 @@
-// seiva_http — the HTTP edge: authentication, permission guard, body validation,
+// ondjango_http — the HTTP edge: authentication, permission guard, body validation,
 // Problem rendering and security headers, driven by the facade descriptors.
 //
 // `handle(app, req)` is a pure function from request to response, so a test needs no
 // socket.
-import seiva_contract
-import seiva_openapi
+import ondjango_contract
+import ondjango_openapi
 import http
 import json
 import hash
@@ -28,7 +28,7 @@ struct Mount {
 
 /// `build` is `fn() -> Result<Bound>`; `name` is the facade's.
 fn mount(version: string, name: string, build) {
-    return Mount { base: "/${version}/${seiva_contract.resource_of(name)}", build: build }
+    return Mount { base: "/${version}/${ondjango_contract.resource_of(name)}", build: build }
 }
 
 impl App {
@@ -40,7 +40,7 @@ impl App {
             let build = m.build
             let bound = build()?
             let f = bound.facade
-            let base = "/${f.version}/${seiva_contract.resource_of(f.name)}"
+            let base = "/${f.version}/${ondjango_contract.resource_of(f.name)}"
             if base != m.base {
                 return Err("mounted at ${m.base}, but the facade says ${base}")
             }
@@ -75,7 +75,7 @@ fn render(p, request_id: string) {
 fn authenticate(app, headers) {
     let raw = headers.get("authorization")
     if raw == nil {
-        return Ok(seiva_contract.anonymous())
+        return Ok(ondjango_contract.anonymous())
     }
     if raw.slice(0, 7).lower() == "bearer " {
         let known = app.tokens.get(token_key(raw.slice(7, len(raw))))
@@ -83,7 +83,7 @@ fn authenticate(app, headers) {
             return Ok(known)
         }
     }
-    return Err(seiva_contract.unauthorized("the presented credential did not authenticate").with_type("urn:seiva:credential-rejected"))
+    return Err(ondjango_contract.unauthorized("the presented credential did not authenticate").with_type("urn:seiva:credential-rejected"))
 }
 
 /// Finds the method behind `verb path`: `Ok((bound, method, route, param))`, or `Err`
@@ -99,7 +99,7 @@ fn find_route(app, verb: string, path: string) {
         let bound = unwrap_or(build(), nil)
         let f = bound.facade
         for m in f.methods {
-            let route = seiva_contract.route_of(f, m)
+            let route = ondjango_contract.route_of(f, m)
             let mut param = nil
             let mut hit = route["path"] == path
             if route["param"] != nil && len(path) > len(base) + 1 {
@@ -121,15 +121,15 @@ fn read_body(m, req) {
     if m.input == nil {
         return Ok(nil)
     }
-    let malformed = fn(why) => seiva_contract.unprocessable("invalid JSON body: ${why}").with_type("urn:seiva:malformed-json")
+    let malformed = fn(why) => ondjango_contract.unprocessable("invalid JSON body: ${why}").with_type("urn:seiva:malformed-json")
     if req["body"] == nil {
         return Err(malformed("the body is not UTF-8"))
     }
     let value = match json.parse(req["body"]) { Ok(v) => { Ok(v) }, Err(e) => { Err(malformed(str(e).replace("E0563: ", ""))) } }?
     let unknown = []
-    let cmd = match seiva_contract.decode(m.input, value, "", unknown) { Ok(v) => { Ok(v) }, Err(e) => { Err(malformed(e)) } }?
+    let cmd = match ondjango_contract.decode(m.input, value, "", unknown) { Ok(v) => { Ok(v) }, Err(e) => { Err(malformed(e)) } }?
     if len(unknown) > 0 {
-        return Err(seiva_contract.unprocessable("unknown field `${unknown[0]}` is not accepted").with_type("urn:seiva:unknown-field"))
+        return Err(ondjango_contract.unprocessable("unknown field `${unknown[0]}` is not accepted").with_type("urn:seiva:unknown-field"))
     }
     if m.validate != nil {
         let check = m.validate
@@ -137,7 +137,7 @@ fn read_body(m, req) {
             Ok(_) => {
             }
             Err(why) => {
-                return Err(seiva_contract.unprocessable(why).with_type("urn:seiva:validation-failed"))
+                return Err(ondjango_contract.unprocessable(why).with_type("urn:seiva:validation-failed"))
             }
         }
     }
@@ -147,9 +147,9 @@ fn read_body(m, req) {
 /// Authentication, guard and input. `Err` is a problem stamped with its location.
 fn admit(app, m, param, req, path: string) {
     let principal = authenticate(app, req["headers"])?
-    seiva_contract.require_permission(principal, m.requires)?
+    ondjango_contract.require_permission(principal, m.requires)?
     let cmd = if param == nil { read_body(m, req)? } else { param }
-    return Ok((seiva_contract.ctx(principal, req["method"], path, req["headers"].get("idempotency-key")), cmd))
+    return Ok((ondjango_contract.ctx(principal, req["method"], path, req["headers"].get("idempotency-key")), cmd))
 }
 
 fn handle(app, req) {
@@ -165,7 +165,7 @@ fn handle(app, req) {
         return respond(200, "application/json", {"status": "ready", "state": "ready"}, request_id)
     }
     if path == "/openapi.json" {
-        let doc = seiva_openapi.document(app.title, app.version, unwrap_or(app.build_all(), []).map(fn(b) => b.facade))
+        let doc = ondjango_openapi.document(app.title, app.version, unwrap_or(app.build_all(), []).map(fn(b) => b.facade))
         return respond(200, "application/json", doc, request_id)
     }
 
@@ -180,7 +180,7 @@ fn handle(app, req) {
         }
         Ok(found) => {
             let (bound, m, route, param) = found
-            if param != nil && !seiva_contract.is_u128(param) {
+            if param != nil && !ondjango_contract.is_u128(param) {
                 return respond(400, "text/plain; charset=utf-8", "Invalid URL: Cannot parse `id` with value `${param}` to a `u128`", request_id)
             }
             match admit(app, m, param, req, path) {
@@ -207,6 +207,6 @@ fn handle(app, req) {
 /// Serves until `ctx` ends. `on_request(req, inbox)` must be a top-level function of
 /// the MAIN program: `http.serve` looks it up by name there.
 fn listen(addr: string, on_request, inbox, ctx) {
-    log.info("seiva: serving", [("addr", addr)])
+    log.info("ondjango: serving", [("addr", addr)])
     return http.serve(addr, on_request, {"args": [inbox], "ctx": ctx, "max_conns": 1024})
 }
