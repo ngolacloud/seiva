@@ -65,7 +65,9 @@ transport, the CLI or the adapters shipped alongside it.
 ## Experimental surfaces
 
 **DORM**, the optional data layer behind the `dorm` cargo feature, is
-**experimental and not proven in production** ([ADR 0030](adr/0030-pluggable-data-layer.md)).
+**experimental and not proven in production** ([ADR 0030](adr/0030-pluggable-data-layer.md), superseded by
+[ADR 0056](adr/0056-cloud-native-platform-framework.md), which plans to bring it in as
+the native `seiva-orm`; not built yet).
 It is excluded from the default build; the framework core never depends on it.
 Treat its API, its schema DSL and its migrations as subject to change without
 the guarantees above.
@@ -73,9 +75,9 @@ the guarantees above.
 `seiva project new` scaffolds **sqlx** unless you ask for something else, which
 is the production-proven path.
 
-**Eleven of the fifty-five crates in the tree are not on crates.io** — the tree
-measured 2026-12-18, the registry on 2026-12-15, when it held 35 of them at
-`0.4.0` — and they carry no compatibility promise at all. What keeps each one off is not the same
+**Thirteen of the fifty-seven crates in the tree have never been published** — the tree
+measured 2026-12-23, the registry on 2026-12-15, when it held 35 of them at
+`0.4.0`; nine more only wait for the next release — and they carry no compatibility promise at all. What keeps each one off is not the same
 thing:
 
 - `seiva-mcp` and `seiva-rag-worker` depend on DORM by **git revision**, which
@@ -85,10 +87,11 @@ thing:
   boundary; the last is a proof crate for the `#[seiva::controller]` macro, not a
   product.
 - `seiva-auth-webauthn`, `seiva-llm-reqwest`, `seiva-rag-pgvector`,
-  `seiva-jobs-sqlx` and `seiva-mail-smtp` could be published and simply have not
+  `seiva-jobs-sqlx`, `seiva-mail-smtp`, `seiva-mail-dns` and `seiva-duckdb` could be published and simply have not
   been. They sit outside the default workspace (an MPL-2.0 dependency and Rust
   1.89 for the first, a heavy HTTP/TLS stack for the second, a Postgres client
-  for the next two, and `lettre` with its own TLS stack for the last), and each
+  for the next two, `lettre` with its own TLS stack, `hickory-resolver`, and a C++
+  build for the last), and each
   builds in a CI job of its own.
 
 One consequence is worth spelling out. `seiva project new --data seaorm` works
@@ -113,8 +116,8 @@ request, so the declared number cannot drift from the real one.
   moves in a **minor** release, with the reason in the changelog.
 - Raising it is never a patch release, and never silent.
 - Known exceptions above the floor, because of their own dependencies:
-  `seiva-kms`'s `aws` feature and its tests (1.94.1), `seiva-data-sqlx` and
-  `seiva-rag-pgvector` (1.94), `seiva-auth-webauthn` (1.89).
+  `seiva-kms`'s `aws` feature and its tests (1.94.1), `seiva-data-sqlx`,
+  `seiva-jobs-sqlx` and `seiva-rag-pgvector` (1.94), `seiva-auth-webauthn` (1.89).
 
 Seiva tracks stable Rust. There is no commitment to a fixed number of releases
 behind the current stable, because the floor follows the ecosystem rather than a

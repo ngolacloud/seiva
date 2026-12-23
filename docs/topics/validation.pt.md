@@ -5,7 +5,9 @@
 
 Os tipos de fio de um método de fachada são os seus próprios **DTOs** (nunca
 entidades de domínio). Um DTO de escrita declara o seu formato com `serde`, as suas
-regras com `Validate`, e o seu schema com `WireSchema`.
+regras com `Validate`, e o seu schema com `WireSchema`. O `Validate` e o
+`ValidationError` vêm do `seiva-contract`, por isso a fachada não precisa de um crate de
+transporte.
 
 ```rust
 #[derive(Debug, Clone, Deserialize, Serialize, WireSchema)]
@@ -27,9 +29,14 @@ O controlador gerado lê um corpo de escrita com `seiva_http::Valid<T>`: desseri
 o JSON para `T` e depois chama `T::validate()`. O corpo **é** o DTO — não há objecto
 de envolvimento. Em caso de falha:
 
-- um corpo JSON malformado ou uma incompatibilidade de tipo → `400`;
-- um `ValidationError` de `validate()` → **`422 Unprocessable Entity`** como um
-  `Problem` RFC 9457 a carregar a tua mensagem.
+- um corpo JSON malformado ou uma incompatibilidade de tipo → **`422 Unprocessable
+  Entity`**;
+- um campo que o DTO não declara → `422`, com o nome do campo;
+- um `ValidationError` de `validate()` → `422`, com a tua mensagem;
+- um corpo acima do limite de tamanho → `413`.
+
+Cada um é um `Problem` RFC 9457 com o seu próprio `type`, listado em
+[Tipos de problema](../reference/problem-types.md).
 
 A validação é um método sobre o tipo, corrida na fronteira, e a falha é uma resposta
 de problema tipada — não uma reflexão tardia aparafusada por handler.

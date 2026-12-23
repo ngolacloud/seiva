@@ -26,6 +26,16 @@ seiva = { workspace = true }
 # The architecture lint, extracted into its own crate (also the `cargo seiva`
 # subcommand). `seiva lint` delegates to it.
 cargo-seiva = { workspace = true }
+# What `APP_ENV` means, read by the server's own rule: `db reset` must refuse every
+# spelling of production the server accepts. std only.
+seiva-config = { workspace = true }
+# `seiva token` (ADR 0059): the framework's own ES256 issuer signs, so the token is what
+# a real server verifies. AWS-LC makes the key; the issuer already links it, and so does
+# every project this CLI generates.
+seiva-identity = { path = "../seiva-identity", version = "0.4.0" }
+seiva-ports = { workspace = true }
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
+base64 = "0.22"
 clap = { workspace = true, features = ["string", "wrap_help"] }
 clap_complete = { workspace = true }
 # `seiva module reshape` reads and writes the module's manifests (ADR 0058).

@@ -8,14 +8,37 @@ completa das variáveis que o framework e a CLI lêem.
 | Variável | Significado |
 | --- | --- |
 | `SEIVA_HTTP_ADDR` | O endereço de escuta, e.g. `0.0.0.0:8080`. |
-| `APP_ENV` | `development` ou `production`; conduz a guarda de segurança de produção `AppEnv` (produção recusa valores por omissão só-de-dev). |
+| `PORT` | Só uma porta, como a definem as plataformas de alojamento: escuta em `0.0.0.0` nessa porta. Usado só quando `SEIVA_HTTP_ADDR` não está definido. Sem nenhum dos dois, o serviço escuta em `127.0.0.1:8080`. |
+| `APP_ENV` | `development` (por omissão), `staging` ou `production`; conduz a guarda de segurança de produção `AppEnv` (produção recusa valores por omissão só-de-dev). Os dados de demonstração só carregam em desenvolvimento. |
 | `SEIVA_REQUEST_TIMEOUT_SECS` | Quanto tempo, em segundos inteiros, pode demorar um pedido até a resposta começar; passado o limite responde `408`. O corpo conta, por isso aumenta-o para carregamentos em ligações lentas, ou envia partes mais pequenas. Uma resposta já em curso não é cortada. Por omissão `30`; `0` impede o arranque. |
-| `SEIVA_HTTP_HEADER_TIMEOUT_SECS` | Quanto tempo, em segundos inteiros, um cliente tem para enviar o cabeçalho completo de um pedido; depois a ligação é fechada. Fecha também uma ligação parada, por isso mantenha-o acima do tempo de inactividade do balanceador à frente (60 s na maioria). Por omissão `75`; de `1` a `3600`, qualquer outro valor impede o arranque. |
+| `SEIVA_HTTP_HEADER_TIMEOUT_SECS` | Quanto tempo, em segundos inteiros, um cliente tem para enviar o cabeçalho completo de um pedido; depois a ligação é fechada. Fecha também uma ligação parada, por isso mantém-no acima do tempo de inactividade do balanceador à frente (60 s na maioria). Por omissão `75`; de `1` a `3600`, qualquer outro valor impede o arranque. |
 | `SEIVA_SHUTDOWN_DRAIN_SECS` | Atraso de drenagem, em segundos inteiros, no `SIGTERM`/Ctrl-C: `/health/ready` passa logo a `503` (`/health/live` mantém-se `200`), mas o listener continua a servir durante este tempo, para o orquestrador tirar o pod de rotação antes de as ligações serem recusadas; depois os pedidos em curso terminam. Por omissão `5` (staging/produção), `0` em desenvolvimento; `0` desactiva-o. Mantém-no bem abaixo de `terminationGracePeriodSeconds`. |
 
 Uma configuração inválida ou incompleta faz o arranque falhar (o serviço regista e
 sai com código não-zero) em vez de arrancar meio-configurado. Ver
 [Configuração](../topics/configuration.md).
+
+## Segurança HTTP
+
+Um `main` gerado aplica-as através de `config.security`.
+
+| Variável | Significado |
+| --- | --- |
+| `SEIVA_CORS_ALLOWED_ORIGINS` | Origens, separadas por vírgulas, de onde um navegador pode chamar, e.g. `https://app.example.com`. Sem ela: só a mesma origem. |
+| `SEIVA_RATE_LIMIT_MAX_REQUESTS` | Pedidos por cliente em cada janela. Por omissão `300`; `0` desliga o limitador. |
+| `SEIVA_RATE_LIMIT_WINDOW_SECS` | Duração da janela, em segundos. Por omissão `60`. |
+| `SEIVA_TRUST_FORWARDED_FOR` | `true` conta os clientes pelo `X-Forwarded-For`. Define-a só atrás de um único proxy inverso de confiança. Por omissão `false`. |
+| `SEIVA_EXPOSE_DOCS` | `false` responde `404` em `/openapi.json`, `/docs`, `/redoc` e `/scalar`. Por omissão `true`. |
+
+## Diagnóstico
+
+Estas duas só actuam num serviço que as use. O binário `seiva-server` usa-as; um `main`
+gerado não, até lhe juntares a chamada aqui indicada.
+
+| Variável | Significado |
+| --- | --- |
+| `SEIVA_EXPOSE_ERROR_DETAILS` | `true` põe o texto real do erro nas respostas `500`, para desenvolvimento; a produção recusa-a no arranque. No teu próprio `main`, passa `config.expose_error_details` a `seiva_http::problem::set_expose_error_details`. |
+| `SEIVA_METRICS_ADDR` | Endereço do servidor Prometheus de `/metrics`, separado da porta pública (feature `metrics`). No teu próprio `main`, arranca nele o `seiva_observability::metrics::serve_metrics`. |
 
 ## Autenticação (OIDC/JWT)
 
@@ -28,7 +51,7 @@ conjunto parcial faz o arranque falhar (fail-closed).
 | `SEIVA_OIDC_ISSUER` | `iss` esperado. |
 | `SEIVA_OIDC_AUDIENCE` | `aud` esperado. |
 | `SEIVA_OIDC_TENANT_CLAIM` | Claim que guarda o inquilino (opcional; por omissão `tenant`). |
-| `SEIVA_OIDC_PERMISSION_CLAIM` | Claim que guarda as permissões (opcional; por omissão `permissions`, com `scope` delimitado por espaços suportado). |
+| `SEIVA_OIDC_PERMISSION_CLAIM` | Claim que guarda as permissões (opcional; por omissão `permissions`, com `scope` delimitado por espaços suportado). `SEIVA_OIDC_PERMISSIONS_CLAIM` é aceite como outra grafia; dois valores diferentes impedem o arranque. |
 
 Ver [Autenticação](../topics/authentication.md).
 
@@ -50,12 +73,19 @@ for a camada de dados.
 
 Ver [a camada de dados](../topics/data-layer/index.md) e [múltiplas bases de dados](../topics/data-layer/multiple-databases.md).
 
+## Dados de seed e de demonstração
+
+| Variável | Significado |
+| --- | --- |
+| `SEIVA_LOAD_DEMO` | Com qualquer valor, carrega os dados `demo/` de cada módulo também fora de desenvolvimento. |
+| `SEIVA_SEED` | Com qualquer valor, carrega os dados de seed e sai em vez de servir; é assim que funciona o `seiva db seed`. |
+
 ## CLI / ferramentas
 
 | Variável | Significado |
 | --- | --- |
 | `SEIVA_EMIT` | Define como `openapi` ou `proto` para fazer a raiz de composição imprimir esse documento e sair em vez de servir (como `seiva openapi`/`proto` documentam um projecto). |
-| `SEIVA_FRAMEWORK_DIR` | Sobrepõe o checkout do framework para onde aponta o `[patch.crates-io]` provisório de um projecto gerado (até os crates serem publicados). |
+| `SEIVA_FRAMEWORK_DIR` | Um checkout local do framework para servir de base aos projectos novos: a CLI escreve um `[patch.crates-io]` que aponta para lá. Sem ela, uma CLI instalada usa os crates do crates.io; só uma CLI compilada a partir de um checkout aponta para esse checkout. |
 | `SEIVA_DORM_BIN` | O binário da CLI `dorm` a que `seiva db` delega (senão `dorm` no `PATH`). |
 | `SEIVA_DORM_DIR` | Um checkout local do DORM para o patch provisório da camada de dados (senão o irmão `../DORM`; ausente → resolve o DORM a partir do crates.io). |
 

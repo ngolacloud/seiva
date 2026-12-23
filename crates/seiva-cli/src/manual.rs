@@ -196,6 +196,14 @@ pub static ENTRIES: &[Entry] = &[
         group: "Scaffold",
         examples: &[
             (
+                "stored in PostgreSQL: the migration, the repository and the wiring (ADR 0060)",
+                "seiva module new products --persist --field name:string",
+            ),
+            (
+                "with your own fields instead of the sample `title`",
+                "seiva module new products --field name:string --field price:u64",
+            ),
+            (
                 "a five-layer module on the project's data layer (sqlx by default)",
                 "seiva module new orders",
             ),
@@ -284,11 +292,17 @@ pub static ENTRIES: &[Entry] = &[
     Entry {
         path: "service remove",
         group: "Topology",
-        examples: &[(
-            "fold apps/orders-service back into the monolith and drop its `datasource \
-             orders` from the project schema (the module is untouched)",
-            "seiva service remove orders",
-        )],
+        examples: &[
+            (
+                "fold apps/orders-service back into the monolith and drop its `datasource \
+                 orders` from the project schema (the module is untouched)",
+                "seiva service remove orders",
+            ),
+            (
+                "what it would delete and edit, without changing anything",
+                "seiva service remove orders --dry-run",
+            ),
+        ],
         see_also: &["service add"],
     },
     Entry {
@@ -349,6 +363,25 @@ pub static ENTRIES: &[Entry] = &[
             ),
         ],
         see_also: &["service add", "db seed", "openapi", "doctor"],
+    },
+    Entry {
+        path: "token",
+        group: "Development",
+        examples: &[
+            (
+                "call a guarded route of the server `seiva start` runs",
+                "curl -H \"Authorization: Bearer $(seiva token)\" http://127.0.0.1:8080/v1/orders",
+            ),
+            (
+                "a caller who may only read, to see the 403",
+                "seiva token --permission orders.read",
+            ),
+            (
+                "a caller of one tenant",
+                "seiva token --tenant acme --subject ana",
+            ),
+        ],
+        see_also: &["start", "routes"],
     },
     Entry {
         path: "task",
@@ -469,10 +502,16 @@ pub static ENTRIES: &[Entry] = &[
     Entry {
         path: "db reset",
         group: "Migration",
-        examples: &[(
-            "drop everything and re-apply every migration (never in production)",
-            "seiva db reset --yes",
-        )],
+        examples: &[
+            (
+                "drop everything and re-apply every migration (never in production)",
+                "seiva db reset --yes",
+            ),
+            (
+                "a database on another machine must be named",
+                "seiva db reset --yes --confirm-target db.staging:5432/shop",
+            ),
+        ],
         see_also: &["db migrate", "db seed"],
     },
     Entry {

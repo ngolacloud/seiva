@@ -13,7 +13,8 @@ reflection, no service locator. It is data-layer-free: the dispatch is about the
 application layer, independent of how data is stored.
 
 ```rust
-// a command + its handler, dispatched through the mediator with middleware
+// built once per use case; checks the command, then opens the transaction
+let mediator = Mediator::new(Validate::new(Transactional::new(handler, uow, scope)));
 let dto = mediator.send(CreateRecord { title }).await?;
 ```
 
@@ -30,9 +31,17 @@ adopts the mediator only if its complexity justifies it.
 
 ## Middleware
 
-The pipeline's middleware is typed and composable — e.g. an instrumentation layer
-that spans every command, or a query-cache layer keyed by the query value. You add
-exactly the cross-cutting behaviour the module needs, checked by the compiler.
+A middleware is a handler that wraps another, so you nest the ones the module needs:
+
+- **`Validate`** refuses a malformed message before anything runs;
+- **`Transactional`** runs the handler inside one transaction;
+- **`Instrument`** counts what is dispatched;
+- **`CacheQueries`** remembers a query's result ([Caching](caching.md) has its limits);
+- **`Authorize`** and **`Idempotent`**, in `seiva-http`, need the request: `Idempotent`
+  answers a repeated `Idempotency-Key` with the first result.
+
+The shop's `orders` module chains `Validate → Transactional → Idempotent → handler`:
+see [the tutorial](../getting-started/shop/part-6-cqrs.md).
 
 ## Related
 

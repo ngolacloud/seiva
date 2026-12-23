@@ -25,18 +25,28 @@ tools
   ok    containers       delonix: delonix 0.2.1
 environment
   ok    APP_ENV          unset
+  ok    SEIVA_HTTP_ADDR  unset
+  ok    PORT             unset
+  ok    DATABASE_URL     unset
+  ok    DELONIX_ORM_DSN  unset
+binary
+  ok    version          0.4.0
+  ok    dorm feature     on (marks the boundary; no gateway linked)
+  ok    demo commands    off (feature `demo`)
 ```
 
-O `doctor` reporta quatro secções: a **toolchain** de que precisa, o **projecto**
-onde está, as **ferramentas** opcionais que sabe usar, e as variáveis de
-**ambiente** que mudam o comportamento de uma execução. Fora de um projecto a
+O `doctor` reporta cinco secções: a **toolchain** de que precisa, o **projecto**
+onde está, as **ferramentas** opcionais que sabe usar, as variáveis de
+**ambiente** que mudam o comportamento de uma execução, e com que foi construído o
+próprio **binário**. Fora de um projecto a
 linha do `seiva.toml` avisa — é o esperado aqui, e passa a `ok` a partir do passo
 2. A trabalhar a partir de um checkout em vez do crates.io? O
 `cargo install --path crates/seiva-cli` instala o mesmo binário.
 
-O `seiva --help` agrupa todos os comandos: **Project** (`project`, `module`,
-`generate`, `upgrade`, `ext`), **Development** (`start`, `task`, `db`, `user`),
-**Contract** (`openapi`, `routes`, `proto`, `expand`), **Quality** (`lint`,
+O `seiva --help` agrupa todos os comandos: **Project** (`project`, `new`,
+`generate`, `service`, `module`, `upgrade`, `ext`), **Development** (`start`,
+`task`, `db`, `user`), **Contract** (`openapi`, `routes`, `client`, `proto`,
+`expand`), **Quality** (`lint`,
 `check`, `doctor`) e **Tooling**. Esta página usa o `project`, o `module`, o
 `routes`, o `proto`, o `openapi`, o `start`, o `lint` e o `check`.
 
@@ -54,7 +64,7 @@ Tip: choose the shape that fits your service with `--kind` (ADR 0024):
 
 $ cd shop
 $ seiva module new catalog
-Created module `catalog` (facade v1, 5 layers). Registered in the workspace, seiva.toml and schema, and wired into the composition root. Data layer: sqlx — `seiva db init`, `db dev <name>` and `db migrate` drive its native tool.
+Created module `catalog` (facade v1, 5 layer crates). Registered in the workspace, seiva.toml and schema, and wired into the composition root. Data layer: sqlx — `seiva db init`, `db dev <name>` and `db migrate` drive its native tool.
 ```
 
 Os nomes são snake_case minúsculo (`shop`, `order_items`). O `project new` dispõe
@@ -64,6 +74,11 @@ Os nomes são snake_case minúsculo (`shop`, `order_items`). O `project new` dis
 (o router axum), e os auxiliares de interface que geram o OpenAPI e o `.proto` do
 módulo a partir do descritor. O repositório é em memória, por isso o projecto
 compila e corre sem base de dados nenhuma.
+
+Cada camada é um crate, por isso é o compilador que impõe a regra de dependência.
+Para um módulo pequeno, o `seiva module new <name> --shape lite` mantém as mesmas
+cinco camadas como módulos de **um só** crate, e quem verifica a regra é o `seiva
+lint`; o `seiva module reshape` converte entre os dois formatos.
 
 Só um projecto `api` aloja módulos de negócio — num `worker`, `gateway` ou `event`
 o `module new` recusa e di-lo, nomeando o comando que ali se aplica. Um nome cujo
@@ -120,8 +135,9 @@ módulos registam no link, por isso a primeira execução de cada um paga uma
 compilação. E precisam de um projecto: corridos fora de um saem com `1` e dizem-no.
 (Uma instalação avulsa não traz fachada nenhuma; o
 `cargo install seiva-cli --features demo` acrescenta uma fachada de demonstração
-embutida, e com ela os comandos `seiva user`, para experimentar os geradores sem
-gerar nada.)
+embutida, e faz funcionar o `seiva user create`, para experimentar os geradores sem
+gerar nada.) Com mais do que um módulo, o `seiva proto` pede `--out <dir>` ou
+`--facade <NAME>`: um ficheiro `.proto` leva um só pacote.
 
 ## 4. Pôr a correr
 
@@ -182,6 +198,8 @@ localmente em vez de falhar na CI.
 
 ## A seguir
 
+- [Persistir um módulo em Postgres](howto/persist-a-module.md) — troca o
+  repositório em memória.
 - [O teu primeiro dia](first-day.md) — quanto custaram mesmo os primeiros dez
   minutos, medido.
 - [O tutorial](getting-started/shop/part-1-the-modular-monolith.md) — o mesmo

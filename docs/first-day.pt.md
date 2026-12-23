@@ -40,7 +40,9 @@ Com o servidor de pé, o `GET /health/live` e o `GET /health/ready` respondem
 `200`, o `GET /openapi.json` responde `200` com `openapi: 3.1.0`, e o `/docs`, o
 `/redoc` e o `/scalar` são as referências interactivas. O `GET /v1/notes`
 responde `401` `problem+json`: a guarda nega por omissão, e ainda ninguém se
-autenticou.
+autenticou. Acrescenta `-H "Authorization: Bearer $(seiva token)"` ao `curl` e responde
+`200`: um servidor corrido pelo `seiva start` confia no token deste projecto
+([ADR 0059](adr/0059-development-token.md)). A 0.4.0 publicada ainda não o tem.
 
 O `seiva openapi`, o `seiva routes` e o `seiva proto` constroem o projecto e
 correm o composition root dele para ler as **suas próprias** fachadas, por isso o
@@ -71,6 +73,8 @@ Um *módulo* é um módulo de **negócio**, e só um projecto `api` aloja um
   rota guardada sem principal responde `401`, nunca admite.
 - **Posse por tenant** (`Principal::require_owns`) para autorização ao nível do
   objecto (BOLA).
+- **Dois formatos de módulo**: cinco crates, ou cinco camadas num só crate
+  (`--shape lite`, no `main` e não na 0.4.0).
 - **Cabeçalhos de segurança** por omissão (CSP, HSTS, `nosniff`,
   `X-Frame-Options`) e **CORS** por allowlist explícita.
 - **Rate limiting** por cliente, com `Retry-After`.
@@ -96,4 +100,5 @@ Um *módulo* é um módulo de **negócio**, e só um projecto `api` aloja um
 
 - [`quickstart.pt.md`](quickstart.md) — o arranque passo a passo.
 - [`architecture.pt.md`](architecture.md) — as cinco camadas, as portas e as fitness functions.
+- [`cheatsheet`](reference/cheatsheet.md) — todos os comandos, e o que mudou desde a 0.4.0.
 - [`progress.pt.md`](progress.md) — o diário de engenharia, fase a fase.

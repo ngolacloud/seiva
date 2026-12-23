@@ -6,11 +6,15 @@ builder — you never write a route or a URLconf.
 
 ```rust
 #[seiva::controller]
-impl<R, G> Notes for NotesController<R, G>
+impl<R, G, U, E> Notes for NotesController<R, G, U, E>
 where R: RecordRepository + Send + Sync + 'static,
       G: IdGenerator + Send + Sync + 'static,
+      U: UnitOfWork + Send + Sync + 'static,
+      E: EventPublisher + Send + Sync + 'static,
 {
-    async fn create(&self, cmd: CreateNote) -> Result<NoteDto, String> { /* … */ }
+    async fn create(&self, cmd: CreateNote) -> Result<NoteDto, NoteError> {
+        self.0.create(cmd).await      // the application service
+    }
 }
 // generates: pub fn notes_router(service) -> axum::Router
 ```
@@ -27,6 +31,16 @@ lowercased and pluralised; the version is the descriptor's:
 | `list` | `GET` | `/{version}/{resource}` | optional query |
 | *other* | `POST` | `/{version}/{resource}/{method}` | the DTO body |
 
+### The plural
+
+A name that ends in `s` stays as it is; a consonant and `y` becomes `ies`; `ch`, `sh`,
+`x` and `z` take `es`; anything else takes `s`. So `Orders` serves `/v1/orders`,
+`Category` serves `/v1/categories` and `Search` serves `/v1/searches`.
+`seiva routes` lists the paths your project really serves.
+
+Two facades that land on the same version and resource stop the boot with a message
+that names both.
+
 ## The generated handler
 
 For each route the handler pulls the injected service from axum state, extracts
@@ -37,13 +51,30 @@ the request, calls the facade method, and maps the result:
   DTO, so the OpenAPI documents it directly (no `{cmd: …}` envelope).
 - **`get`** reads the id with `axum::extract::Path<T>`; **`list`** an optional
   `axum::extract::Query<T>`.
+- a **`ctx: &Ctx`** parameter is supplied from the request: the caller, the tenant and
+  the `Idempotency-Key`. It is not part of the wire contract.
 - the `Ok` value is serialised to JSON; the `Err` maps to an RFC 9457 `Problem`.
 
 ## Per-route permission
 
 Each route's required permission is the method's `#[requires("…")]`, read from the
 descriptor at run time and enforced by `seiva_http::permission_guard` — never
-hard-coded. An empty `requires` is a public route.
+hard-coded. A route anyone may call says so with `#[public]` in place of `#[requires]`.
+A caller with no credential gets `401`; one without the permission gets `403`.
+
+## A route the convention does not cover
+
+A file download or a WebSocket is not a facade method. Write an axum handler, take the
+caller with `RequestCtx`, and add it to `modules` so the framework layers cover it:
+
+```rust
+async fn export(RequestCtx(ctx): RequestCtx) -> Response { /* ctx.scope(), ctx.principal() */ }
+
+let modules = modules.route("/v1/notes/export", get(export));
+```
+
+The permission guard reads facades, so check the permission yourself with `ctx.has(…)`.
+The route is not in the OpenAPI document either.
 
 ## Composition
 

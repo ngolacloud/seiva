@@ -10,7 +10,7 @@ Cada método de fachada declara a permissão que quem chama tem de deter:
 
 ```rust
 #[requires("notes.create")]
-async fn create(&self, cmd: CreateRecord) -> Result<RecordDto, String>;
+async fn create(&self, cmd: CreateRecord) -> Result<RecordDto, RecordError>;
 ```
 
 O `seiva_http::permission_guard` lê isso do descritor em tempo de execução e
@@ -30,22 +30,32 @@ fronteira é envolvido de modo a que lê-lo *exija* provar que o âmbito de quem
 servir silenciosamente os dados de outro tenant.
 
 ```rust
-// A Scoped<Note> cannot be unwrapped without a Principal whose scope it matches;
-// an out-of-scope access is an error, never a silent leak.
-let note: Note = scoped.for_principal(&principal)?;
+// The row carries its own tenant; the only way to the value is to prove ownership.
+// Another tenant's row is a 403 Problem, never a silent leak.
+let note: Note = Scoped::new(row.tenant_id, row.note).owned_by(ctx.principal())?;
 ```
 
 ## Isolamento de tenant, de ponta a ponta
 
-A fronteira de tenant atravessa a pilha: a camada de dados proíbe relações entre
-`namespace`s de módulos (DORM-B2), e o `Scoped<T>` impõe o dono por linha na fronteira
-do serviço. Juntos tornam o acesso entre tenants um erro de tipo, não uma esperança
-de revisão de código.
+- **O tenant vem de quem chama, não do corpo.** Um método de fachada que receba
+  `ctx: &Ctx` lê-o com `ctx.scope()`, que é `None` quando o token não nomeia um tenant.
+  A macro fornece o `Ctx` a partir do pedido; não faz parte do contrato de fio.
+- **Cada transacção nomeia o seu âmbito:** `uow.transaction(scope, || async { … })`. O
+  `seiva lint` recusa um `Scope::Global` literal sem um comentário revisto
+  `// seiva:allow-global`.
+- **As tuas consultas filtram por tenant.** A camada sqlx não acrescenta filtro nenhum
+  por ti. Escreve o `WHERE tenant_id = $1`, e usa a segurança ao nível da linha do
+  Postgres como segunda linha: o `seiva_data_sqlx::rls` liga o âmbito à transacção, por
+  isso uma consulta que esqueça o filtro devolve zero linhas (ADR 0044).
+
+O `Scoped<T>` protege um valor depois de carregado; o filtro e a segurança ao nível da
+linha protegem as listas.
 
 ## Relacionado
 
 - [Autenticação](authentication.md) · [Segurança](security.md)
 - [ADR 0005 — BOLA](../adr/0005-object-level-authorization-bola.md) · [ADR 0006 — Identidade](../adr/0006-identity-and-authentication.md)
+- [ADR 0029 — a regra do lint](../adr/0029-bola-lint-fitness-function.md) · [ADR 0044 — Segurança ao nível da linha](../adr/0044-native-rls.md)
 
 ---
 

@@ -44,7 +44,9 @@ pub struct GeneratedFile {
 /// could not find its anchor.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum ScaffoldError {
-    #[error("`{0}` is not a valid name: use lowercase ASCII snake_case (e.g. `order_items`)")]
+    /// Misspelt, or well spelt but the generated code would not compile under it; the
+    /// message says which.
+    #[error("{}", names::invalid_name_message(.0))]
     InvalidName(String),
     #[error("already present: {0}")]
     AlreadyPresent(String),
@@ -52,6 +54,17 @@ pub enum ScaffoldError {
     MissingAnchor { anchor: String, what: String },
 }
 
+mod fields;
+pub use fields::{parse_fields, schema_with_fields, with_fields, Field};
+mod manifest_check;
+pub use manifest_check::{check_manifest, find_project_root};
+mod persist;
+pub use persist::{
+    check_columns, is_persisted, persist_in_app_manifest, persist_in_main, persist_module,
+    persist_service, persisted_service_note, persistence_migrations, FRAMEWORK_TABLES,
+};
+mod names;
+pub use names::{validate_new_module_name, validate_operation_name};
 pub mod operation;
 pub use operation::{
     add_operation, add_operation_for_shape, operation_paths, operation_paths_for_shape,
@@ -716,7 +729,7 @@ fn module_files_with(
     admin: bool,
     dorm_adapter: bool,
 ) -> Result<Vec<GeneratedFile>, ScaffoldError> {
-    validate_name(module)?;
+    validate_new_module_name(module)?;
     // A validated name is already lowercase snake_case, so `snake == module`;
     // we keep the name explicit for the crate-import spellings (`<snake>_facade`).
     let snake = module.replace('-', "_");
@@ -2771,7 +2784,7 @@ pub const FRAMEWORK_VERSION: &str = "0.4";
 /// whole graph (see [`workspace_patch_section`]). `seiva-testing` is a
 /// dev-dependency (the module's use-case test asserts against its UnitOfWork/
 /// EventPublisher doubles), so it is patched too — `cargo test` must resolve it.
-pub const FRAMEWORK_CRATES: [&str; 11] = [
+pub const FRAMEWORK_CRATES: [&str; 12] = [
     "seiva",
     "seiva-contract",
     "seiva-http",
@@ -2786,6 +2799,8 @@ pub const FRAMEWORK_CRATES: [&str; 11] = [
     "seiva-config",
     "seiva-events",
     "seiva-messaging",
+    // `seiva module new --persist`.
+    "seiva-data-sqlx",
 ];
 
 /// A `[patch.crates-io]` section redirecting every [`FRAMEWORK_CRATES`] entry to
@@ -2980,7 +2995,7 @@ fn facade_lib(module: &str, pascal: &str) -> String {
          //! the `Problem` as `application/problem+json`; another transport maps it\n\
          //! its own way.\n\
          #![allow(async_fn_in_trait)]\n\n\
-         use seiva::{{facade, WireSchema}};\n\
+         use seiva::{{facade, WireId, WireSchema}};\n\
          use seiva_contract::{{Problem, Validate, ValidationError}};\n\
          use serde::{{Deserialize, Serialize}};\n\n\
          /// Command DTO: the JSON body of `create`, validated by the controller's\n\
@@ -2992,7 +3007,7 @@ fn facade_lib(module: &str, pascal: &str) -> String {
          /// Response DTO: what `create` returns. Never a domain type — the\n\
          /// application layer maps the domain entity to this at the boundary.\n\
          #[derive(Debug, Clone, PartialEq, Eq, Serialize, WireSchema)]\n\
-         pub struct RecordDto {{\n    /// The record's identifier.\n    pub id: u128,\n    /// The record's title.\n    pub title: String,\n}}\n\n\
+         pub struct RecordDto {{\n    /// The record's identifier. `WireId` travels as a string: a JSON number\n    /// loses digits above 2^53 in a browser (ADR 0018).\n    pub id: WireId,\n    /// The record's title.\n    pub title: String,\n}}\n\n\
          /// Response DTO: a list of records returned by `list`. A NAMED wrapper (not a\n\
          /// bare `Vec`) so the OpenAPI document and the gRPC proto name the list shape.\n\
          #[derive(Debug, Clone, PartialEq, Eq, Serialize, WireSchema)]\n\
@@ -3083,9 +3098,9 @@ fn application_lib(snake: &str, pascal: &str) -> String {
          /// `EventPublisher`), so it unit-tests with the `seiva-testing` doubles.\n\
          pub struct RecordService<R, G, U, E> {{\n    /// The outbound persistence port.\n    pub repository: R,\n    /// The framework id generator.\n    pub ids: G,\n    /// The unit of work: one transaction per use case.\n    pub uow: U,\n    /// The domain-event publisher (the transactional outbox, with DORM).\n    pub events: E,\n}}\n\n\
          impl<R, G, U, E> RecordService<R, G, U, E>\n\
-         where\n    R: RecordRepository + Sync,\n    G: IdGenerator,\n    U: UnitOfWork,\n    E: EventPublisher,\n{{\n    async fn create_record(&self, cmd: CreateRecord) -> PortResult<RecordDto> {{\n        // Validate in the domain first — no point opening a transaction for a\n        // command the rule will reject.\n        let id = u128::from_be_bytes(self.ids.new_id().0);\n        let record = Record::new(id, cmd.title).map_err(BoxError::from)?;\n\n        // The event payload is a JSON envelope — the DORM gateway's outbox\n        // publisher parses the bytes as JSON before persisting them, so a\n        // non-JSON payload would fail against the real data layer. A typed\n        // struct serialises straight to bytes, with no intermediate `json!` value.\n        let event = serde_json::to_vec(&RecordCreated {{\n            id: record.id.to_string(),\n            title: &record.title,\n        }})\n        .map_err(BoxError::from)?;\n\n        // One transaction per use case (ADR 0021): the save AND the event publish\n        // run inside it, so data and event commit atomically with the DORM gateway.\n        // A module reacts to another's event in the composition root, never by a\n        // direct call — which is what keeps `seiva module split` a composition change.\n        // A new module is single-tenant, so its records are global. Once it\n        // serves several tenants, take the tenant `Scope` from `&Ctx` instead\n        // (ADR 0029); `seiva lint` refuses a literal `Scope::Global` without the\n        // reviewed marker below.\n        self.uow\n            // seiva:allow-global — single-tenant scaffold default (see above)\n            .transaction(Scope::Global, || async {{\n                self.repository.save(&record).await?;\n                self.events.publish(\"{snake}.record.created\", &event).await\n            }})\n            .await?;\n\n        Ok(RecordDto {{\n            id: record.id,\n            title: record.title,\n        }})\n    }}\n}}\n\n\
+         where\n    R: RecordRepository + Sync,\n    G: IdGenerator,\n    U: UnitOfWork,\n    E: EventPublisher,\n{{\n    async fn create_record(&self, cmd: CreateRecord) -> PortResult<RecordDto> {{\n        // Validate in the domain first — no point opening a transaction for a\n        // command the rule will reject.\n        let id = u128::from_be_bytes(self.ids.new_id().0);\n        let record = Record::new(id, cmd.title).map_err(BoxError::from)?;\n\n        // The event payload is a JSON envelope — the DORM gateway's outbox\n        // publisher parses the bytes as JSON before persisting them, so a\n        // non-JSON payload would fail against the real data layer. A typed\n        // struct serialises straight to bytes, with no intermediate `json!` value.\n        let event = serde_json::to_vec(&RecordCreated {{\n            id: record.id.to_string(),\n            title: &record.title,\n        }})\n        .map_err(BoxError::from)?;\n\n        // One transaction per use case (ADR 0021): the save AND the event publish\n        // run inside it, so data and event commit atomically with the DORM gateway.\n        // A module reacts to another's event in the composition root, never by a\n        // direct call — which is what keeps `seiva module split` a composition change.\n        // A new module is single-tenant, so its records are global. Once it\n        // serves several tenants, take the tenant `Scope` from `&Ctx` instead\n        // (ADR 0029); `seiva lint` refuses a literal `Scope::Global` without the\n        // reviewed marker below.\n        self.uow\n            // seiva:allow-global — single-tenant scaffold default (see above)\n            .transaction(Scope::Global, || async {{\n                self.repository.save(&record).await?;\n                self.events.publish(\"{snake}.record.created\", &event).await\n            }})\n            .await?;\n\n        Ok(RecordDto {{\n            id: record.id.into(),\n            title: record.title,\n        }})\n    }}\n}}\n\n\
          impl<R, G, U, E> {pascal} for RecordService<R, G, U, E>\n\
-         where\n    R: RecordRepository + Sync,\n    G: IdGenerator,\n    U: UnitOfWork,\n    E: EventPublisher,\n{{\n    async fn create(&self, cmd: CreateRecord) -> Result<RecordDto, RecordError> {{\n        // Map the internal error to the contract's error type BY TYPE: a broken\n        // domain rule keeps its message (422), anything else is logged and\n        // becomes a detail-free `Internal` (500), so no infrastructure detail\n        // crosses the module boundary.\n        self.create_record(cmd).await.map_err(to_record_error)\n    }}\n\n    async fn list(&self) -> Result<RecordList, RecordError> {{\n        // A read: no transaction needed. Map the domain entities to the wire DTO\n        // at the boundary, never leaking a domain type across it.\n        let records = self\n            .repository\n            .list()\n            .await\n            .map_err(|err| to_record_error(err.into()))?;\n        Ok(RecordList {{\n            items: records\n                .into_iter()\n                .map(|record| RecordDto {{ id: record.id, title: record.title }})\n                .collect(),\n        }})\n    }}\n}}\n\n\
+         where\n    R: RecordRepository + Sync,\n    G: IdGenerator,\n    U: UnitOfWork,\n    E: EventPublisher,\n{{\n    async fn create(&self, cmd: CreateRecord) -> Result<RecordDto, RecordError> {{\n        // Map the internal error to the contract's error type BY TYPE: a broken\n        // domain rule keeps its message (422), anything else is logged and\n        // becomes a detail-free `Internal` (500), so no infrastructure detail\n        // crosses the module boundary.\n        self.create_record(cmd).await.map_err(to_record_error)\n    }}\n\n    async fn list(&self) -> Result<RecordList, RecordError> {{\n        // A read: no transaction needed. Map the domain entities to the wire DTO\n        // at the boundary, never leaking a domain type across it.\n        let records = self\n            .repository\n            .list()\n            .await\n            .map_err(|err| to_record_error(err.into()))?;\n        Ok(RecordList {{\n            items: records\n                .into_iter()\n                .map(|record| RecordDto {{ id: record.id.into(), title: record.title }})\n                .collect(),\n        }})\n    }}\n}}\n\n\
          /// Maps a use case's port error to the contract's [`RecordError`], by type:\n\
          /// a broken domain rule keeps the message the domain chose (`Invalid`, 422);\n\
          /// anything else (the repository, the transaction) is logged here and becomes\n\
@@ -3093,7 +3108,7 @@ fn application_lib(snake: &str, pascal: &str) -> String {
          /// the client (OWASP API8).\n\
          fn to_record_error(err: BoxError) -> RecordError {{\n    if let Some(rule) = err.downcast_ref::<DomainError>() {{\n        return RecordError::Invalid(rule.to_string());\n    }}\n    tracing::error!(error = %err, \"{snake}: internal error mapped to 500\");\n    RecordError::Internal\n}}\n\n\
          #[cfg(test)]\n\
-         mod tests {{\n    use super::*;\n    use seiva_testing::{{InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator, TxOutcome}};\n    use std::sync::Mutex;\n\n    #[derive(Default)]\n    struct FakeRepo {{\n        saved: Mutex<Vec<Record>>,\n    }}\n\n    impl RecordRepository for FakeRepo {{\n        async fn save(&self, record: &Record) -> Result<(), RepositoryError> {{\n            self.saved.lock().unwrap().push(record.clone());\n            Ok(())\n        }}\n\n        async fn list(&self) -> Result<Vec<Record>, RepositoryError> {{\n            Ok(self.saved.lock().unwrap().clone())\n        }}\n    }}\n\n    fn service(\n    ) -> RecordService<FakeRepo, SequenceIdGenerator, InMemoryUnitOfWork, RecordingEventPublisher> {{\n        RecordService {{\n            repository: FakeRepo::default(),\n            ids: SequenceIdGenerator::new(),\n            uow: InMemoryUnitOfWork::new(),\n            events: RecordingEventPublisher::new(),\n        }}\n    }}\n\n    #[tokio::test]\n    async fn create_persists_commits_and_emits() {{\n        let service = service();\n        let dto = service\n            .create(CreateRecord {{ title: \"hello\".into() }})\n            .await\n            .unwrap();\n        assert_eq!(dto.id, 1);\n        assert_eq!(dto.title, \"hello\");\n        assert_eq!(service.repository.saved.lock().unwrap().len(), 1);\n        // The use case committed exactly one transaction and emitted the event.\n        assert_eq!(service.uow.outcomes(), [TxOutcome::Committed]);\n        assert_eq!(service.events.topics(), [\"{snake}.record.created\"]);\n    }}\n\n    #[tokio::test]\n    async fn empty_title_is_rejected_before_any_transaction() {{\n        let service = service();\n        let result = service.create(CreateRecord {{ title: \"   \".into() }}).await;\n        assert!(result.is_err());\n        // Nothing committed or emitted when the domain rule rejected the command.\n        assert!(service.uow.outcomes().is_empty());\n        assert!(service.events.topics().is_empty());\n    }}\n\n    #[tokio::test]\n    async fn list_returns_the_saved_records() {{\n        let service = service();\n        service.create(CreateRecord {{ title: \"a\".into() }}).await.unwrap();\n        service.create(CreateRecord {{ title: \"b\".into() }}).await.unwrap();\n        let page = service.list().await.unwrap();\n        assert_eq!(page.items.len(), 2, \"both records are listed\");\n    }}\n}}\n"
+         mod tests {{\n    use super::*;\n    use seiva_testing::{{InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator, TxOutcome}};\n    use std::sync::Mutex;\n\n    #[derive(Default)]\n    struct FakeRepo {{\n        saved: Mutex<Vec<Record>>,\n    }}\n\n    impl RecordRepository for FakeRepo {{\n        async fn save(&self, record: &Record) -> Result<(), RepositoryError> {{\n            self.saved.lock().unwrap().push(record.clone());\n            Ok(())\n        }}\n\n        async fn list(&self) -> Result<Vec<Record>, RepositoryError> {{\n            Ok(self.saved.lock().unwrap().clone())\n        }}\n    }}\n\n    fn service(\n    ) -> RecordService<FakeRepo, SequenceIdGenerator, InMemoryUnitOfWork, RecordingEventPublisher> {{\n        RecordService {{\n            repository: FakeRepo::default(),\n            ids: SequenceIdGenerator::new(),\n            uow: InMemoryUnitOfWork::new(),\n            events: RecordingEventPublisher::new(),\n        }}\n    }}\n\n    #[tokio::test]\n    async fn create_persists_commits_and_emits() {{\n        let service = service();\n        let dto = service\n            .create(CreateRecord {{ title: \"hello\".into() }})\n            .await\n            .unwrap();\n        assert_eq!(dto.id.get(), 1);\n        assert_eq!(dto.title, \"hello\");\n        assert_eq!(service.repository.saved.lock().unwrap().len(), 1);\n        // The use case committed exactly one transaction and emitted the event.\n        assert_eq!(service.uow.outcomes(), [TxOutcome::Committed]);\n        assert_eq!(service.events.topics(), [\"{snake}.record.created\"]);\n    }}\n\n    #[tokio::test]\n    async fn empty_title_is_rejected_before_any_transaction() {{\n        let service = service();\n        let result = service.create(CreateRecord {{ title: \"   \".into() }}).await;\n        assert!(result.is_err());\n        // Nothing committed or emitted when the domain rule rejected the command.\n        assert!(service.uow.outcomes().is_empty());\n        assert!(service.events.topics().is_empty());\n    }}\n\n    #[tokio::test]\n    async fn list_returns_the_saved_records() {{\n        let service = service();\n        service.create(CreateRecord {{ title: \"a\".into() }}).await.unwrap();\n        service.create(CreateRecord {{ title: \"b\".into() }}).await.unwrap();\n        let page = service.list().await.unwrap();\n        assert_eq!(page.items.len(), 2, \"both records are listed\");\n    }}\n}}\n"
     )
 }
 
@@ -4129,7 +4144,7 @@ mod tests {
         let files = module_files("notes", false).unwrap();
         let facade = contents(&files, "modules/notes/facade/src/lib.rs");
         // The macro is imported and applied with an explicit version.
-        assert!(facade.contains("use seiva::{facade, WireSchema};"));
+        assert!(facade.contains("use seiva::{facade, WireId, WireSchema};"));
         // F1 (ADR 0003, fully closed): `Validate`/`ValidationError` AND the RFC 9457
         // `Problem` the error maps to are transport-neutral contract types from
         // `seiva-contract`. The facade names NO transport crate at all.

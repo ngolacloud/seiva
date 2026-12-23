@@ -24,18 +24,27 @@ tools
   ok    containers       delonix: delonix 0.2.1
 environment
   ok    APP_ENV          unset
+  ok    SEIVA_HTTP_ADDR  unset
+  ok    PORT             unset
+  ok    DATABASE_URL     unset
+  ok    DELONIX_ORM_DSN  unset
+binary
+  ok    version          0.4.0
+  ok    dorm feature     on (marks the boundary; no gateway linked)
+  ok    demo commands    off (feature `demo`)
 ```
 
-`doctor` reports four sections: the **toolchain** it needs, the **project** it is
-standing in, the optional **tools** it can use, and the **environment** variables
-that change how a run behaves. Outside a project the `seiva.toml` line warns —
+`doctor` reports five sections: the **toolchain** it needs, the **project** it is
+standing in, the optional **tools** it can use, the **environment** variables
+that change how a run behaves, and what the **binary** itself was built with. Outside a project the `seiva.toml` line warns —
 that is expected here; it turns `ok` from step 2 on. Working from a checkout
 instead of crates.io? `cargo install --path crates/seiva-cli` installs the same
 binary.
 
-`seiva --help` groups every command: **Project** (`project`, `module`, `generate`,
-`upgrade`, `ext`), **Development** (`start`, `task`, `db`, `user`), **Contract**
-(`openapi`, `routes`, `proto`, `expand`), **Quality** (`lint`, `check`, `doctor`)
+`seiva --help` groups every command: **Project** (`project`, `new`,
+`generate`, `service`, `module`, `upgrade`, `ext`), **Development** (`start`,
+`task`, `db`, `user`), **Contract** (`openapi`, `routes`, `client`, `proto`,
+`expand`), **Quality** (`lint`, `check`, `doctor`)
 and **Tooling**. This page uses `project`, `module`, `routes`, `proto`, `openapi`,
 `start`, `lint` and `check`.
 
@@ -53,7 +62,7 @@ Tip: choose the shape that fits your service with `--kind` (ADR 0024):
 
 $ cd shop
 $ seiva module new catalog
-Created module `catalog` (facade v1, 5 layers). Registered in the workspace, seiva.toml and schema, and wired into the composition root. Data layer: sqlx — `seiva db init`, `db dev <name>` and `db migrate` drive its native tool.
+Created module `catalog` (facade v1, 5 layer crates). Registered in the workspace, seiva.toml and schema, and wired into the composition root. Data layer: sqlx — `seiva db init`, `db dev <name>` and `db migrate` drive its native tool.
 ```
 
 Names are lowercase snake_case (`shop`, `order_items`). `project new` lays out
@@ -63,6 +72,11 @@ Names are lowercase snake_case (`shop`, `order_items`). `project new` lays out
 adapter (the axum router), and the interface helpers that generate the module's
 OpenAPI and `.proto` from its descriptor. The repository is in-memory, so the
 project compiles and runs with no database.
+
+Each layer is a crate, so the compiler enforces the dependency rule. For a small
+module, `seiva module new <name> --shape lite` keeps the same five layers as
+modules of **one** crate, and `seiva lint` checks the rule instead; `seiva module
+reshape` converts between the two.
 
 Only an `api` project hosts business modules — in a `worker`, `gateway` or
 `event` project `module new` refuses and says so, naming the command that does
@@ -118,8 +132,9 @@ These three commands **build the project** to read the facades its modules
 register at link time, so the first run of each pays a compile. They need a
 project: run outside one and they exit `1`, saying so. (A standalone build
 carries no facade of its own; `cargo install seiva-cli --features demo` adds a
-built-in demonstration facade, and with it the `seiva user` commands, for trying
-the generators without scaffolding anything.)
+built-in demonstration facade, and makes `seiva user create` work, for trying the
+generators without scaffolding anything.) With more than one module, `seiva proto`
+asks for `--out <dir>` or `--facade <NAME>`: a `.proto` file holds one package.
 
 ## 4. Run it
 
@@ -178,6 +193,8 @@ reports them together, so a violation fails locally instead of in CI.
 
 ## Next
 
+- [Persist a module with Postgres](howto/persist-a-module.md) — replace the
+  in-memory repository.
 - [Your first day](first-day.md) — what the first ten minutes actually cost,
   measured.
 - [The tutorial](getting-started/shop/part-1-the-modular-monolith.md) — the same

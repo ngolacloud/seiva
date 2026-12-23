@@ -26,16 +26,18 @@ pub trait Authenticator {
 ```
 
 - **`TokenAuthenticator`** — a static map, for dev and tests.
+- **`ApiKeyAuthenticator`** — an opaque `X-API-Key`, for callers that are programs.
+  Only the key's SHA-256 digest is kept.
 - **`JwtAuthenticator`** — verifies an OIDC/JWT with the audited `jsonwebtoken`
-  crate (on `ring`). Algorithms are an **allowlist of RS256 and ES256 only** — no
+  crate (on `aws_lc_rs`). Algorithms are an **allowlist of RS256 and ES256 only** — no
   HS\* shared secret, never `alg: none`. It validates `iss`, `aud`, `exp`, `nbf`
   against an injected `JwkSet`, and maps claims → `Principal` (`sub` → subject; a
   configurable tenant claim; permissions from a configurable claim, with
   space-delimited `scope` supported).
 
 Key material is **injected, not fetched** here — the crate stays network-free and
-deterministically testable; JWKS fetching/rotation and issuer allowlisting (SSRF,
-OWASP API7) belong to the wiring layer.
+deterministically testable. See [key rotation](#key-rotation) for replacing the
+keys without a restart.
 
 ## How it behaves on the wire
 
@@ -60,11 +62,54 @@ SEIVA_OIDC_AUDIENCE=my-api
 # optional: SEIVA_OIDC_TENANT_CLAIM, SEIVA_OIDC_PERMISSION_CLAIM
 ```
 
-A partial trio fails the boot (fail-closed). Proven live: no token → `200`
-(anonymous), bad bearer → `401`, a valid RS256 JWT → `200`.
+A partial trio fails the boot (fail-closed). A generated `main` calls
+`auth_from_config(&config)`, so setting the variables is all it takes.
+
+## API keys
+
+Add the `X-API-Key` path next to the bearer one in the composition root. It is
+consulted first, and each key maps to its own `Principal`:
+
+```rust
+let keys = ApiKeyAuthenticator::new()
+    .with_key(key, Principal::in_tenant("billing-job", "acme", ["orders.read"]));
+let auth = auth_from_config(&config)?.with_api_key(Arc::new(keys));
+```
+
+`ApiKeyAuthenticator` is an in-memory map. To look keys up in your own store,
+implement `Authenticator` over it.
+
+## Key rotation
+
+The environment configuration reads the JWKS file **once, at startup**: after your
+identity provider rotates its keys, restart the service with the new file. To
+rotate without a restart, build the authenticator yourself over a `JwksCache`:
+
+```rust
+let auth = auth.with_jwks_cache(cache.clone());
+// from a worker pass, with your own JwksSource doing the fetch:
+let refreshed = cache.refresh_if_due(&source, SystemTime::now());
+```
+
+A token signed by an unknown key asks for a refresh, and `JwksPolicy` limits how
+often one may happen. The first request with a new key is refused and its retry
+succeeds. Fetch the key set through the [egress guard](outbound-http.md).
+
+## Second factors, passkeys and provisioning
+
+These crates are optional, and each one keeps the policy in your product:
+
+| Crate | What it adds |
+| --- | --- |
+| `seiva-auth` | Argon2id password hashing |
+| `seiva-auth-mfa` | TOTP codes, recovery codes and step-up |
+| `seiva-auth-webauthn` | Passkeys: registration and authentication ceremonies |
+| `seiva-oauth` | An OAuth 2.1 authorization server's logic: clients, PKCE, codes. You write the HTTP endpoints |
+| `seiva-scim` | SCIM 2.0 `/Users` and `/Groups`, pushed by an identity provider (feature `http`) |
 
 ## Related
 
+- [Sessions](sessions.md) — issuing and rotating your own tokens
 - [Authorization](authorization.md) — object-level, fail-closed `Scoped<T>` (BOLA)
 - [Security](security.md) — the wider secure-by-default posture
 - [Configuration reference](../reference/settings.md) — the OIDC variables

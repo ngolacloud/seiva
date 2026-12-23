@@ -11,12 +11,22 @@ caso de uso com fakes em memória do `seiva-testing`:
 
 ```rust
 #[tokio::test]
-async fn create_persists_and_returns_the_dto() {
-    let service = RecordService { repository: FakeRepo::default(), ids: FixedIds };
+async fn create_persists_commits_and_emits() {
+    let service = RecordService {
+        repository: FakeRepo::default(),   // your fake of the module's own port
+        ids: SequenceIdGenerator::new(),
+        uow: InMemoryUnitOfWork::new(),
+        events: RecordingEventPublisher::new(),
+    };
     let dto = service.create(CreateRecord { title: "hello".into() }).await.unwrap();
     assert_eq!(dto.title, "hello");
+    assert_eq!(service.uow.outcomes(), [TxOutcome::Committed]);
+    assert_eq!(service.events.topics(), ["catalog.record.created"]);
 }
 ```
+
+Um módulo gerado já traz este teste. O double mostra que o caso de uso fez commit de uma
+transacção e publicou o evento, não só que devolveu um valor.
 
 Sem HTTP, sem axum, sem o runtime do framework a escapar para a camada de aplicação —
 esse é todo o ponto da [camadização](../architecture.md).
@@ -34,14 +44,25 @@ A arquitectura é guardada por testes que falham o build se um invariante for
 quebrado — corre-os com `seiva lint`, e vê a skill `seiva-pattern-fitness` para o
 catálogo de anti-padrões. Exemplos na árvore:
 
-- a crate `interface` gerada **não** deve depender de `infrastructure` (a regra de
-  camadização);
+- a camada `interface` **não** deve depender de `infrastructure` (a regra de
+  camadização), tanto num módulo de cinco crates como num de um só crate (lite);
 - um projecto gerado tem de **compilar autonomamente** (`cargo build` → 0) — um teste
   de fitness compila de facto um projecto gerado + módulo;
 - o corpo OpenAPI gerado tem de ser o DTO directamente, não um envelope `cmd`.
 
 Uma função de fitness que *compila ou corre* a coisa vale mais do que uma que apenas
 afirma sobre strings — apanha deriva que uma verificação de texto não apanha.
+
+## Testes que precisam de uma base de dados
+
+Os adaptadores são a parte que um fake não prova. Testa o teu repositório contra um
+Postgres real, dentro de `SqlxUnitOfWork::transaction` como o caso de uso o corre, com o
+URL da base de dados numa variável que o teste lê. O `seiva-jobs`, o `seiva-events`, o
+`seiva-notifications` e outros têm uma feature `testing` com armazéns em memória para tudo
+o que fica acima do adaptador.
+
+O `seiva check` corre formatação, clippy, as regras de arquitectura, a deriva do OpenAPI e
+os testes de uma só vez: aquilo que um pull request deve passar.
 
 ## Testes de fidelidade de contrato
 
@@ -52,7 +73,7 @@ divergir silenciosamente do que o servidor aceita (ver
 
 ## Relacionado
 
-- [Arquitectura](../architecture.md) · [Tutorial parte 5](../getting-started/shop/part-8-testing.md)
+- [Arquitectura](../architecture.md) · [Tutorial parte 8](../getting-started/shop/part-8-testing.md)
 - [Contribuir](../internals/contributing.md)
 
 ---

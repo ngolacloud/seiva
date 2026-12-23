@@ -6,7 +6,7 @@ data layer, lints the architecture, and prints the generated contracts. It is
 Seiva's single CLI for the whole project lifecycle.
 
 This page is a **tour in lifecycle order** — read top to bottom and you walk a
-project from nothing to a deployed, split service. Each step shows the shell. For
+project from nothing to a module deployed as its own service. Each step shows the shell. For
 the data-layer deep dive see [the data layer](../topics/data-layer/index.md); for
 settings see [Settings and environment](settings.md).
 
@@ -18,6 +18,10 @@ The CLI is a global tool — install it with Cargo, from crates.io:
 $ cargo install seiva-cli                    # from a checkout: cargo install --path crates/seiva-cli
 $ seiva --help
 ```
+
+> **This page follows `main`.** `--shape lite`, `module reshape` and other recent
+> additions come after 0.4.0, the version on crates.io. To use them today, install from
+> a checkout. The [cheatsheet](cheatsheet.md) lists what changed.
 
 > **`dx` users:** to pin `seiva` as a project-local, offline tool instead, use
 > `dx tool install --path crates/seiva-cli` and run it via `dx tool run seiva …`.
@@ -31,12 +35,14 @@ Project Commands:
   project     Create a new Seiva project
   new         Create a new Seiva project (short for `seiva project new`)
   generate    Generate code into the project: a module, an operation, a service, a migration [alias: g]
-  module      Add, split and merge the project's modules
+  service     Add and remove a module's standalone service (ADR 0056 D4)
+  module      Add the project's modules. `split`/`merge` are deprecated (ADR 0056 D4)
   upgrade     Bring an existing project up to this seiva's conventions
   ext         Add optional extensions (e.g. the admin console)
 
 Development Commands:
   start       Run the project locally, with hot-reload [alias: run]
+  token       Print a token to call the routes of a server run by `seiva start`
   task        Run one of the project's own tasks (`[tasks]` in seiva.toml), or list them
   db          The data layer: setup, migrations, seed data, studio
   user        Manage user credential records
@@ -45,7 +51,7 @@ Contract Commands:
   openapi     Print the OpenAPI 3.1 document
   routes      List every route the project serves, with the permission it requires
   client      Generate a typed client for this project's API
-  proto       Print the proto3 service document
+  proto       Print or write the proto3 service documents
   expand      Show what the Seiva macros expand to, through `cargo expand`
 
 Quality Commands:
@@ -67,10 +73,16 @@ for that command — for example `seiva module new --help`.
 
 - `-C <dir>` runs any command as if started in `<dir>` (as `git -C` does):
   `seiva -C services/shop check`.
+- A command finds its project from any directory inside it, as cargo does, and runs at
+  the project's root. A path you type (`--out`) stays relative to where you are.
+- `seiva.toml` is checked before anything runs. A value seiva does not know (`layer =
+  "sqlxx"`) is an error with exit status 64, never a guess, and nothing is written.
+- A generator changes everything or nothing: if one file cannot be edited, the project
+  stays as it was.
 - `--json` prints machine-readable output where a table would be printed
   (`seiva routes --json`, `doctor --json`, `version --json`); `--dry-run` lists
   what a generator would write (`seiva new`, `generate`, `module new`,
-  `module split`).
+  `module reshape`, `service add`).
 - `-q` silences seiva's own progress notes ("building …", "starting …"), but
   errors and the command's output still print. `-v` echoes every external
   command, shell-quoted, before it runs: `+ cargo run --quiet --bin shop-api`.
@@ -84,7 +96,7 @@ for that command — for example `seiva module new --help`.
 | 0 | success |
 | 1 | the command failed (a build, a check, a write) |
 | 2 | the command line itself is wrong (clap's usage error) |
-| 64 | bad input, or nothing to do (merging a module that is not split) |
+| 64 | bad input, or nothing to do (removing a service that does not exist) |
 | 65 | a manual step is pending; the exact patch was printed (`ext add`) |
 
 A command that runs a tool (`start`, `db`, `expand`, `check`'s steps) passes its
@@ -116,9 +128,9 @@ are scaffolded on, how a Seiva project is shaped, and what to run first. `seiva
 
 ```console
 $ seiva --version
-seiva 0.2.0
+seiva 0.4.0
 Delonix Seiva — a Rust backend framework for robust, high-criticality systems
-commit: ae83f7a72 · built: 2026-11-26 · rustc 1.99.1 · MIT OR Apache-2.0
+commit: 5f535006d (+105 commits since v0.4.0) · built: 2026-12-23 · rustc 1.100.1 · MIT OR Apache-2.0
 …
 ```
 
@@ -127,9 +139,8 @@ commit: ae83f7a72 · built: 2026-11-26 · rustc 1.99.1 · MIT OR Apache-2.0
 Scaffolds a Cargo workspace (a **modular monolith**): the composition root
 (`apps/<name>-api`), the shared kernel, a `schema/<name>.schema`, and the
 cloud-native packaging (`Delonixfile`, `compose.yaml`, `.dockerignore`). It
-compiles standalone — the workspace root carries an interim `[patch.crates-io]`
-pointing the framework crates at a local checkout until they are published
-(override with `SEIVA_FRAMEWORK_DIR`; see [Publishing](../publishing.md)).
+compiles standalone, on the framework crates from crates.io. A CLI built from a
+checkout, or `SEIVA_FRAMEWORK_DIR`, points the project at that checkout instead.
 
 ```console
 $ seiva project new polls-site
@@ -151,8 +162,11 @@ $ seiva g migration add_price      # = seiva db dev add_price
 $ seiva g module orders --dry-run  # list the files it would create and edit; write nothing
 ```
 
-`--dry-run` also works on `seiva new`, `project new`, `module new` and
-`module split`.
+`--dry-run` also works on `seiva new`, `project new`, `module new`,
+`module reshape` and `service add`.
+
+`--kind` picks another nature of project: `api` (the default), `worker`, `gateway` or
+`event` (ADR 0024).
 
 ## 2. Check the environment — `seiva doctor`
 
@@ -161,7 +175,7 @@ missing:
 
 - **toolchain**: `rustc` against the MSRV (1.88), `rustfmt` and `clippy` (which
   `seiva check` uses);
-- **project**: name, data layer, port, modules, and split services with their
+- **project**: name, data layer, port, modules, and services with their
   ports;
 - **tools**: the CLI the data layer needs (`sqlx`, `sea-orm-cli` or `dorm`; a
   failure when missing), and the optional `cargo-watch`, `cargo-expand` and a
@@ -180,20 +194,41 @@ tools
 $ seiva doctor --json        # the same checks for CI: group, name, status, detail
 ```
 
-## 3. Add a module — `seiva module new <name> [--data external] [--admin]`
+## 3. Add a module — `seiva module new <name>`
 
 Scaffolds a five-layer module (facade, domain, application, infrastructure,
-interface) wired to the real framework transports, and registers it in the
+interface), one crate per layer, wired to the real framework transports, and registers it in the
 workspace, `seiva.toml` and the schema — and merges its router into the
 composition root, so it is served immediately.
 
 ```console
 $ seiva module new polls
-Created module `polls` (facade v1, 5 layers). Registered in the workspace, seiva.toml and schema, and wired into the composition root.
+Created module `polls` (facade v1, 5 layer crates). Registered in the workspace, seiva.toml and schema, and wired into the composition root. Data layer: sqlx — `seiva db init`, `db dev <name>` and `db migrate` drive its native tool.
 ```
 
 `--admin` registers an admin resource (surfaced by the optional
-`seiva-console-admin` extension); `--data external` opts the module out of DORM.
+`seiva-console-admin` extension); `--data external` leaves persistence to you, with no
+migration tool.
+
+The module runs at once on in-memory adapters, whatever the data layer. On sqlx,
+`--persist` writes the PostgreSQL ones (below); on another layer you write the repository:
+see [the data layer](../topics/data-layer/index.md).
+
+### One crate instead of five — `--shape lite`
+
+```console
+$ seiva module new tags --shape lite                # five layers as modules of one crate
+$ seiva module reshape tags --to layered --dry-run  # list what a conversion would change
+$ seiva module reshape tags --to layered            # convert it: one crate becomes five
+```
+
+A small module can keep its five layers in one crate: `modules/tags/src/facade.rs`,
+`domain.rs` and so on. The rules between layers are the same. In five crates the compiler
+enforces them; in one crate `seiva lint` does, so keep it in your CI. The contract, the
+routes and the composition do not change (ADR 0058).
+
+`reshape` converts in either direction and rewrites every crate that names the module.
+It refuses files with uncommitted changes unless you pass `--allow-dirty`.
 
 ### One more operation — `seiva generate operation <module> <name>`
 
@@ -216,29 +251,65 @@ the three layers that see it:
 - **interface:** the controller's delegation.
 
 The project builds, `seiva check` passes, and the route is served right away.
-What is left is the real work: the request's fields, the use case, and granting
+In a lite module the same three edits land in `facade.rs`, `application.rs` and
+`interface.rs`. What is left is the real work: the request's fields, the use case, and granting
 `polls.close` to the callers that need it. `create`, `get` and `list` are refused,
 because the controller routes them itself. `--dry-run` lists the three files
 without writing them.
 
+### Fields of your own — `--field name:type`
+
+The generated record has one sample field, `title`. `--field`, repeated, puts yours in its
+place in every layer, the tests, the seed data and the project schema:
+
+```console
+$ seiva module new products --field name:string --field price:u64 --field note:string:optional
+```
+
+The types are `string`, `bool`, `i32`, `i64`, `u32` and `u64`; `:optional` marks a field
+that may be absent. A required `string` must not be empty. Any other type, and any other
+rule, is yours to write in the generated code. The record is still called `Record`.
+
+### Records in PostgreSQL — `--persist`
+
+By default a new module keeps its records in memory. `--persist` also writes the sqlx
+repository, the migrations and the wiring in the composition root (ADR 0060):
+
+```console
+$ seiva module new products --persist --field name:string --field price:u64
+$ export DATABASE_URL=postgres://seiva:seiva@127.0.0.1:5432/shop
+$ seiva db init
+$ seiva db migrate
+$ seiva start
+```
+
+The service then needs `DATABASE_URL`, and it does not start without the database and its
+tables. Events go to an outbox in the same transaction, and a relay delivers them;
+register what reacts to one in `apps/shop-api/src/main.rs`. `seiva service add products`
+gives the service its own database, read from `PRODUCTS_DATABASE_URL`.
+
+The code is yours to change. Before production, add the tenant filter if the service has
+several tenants, and a `tls-*` feature of sqlx if the database requires TLS. `--persist`
+works with the sqlx layer only.
+
 ## 4. Run it — `seiva start`
 
 Runs the project's `apps/<name>-api` server in development — Seiva's dev-server
-command (`seiva run` is the same command). Add `--watch` for hot-reload (needs
-`cargo-watch`).
+command (`seiva run` is the same command). It reloads on change when `cargo-watch` is
+installed; `--watch` makes that a requirement and `--no-watch` turns it off.
 
 ```console
 $ seiva start                 # or, directly: dx run -p polls-site-api / cargo run -p polls-site-api
 seiva: serving on http://127.0.0.1:8080
 $ seiva start --port 3000     # another port for this run
-$ seiva start --service polls # a split service, on its own port (see §7)
+$ seiva start --service polls # a module's own service, on its own port (see §7)
 ```
 
 The port is `[server] port` in `seiva.toml` (8080 in a new project), bound to
 127.0.0.1. `--port` overrides it. A `SEIVA_HTTP_ADDR` or `PORT` you exported is
 left alone unless you pass `--port`.
 
-The service serves `/health`, `/openapi.json`, and the interactive docs:
+The service serves `/health/live`, `/health/ready`, `/openapi.json`, and the interactive docs:
 `/docs` (Swagger UI), `/redoc` (ReDoc) and `/scalar` (Scalar) — all three
 generated from your facades with no annotations. Open
 <http://localhost:8080/docs> to try calls against the running service.
@@ -262,6 +333,22 @@ $ seiva task seed -- --count 100     # arguments after -- are appended, quoted
 
 The task's exit code is seiva's; an unknown task exits 64 and lists the known ones.
 
+### Call a guarded route — `seiva token`
+
+A generated module guards every route, and a new project has no identity provider. A
+server run by `seiva start` accepts the tokens `seiva token` prints, for 8 hours:
+
+```console
+$ curl -H "Authorization: Bearer $(seiva token)" http://127.0.0.1:8080/v1/orders
+$ seiva token --permission orders.read        # a caller who may only read, to see the 403
+$ seiva token --tenant acme --subject ana     # a caller of one tenant
+```
+
+The token is signed with a key in this project's `target/`, and no server started another
+way trusts it ([ADR 0059](../adr/0059-development-token.md)). Once a `SEIVA_OIDC_*` variable
+is set, `seiva start` uses [your provider](../howto/add-authentication.md) and `seiva token`
+refuses.
+
 ## 5. Inspect the contract — `seiva openapi` / `seiva proto` / `seiva routes`
 
 ```console
@@ -275,7 +362,7 @@ GET     /v1/polls      polls.read      polls_list
 POST    /v1/polls      polls.create    polls_create
 GET     /health/live   public          liveness probe
 …
-$ seiva routes --json         # the same rows as JSON; --service <module> for a split service
+$ seiva routes --json         # the same rows as JSON; --service <module> for a module's own service
 ```
 
 `seiva routes` reads the same document: each operation's method, path and
@@ -284,8 +371,9 @@ own routes. It answers "what does this service expose, and to whom" without
 reading the facades.
 
 Inside a project these document **your** modules via link-time facade discovery
-(no central list — OWASP API9); run outside a project and they document the
-framework's built-in demonstration facade instead. The bodies are *faithful* —
+(no central list — OWASP API9); outside a project they exit with an error. With
+several facades, `seiva proto` needs `--out` or `--facade`, since a `.proto` file holds
+one package. The bodies are *faithful* —
 the DTO directly, with its real fields (see
 [API documents](../topics/api-documents.md)).
 
@@ -295,7 +383,7 @@ the DTO directly, with its real fields (see
 $ seiva client generate                       # client/api.ts, from the project's OpenAPI document
 seiva: wrote client/api.ts (4 operations).
 $ seiva client generate --out ../web/src/api.ts
-$ seiva client generate --service orders --out -   # a split service's client, to stdout
+$ seiva client generate --service orders --out -   # a module's own service, to stdout
 ```
 
 ```ts
@@ -319,9 +407,10 @@ same document `seiva openapi` prints:
 - a `Client` with one method per operation (`pollsCreate`), whose doc comment
   names the permission the route requires.
 
-A non-2xx answer throws an `ApiError` carrying the problem detail. 64- and 128-bit
-integers (the generated ids are `u128`) are typed `number`, and their comment
-says so: `JSON.parse` keeps them exact only up to 2^53. Regenerate the file
+A non-2xx answer throws an `ApiError` carrying the problem detail. The ids
+of a generated module are `WireId`, so they arrive as `string` with every digit. A
+64- or 128-bit integer you add is typed `number`, and its comment says that
+`JSON.parse` keeps it exact only up to 2^53. Regenerate the file
 when the facades change; it is not meant to be edited.
 
 ## 6. The data layer — `seiva db …`
@@ -339,6 +428,7 @@ The verbs are the same whatever the layer:
 | `reset --yes` | `sqlx database reset -y` | `sea-orm-cli migrate fresh` | `dorm migrate down 0`, then `dorm migrate` |
 | `pull` | advice: no introspection | `sea-orm-cli generate entity` | `dorm db pull` |
 | `studio` | advice: use your DB client | advice: use your DB client | `dorm studio` |
+| `seed [--demo]` | runs the project to load each module's `seed/` data | the same | the same |
 
 With SeaORM, `init` also makes the `migration/` crate usable where it stands: it
 excludes it from the workspace and enables the Postgres driver the template leaves
@@ -351,11 +441,18 @@ $ seiva db dev initial                # author the next migration
 $ seiva db migrate                    # apply pending migrations
 $ seiva db status                     # applied vs pending
 $ seiva db rollback                   # undo the last migration
-$ seiva db reset --yes                # drop, recreate, migrate (refused when APP_ENV=production)
+$ seiva db reset --yes                # drop, recreate, migrate (never in production; see below)
 ```
 
-`reset` without `--yes` does nothing, and with `APP_ENV=production` it always
-refuses. With `--data external` the project owns persistence, so every verb only
+`reset` without `--yes` does nothing, and it always refuses when `APP_ENV` means
+production (`production`, `prod`, `prd` or `live`), in the environment or in `.env`.
+It prints the database it is about to drop. One that is not on this machine must be
+named as the refusal prints it: `--confirm-target db.staging:5432/polls`.
+
+`db pull` and `db studio` hand `--dsn` to the tool in its environment, and no output
+shows a password. The flag itself stays in your shell history, so prefer the variable.
+
+With `--data external` the project owns persistence, so every verb only
 prints advice. The DORM column delegates to the DORM CLI (`dorm`), found on `PATH`
 or via `SEIVA_DORM_BIN`; `seiva db init --backend mysql | sqlite` is DORM-only.
 See [Migrations](../topics/data-layer/migrations.md) and
@@ -379,19 +476,24 @@ $ seiva service add polls
 Split module `polls` into a service. Created apps/polls-service (mounts only `polls`), registered it in the workspace and set mode = "service" and port = 8081 in modules/polls/module.toml.
 $ seiva start --service polls         # serves ONLY polls, on http://127.0.0.1:8081
 $ seiva start                         # the monolith, still on 8080, at the same time
-$ seiva service remove polls          # fold it back: removes the service, resets mode = "library", frees the port
+$ seiva service remove polls          # fold it back: removes the service, resets mode = "library", frees the port (--dry-run lists it)
 ```
 
-The split service owns its database, and the project schema records it whatever the
-data layer (ADR 0055): `split` adds `datasource polls`, read from
+The service owns its database, and the project schema records it whatever the
+data layer (ADR 0055): `add` writes `datasource polls`, read from
 `POLLS_DATABASE_URL`, and the service's `compose.yaml` sets that variable to its own
-`polls-db` (a DORM project's service also gets `DELONIX_ORM_DSN`). `merge` removes
-the block. `--dry-run` lists the schema edit with the files.
+`polls-db` (a DORM project's service also gets `DELONIX_ORM_DSN`). `remove` deletes
+the block. The generated service starts on the in-memory adapters, as a new module
+does, or on its own database when the module was created with `--persist`. `--dry-run` lists the schema edit with the files.
 
-Each split service gets its own port: the first free one above the monolith's
-(8081, 8082, …; a port freed by `merge` is reused). It is written to the module's
+Each service gets its own port: the first free one above the monolith's
+(8081, 8082, …; a port freed by `remove` is reused). It is written to the module's
 `module.toml` as `port`, and the service's `Delonixfile` and `compose.yaml` use
 it, so the monolith and every service run side by side without a clash.
+
+`remove` deletes the service's directory. If you changed it since it was generated,
+commit it first: seiva refuses to delete work that git could not bring back, unless you
+pass `--allow-dirty`.
 
 See the tutorial's
 [monolith → microservice](../getting-started/shop/part-9-monolith-to-microservices.md).
@@ -438,9 +540,9 @@ $ seiva upgrade && cargo update && seiva check
 ```
 
 It also sets every framework crate's version requirement to this CLI's
-(`"0.2"`), and repairs the project schema (ADR 0055). It writes
+(`"0.4"`), and repairs the project schema (ADR 0055). It writes
 `schema/<project>.schema` when the project lacks it, with a namespace per module and
-a datasource per split module. It gives an old `datasource db` its `url`:
+a datasource per module with its own service. It gives an old `datasource db` its `url`:
 `DELONIX_ORM_DSN` on DORM, which is what it meant, and `DATABASE_URL` otherwise. Run
 twice, the second run reports the project is up to date.
 

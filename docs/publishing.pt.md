@@ -31,8 +31,8 @@ um projecto, afirma que o manifesto não traz secção de patch, e compila-o.
 
 ## Fora do crates.io
 
-Onze dos 55 crates da árvore não estão lá por um motivo que publicar não resolve
-(medido a 2026-12-19), e a razão não é a mesma:
+Treze dos 57 crates da árvore não estão lá por um motivo que a próxima versão, só por
+si, não resolve (medido a 2026-12-23), e a razão não é a mesma:
 
 | Crate | Porquê |
 | --- | --- |
@@ -42,8 +42,9 @@ Onze dos 55 crates da árvore não estão lá por um motivo que publicar não re
 | `seiva-controller-test` | `publish = false`: um crate de prova para a macro `#[seiva::controller]`, não um produto |
 | `seiva-auth-webauthn`, `seiva-llm-reqwest`, `seiva-rag-pgvector`, `seiva-jobs-sqlx`, `seiva-mail-smtp`, `seiva-mail-dns`, `seiva-duckdb` | Publicáveis, apenas nunca publicados. Cada um está fora do workspace por omissão — uma dependência MPL-2.0 e Rust 1.89, no primeiro; uma pilha HTTP/TLS pesada, no segundo; um cliente de Postgres, nos dois seguintes; o `lettre` com a pilha de TLS dele, no quinto; o `hickory-resolver`, no sexto; e um amálgama C++ que leva ~24 minutos a compilar, no último — e cada um compila num job de CI próprio |
 
-Outros dois faltam só porque não houve release desde que foram acrescentados: o
-`seiva-mail-templates` (2026-12-18) e o `seiva-egress` (2026-12-19). São membros
+Outros nove faltam só porque não houve release desde que foram acrescentados: o
+`seiva-auth-mfa`, o `seiva-egress`, o `seiva-git`, o `seiva-jobs`, o `seiva-mail`, o
+`seiva-mail-templates`, o `seiva-notifications`, o `seiva-oauth` e o `seiva-scim`. São membros
 publicáveis vulgares e o próximo release leva-os, e é por isso que não estão na
 tabela acima — a tabela é para crates que um release não resolve.
 
@@ -80,10 +81,10 @@ seiva-webhook-delivery → seiva-console-admin → seiva-mcp-server → seiva-sc
 seiva-server → seiva-agent → seiva-rag
 ```
 
-O `seiva-data-sqlx` está fora do workspace
-([ADR 0030](adr/0030-pluggable-data-layer.md)), por isso publica-se por caminho —
+O `seiva-data-sqlx` está fora do workspace, por isso publica-se por caminho —
 `cargo publish --manifest-path crates/seiva-data-sqlx/Cargo.toml` — depois de o
-`seiva-ports`, o `seiva-sql-ambient-tx`, o `seiva-messaging` e o `seiva-events` da mesma
+`seiva-ports`, o `seiva-sql-ambient-tx`, o `seiva-messaging`, o `seiva-events` e o
+`seiva-notifications` da mesma
 versão estarem no índice.
 
 ## O que um bump de versão tem de tocar

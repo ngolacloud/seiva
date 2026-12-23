@@ -8,7 +8,7 @@ as peças se encaixam.
 
 ## A regra de dependência
 
-Um módulo são cinco crates, e o compilador impõe a direcção das dependências — não
+Um módulo são cinco camadas. Por omissão cada uma é um crate, e o compilador impõe a direcção das dependências — não
 consegues violar a arquitectura e ainda assim compilar. Uma seta `a ──► b` lê-se
 «`a` depende de `b`» (ADR 0003); `application` e `infrastructure` dependem também
 do crate só-de-traits `seiva-ports`:
@@ -38,8 +38,9 @@ do crate só-de-traits `seiva-ports`:
   a `application` reexporta, mais as portas transversais da framework, de
   `seiva-ports`). Sem transporte e sem camada de dados — não nomeia `axum`, nem SQL,
   nem DORM.
-- **`infrastructure`** — adaptadores concretos para essas portas (o repositório). O padrão é em memória e sem DORM; um adaptador assente em DORM vem
-  de `seiva-data-dorm` por trás da feature `dorm`.
+- **`infrastructure`** — adaptadores concretos para essas portas (o repositório). Um
+  módulo novo começa em memória; com sqlx, o `seiva-data-sqlx` dá a unidade de
+  trabalho, a outbox e a transacção a que o teu repositório se junta.
 - **`interface`** — ligação do transporte (o `#[seiva::controller]` vive aqui).
   Depende da `application` e da `facade` — nunca da `infrastructure` nem do
   `domain` (ADR 0003): o controller é genérico sobre as portas, e a app que corre o
@@ -74,7 +75,7 @@ pub struct MethodDescriptor {
     pub name: &'static str,        // "create_user"
     pub requires: &'static str,    // "accounts.create"  (from #[requires(..)])
     pub params: &'static [Param],  // [{ name: "cmd", ty: "CreateUser" }]
-    pub output: &'static str,      // "Result<UserDto, String>"
+    pub output: &'static str,      // "Result<UserDto, AccountsError>"
 }
 ```
 
@@ -106,9 +107,9 @@ Um contrato, três transportes — nenhum mantido à mão:
   esquemas placeholder honestos para tipos opacos. Servido ao vivo em
   `/openapi.json`.
 
-Os comandos de CLI `seiva openapi` e `seiva proto` imprimem estes para a fachada
-de demonstração embutida hoje; um módulo gerado emite o seu próprio via a sua
-camada de interface.
+O `seiva openapi`, o `seiva routes`, o `seiva proto` e o `seiva client generate`
+constroem o teu projecto e lêem as fachadas dele, por isso o que imprimem é o que o
+serviço serve.
 
 ## As portas (`seiva-ports`)
 
@@ -119,11 +120,15 @@ memória):
 - `Clock` — a fonte de tempo.
 - `IdGenerator` — ids estáveis de 16 bytes.
 - `EventPublisher` — publicar um evento de domínio.
-- `UnitOfWork` — **por escopo**: `transaction(|| async { ... })` corre o corpo
-  numa só transacção. Com o gateway DORM isto mapeia para `with_session` +
-  `db::atomic`, e o `EventPublisher` escreve para o **outbox transaccional** na
-  *mesma* transacção, por isso a mudança de negócio e o evento fazem commit juntos.
-  Um worker de relay reencaminha depois o evento para o broker.
+- `Scope` — o inquilino para o qual uma transacção corre, ou `Scope::Global`, que o
+  `seiva lint` recusa sem um marcador revisto.
+- `UnitOfWork` — **por escopo**: `transaction(scope, || async { ... })` corre o
+  corpo numa só transacção. Com o `seiva-data-sqlx`, o `EventPublisher` escreve para a
+  **outbox transaccional** na *mesma* transacção, por isso a mudança de negócio e o
+  evento fazem commit juntos; o `SqlxOutboxRelay` entrega-o depois aos subscritores.
+
+O mesmo crate define as portas opcionais: `IdempotencyStore`, `AuditSink`,
+`RateLimitStore`, `RefreshTokenStore` e `AnalyticalQueries`.
 
 ## Despacho de comandos/consultas (`seiva-cqrs`)
 
@@ -139,27 +144,36 @@ assentam.
 O runtime que um módulo instala — o "main":
 
 - `serve(config, shutdown)` liga um listener, constrói a app a partir de
-  `seiva_http::router` (controllers + `/openapi.json` + `/health`), comuta a saúde
+  `seiva_http::router` (`/openapi.json`, `/docs`, `/health/live`, `/health/ready`), comuta a saúde
   `Starting → Ready` uma vez ligado e `→ Draining` no sinal de encerramento,
   continua a servir durante o atraso de drenagem (`SEIVA_SHUTDOWN_DRAIN_SECS`)
   para o orquestrador o tirar de rotação, e serve com
   `axum::serve(..).with_graceful_shutdown(..)`. Uma raiz de composição chama
   `serve_router_with_drain(.., config.shutdown_drain, ..)`.
-- `run_workers(shutdown)` conduz passagens de fundo através do runtime de workers da
-  framework; a passagem de relay do outbox DORM é injectada aqui por trás da feature
-  `dorm`.
+- As passagens de fundo — o relay da outbox, uma fila de jobs — correm ao lado com o
+  `seiva::worker::run_worker`, que é dono do intervalo, da verificação de encerramento
+  e das métricas.
 - `ServerConfig` é lido 12-factor (`seiva-config`): `SEIVA_HTTP_ADDR` > `PORT` >
   `127.0.0.1:8080`, mais `APP_ENV` e uma guarda que rejeita atalhos de dev em
   produção.
 
 ## Crates transversais
 
-- `seiva-messaging` — um envelope CloudEvents e backends `Publisher` (NATS, AMQP,
-  RabbitMQ; Kafka), cada um por trás de uma feature.
-- `seiva-auth` — hashing de passwords Argon2id em formato PHC.
-- `seiva-config` — configuração 12-factor tipada com a guarda de produção `AppEnv`.
-- `seiva-webhooks` — assinatura/verificação Standard Webhooks (HMAC-SHA256, uma
-  janela de replay, comparação em tempo constante).
+Todos são por adesão, e [os crates](reference/crates/index.md) lista-os todos:
+
+- **Contrato** — `seiva-contract`: `Ctx`, `Principal`, `Problem` e `Validate` sem
+  transporte, para uma fachada não depender nem de axum nem de tokio.
+- **Eventos e trabalho** — `seiva-events`, `seiva-messaging` (NATS, AMQP, Kafka),
+  `seiva-worker`, `seiva-jobs`.
+- **Identidade** — `seiva-identity`, `seiva-auth` (Argon2id), `seiva-auth-mfa`,
+  `seiva-auth-webauthn`, `seiva-oauth`, `seiva-scim`.
+- **Chegar às pessoas** — `seiva-mail`, `seiva-notifications`, `seiva-realtime`.
+- **Ficheiros e chamadas de saída** — `seiva-storage`, `seiva-egress`, `seiva-webhooks`,
+  `seiva-webhook-delivery`.
+- **Operação** — `seiva-config`, `seiva-observability`, `seiva-resilience`,
+  `seiva-ratelimit-redis`, `seiva-kms`.
+- **Inteligência artificial** — `seiva-llm`, `seiva-ai-gateway`, `seiva-agent`,
+  `seiva-mcp-server`, `seiva-rag`.
 
 ## Fitness functions (`seiva lint`)
 
@@ -171,6 +185,15 @@ política de âmbito de inquilino (nenhum `Scope::Global` literal sem marcador n
 camada de aplicação ou de domínio de um módulo, ADR 0029). Correm na CLI e são
 testadas unitariamente no CI, por isso um desvio das regras falha o build em vez de
 ser entregue.
+
+## Para onde vai (ADR 0056)
+
+Tudo o que está acima descreve o código de hoje. O
+[ADR 0056](adr/0056-cloud-native-platform-framework.md) substitui o ADR 0030 e está
+construído em parte. Construído: o `seiva service add`, o portão de publicação, a regra
+que mantém os crates do núcleo sem I/O, e a porta `seiva-git`. Por construir: o DORM
+trazido para dentro como ORM nativo, `seiva-orm`, o crate `seiva-core`, e o exemplo
+`ngolacloud-mini`. Por isso a fronteira do DORM, abaixo, vale agora e não para sempre.
 
 ## DORM: experimental, opcional e isolado
 
@@ -193,5 +216,5 @@ peso do build por omissão.
 
 - [Quickstart](quickstart.md) — esqueletizar, correr e chamar um serviço
   ponta-a-ponta.
-- [`docs/adr/`](adr/) — as decisões de desenho (fundações, a fronteira do ORM, a
+- [`docs/adr/`](internals/adrs.md) — as decisões de desenho (fundações, a fronteira do ORM, a
   resolução do modelo de tx, …).

@@ -1,73 +1,55 @@
-# Multiple databases and backends
+# Multiple databases
 
-> This is Seiva's **multiple databases** topic — the story is shaped by DORM, the
-> data layer.
+Which database a service talks to is a deployment choice, the connection string. How
+many it talks to follows the modules: the monolith has one, and each separate service
+has its own.
 
-## Seiva is database-agnostic at the seam
+## One database per service
 
-Nothing in Seiva hard-codes a database. The data commands pass a DSN straight
-through to DORM, and the gateway's `connect` takes the DSN too:
+The project schema lists every database the project reads, on any data layer
+(ADR 0055). `seiva service add orders` adds:
 
-- `seiva db dev` / `migrate` read the variable the project schema's `datasource db`
-  names (`DATABASE_URL` in a new project) and hand it to DORM as `DELONIX_ORM_DSN`;
-  a schema without a `url` means `DELONIX_ORM_DSN` itself;
-- `seiva db pull` / `studio` take `--dsn` (or the same variable);
-- the `seiva-data-dorm` gateway's `DormConfig.dsn` is the module's DSN.
-
-So which database a Seiva service talks to is a deployment choice (the DSN), not a
-code choice. The *reach* of that choice is set by DORM's runtime.
-
-## Choosing a backend
-
-`seiva db init --backend <postgres|mysql|sqlite>` (default `postgres`) sets the
-DORM feature and the schema's `provider`; `seiva db dev`/`migrate` then target
-that backend, reading the DSN from the variable `datasource db` names.
-
-## One database per split service
-
-The project schema lists every database the project reads, whatever the data layer
-(ADR 0055). `seiva service add orders` adds
-`datasource orders { provider = "postgresql"  url = env("ORDERS_DATABASE_URL") }`,
-and the service's `compose.yaml` sets `ORDERS_DATABASE_URL` to its own `orders-db`.
-On DORM it also sets `DELONIX_ORM_DSN` to the same database. `seiva service remove
-orders` removes the block. The DORM data layer of the monolith (`data/dorm.schema`)
-carries only `datasource db`, since DORM keeps a single datasource.
-
-## What works today
-
-**PostgreSQL** is the primary, first-class backend.
-
-**MySQL** works via DORM's `mysql` driver. Proven live end to end through Seiva:
-
-```console
-$ seiva db init --backend mysql
-$ DELONIX_ORM_DSN='mysql://root:pw@127.0.0.1:3306/app' seiva db dev initial
+```
+datasource orders {
+  provider = "postgresql"
+  url      = env("ORDERS_DATABASE_URL")
+}
 ```
 
-created the module's `records` table (`id char(36)` primary key — `Uuid` maps to
-`CHAR(36)` — `title text`, `version int`) and the migration ledger in MySQL 8,
-from the module's model with no hand-written SQL.
+It also writes a `compose.yaml` that starts an `orders-db` and sets
+`ORDERS_DATABASE_URL`. No other service connects to it. `seiva service remove orders`
+removes the block.
 
-**CockroachDB** works with **zero configuration beyond the DSN** — it is
-wire-compatible with PostgreSQL, so the `postgres` backend serves it. Proven live:
-`seiva db init` + `seiva db dev` against a CockroachDB node created the same
-`records` table there. Any PostgreSQL-wire database (CockroachDB, and managed
-Postgres such as Neon/Supabase) is reachable this way.
+The service of a module created with `--persist` already uses `ORDERS_DATABASE_URL`. Any
+other still starts in memory. To persist it, open a pool on
+`ORDERS_DATABASE_URL` in the service's composition root and swap the adapter, as in
+[how to persist a module](../../howto/persist-a-module.md).
 
-**SQLite** is available the same way (`--backend sqlite`), for local/embedded use.
+!!! warning "The data does not move by itself"
+    `seiva service add` copies no rows. If the module already has data in the
+    monolith's database, moving it is a step you plan.
 
-## What is not live yet
+## Two databases in one process
 
-**SQL Server, Oracle and MongoDB** are on DORM's roadmap (ADR 0011): the query
-compiler carries dialect profiles, and the backend-trait (`Driver`) seam that made
-MySQL/SQLite live extends to them as DORM adds each driver. When DORM ships a
-driver, Seiva reaches it through the same `--backend`/DSN with no change here —
-the Seiva side is already backend-agnostic.
+The ports take no database, so a composition root can open two pools and give each
+module its own. A transaction covers one database only: let the modules cooperate
+through [events](../messaging-and-events.md), never through a shared transaction.
+
+## Which engines
+
+| Layer | Engines |
+|---|---|
+| sqlx (`seiva-data-sqlx`) | PostgreSQL |
+| DORM | PostgreSQL, MySQL and SQLite (`seiva db init --backend …`) |
+| `external` | Whatever your adapter speaks |
+
+DORM's PostgreSQL backend was also proven against CockroachDB. SQL Server, Oracle and
+MongoDB have no driver. The details are in [DORM's backends page](../../dorm/backends.md).
 
 ## Related
 
-- [The data layer (DORM)](index.md) · [Migrations](migrations.md)
-- [Competitive landscape](../../competitive-landscape.md) (the multi-database row)
+- [The data layer](index.md) · [Migrations](migrations.md)
+- [Monolith to microservices](../../getting-started/shop/part-9-monolith-to-microservices.md)
 
 ---
 

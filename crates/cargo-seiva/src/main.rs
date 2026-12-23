@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -23,21 +24,38 @@ fn main() -> ExitCode {
     if args.peek().map(String::as_str) == Some("lint") {
         args.next();
     }
-    let root: PathBuf = args
-        .next()
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
+    let Some(root) = root(args.next().map(PathBuf::from)) else {
+        eprintln!(
+            "cargo seiva: no seiva.toml here, nor in a parent directory — nothing was checked."
+        );
+        return ExitCode::FAILURE;
+    };
     lint(&root)
+}
+
+/// The project to check: the one named, or the one around the current directory.
+/// `None` when there is no project there, which must not read as a clean one.
+fn root(named: Option<PathBuf>) -> Option<PathBuf> {
+    match named {
+        Some(dir) => {
+            (dir.join("seiva.toml").is_file() || dir.join("modules").is_dir()).then_some(dir)
+        }
+        None => seiva::scaffold::find_project_root(&std::env::current_dir().ok()?),
+    }
 }
 
 fn lint(root: &Path) -> ExitCode {
     match cargo_seiva::lint_project(root) {
         Ok(report) if report.modules_checked == 0 && report.is_clean() => {
-            println!("cargo seiva: no modules found under ./modules (nothing to check).");
+            let _ = writeln!(
+                std::io::stdout(),
+                "cargo seiva: no modules found under ./modules (nothing to check)."
+            );
             ExitCode::SUCCESS
         }
         Ok(report) if report.is_clean() => {
-            println!(
+            let _ = writeln!(
+                std::io::stdout(),
                 "cargo seiva: contract check passed for {} module(s).",
                 report.modules_checked
             );

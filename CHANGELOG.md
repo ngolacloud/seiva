@@ -10,6 +10,14 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Upgrading
 
+- **The CLI refuses what it used to guess.** A `seiva.toml` with an unknown `kind` or
+  `layer`, an impossible `port` or broken TOML now stops every command with exit status
+  64. `seiva lint` and `cargo seiva lint` outside a project now fail instead of passing,
+  and both report a module that `seiva.toml` does not register (`unregistered-module`).
+- **`seiva db reset` asks for more.** A database on another machine needs
+  `--confirm-target <host/database>`, and every spelling of production is refused.
+- **`seiva service remove` keeps uncommitted work.** A service you changed must be
+  committed first, or removed with `--allow-dirty`. A script that removes one needs the flag.
 - **A facade whose name ends in `ch`, `sh`, `x` or `z` is served at a new address.** The
   plural takes `es`: `Search` answers at `/v1/searches`, not `/v1/searchs`. Clients of
   such a facade must change; every other address stays.
@@ -64,6 +72,16 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Added
 
+- **`seiva module new <name> --persist` keeps the module's records in PostgreSQL.** It
+  writes the migration, the sqlx repository and the wiring, with the outbox and its relay
+  (ADR 0060). `seiva service add` gives such a module's service its own database.
+- **`seiva module new <name> --field price:u64` generates your fields.** They take the
+  place of the sample `title` in the DTOs, the domain, the event, the tests, the seed data
+  and the project schema. `note:string:optional` is a field that may be absent.
+- **`seiva token` calls a guarded route on the first day (ADR 0059).** A new project
+  answered `401` to everything until it had an identity provider. A server run by `seiva
+  start` now accepts `curl -H "Authorization: Bearer $(seiva token)" ...`; no other server
+  does, and a configured provider takes its place.
 - **A time limit for request headers.** `SEIVA_HTTP_HEADER_TIMEOUT_SECS` (default 75)
   closes a connection that does not finish its request head, or stays idle. Keep it above
   the idle timeout of your load balancer.
@@ -132,6 +150,25 @@ While the project is pre-1.0, the public API may change in a minor release.
   for as long as it lived, with the grant already written. The call now runs in one
   transaction behind an advisory lock. Two databases of one server that make their first
   call at the same instant are still not covered: the lock belongs to the database.
+- **Stopping `seiva start` stops the server.** A SIGTERM ended only the CLI, and the server
+  kept running and holding its port. `seiva task` and `seiva db studio` are fixed too.
+- **A generated module sends its ids as strings (ADR 0018).** `RecordDto.id` was a `u128`,
+  a JSON number that a browser rounds above 2^53. Modules you already have do not change:
+  use `WireId` in the DTO and `.into()` where it is built.
+- **`seiva ... | head` no longer panics.** A reader that leaves early is ignored, and the
+  exit status is the command's own.
+- **A typo in `seiva.toml` no longer changes the project's data layer.** `layer = "sqlxx"`
+  was read as `dorm`, and the next `seiva module new` wrote that back to the file.
+- **A module or operation name that cannot compile is refused.** `result`, `self`, `type`
+  or a lite module called `tokio` generated a project that did not build, and `seiva lint`
+  passed it.
+- **A generator that fails changes nothing.** A missing anchor used to leave half a module
+  behind, which the next run refused as already existing.
+- **Commands work from any directory of the project,** and every valid spelling of
+  `[project] name` is read, a trailing comment included.
+- **A database password is never printed or put in a tool's arguments.** `-v` showed it, and
+  `seiva db pull` on SeaORM showed it without `-v`.
+- **A project name in `seiva.toml` can no longer lead a write out of the project.**
 - **The image of a new project starts.** The generated `Delonixfile` compiled on Debian 13
   and ran on Debian 12, so the container ended at once with ``GLIBC_2.39' not found``.
   Both stages are now Debian 12.

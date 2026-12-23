@@ -16,7 +16,7 @@ Escreves uma *fachada* — um trait versionado anotado com `#[seiva::facade]`:
 #[facade(version = "v1")]
 pub trait Notes {
     #[requires("notes.create")]
-    async fn create(&self, cmd: CreateNote) -> Result<NoteDto, String>;
+    async fn create(&self, cmd: CreateNote) -> Result<NoteDto, NotesError>;
 }
 ```
 
@@ -33,10 +33,11 @@ A partir dessa única declaração, o Seiva deriva:
 Sem reflection: está tudo conhecido em tempo de compilação, e cada macro tem um
 equivalente documentado escrito à mão («sem magia escondida»).
 
-## Um módulo são cinco crates
+## Um módulo são cinco camadas
 
-O compilador impõe a arquitectura — não consegues violar a regra de dependência e
-mesmo assim compilar (ver [Arquitectura](../architecture.md)):
+Por omissão cada camada é um crate, por isso é o compilador que impõe a
+arquitectura — não consegues violar a regra de dependência e mesmo assim compilar
+(ver [Arquitectura](../architecture.md)):
 
 ```
 interface ─▶ application ─▶ domain
@@ -48,20 +49,27 @@ interface ─▶ application ─▶ domain
 - **domain** — entidades e regras; não depende de nada além do kernel partilhado.
 - **application** — o caso de uso sobre *portas* só-trait; livre de transporte e de
   camada de dados, por isso testa-se em unidade sem servidor nem base de dados.
-- **infrastructure** — adaptadores (em memória por omissão; suportados por DORM via
-  uma feature).
+- **infrastructure** — adaptadores (um módulo novo começa em memória; `seiva-data-sqlx`
+  para Postgres).
 - **interface** — o `#[seiva::controller]` e a geração do OpenAPI.
+
+Um módulo pequeno pode manter as cinco camadas num **só** crate (`seiva module new
+<name> --shape lite`); a mesma regra é então verificada pelo `seiva lint`.
 
 ## O que recebes
 
 - **Linguagem / runtime** — Rust, sem GC, um único binário compilado.
 - **OpenAPI + UI de docs automáticos** — fiéis, gerados a partir do contrato.
 - **Validação orientada a tipos** — `serde` + `Validate`, problemas RFC 9457.
-- **ORM / camada de dados** — DORM, opcional e protegido por feature.
+- **Camada de dados** — sqlx por omissão, com outbox transaccional; SeaORM, DORM
+  (experimental) ou a tua própria fonte por escolha. O `seiva db` conduz as migrações.
 - **Geração de projecto** — `seiva project new` / `seiva module new`.
-- **Autenticação incorporada** — JWT/OIDC verificado via `seiva-identity`, negação por omissão.
-- **Build cloud-native** — distroless, não-root, `/health`.
-- **Migrações e um admin** — em curso (ver [progresso](../progress.md)).
+- **Autenticação incorporada** — JWT/OIDC verificado, chaves de API e sessões
+  rotativas via `seiva-identity`, negação por omissão.
+- **Trabalho fora do pedido** — eventos, workers, jobs duráveis, mail, notificações.
+- **Ficheiros e actualizações ao vivo** — armazenamento de objectos (local ou S3), WebSocket e SSE.
+- **Build cloud-native** — distroless, não-root, `/health/live` e `/health/ready`.
+- **Consola de admin** — uma extensão por adesão, `seiva ext add seiva-console-admin`.
 
 A aposta do Seiva: **uma experiência de desenvolvimento ergonómica e com baterias
 incluídas, sem GC, implantada como um único binário distroless.** Para um boletim
@@ -70,13 +78,13 @@ honesto e medido contra outras stacks, ver o
 
 ## O que existe hoje
 
-O Seiva está em fase de fundação. A funcionar hoje: o pipeline
-facade/controller/OpenAPI (com schemas `WireSchema` fiéis), autenticação OIDC/JWT
-com negação por omissão, autorização ao nível do objecto, o gerador de cinco
-camadas, um projecto gerado que compila de forma autónoma, e o empacotamento
-distroless. Em curso: a migração para a camada de dados DORM, as migrações e um
-admin. O [registo de engenharia](../progress.md) e os [ADRs](../internals/adrs.md)
-acompanham tudo honestamente.
+Tudo o que está na lista acima está construído e testado. O Seiva é **pré-1.0**, por
+isso uma versão minor ainda pode mudar a API ([estabilidade](../stability.md)).
+Decidido e só em parte construído: um ORM nativo, o `seiva-orm`, e um grafo de crates
+desenhado à volta de um `seiva-core` sem I/O
+([ADR 0056](../adr/0056-cloud-native-platform-framework.md)). O
+[registo de engenharia](../progress.md) e os [ADRs](../internals/adrs.md) guardam o
+registo.
 
 ---
 

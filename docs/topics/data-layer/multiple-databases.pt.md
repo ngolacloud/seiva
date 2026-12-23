@@ -1,77 +1,57 @@
-# Múltiplas bases de dados e backends
+# Múltiplas bases de dados
 
-> Este é o tópico das **múltiplas bases de dados** do Seiva — a história é moldada
-> pelo DORM, a camada de dados.
+Com que base de dados um serviço fala é uma escolha de deployment, a string de ligação.
+Com quantas fala segue os módulos: o monólito tem uma, e cada serviço separado tem a
+sua.
 
-## O Seiva é agnóstico de base de dados na junção
+## Uma base de dados por serviço
 
-Nada no Seiva fixa em código uma base de dados. Os comandos de dados passam uma DSN
-directamente ao DORM, e o `connect` do gateway também recebe a DSN:
+O esquema do projecto lista todas as bases de dados que o projecto lê, em qualquer
+camada de dados (ADR 0055). O `seiva service add orders` acrescenta:
 
-- `seiva db dev` / `migrate` lêem a variável que o `datasource db` do esquema do
-  projecto nomeia (`DATABASE_URL` num projecto novo) e passam-na ao DORM como
-  `DELONIX_ORM_DSN`; um esquema sem `url` quer dizer o próprio `DELONIX_ORM_DSN`;
-- `seiva db pull` / `studio` recebem `--dsn` (ou a mesma variável);
-- o `DormConfig.dsn` do gateway `seiva-data-dorm` é a DSN do módulo.
-
-Portanto, com que base de dados um serviço Seiva fala é uma escolha de deployment
-(a DSN), não uma escolha de código. O *alcance* dessa escolha é definido pelo
-runtime do DORM.
-
-## Escolher um backend
-
-`seiva db init --backend <postgres|mysql|sqlite>` (por omissão `postgres`) define a
-feature do DORM e o `provider` do esquema; `seiva db dev`/`migrate` passam então a
-visar esse backend, lendo a DSN da variável que o `datasource db` nomeia.
-
-## Uma base de dados por serviço separado
-
-O esquema do projecto lista todas as bases de dados que o projecto lê, seja qual for
-a camada de dados (ADR 0055). O `seiva service add orders` acrescenta
-`datasource orders { provider = "postgresql"  url = env("ORDERS_DATABASE_URL") }`,
-e o `compose.yaml` do serviço define `ORDERS_DATABASE_URL` apontado ao seu próprio
-`orders-db`. Em DORM define também `DELONIX_ORM_DSN` para a mesma base de dados. O
-`seiva service remove orders` retira o bloco. A camada de dados DORM do monólito
-(`data/dorm.schema`) leva só o `datasource db`, porque o DORM guarda um único
-datasource.
-
-## O que funciona hoje
-
-O **PostgreSQL** é o backend principal, de primeira classe.
-
-O **MySQL** funciona através do driver `mysql` do DORM. Provado ao vivo de ponta a
-ponta através do Seiva:
-
-```console
-$ seiva db init --backend mysql
-$ DELONIX_ORM_DSN='mysql://root:pw@127.0.0.1:3306/app' seiva db dev initial
+```
+datasource orders {
+  provider = "postgresql"
+  url      = env("ORDERS_DATABASE_URL")
+}
 ```
 
-criou a tabela `records` do módulo (`id char(36)` chave primária — `Uuid` mapeia
-para `CHAR(36)` — `title text`, `version int`) e o livro-razão de migrações no
-MySQL 8, a partir do modelo do módulo sem SQL escrito à mão.
+Escreve também um `compose.yaml` que arranca um `orders-db` e define
+`ORDERS_DATABASE_URL`. Nenhum outro serviço se liga a ela. O `seiva service remove
+orders` retira o bloco.
 
-O **CockroachDB** funciona com **zero configuração além da DSN** — é compatível ao
-nível do wire com o PostgreSQL, por isso o backend `postgres` serve-o. Provado ao
-vivo: `seiva db init` + `seiva db dev` contra um nó CockroachDB criou lá a mesma
-tabela `records`. Qualquer base de dados PostgreSQL-wire (CockroachDB, e Postgres
-geridos como o Neon/Supabase) é alcançável por esta via.
+O serviço de um módulo criado com `--persist` já usa `ORDERS_DATABASE_URL`. Qualquer outro
+continua a arrancar em memória. Para o persistir, abre uma pool em
+`ORDERS_DATABASE_URL` na raiz de composição do serviço e troca o adaptador, como em
+[como persistir um módulo](../../howto/persist-a-module.md).
 
-O **SQLite** está disponível da mesma forma (`--backend sqlite`), para uso
-local/embebido.
+!!! warning "Os dados não se mudam sozinhos"
+    O `seiva service add` não copia linhas. Se o módulo já tem dados na base de dados do
+    monólito, mudá-los é um passo que tens de planear.
 
-## O que ainda não está ao vivo
+## Duas bases de dados num processo
 
-**SQL Server, Oracle e MongoDB** estão no roadmap do DORM (ADR 0011): o compilador
-de consultas carrega perfis de dialecto, e a junção do backend-trait (`Driver`) que
-tornou o MySQL/SQLite vivos estende-se a eles à medida que o DORM acrescenta cada
-driver. Quando o DORM entregar um driver, o Seiva alcança-o através do mesmo
-`--backend`/DSN sem alteração aqui — o lado do Seiva já é agnóstico de backend.
+As portas não recebem base de dados, por isso uma raiz de composição pode abrir duas
+pools e dar a cada módulo a sua. Uma transacção cobre uma só base de dados: deixa os
+módulos cooperar por [eventos](../messaging-and-events.md), nunca por uma transacção
+partilhada.
+
+## Que motores
+
+| Camada | Motores |
+|---|---|
+| sqlx (`seiva-data-sqlx`) | PostgreSQL |
+| DORM | PostgreSQL, MySQL e SQLite (`seiva db init --backend …`) |
+| `external` | O que o teu adaptador falar |
+
+O backend PostgreSQL do DORM também foi provado contra o CockroachDB. O SQL Server, o
+Oracle e o MongoDB não têm driver. Os pormenores estão na
+[página de backends do DORM](../../dorm/backends.md).
 
 ## Relacionado
 
-- [A camada de dados (DORM)](index.md) · [Migrações](migrations.md)
-- [Panorama competitivo](../../competitive-landscape.md) (a linha das múltiplas bases de dados)
+- [A camada de dados](index.md) · [Migrações](migrations.md)
+- [Do monólito aos microserviços](../../getting-started/shop/part-9-monolith-to-microservices.md)
 
 ---
 

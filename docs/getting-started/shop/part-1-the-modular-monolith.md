@@ -2,7 +2,7 @@
 
 The shop starts life as **one binary** — a modular monolith. You get the
 simplicity of a single deploy, and because each concern is a separate module with
-its own contract, you keep the option to split it later (Part 7) without a
+its own contract, you keep the option to split it later (Part 9) without a
 rewrite.
 
 ## Scaffold the project
@@ -40,15 +40,16 @@ shop/
 │   ├── payments/                # payments
 │   └── notifications/           # sent messages
 ├── schema/
-│   └── shop.schema              # the DORM schema (Part 4)
+│   └── shop.schema              # the databases and namespaces of the project
 ├── Delonixfile                  # distroless image
 └── compose.yaml                 # local run
 ```
 
 Every module is five crates (`facade`, `domain`, `application`, `infrastructure`,
 `interface`) and the compiler enforces the dependency rule between them — see
-[Architecture](../../architecture.md). The modules are **independent**: none
-depends on another module's crates. That independence is what makes Part 7's split
+[Architecture](../../architecture.md). (A small module can keep the five layers in one
+crate: `seiva module new <name> --shape lite`.) The modules are **independent**: none
+depends on another module's crates. That independence is what makes Part 9's split
 a composition change rather than a refactor.
 
 ## Run it
@@ -57,12 +58,13 @@ a composition change rather than a refactor.
 $ seiva start
 ```
 
-The one binary serves `/health`, `/openapi.json`, the interactive docs, and every
-module's routes under `/v1/<module>`. The whole shop is one OpenAPI document, one
+The one binary serves `/health/live` and `/health/ready`, `/openapi.json`, the interactive docs, and every
+module's routes under `/v1/<resource>`, the plural of the facade's name:
+`/v1/catalogs`, `/v1/inventories`, `/v1/orders`. The whole shop is one OpenAPI document, one
 process, one deploy — for now.
 
 ```console
-$ seiva openapi | grep -oE '"/v1/(catalog|inventory|orders|payments|notifications)[^"]*"' | sort -u
+$ seiva openapi | grep -oE '"/v1/[^"]*"' | sort -u
 ```
 
 ## Next

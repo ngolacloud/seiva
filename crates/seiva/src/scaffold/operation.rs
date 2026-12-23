@@ -89,7 +89,7 @@ pub fn add_operation_for_shape(
     shape: ModuleShape,
 ) -> Result<OperationFiles, ScaffoldError> {
     validate_name(module)?;
-    validate_name(op)?;
+    super::validate_operation_name(op)?;
     if ROUTED_NAMES.contains(&op) {
         return Err(ScaffoldError::InvalidName(op.to_owned()));
     }

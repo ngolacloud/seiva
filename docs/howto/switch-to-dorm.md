@@ -1,34 +1,50 @@
 # How to switch a module to DORM
 
-A scaffolded module uses the in-memory repository. To back it with a real
-database:
+[DORM](../dorm/index.md) is an experimental data layer. The default is sqlx, and for a
+service going to production start with
+[how to persist a module](persist-a-module.md). Choose DORM when you want typed queries
+and migrations generated from the schema, and accept that it is still changing.
 
-1. **Set up the data layer** (once per project), choosing the backend:
+1. **Choose the layer.** For a new project:
+
+   ```console
+   $ seiva new shop --data dorm
+   ```
+
+   In an existing project, change `seiva.toml`:
+
+   ```toml
+   [data]
+   layer = "dorm"
+   ```
+
+2. **Set up the data layer and create the tables.** These commands need the `dorm`
+   command (`cargo install dorm-cli`):
 
    ```console
    $ seiva db init                 # PostgreSQL; or --backend mysql | sqlite
-   ```
-
-2. **Migrate the module's model** from the project schema:
-
-   ```console
-   $ export DELONIX_ORM_DSN="host=localhost user=me dbname=app sslmode=disable"
+   $ export DATABASE_URL=postgres://seiva:seiva@127.0.0.1:5432/shop
    $ seiva db dev initial
    ```
 
-   This creates the module's table from its `namespace` in
-   `schema/<project>.schema` (see [Migrations](../topics/data-layer/migrations.md)).
+   `db dev` writes the migration from the module's `namespace` in
+   `schema/<project>.schema`, and applies it. With `--backend mysql` or `sqlite`, use
+   that engine's connection string.
 
-3. **Wire the DORM-backed adapter** in the composition root: behind the `dorm`
-   feature, swap the module's `InMemoryRecordRepository` for the DORM-backed
-   repository built from the `seiva-data-dorm` gateway, and inject it into the
-   module's controller (the only place that names a concrete adapter). See
-   [the data layer](../topics/data-layer/index.md).
+3. **Write the repository and connect it.** The scaffold still generates the in-memory
+   one: implement `RecordRepository` over the generated models in `infrastructure`. In
+   the composition root, use it in place of `InMemoryRecordRepository`, and take the unit of
+   work, the ids and the event publisher from `seiva-data-dorm`
+   (`DormUnitOfWork`, `UuidIdGenerator`, `DormOutboxPublisher`).
 
-The application and facade layers do not change — they code against the port.
+4. **Run DORM's relay**, `seiva-outbox-relay`, to deliver the events.
+   `SqlxOutboxRelay` does not read DORM's outbox.
+
+The facade, the domain and the use case do not change: they code against the ports.
 
 ## Related
 
+- [Using DORM from Seiva](../dorm/using-from-seiva.md) · [DORM's migrations](../dorm/migrations.md)
 - [The data layer](../topics/data-layer/index.md) · [Multiple databases](../topics/data-layer/multiple-databases.md)
 
 ---

@@ -6,7 +6,7 @@ applied by `router_with_modules`. The order is deliberate and secure-by-default.
 ## The order (outermost first)
 
 ```
-request_id → security_headers → authn → rate limit → CORS → body-size limit → route
+request_id → security_headers → authn → rate limit → CORS → timeout → body-size limit → route
 ```
 
 - **`request_id`** and **`security_headers`** are the **outermost** layers on
@@ -17,8 +17,9 @@ request_id → security_headers → authn → rate limit → CORS → body-size 
 - **`authn`** sits inside the header layers (so a `401` still carries them) but
   **outside** the routes (so it runs before each route's `permission_guard`). See
   [Authentication](../authentication.md).
-- **rate limit**, **CORS** (only when origins are configured), and the **body-size
-  limit** (1 MiB default) follow.
+- **rate limit** (300 requests a minute per client), **CORS** (only when origins are
+  configured), the **timeout** (30 s until the response starts, then `408`) and the
+  **body-size limit** (1 MiB, then `413`) follow.
 
 ## The one rule that matters: merge before layering
 
@@ -38,10 +39,26 @@ right by default. See [the application and composition root](application-and-com
 
 ## Configuring the posture
 
-`HttpSecurity` controls the transport-level (OWASP API8) defences: the response
-headers are always on; CORS is mounted only when you set allowed origins; the rate
-limit is set per `HttpSecurity`. The default is secure and same-origin. See
-[Security](../security.md).
+`HttpSecurity` controls the transport-level (OWASP API8) defences. A generated `main`
+takes it from `config.security`, so you tune it with variables and not with code:
+`SEIVA_CORS_ALLOWED_ORIGINS`, `SEIVA_RATE_LIMIT_MAX_REQUESTS`,
+`SEIVA_TRUST_FORWARDED_FOR`, `SEIVA_REQUEST_TIMEOUT_SECS` and `SEIVA_EXPOSE_DOCS`
+([settings](../../reference/settings.md)). The response headers are always on. The
+default is secure and same-origin. See [Security](../security.md).
+
+## Limiting one expensive route
+
+A tighter budget for one path, on top of the limits above (ADR 0026):
+
+```rust
+let modules = with_route_controls(
+    modules,
+    RouteControls::new().route(
+        "/v1/reports",
+        RouteLimit::new().timeout(Duration::from_secs(5)).max_in_flight(8),
+    ),
+);
+```
 
 ## Related
 

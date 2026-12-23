@@ -6,7 +6,7 @@ Uma toolchain estável e recente do Rust. Podes geri-la com `rustup` e o Cargo, 
 com [**`dx`**](https://ngolacloud.github.io/dx/) — o gestor de pacotes Rust da
 Delonix ao estilo do UV, totalmente compatível com o Cargo (comanda o
 `cargo`/`rustc` por baixo). Este guia mostra ambos; escolhe um. Uma base de dados é
-opcional — um projecto gerado corre em memória até activares a camada de dados.
+opcional — um projecto gerado corre em memória até ligares uma.
 
 ## Instalar a CLI
 
@@ -23,20 +23,25 @@ $ seiva --version
 > local ao projecto e offline, em vez de uma instalação global, usa
 > `dx tool install --path crates/seiva-cli` e corre-o com `dx tool run seiva …`.
 
+!!! note "Este site acompanha o `main`"
+    O crates.io tem a 0.4.0. O `seiva service add`, o `--shape lite`, o `seiva client
+    generate` e o resto do [que mudou desde a 0.4.0](../reference/cheatsheet.md) precisam
+    da próxima versão, ou de uma CLI instalada a partir de um checkout.
+
 ## Criar e correr um projecto
 
 ```console
 $ seiva project new demo
 $ cd demo
 $ seiva module new notes       # a module, auto-wired into the composition root
-$ seiva start                  # run it (add --watch for hot-reload)
+$ seiva start                  # run it (hot-reloads when cargo-watch is installed)
 ```
 
-O serviço serve `/health`, `/openapi.json`, a documentação interactiva
+O serviço serve `/health/live`, `/health/ready`, `/openapi.json`, a documentação interactiva
 (`/docs` = Swagger UI, `/redoc` = ReDoc, `/scalar` = Scalar) e o `POST /v1/notes`
 do módulo. (`/admin` é uma extensão opcional — ver
 [Documentos de API](../topics/api-documents.md); a base devolve `404` para ele.)
-Verifica `seiva doctor` para a versão da framework e qual a camada de dados ligada.
+O `seiva doctor` verifica a toolchain, a camada de dados do projecto e as ferramentas de que precisa.
 
 ## Verificar
 

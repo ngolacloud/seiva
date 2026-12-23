@@ -1,38 +1,44 @@
-# Raw SQL escape hatch
+# Raw SQL
 
-When the typed query layer does not express what you need, DORM provides a
-**parameterised** raw-SQL valve. It is deliberate and auditable (ADR 0005), never
-a back door for string-built SQL.
-
-## When to reach for it
-
-- A query the typed `QuerySet` cannot represent (a complex CTE, a
-  database-specific function, a hand-tuned plan).
-- A one-off maintenance or reporting statement.
-
-Prefer the typed layer for everything else: it is compile-time checked and
-dialect-portable across the [supported backends](multiple-databases.md).
+On sqlx, the default layer, SQL is how every query is written. On DORM it is the
+escape hatch for what the typed layer cannot express. One rule covers both: a value
+is always a parameter.
 
 ## Always parameterised
 
-Values are bound as parameters (`$1`, `$2`, … on PostgreSQL; `?` on MySQL — the
-dialect decides), **never** spliced into the SQL string. This is the rule that
-keeps the valve injection-safe:
-
 ```rust
-// values travel as bound parameters, not string interpolation
-db::fetch("SELECT id, title FROM records WHERE title = $1", &[Value::from(title)]).await?;
+// right: the value travels as a parameter
+sqlx::query("SELECT id, title FROM records WHERE title = $1").bind(title);
+
+// wrong: the value becomes part of the SQL, and the caller can write SQL in it
+sqlx::query(sqlx::AssertSqlSafe(format!("SELECT id FROM records WHERE title = '{title}'")));
 ```
 
-A read-only posture is the default; a write requires an explicit opt-in, so a
-forgotten flag cannot mutate.
+sqlx 0.9 helps: `query` takes a string literal, and a string built at run time does
+not compile unless you wrap it in `AssertSqlSafe`. Treat each `AssertSqlSafe` as a line
+to review.
 
-## It still respects the boundary
+## Names cannot be parameters
 
-Raw SQL runs through the same session/transaction scope as the typed queries, so
-it participates in the active `UnitOfWork` ([transactions](transactions.md)) and
-the primary/replica routing — it is an escape hatch from the *query builder*, not
-from the framework's data discipline.
+A column or a table name does not fit in `$1`. When the caller chooses one, a sort
+column for example, match it against a fixed list and write the literal yourself:
+
+```rust
+let sql = match sort {
+    "title" => "SELECT id, title FROM records ORDER BY title",
+    _ => "SELECT id, title FROM records ORDER BY id",
+};
+```
+
+## In a transaction or outside one
+
+A write goes through `with_current_tx`, so it commits with the rest of the use case
+([transactions](transactions.md)). A read may use the pool.
+
+## On DORM
+
+Use `db::sql` to read and `db::sql_execute` to write, both with bound values, inside
+the active session. See [DORM's raw SQL page](../../dorm/raw-sql.md).
 
 ## Related
 

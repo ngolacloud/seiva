@@ -3953,12 +3953,17 @@ dependencies = [
 name = "seiva-cli"
 version = "0.4.0"
 dependencies = [
+ "aws-lc-rs",
+ "base64 0.22.1",
  "cargo-seiva",
  "clap",
  "clap_complete",
  "seiva",
  "seiva-auth",
+ "seiva-config",
+ "seiva-identity",
  "seiva-openapi",
+ "seiva-ports",
  "serde_json",
  "toml",
 ]

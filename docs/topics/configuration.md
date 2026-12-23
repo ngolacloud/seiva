@@ -18,8 +18,10 @@ let config = match ServerConfig::from_process_env() {
 
 Core variables:
 
-- **`SEIVA_HTTP_ADDR`** — the listen address (e.g. `0.0.0.0:8080`).
-- **`APP_ENV`** — the environment (`development` / `production`). Drives the
+- **`SEIVA_HTTP_ADDR`** — the listen address (e.g. `0.0.0.0:8080`). Without it, `PORT`
+  listens on every interface at that port, as hosting platforms expect; with neither,
+  the service listens on `127.0.0.1:8080`.
+- **`APP_ENV`** — the environment (`development` / `staging` / `production`). Drives the
   `AppEnv` production-safety guard: production refuses insecure defaults that are
   fine in development.
 - **`SEIVA_SHUTDOWN_DRAIN_SECS`** — the drain delay on shutdown. On `SIGTERM`
@@ -27,6 +29,27 @@ Core variables:
   seconds while Kubernetes removes the pod from the endpoints (which happens
   asynchronously), and only then stops accepting and finishes in-flight requests.
   Default `5` outside development, `0` in development; `0` turns it off.
+
+The transport posture has variables too: allowed origins, rate limit, trusted proxy,
+public docs and time limits. The generated `main` passes them on as
+`config.security`. See the [settings reference](../reference/settings.md).
+
+## Your own settings
+
+Read your module's variables with the same crate. Implement `FromEnv` for a struct, and
+`seiva_config::load()` reports every missing or wrong variable at once, at startup:
+
+```rust
+struct MailConfig { host: String, port: u16 }
+
+impl FromEnv for MailConfig {
+    fn from_env(env: &mut EnvReader) -> Option<Self> {
+        let host = env.require_var("SMTP_HOST");
+        let port = env.optional_parsed("SMTP_PORT", 587);
+        Some(Self { host: host?, port: port? })
+    }
+}
+```
 
 ## Authentication (OIDC/JWT)
 

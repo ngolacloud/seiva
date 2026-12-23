@@ -5,7 +5,8 @@
 
 A facade method's wire types are its own **DTOs** (never domain entities). A write
 DTO declares its shape with `serde`, its rules with `Validate`, and its schema with
-`WireSchema`.
+`WireSchema`. `Validate` and `ValidationError` come from `seiva-contract`, so the facade
+needs no transport crate.
 
 ```rust
 #[derive(Debug, Clone, Deserialize, Serialize, WireSchema)]
@@ -27,9 +28,13 @@ The generated controller reads a write body with `seiva_http::Valid<T>`: it
 deserialises the JSON into `T` and then calls `T::validate()`. The body **is** the
 DTO — there is no wrapper object. On failure:
 
-- a malformed JSON body or a type mismatch → `400`;
-- a `ValidationError` from `validate()` → **`422 Unprocessable Entity`** as an RFC
-  9457 `Problem` carrying your message.
+- a malformed JSON body or a type mismatch → **`422 Unprocessable Entity`**;
+- a field the DTO does not declare → `422`, naming the field;
+- a `ValidationError` from `validate()` → `422`, carrying your message;
+- a body over the size limit → `413`.
+
+Each is an RFC 9457 `Problem` with its own `type`, listed in
+[Problem types](../reference/problem-types.md).
 
 Validation is a method on the type, run at the boundary, and the failure is a typed
 problem response — not an afterthought bolted on per handler.

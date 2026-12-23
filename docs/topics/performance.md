@@ -18,7 +18,7 @@ The generated `Delonixfile` builds a multi-stage, **distroless** image: only the
 binary and its runtime libraries, no shell, no package manager, running as uid
 65532. Deploy is "copy one binary", not "ship a Python/Node runtime and its
 dependency tree". Smaller image, smaller attack surface, faster cold start. See
-[tutorial part 6](../getting-started/shop/part-9-monolith-to-microservices.md).
+[tutorial part 9](../getting-started/shop/part-9-monolith-to-microservices.md).
 
 ## Readiness and graceful drain
 
@@ -28,9 +28,11 @@ drops a request nor serves one before the service is ready.
 
 ## Efficient by construction
 
-- Validated bodies are bounded (a default body-size limit) before a handler runs.
-- The data layer uses SQL joins, not per-row fetches (no N+1 — see
-  [queries](data-layer/queries.md)), and keyset pagination for lists.
+- Bodies are bounded (1 MiB) and requests are timed out (30 s) by default. Bound one
+  expensive route further with `with_route_controls` (ADR 0026).
+- With sqlx you write the SQL, so a list is one query and not one per row; page it by
+  [keyset](pagination.md).
+- Slow work leaves the request: hand it to a [durable job](durable-jobs.md).
 - CQRS query-cache middleware caches reads where invalidation is known
   ([caching](caching.md)).
 

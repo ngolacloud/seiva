@@ -1,6 +1,6 @@
 # The transport layer
 
-> This is Seiva's **transport layer** — the HTTP/MCP surface, where you never write
+> This is Seiva's **transport layer** — the HTTP surface, where you never write
 > a view or a URL route by hand. The transport is *generated* from the facade
 > contract.
 
@@ -14,7 +14,7 @@ facade trait (#[seiva::facade])            ← the single source of truth
       │
 composition root (apps/<name>-api)         → router_with_modules(health, &security, auth, modules)
       ▼
-seiva-server serve loop                     → the running service (+ /health, /openapi.json, /docs)
+seiva-server serve loop                     → the running service (+ /health/live, /health/ready, /openapi.json, /docs)
 ```
 
 ## In this section
@@ -31,7 +31,7 @@ seiva-server serve loop                     → the running service (+ /health, 
 ## The routing convention
 
 The method name chooses the verb and path (the resource is the facade name,
-lowercased and pluralised):
+lowercased and pluralised — see [the plural rule](controllers-and-routing.md#the-plural)):
 
 | method | HTTP | path | body |
 | --- | --- | --- | --- |

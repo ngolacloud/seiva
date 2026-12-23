@@ -11,7 +11,7 @@
 //! unreadable `seiva.toml` simply means "no suggestions".
 
 use clap_complete::engine::CompletionCandidate;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 fn cand(value: &str, help: &str) -> CompletionCandidate {
     CompletionCandidate::new(value).help(Some(help.to_string().into()))
@@ -75,13 +75,21 @@ fn project_modules(root: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The root of the project the caller is in, from any directory of it.
+fn project_root() -> PathBuf {
+    std::env::current_dir()
+        .ok()
+        .and_then(|here| seiva::scaffold::find_project_root(&here))
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
 fn is_split(root: &Path, module: &str) -> bool {
     root.join(format!("apps/{module}-service")).is_dir()
 }
 
 /// Every module of this project — `generate operation`.
 pub fn modules() -> Vec<CompletionCandidate> {
-    project_modules(Path::new("."))
+    project_modules(&project_root())
         .into_iter()
         .map(CompletionCandidate::new)
         .collect()
@@ -89,20 +97,20 @@ pub fn modules() -> Vec<CompletionCandidate> {
 
 /// Modules of this project that are not yet a microservice — `service add`.
 pub fn splittable_modules() -> Vec<CompletionCandidate> {
-    let root = Path::new(".");
-    project_modules(root)
+    let root = project_root();
+    project_modules(&root)
         .into_iter()
-        .filter(|m| !is_split(root, m))
+        .filter(|m| !is_split(&root, m))
         .map(CompletionCandidate::new)
         .collect()
 }
 
 /// Modules of this project that have a service to fold back — `service remove`.
 pub fn split_modules() -> Vec<CompletionCandidate> {
-    let root = Path::new(".");
-    project_modules(root)
+    let root = project_root();
+    project_modules(&root)
         .into_iter()
-        .filter(|m| is_split(root, m))
+        .filter(|m| is_split(&root, m))
         .map(CompletionCandidate::new)
         .collect()
 }
@@ -122,7 +130,6 @@ pub enum Shell {
 /// TAB, so the candidates always match the installed binary.
 pub fn print_registration(shell: Shell) -> std::io::Result<()> {
     use clap_complete::env::{Bash, Elvish, EnvCompleter, Fish, Powershell, Zsh};
-    use std::io::Write;
     let completer: &dyn EnvCompleter = match shell {
         Shell::Bash => &Bash,
         Shell::Zsh => &Zsh,
@@ -132,7 +139,8 @@ pub fn print_registration(shell: Shell) -> std::io::Result<()> {
     };
     let mut buf = Vec::new();
     completer.write_registration("COMPLETE", "seiva", "seiva", "seiva", &mut buf)?;
-    std::io::stdout().write_all(&buf)
+    print!("{}", String::from_utf8_lossy(&buf));
+    Ok(())
 }
 
 #[cfg(test)]

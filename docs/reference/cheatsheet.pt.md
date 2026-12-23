@@ -26,6 +26,8 @@ $ seiva check                         # antes de um pull request
 | `seiva new <nome> --data seaorm` | Outra camada de dados: `sqlx` (por omissão), `seaorm`, `dorm`, `external` |
 | `seiva module new <nome>` | Acrescenta um módulo, com um crate por camada |
 | `seiva module new <nome> --shape lite` | As mesmas cinco camadas num só crate |
+| `seiva module new <nome> --field price:u64` | Os teus campos; `nome:tipo:optional` pode faltar |
+| `seiva module new <nome> --persist` | Guarda os registos em PostgreSQL |
 | `seiva module new <nome> --admin` | Mostra também o módulo na consola de administração |
 | `seiva module reshape <nome> --to layered` | Converte um módulo entre `lite` e `layered` |
 | `seiva generate operation <módulo> <nome>` | Acrescenta uma operação, em todas as camadas |

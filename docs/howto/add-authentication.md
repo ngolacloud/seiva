@@ -1,6 +1,7 @@
 # How to add authentication
 
-Guarded routes already deny by default. To admit real callers, wire an OIDC/JWT
+Guarded routes already deny by default. On your own machine `seiva token` is enough (see
+[the CLI](../reference/cli.md)). To admit real callers, wire an OIDC/JWT
 authenticator.
 
 1. **Obtain your provider's JWKS** (the public keys that verify its tokens) and
@@ -30,6 +31,12 @@ bearer → `401`; valid bearer → verified `Principal`, permission checked. Tok
 are RS256/ES256 only, `iss`/`aud`/`exp` validated.
 
 For per-row (object-level) checks, use `Scoped<T>` — see [Authorization](../topics/authorization.md).
+
+## Issue the tokens yourself
+
+Without an identity provider, `seiva-identity` also signs short access tokens and
+rotates refresh tokens, and checks API keys: see
+[Sessions](../topics/sessions.md) and [Authentication](../topics/authentication.md).
 
 ## Related
 

@@ -14,7 +14,12 @@ so you write behaviour, not boilerplate.
 > then the [Quick install guide](getting-started/quick-install.md). Coming from
 > a dynamic framework? Start with [your first day](first-day.md). Want to build something end
 > to end? The [tutorial](getting-started/shop/part-1-the-modular-monolith.md)
-> builds a polls app as a monolith and then splits a module into a microservice.
+> builds a five-module shop as a monolith and then gives a module its own microservice.
+
+!!! note "This site follows `main`"
+    Some of what it describes is newer than the release on crates.io: the CLI there
+    is 0.4.0. The [cheatsheet](reference/cheatsheet.md) lists what changed since; to
+    use it today, install the CLI from a checkout ([quick install](getting-started/quick-install.md)).
 
 ## Why Seiva
 
@@ -83,8 +88,8 @@ together.)
 
     ---
 
-    Task-oriented recipes for specific problems: add a module, switch to DORM,
-    deploy distroless.
+    Task-oriented recipes for specific problems: add a module, keep its data in
+    Postgres, deploy distroless.
 
     [:octicons-arrow-right-24: Recipes](howto/index.md)
 
@@ -114,13 +119,14 @@ together.)
 - [Seiva at a glance](getting-started/seiva-at-a-glance.md)
 - [Quick install guide](getting-started/quick-install.md) · the fuller
   [quickstart](quickstart.md)
-- The tutorial: [1 · Your first module](getting-started/shop/part-1-the-modular-monolith.md)
-  → [2 · Validation](getting-started/shop/part-2-modules-own-their-data.md)
-  → [3 · Data layer](getting-started/shop/part-4-the-data-layer.md)
-  → [4 · Authentication](getting-started/shop/part-5-authorization.md)
-  → [5 · Testing](getting-started/shop/part-8-testing.md)
-  → [6 · Packaging & deploy](getting-started/shop/part-9-monolith-to-microservices.md)
-  → [7 · Monolith to microservice](getting-started/shop/part-9-monolith-to-microservices.md)
+- The tutorial: [1 · A modular monolith](getting-started/shop/part-1-the-modular-monolith.md)
+  → [2 · Contracts](getting-started/shop/part-2-modules-own-their-data.md)
+  → [3 · Events](getting-started/shop/part-3-events-between-modules.md)
+  → [4 · Data layer](getting-started/shop/part-4-the-data-layer.md)
+  → [5 · Authorization](getting-started/shop/part-5-authorization.md)
+  → [8 · Testing](getting-started/shop/part-8-testing.md)
+  → [9 · Monolith to microservices](getting-started/shop/part-9-monolith-to-microservices.md)
+  ([all eleven parts](getting-started/shop/index.md))
 - [Coming from a dynamic framework](first-day.md)
 
 ## The layers (topic guides)
@@ -129,14 +135,19 @@ One guide per concern a backend has to solve:
 
 | What you need | Guide |
 | --- | --- |
-| Store and query data | [The data layer (DORM)](topics/data-layer/index.md) |
+| Store and query data | [The data layer](topics/data-layer/index.md) |
 | Expose HTTP & gRPC | [The transport layer](topics/transport/index.md) |
 | Validate incoming data | [Validation and DTOs](topics/validation.md) |
 | Document the API | [API documents (OpenAPI / docs UI / proto)](topics/api-documents.md) |
 | Authenticate & authorize | [Authentication](topics/authentication.md) · [Authorization](topics/authorization.md) |
 | Harden by default | [Security](topics/security.md) |
 | See what's happening | [Observability](topics/observability.md) |
-| React to events & run work | [Messaging & events](topics/messaging-and-events.md) · [Background workers](topics/background-workers.md) |
+| React to events & run work | [Messaging & events](topics/messaging-and-events.md) · [Background workers](topics/background-workers.md) · [Durable jobs](topics/durable-jobs.md) |
+| Store files | [Object storage](topics/object-storage.md) |
+| Push to browsers | [Real time](topics/real-time.md) |
+| Tell a user something | [Notifications](topics/notifications.md) · [Sending email](topics/sending-email.md) |
+| Call other services safely | [Outbound HTTP and webhooks](topics/outbound-http.md) |
+| Use language models | [Language models](topics/language-models.md) · [Agents](topics/agents.md) · [Retrieval](topics/retrieval.md) |
 | Separate reads from writes | [CQRS dispatch](topics/cqrs.md) |
 | Test without a server or DB | [Testing](topics/testing.md) |
 | Configure for production | [Configuration](topics/configuration.md) |
@@ -144,7 +155,7 @@ One guide per concern a backend has to solve:
 
 ## Reference
 
-- [The `seiva` CLI](reference/cli.md)
+- [The `seiva` CLI](reference/cli.md) · [CLI cheatsheet](reference/cheatsheet.md)
 - [Settings and environment](reference/settings.md)
 - [The contract descriptor](reference/contract-descriptor.md) ·
   [Wire schema](reference/wire-schema.md)
@@ -162,5 +173,4 @@ One guide per concern a backend has to solve:
 ---
 
 *This documentation follows the [Diátaxis](https://diataxis.fr) model.
-Pages marked “planned” carry the intended outline; the framework’s capabilities
-are tracked honestly in [progress.md](progress.md) and the ADRs.*
+What is built and what is not is tracked in [progress.md](progress.md) and the ADRs.*

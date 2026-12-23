@@ -497,6 +497,26 @@ pub fn lint_project(root: &Path) -> Result<Report, LintError> {
 
     let mut report = check_contracts(&manifests);
 
+    // A module on disk that seiva.toml does not register is served by nothing: it is
+    // what a generator that stopped half-way leaves behind.
+    if let Ok(project) = std::fs::read_to_string(root.join("seiva.toml")) {
+        let registered = seiva::scaffold::registered_modules(&project);
+        for dir in &module_dirs {
+            let name = dir.file_name().unwrap_or_default().to_string_lossy();
+            if !registered.iter().any(|m| *m == name) {
+                report.violations.push(Violation {
+                    rule: "unregistered-module",
+                    module: name.clone().into_owned(),
+                    message: format!(
+                        "modules/{name} exists, but seiva.toml has no [modules.{name}], so \
+                         nothing serves it: delete the directory and generate it again, or \
+                         register it"
+                    ),
+                });
+            }
+        }
+    }
+
     // Fitness function 2: the layer dependency rule, read from each module's
     // five layer-crate Cargo.toml files.
     let mut module_layers = Vec::new();

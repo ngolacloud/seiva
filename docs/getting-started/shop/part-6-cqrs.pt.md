@@ -16,13 +16,13 @@ pena pôr em cache.
 ## O comando e a query
 
 Em `examples/shop/orders/application/src/cqrs.rs` o módulo orders expõe um comando
-`PlaceOrder` e uma query `GetOrder`, cada um realizado por um handler:
+`PlaceOrderCommand` e uma query `GetOrder`, cada um realizado por um handler:
 
 ```rust
 use seiva_cqrs::{Command, Query, Mediator, Instrument, CacheQueries};
 
 // A command changes state; its Output is what the handler returns.
-pub struct PlaceOrderCommand { pub customer: String, pub lines: Vec<Line> }
+pub struct PlaceOrderCommand(pub PlaceOrder);
 impl Command for PlaceOrderCommand { type Output = OrderDto; }
 
 // A query reads state; it is cacheable by key.
@@ -47,7 +47,7 @@ let mediator = Mediator::new(
     ),
 );
 
-let placed = mediator.send(PlaceOrderCommand { customer, lines }).await?; // command
+let placed = mediator.send(PlaceOrderCommand(order)).await?; // command
 let fetched = mediator.query(GetOrder { id: placed.id }).await?;          // query (cached)
 ```
 
@@ -84,7 +84,7 @@ que um comando inválido falha através do barramento.
 ## Live-reload enquanto trabalhas
 
 ```console
-$ seiva start --watch        # rebuilds + restarts on save (needs cargo-watch)
+$ seiva start                # rebuilds + restarts on save when cargo-watch is installed
 ```
 
 ## Seguinte

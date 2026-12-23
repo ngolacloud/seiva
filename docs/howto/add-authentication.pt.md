@@ -1,6 +1,7 @@
 # Como adicionar autenticação
 
-As rotas protegidas já negam por omissão. Para admitir chamadores reais, liga um
+As rotas protegidas já negam por omissão. Na tua máquina basta o `seiva token` (ver
+[o CLI](../reference/cli.md)). Para admitir chamadores reais, liga um
 autenticador OIDC/JWT.
 
 1. **Obtém o JWKS do teu fornecedor** (as chaves públicas que verificam os seus
@@ -34,6 +35,12 @@ validados.
 
 Para verificações por linha (ao nível do objecto), usa `Scoped<T>` — ver
 [Autorização](../topics/authorization.md).
+
+## Emitir tu próprio os tokens
+
+Sem fornecedor de identidade, o `seiva-identity` também assina tokens de acesso curtos e
+roda refresh tokens, e verifica chaves de API: ver
+[Sessões](../topics/sessions.md) e [Autenticação](../topics/authentication.md).
 
 ## Relacionado
 
