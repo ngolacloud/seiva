@@ -67,6 +67,12 @@ jobs:
             if ! git cat-file -e "$BASE:$rel" 2>/dev/null; then
               echo "New in this PR, so there is no baseline to compare: $name ($rel)"
               excludes+=(--exclude "$name")
+            # A crate that was only a binary in the baseline has no public API there
+            # either, and rustdoc aborts on it with "no library targets found".
+            elif ! git cat-file -e "$BASE:${rel%Cargo.toml}src/lib.rs" 2>/dev/null \
+              && ! git show "$BASE:$rel" | grep -q '^\[lib\]'; then
+              echo "No library in the baseline, so there is nothing to compare: $name ($rel)"
+              excludes+=(--exclude "$name")
             fi
           done < <(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | [.name, .manifest_path] | @tsv')
           # A package name that TWO manifests declare in the baseline cannot be
