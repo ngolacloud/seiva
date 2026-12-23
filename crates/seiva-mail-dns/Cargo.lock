@@ -755,7 +755,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "seiva-egress"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "thiserror",
  "url",
@@ -763,7 +763,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-jobs"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "async-trait",
  "seiva-ports",
@@ -773,7 +773,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-mail"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "async-trait",
  "seiva-jobs",
@@ -784,7 +784,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-mail-dns"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "async-trait",
  "hickory-resolver",
@@ -799,14 +799,14 @@ dependencies = [
 
 [[package]]
 name = "seiva-ports"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "async-trait",
 ]
 
 [[package]]
 name = "seiva-testing"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "async-trait",
  "seiva-ports",

@@ -17,7 +17,7 @@
 # how it stays 0.
 [package]
 name = "seiva-mail-dns"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 authors = ["NgolaCloud <angolar.devops@gmail.com>"]
@@ -30,11 +30,11 @@ categories = ["email", "network-programming"]
 
 [dependencies]
 # The port, the verdict and the domain normalisation this crate implements.
-seiva-mail = { version = "0.4.0", path = "../seiva-mail" }
+seiva-mail = { version = "0.5.0", path = "../seiva-mail" }
 # The shared egress guard (ADR 0045). Only `check_ip` is used, which is in the
 # default build: this crate asks for no feature of it, links no second resolver
 # through it, and therefore does not depend on the resolve-and-pin slice.
-seiva-egress = { version = "0.4.0", path = "../seiva-egress" }
+seiva-egress = { version = "0.5.0", path = "../seiva-egress" }
 async-trait = "0.1"
 # The resolver. `default-features = false` and then exactly two of them:
 # `system-config` so the deployment's own `/etc/resolv.conf` and `/etc/hosts` are
@@ -67,11 +67,11 @@ once_cell = { version = "1", features = ["std"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
-seiva-mail = { version = "0.4.0", path = "../seiva-mail", features = ["testing"] }
+seiva-mail = { version = "0.5.0", path = "../seiva-mail", features = ["testing"] }
 # The queue and the clock, so ONE test drives the chain a deployment composes —
 # a real message, the real port, the real resolver, the real guard, and the
 # queue the refused message must never reach. Dev-only: a DNS adapter must not
 # pull a queue into a service that only checks a domain.
-seiva-jobs = { version = "0.4.0", path = "../seiva-jobs", features = ["testing"] }
-seiva-ports = { version = "0.4.0", path = "../seiva-ports" }
-seiva-testing = { version = "0.4.0", path = "../seiva-testing" }
+seiva-jobs = { version = "0.5.0", path = "../seiva-jobs", features = ["testing"] }
+seiva-ports = { version = "0.5.0", path = "../seiva-ports" }
+seiva-testing = { version = "0.5.0", path = "../seiva-testing" }

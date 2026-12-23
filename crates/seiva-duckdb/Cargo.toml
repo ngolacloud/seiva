@@ -20,7 +20,7 @@ name = "seiva-duckdb"
 # Spelled out and not inherited: an EXCLUDED package is not a workspace member,
 # and Cargo refuses `workspace = true` for one — "failed to find a workspace
 # root". Every excluded sibling here spells the same seven keys.
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 authors = ["NgolaCloud <angolar.devops@gmail.com>"]
@@ -76,7 +76,7 @@ thiserror = "2"
 # The port this crate implements under `analytics`. By path AND version, like
 # every excluded sibling: the path is what the workspace builds against, the
 # version is what a published crate would resolve.
-seiva-ports = { version = "0.4.0", path = "../seiva-ports", optional = true }
+seiva-ports = { version = "0.5.0", path = "../seiva-ports", optional = true }
 async-trait = { version = "0.1", optional = true }
 # `rt` for spawn_blocking and nothing else: this crate starts no runtime, it
 # borrows the caller's.

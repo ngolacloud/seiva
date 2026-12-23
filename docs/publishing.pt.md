@@ -68,24 +68,26 @@ derivação reportou como ciclo e um leitor tomou por lista completa. Os 43 memb
 publicáveis, numa ordem que vale hoje:
 
 ```
-seiva-auth → seiva-config → seiva-egress → seiva-git → seiva-kms →
-seiva-macros →
-seiva-messaging → seiva-observability → seiva-ports → seiva-resilience →
-seiva-client → seiva-contract → seiva-llm → seiva-ratelimit-redis →
-seiva-sql-ambient-tx → seiva-storage → seiva-webhooks → seiva-worker →
-seiva-testing → seiva → seiva-auth-mfa → seiva-cqrs → seiva-identity →
-seiva-jobs → seiva-oauth → cargo-seiva → seiva-ai-gateway → seiva-events →
-seiva-grpc → seiva-mail → seiva-openapi → seiva-realtime → seiva-cli →
-seiva-http → seiva-mail-templates → seiva-notifications →
-seiva-webhook-delivery → seiva-console-admin → seiva-mcp-server → seiva-scim →
-seiva-server → seiva-agent → seiva-rag
+seiva-auth → seiva-config → seiva-git → seiva-kms → seiva-macros →
+seiva-messaging → seiva-observability → seiva-ports → seiva-contract →
+seiva-ratelimit-redis → seiva-resilience → seiva-client → seiva-egress →
+seiva-llm → seiva-sql-ambient-tx → seiva-storage → seiva-testing →
+seiva-auth-mfa → seiva-cqrs → seiva-identity → seiva-ai-gateway →
+seiva-oauth → seiva-realtime → seiva-webhooks → seiva-worker → seiva →
+cargo-seiva → seiva-events → seiva-grpc → seiva-jobs → seiva-mail →
+seiva-mail-templates → seiva-notifications → seiva-openapi → seiva-cli →
+seiva-http → seiva-console-admin → seiva-mcp-server → seiva-agent →
+seiva-rag → seiva-scim → seiva-server → seiva-webhook-delivery
 ```
 
 O `seiva-data-sqlx` está fora do workspace, por isso publica-se por caminho —
 `cargo publish --manifest-path crates/seiva-data-sqlx/Cargo.toml` — depois de o
 `seiva-ports`, o `seiva-sql-ambient-tx`, o `seiva-messaging`, o `seiva-events` e o
 `seiva-notifications` da mesma
-versão estarem no índice.
+versão estarem no índice. Os outros sete crates publicáveis fora do workspace vão no fim,
+da mesma forma: `seiva-duckdb`, `seiva-llm-reqwest`, `seiva-auth-webauthn`,
+`seiva-jobs-sqlx`, `seiva-mail-dns`, `seiva-mail-smtp` e `seiva-rag-pgvector`. Com eles,
+uma release completa são 51 crates.
 
 ## O que um bump de versão tem de tocar
 
