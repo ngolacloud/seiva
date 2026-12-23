@@ -594,3 +594,109 @@ async fn ensure_role_refuses_a_name_it_would_interpolate() {
         Err(RlsError::InvalidName(_))
     ));
 }
+
+/// How many first calls race in each round, and how many rounds. Without the
+/// lock this proof failed in 6 runs out of 6, between rounds 20 and 520.
+const RACERS: usize = 4;
+const RACE_ROUNDS: usize = 600;
+
+/// The first calls of [`ensure_role`], made at the same instant by several
+/// connections, leave every one of them able to switch to the role. The racers
+/// log in as a role of their own that is NOT a superuser (a superuser may switch
+/// to any role, and would prove nothing), so the proof holds whoever the DSN is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ensure_role_called_at_once_leaves_every_connection_able_to_switch() {
+    let Some(owner) = pool().await else {
+        eprintln!("skipping: set SEIVA_SQLX_TEST_DSN to run the RLS proofs");
+        return;
+    };
+    const LOGIN: &str = "seiva_rls_racer";
+    const RACED: &str = "seiva_rls_raced";
+    exec(
+        &owner,
+        format!(
+            "DO $$ BEGIN \
+               IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{LOGIN}') THEN \
+                 CREATE ROLE {LOGIN} LOGIN PASSWORD '{LOGIN}' CREATEROLE NOSUPERUSER; \
+               END IF; \
+             EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; \
+             END $$"
+        ),
+    )
+    .await;
+    // The racers own the database they connect to, as a service usually does:
+    // only an owner's connection was ever left unable to switch (0 in 1800
+    // rounds on a database of somebody else's, 12 in 600 on its own).
+    const DATABASE: &str = "seiva_rls_race";
+    let exists: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT FROM pg_database WHERE datname = $1)")
+            .bind(DATABASE)
+            .fetch_one(&owner)
+            .await
+            .expect("look for the racers' database");
+    if !exists {
+        let made = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "CREATE DATABASE {DATABASE} OWNER {LOGIN}"
+        )))
+        .execute(&owner)
+        .await;
+        if let Err(e) = made {
+            eprintln!("skipping: the DSN's login cannot create the racers' database: {e}");
+            return;
+        }
+    }
+    let options = PgConnectOptions::from_str(&dsn().unwrap())
+        .expect("parse the DSN")
+        .database(DATABASE)
+        .username(LOGIN)
+        .password(LOGIN);
+    let connect = move || {
+        let options = options.clone();
+        async move {
+            PgPoolOptions::new()
+                .max_connections(1)
+                .connect_with(options)
+                .await
+                .expect("connect as the racer")
+        }
+    };
+    let janitor = connect().await;
+    for round in 0..RACE_ROUNDS {
+        // The racer created it (or nobody has yet), so the racer may drop it.
+        exec(&janitor, format!("DROP ROLE IF EXISTS {RACED}")).await;
+        // Each racer on a connection of its own, opened for this round: the
+        // first call of a process is made on a connection that has just begun.
+        let start = Arc::new(tokio::sync::Barrier::new(RACERS));
+        let mut calls = tokio::task::JoinSet::new();
+        // A racer starts a little after the one before it, and the gap changes
+        // from round to round: the connection left behind is one that arrives
+        // while another is in the middle of its grant.
+        let gap = 250 * (round as u64 % 8 + 1);
+        for n in 0..RACERS {
+            let (connect, start) = (connect.clone(), start.clone());
+            calls.spawn(async move {
+                start.wait().await;
+                tokio::time::sleep(std::time::Duration::from_micros(gap * n as u64)).await;
+                let pool = connect().await;
+                ensure_role(&pool, RACED)
+                    .await
+                    .expect("ensure the raced role");
+                (n, pool)
+            });
+        }
+        while let Some(done) = calls.join_next().await {
+            let (n, pool) = done.expect("join");
+            let mut tx = pool.begin().await.expect("begin");
+            let switched = sqlx::query("SELECT set_config('role', $1, true)")
+                .bind(RACED)
+                .execute(&mut *tx)
+                .await;
+            assert!(
+                switched.is_ok(),
+                "round {round}, connection {n}: ensure_role returned Ok and the \
+                 connection cannot switch to the role: {switched:?}"
+            );
+        }
+    }
+    exec(&janitor, format!("DROP ROLE IF EXISTS {RACED}")).await;
+}

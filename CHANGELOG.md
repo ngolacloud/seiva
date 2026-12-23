@@ -126,6 +126,12 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Fixed
 
+- **`ensure_role` could leave a connection unable to `SET ROLE` to the role it had just
+  been granted.** When several connections made the first call at once and the login
+  owned the database, one of them could go on answering `permission denied to set role`
+  for as long as it lived, with the grant already written. The call now runs in one
+  transaction behind an advisory lock. Two databases of one server that make their first
+  call at the same instant are still not covered: the lock belongs to the database.
 - **The image of a new project starts.** The generated `Delonixfile` compiled on Debian 13
   and ran on Debian 12, so the container ended at once with ``GLIBC_2.39' not found``.
   Both stages are now Debian 12.
