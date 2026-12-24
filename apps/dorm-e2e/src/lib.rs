@@ -59,9 +59,9 @@ use seiva::worker::{WorkerConfig, WorkerReport};
 // which would shadow `std::Result` across this file.
 use dorm_core::model::Model;
 use dorm_outbox::RelayConfig;
+use seiva::messaging::{CloudEvent, Publisher};
 use seiva::server::{serve, ServeError, ServerConfig};
 use seiva_data_dorm::{connect, DormConfig, DormOutboxPublisher, DormUnitOfWork, UuidIdGenerator};
-use seiva::messaging::{CloudEvent, Publisher};
 use std::sync::Mutex;
 
 // ---------------------------------------------------------------------------

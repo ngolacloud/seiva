@@ -28,8 +28,6 @@ use axum::Router;
 use seiva::egress::client::GuardedClient;
 use seiva::egress::resolve::StaticResolver;
 use seiva::egress::EgressPolicy;
-use seiva_core::ports::Scope;
-use seiva_core::testing::InMemoryIdempotencyStore;
 use seiva::events::{dispatch, SubscriberRegistry};
 use seiva::messaging::CloudEvent;
 use seiva::webhooks::delivery::{
@@ -39,6 +37,8 @@ use seiva::webhooks::delivery::{
     DeliveryConfig, DeliveryEngine, DeliveryLedger, DeliveryStatus, InMemoryLedger, SigningSecrets,
 };
 use seiva::webhooks::{SignedHeaders, Webhook, DEFAULT_TOLERANCE};
+use seiva_core::ports::Scope;
+use seiva_core::testing::InMemoryIdempotencyStore;
 use tokio::sync::oneshot;
 use webhook_delivery_e2e::ReqwestSender;
 

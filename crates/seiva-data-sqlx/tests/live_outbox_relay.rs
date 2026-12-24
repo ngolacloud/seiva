@@ -8,13 +8,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use seiva::events::{EventSubscriber, RelayPolicy, SubscriberRegistry};
+use seiva::messaging::CloudEvent;
 use seiva_core::ports::{EventPublisher, PortResult, Scope, UnitOfWork};
 use seiva_data_sqlx::{
     idempotency_migrations, outbox_migrations, with_current_tx, SqlxOutboxPublisher,
     SqlxOutboxRelay, SqlxUnitOfWork,
 };
-use seiva::events::{EventSubscriber, RelayPolicy, SubscriberRegistry};
-use seiva::messaging::CloudEvent;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{AssertSqlSafe, PgPool};
 

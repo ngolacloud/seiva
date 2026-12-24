@@ -37,11 +37,11 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use dorm_core::db::{with_session, Database};
 use dorm_core::value::Value;
-use seiva_core::ports::Scope;
 use seiva::webhooks::delivery::{
     ClaimToken, Delivery, DeliveryId, DeliveryLedger, DeliveryStatus, DeliveryUpdate, LedgerError,
     LedgerResult, NewDelivery,
 };
+use seiva_core::ports::Scope;
 
 /// The delivery table's name — one row per `(subscription, event)` delivery.
 const TABLE: &str = "seiva_webhook_deliveries";

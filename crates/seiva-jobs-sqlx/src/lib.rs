@@ -43,12 +43,12 @@ use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use seiva_core::ports::{Id, Scope};
 use seiva::jobs::{
     backend, check_claim_arguments, check_new_job, dead_page_size, idempotency_scope, ClaimToken,
     DeadJob, DeadLetterQueue, Enqueued, JobQueue, JobResult, JobStatus, LeasedJob, NewJob,
     LEASE_LAPSED_WITH_NO_ATTEMPTS_LEFT,
 };
+use seiva_core::ports::{Id, Scope};
 use sqlx::AssertSqlSafe;
 
 pub use sqlx;

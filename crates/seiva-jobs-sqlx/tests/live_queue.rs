@@ -21,9 +21,9 @@
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use seiva_core::ports::Scope;
 use seiva::jobs::{DeadLetterQueue, DEFAULT_DEAD_PAGE};
 use seiva::jobs::{Enqueued, JobError, JobQueue, NewJob, LEASE_LAPSED_WITH_NO_ATTEMPTS_LEFT};
+use seiva_core::ports::Scope;
 use seiva_jobs_sqlx::sqlx::PgPool;
 use seiva_jobs_sqlx::{PgJobQueue, PgJobsConfig};
 

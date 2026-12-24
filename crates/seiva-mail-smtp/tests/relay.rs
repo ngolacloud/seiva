@@ -1027,9 +1027,9 @@ mod through_the_queue {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use seiva_core::testing::FixedClock;
     use seiva::jobs::testing::InMemoryJobQueue;
     use seiva::jobs::{job_pass, Backoff, JobHandlers, JobPolicy};
+    use seiva_core::testing::FixedClock;
     use seiva_mail::{enqueue_mail, MailJobHandler, MAIL_JOB_KIND};
 
     fn policy() -> JobPolicy {
