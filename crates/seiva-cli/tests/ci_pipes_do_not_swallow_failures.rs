@@ -17,7 +17,7 @@
 
 use std::path::{Path, PathBuf};
 
-use cargo_seiva::check_workflow_pipes;
+use seiva_cli::lint::check_workflow_pipes;
 
 fn workflows() -> Vec<(String, String)> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows");

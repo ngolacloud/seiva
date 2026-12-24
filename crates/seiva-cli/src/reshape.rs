@@ -23,7 +23,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use seiva::scaffold::ModuleShape;
+use seiva_cli::scaffold::ModuleShape;
 
 /// The five layers, in dependency order.
 pub const LAYERS: [&str; 5] = [
@@ -588,7 +588,7 @@ pub fn plan(root: &Path, module: &str, to: ModuleShape) -> Result<Plan, String> 
             toml_path.display()
         )
     })?;
-    let from = seiva::scaffold::module_shape(&module_toml);
+    let from = seiva_cli::scaffold::module_shape(&module_toml);
     if from == to {
         return Err(format!("`{module}` is already {}", to.as_str()));
     }
@@ -721,11 +721,11 @@ fn lite_to_layered(
         let top = f.depth == 0;
         uses.entry(f.layer)
             .or_default()
-            .extend(cargo_seiva::lite::source_layer_deps(
+            .extend(seiva_cli::lint::lite::source_layer_deps(
                 module, f.layer, &f.text, &declared, top,
             ));
         dev_uses.entry(f.layer).or_default().extend(
-            cargo_seiva::lite::source_layer_deps(module, f.layer, &f.text, &declared_dev, top)
+            seiva_cli::lint::lite::source_layer_deps(module, f.layer, &f.text, &declared_dev, top)
                 .into_iter()
                 .filter(|d| declared_dev.contains(d)),
         );
@@ -1001,8 +1001,10 @@ fn layered_to_lite(
         }
     }
     plan.writes.push((dir.join("Cargo.toml"), text));
-    plan.writes
-        .push((dir.join("src/lib.rs"), seiva::scaffold::lite_lib_rs(module)));
+    plan.writes.push((
+        dir.join("src/lib.rs"),
+        seiva_cli::scaffold::lite_lib_rs(module),
+    ));
     Ok(())
 }
 

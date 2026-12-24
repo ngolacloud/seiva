@@ -25,8 +25,6 @@ serde = { workspace = true }
 # The wire-schema contribution (`WireSchema`) returns a JSON Schema fragment as a
 # `serde_json::Value`, re-exported so `#[derive(WireSchema)]` output can name it.
 serde_json = "1"
-toml = { workspace = true }
-thiserror = { workspace = true }
 # Link-time facade discovery: `#[seiva::facade]` submits each descriptor into an
 # inventory the runtime collects, so `/openapi.json` lists every mounted facade
 # with no central registry to keep in sync (closes OWASP API9).

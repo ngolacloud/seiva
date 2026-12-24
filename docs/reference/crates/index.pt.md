@@ -102,7 +102,6 @@ O sqlx é o predefinido. Os adaptadores marcados *não publicado* só se compila
 | Crate | Detém |
 | --- | --- |
 | `seiva-cli` | O comando `seiva`: `cargo install seiva-cli`. |
-| `cargo-seiva` | As regras de arquitectura por trás do `seiva lint`, também como `cargo seiva lint`. |
 | `seiva-controller-test` | A prova da macro de controlador, deste repositório. *Não publicado.* |
 
 ## Relacionado

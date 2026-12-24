@@ -25,8 +25,6 @@ pub mod ports {
 }
 
 pub mod admin;
-pub mod manifest;
-pub mod scaffold;
 pub mod seed;
 
 pub use seiva_core::{contract, event, id, register_event, schema};

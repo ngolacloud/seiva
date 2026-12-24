@@ -7,7 +7,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use cargo_seiva::lint_project;
+use seiva_cli::lint::lint_project;
 
 /// A throwaway project root under the system temp dir, removed on drop.
 struct Scratch(PathBuf);

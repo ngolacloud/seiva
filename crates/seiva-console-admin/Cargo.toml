@@ -48,6 +48,8 @@ sha2 = "0.10"
 base64 = "0.22"
 
 [dev-dependencies]
+# The CLI names this extension in its own list; a test holds the two together.
+seiva-cli = { version = "0.5.1", path = "../seiva-cli", default-features = false }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"

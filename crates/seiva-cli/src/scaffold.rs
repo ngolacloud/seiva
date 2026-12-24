@@ -3008,11 +3008,11 @@ fn to_pascal_case(snake: &str) -> String {
 
 /// The REST resource segment the controller derives from a facade name, for the
 /// route shown in a generated doc comment. Delegates to the SAME authoritative
-/// rule the runtime uses ([`crate::contract::resource_segment`]) instead of a
+/// rule the runtime uses ([`seiva::contract::resource_segment`]) instead of a
 /// second, naive one — so the doc comment matches the real route exactly
 /// (`Category` → `categories`, not `categorys`), with one source of truth (F6).
 fn resource_of(pascal: &str) -> String {
-    crate::contract::resource_segment(pascal)
+    seiva::contract::resource_segment(pascal)
 }
 
 /// The route prefix segment a module named `module` (validated snake_case) will
@@ -4237,7 +4237,7 @@ mod tests {
     }
 
     /// F6: the generated route doc uses the SAME pluralisation as the runtime
-    /// route (`crate::contract::resource_segment`), not a second naive rule — so
+    /// route (`seiva::contract::resource_segment`), not a second naive rule — so
     /// `Category` → `categories`, never `categorys`.
     #[test]
     fn generated_facade_route_uses_the_shared_pluralisation() {

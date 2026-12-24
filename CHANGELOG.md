@@ -26,6 +26,10 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **A crate that uses `#[facade]` or `#[derive(WireSchema)]` must depend on `seiva-core`.**
   The code they generate names it. `seiva::facade` and `seiva::WireSchema` still resolve, and
   a facade no longer needs `seiva` at all.
+- **`cargo seiva lint` comes with `seiva-cli`.** The `cargo-seiva` crate is gone: replace
+  `cargo install cargo-seiva` with `cargo install seiva-cli`, which installs both binaries.
+- **`seiva::scaffold` and `seiva::manifest` left the framework.** They are internals of the
+  CLI, so an application no longer compiles the generators.
 
 ### Changed
 

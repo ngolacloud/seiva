@@ -11,7 +11,7 @@
 
 use std::path::{Path, PathBuf};
 
-use cargo_seiva::{check_publication_rules, scan_crate_publication, CratePublication};
+use seiva_cli::lint::{check_publication_rules, scan_crate_publication, CratePublication};
 
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")

@@ -8,7 +8,7 @@
 
 use clap::{FromArgMatches, Parser, Subcommand};
 use clap_complete::engine::ArgValueCandidates;
-use seiva::scaffold::{self, GeneratedFile};
+use seiva_cli::scaffold::{self, GeneratedFile};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -2422,7 +2422,7 @@ fn run_lint() -> bool {
     // CLI stays thin: scan the project and let the library decide. Run from the
     // project root; module manifests live at `modules/<name>/module.toml`.
     let root = std::path::Path::new(".");
-    match cargo_seiva::lint_project(root) {
+    match seiva_cli::lint::lint_project(root) {
         Ok(report) if report.modules_checked == 0 && report.is_clean() => {
             println!("seiva lint: no modules found under ./modules (nothing to check).");
             true
@@ -5509,7 +5509,7 @@ mod tests {
             .unwrap();
             write_files(&root, &files).unwrap();
         }
-        let report = cargo_seiva::lint_project(&root).unwrap();
+        let report = seiva_cli::lint::lint_project(&root).unwrap();
         let _ = std::fs::remove_dir_all(&root);
         assert_eq!(report.modules_checked, 2);
         assert!(report.is_clean(), "{:?}", report.violations);

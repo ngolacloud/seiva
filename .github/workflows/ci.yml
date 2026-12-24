@@ -17,7 +17,7 @@ jobs:
   # The gate: format, lint, and the whole test suite — no database and no broker,
   # because the framework's tests run against the in-memory doubles in
   # `seiva-core`. The `seiva lint` fitness functions are unit-tested here as
-  # part of `cargo-seiva`.
+  # part of `seiva-cli`.
   check:
     runs-on: ubuntu-latest
     steps:
@@ -65,7 +65,7 @@ jobs:
       # in the list precisely so that the day one of them does, it is run instead
       # of being compiled out in silence.
       #
-      # ONE step, so the PR check count does not move. `cargo-seiva`'s
+      # ONE step, so the PR check count does not move. `seiva-cli`'s
       # `optional-feature-never-tested` gate keeps this list in step with the
       # manifests: a new non-default feature fails the gate until it is here.
       - name: Test (every non-default feature of a workspace member)

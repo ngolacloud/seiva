@@ -75,7 +75,7 @@ the guarantees above.
 `seiva project new` scaffolds **sqlx** unless you ask for something else, which
 is the production-proven path.
 
-**Twenty-two of the fifty-four crates in the tree have never been published** (tree and
+**Twenty-two of the fifty-three crates in the tree have never been published** (tree and
 registry measured 2026-12-23), and they carry no compatibility promise at all.
 [ADR 0061](adr/0061-four-published-crates.md) adds no new name to crates.io, so none of
 them will be published under its own:

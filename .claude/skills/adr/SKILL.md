@@ -17,7 +17,7 @@ Everything below is aimed at those two failures.
 ## 0 · Which ADR, and is it ready
 
 ```sh
-cargo test -p cargo-seiva --locked --test adr_implementation_order -- --nocapture
+cargo test -p seiva-cli --locked --test adr_implementation_order -- --nocapture
 ```
 
 That prints the order, derived from each ADR's `- Follows:` line over the set that

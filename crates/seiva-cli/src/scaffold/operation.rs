@@ -116,7 +116,7 @@ pub fn add_operation_for_shape(
         anchor: format!("a `-> Result<_, Error>` method in `{trait_name}`"),
         what: facade_path.clone(),
     })?;
-    let resource = crate::contract::resource_segment(&trait_name);
+    let resource = seiva::contract::resource_segment(&trait_name);
     let version = facade_version(&files.facade).unwrap_or_else(|| "v1".to_owned());
     let method = format!(
         "\n    /// The `{op}` operation (guarded; `POST /{version}/{resource}/{op}`).\n    \

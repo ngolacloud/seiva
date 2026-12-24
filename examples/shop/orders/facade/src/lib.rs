@@ -99,7 +99,7 @@ seiva_core::register_event!(OrderPlaced);
 /// can read [`OrderPlaced::TOPIC`] without naming the framework runtime.
 ///
 /// `application` is forbidden from depending on `seiva` (the layer rule
-/// `cargo-seiva`'s `examples_layering` gate enforces), and
+/// `seiva-cli`'s `examples_layering` gate enforces), and
 /// `seiva_core::event::publish_event` lives in `seiva`. The facade is the module's
 /// public contract and already depends on the runtime for its macros, so
 /// re-exporting the trait it implements is the edge that already exists. See

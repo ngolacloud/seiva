@@ -40,12 +40,12 @@ fn root(named: Option<PathBuf>) -> Option<PathBuf> {
         Some(dir) => {
             (dir.join("seiva.toml").is_file() || dir.join("modules").is_dir()).then_some(dir)
         }
-        None => seiva::scaffold::find_project_root(&std::env::current_dir().ok()?),
+        None => seiva_cli::scaffold::find_project_root(&std::env::current_dir().ok()?),
     }
 }
 
 fn lint(root: &Path) -> ExitCode {
-    match cargo_seiva::lint_project(root) {
+    match seiva_cli::lint::lint_project(root) {
         Ok(report) if report.modules_checked == 0 && report.is_clean() => {
             let _ = writeln!(
                 std::io::stdout(),

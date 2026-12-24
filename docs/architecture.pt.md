@@ -177,7 +177,7 @@ Todos são por adesão, e [os crates](reference/crates/index.md) lista-os todos:
 
 ## Fitness functions (`seiva lint`)
 
-O `lint_project` do `cargo-seiva` codifica a arquitectura em quatro verificações,
+O `lint_project` do `seiva-cli` codifica a arquitectura em quatro verificações,
 pela ordem por que as corre: o contrato de zero-trust `[[uses]]`/`[[allow]]` do
 módulo, a regra de dependência entre camadas, a neutralidade da camada de dados
 (nenhum crate de ORM ou adaptador nomeado por uma camada pura, ADR 0030) e a

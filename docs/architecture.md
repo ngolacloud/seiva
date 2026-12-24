@@ -170,7 +170,7 @@ Each is opt-in, and [the crates](reference/crates/index.md) lists them all:
 
 ## Fitness functions (`seiva lint`)
 
-`cargo-seiva`'s `lint_project` encodes the architecture as four checks, in the
+`seiva-cli`'s `lint_project` encodes the architecture as four checks, in the
 order it runs them: the module `[[uses]]`/`[[allow]]` zero-trust contract, the
 layer dependency rule, data-layer neutrality (no ORM or adapter crate named by a
 pure layer, ADR 0030) and the tenant-scope policy (no unmarked literal

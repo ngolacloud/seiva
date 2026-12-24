@@ -18,7 +18,7 @@ git port with its in-memory double, `seiva_core::git` (D5). **Not built:** `seiv
 a real git adapter, `examples/ngolacloud-mini`. "Architecture" below is
 still literally true of the code today, and the rules there still hold for a change made
 today — but do not "fix" the code towards ADR 0030, and do not describe the DORM boundary
-as a permanent property. Order of work: `cargo test -p cargo-seiva --test
+as a permanent property. Order of work: `cargo test -p seiva-cli --test
 adr_implementation_order -- --nocapture`.
 
 ## Commands

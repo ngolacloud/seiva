@@ -19,7 +19,7 @@ As regras arquitecturais são testes, não convenções. Corre-as localmente:
 ```console
 $ seiva lint        # the architecture fitness functions + anti-pattern catalogue
 $ cargo test        # unit + integration tests
-$ cargo test -p cargo-seiva   # the documentation gates, among others
+$ cargo test -p seiva-cli   # the documentation gates, among others
 ```
 
 Quando adicionas um invariante, adiciona-lhe uma função de fitness — uma que
