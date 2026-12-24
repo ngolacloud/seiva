@@ -21,7 +21,6 @@ dependencies = [
  "seiva",
  "seiva-ai-gateway",
  "seiva-core",
- "seiva-identity",
  "seiva-llm",
  "seiva-llm-reqwest",
  "serde",
@@ -1172,13 +1171,14 @@ name = "seiva"
 version = "0.5.1"
 dependencies = [
  "axum",
+ "getrandom 0.3.4",
  "hyper",
  "hyper-util",
  "inventory",
+ "jsonwebtoken",
  "metrics",
  "pin-project-lite",
  "seiva-core",
- "seiva-identity",
  "seiva-macros",
  "serde",
  "serde_ignored",
@@ -1203,8 +1203,8 @@ dependencies = [
  "futures-core",
  "futures-util",
  "regex",
+ "seiva",
  "seiva-core",
- "seiva-identity",
  "seiva-llm",
  "serde_json",
  "sha2",
@@ -1224,18 +1224,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
-]
-
-[[package]]
-name = "seiva-identity"
-version = "0.5.1"
-dependencies = [
- "getrandom 0.3.4",
- "jsonwebtoken",
- "seiva-core",
- "serde",
- "serde_json",
- "sha2",
 ]
 
 [[package]]

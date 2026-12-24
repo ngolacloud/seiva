@@ -9,9 +9,9 @@
 
 use std::sync::Arc;
 
+use seiva::identity::Principal;
 use seiva_core::ports::Scope;
 use seiva_core::testing::FixedClock;
-use seiva::identity::Principal;
 use seiva_jobs::testing::InMemoryJobQueue;
 use seiva_notifications::testing::{
     InMemoryNotificationStore, InMemoryPreferences, RecordingPublisher,

@@ -9,9 +9,7 @@
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use seiva::mfa::testing::{
-    EchoHasher, InMemoryBackupCodeStore, InMemoryMfaSecretStore, NotSealed,
-};
+use seiva::mfa::testing::{EchoHasher, InMemoryBackupCodeStore, InMemoryMfaSecretStore, NotSealed};
 use seiva::mfa::{
     enrolment_page_size, BackupCode, EnrolmentDirectory, Mfa, MfaError, MfaPolicy, MfaSecretStore,
     Provisioning, Totp, TotpSecret, DEFAULT_ENROLMENT_PAGE, DISARM_ACTION, MAX_ENROLMENT_PAGE,

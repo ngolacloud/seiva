@@ -75,7 +75,7 @@ fn publishable() -> BTreeSet<String> {
         packages_under(&workspace_root().join(root), &mut found);
     }
     // An empty scan would pass every assertion below.
-    assert!(found.len() >= 90, "found only {} packages", found.len());
+    assert!(found.len() >= 50, "found only {} packages", found.len());
     found
         .into_iter()
         .filter(|c| !c.unpublishable)

@@ -1675,6 +1675,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+ "url",
 ]
 
 [[package]]
@@ -1712,14 +1713,6 @@ dependencies = [
  "serde_json",
  "tokio",
  "uuid",
-]
-
-[[package]]
-name = "seiva-egress"
-version = "0.5.1"
-dependencies = [
- "thiserror",
- "url",
 ]
 
 [[package]]
@@ -1775,7 +1768,6 @@ dependencies = [
  "hmac 0.12.1",
  "seiva",
  "seiva-core",
- "seiva-egress",
  "sha2 0.10.9",
  "thiserror",
  "tokio",

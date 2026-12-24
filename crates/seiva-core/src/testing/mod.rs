@@ -12,8 +12,8 @@ pub use analytics::ScriptedAnalytics;
 
 use crate::ports::{
     AuditEntry, AuditLog, AuditQuery, AuditSink, Clock, EventPublisher, Id, IdGenerator,
-    IdempotencyOutcome, IdempotencyStore, PasswordError, PasswordHasher, PortResult, RateLimitDecision, RateLimitStore,
-    RefreshTokenRecord, RefreshTokenStore, Scope, UnitOfWork,
+    IdempotencyOutcome, IdempotencyStore, PasswordError, PasswordHasher, PortResult,
+    RateLimitDecision, RateLimitStore, RefreshTokenRecord, RefreshTokenStore, Scope, UnitOfWork,
 };
 use async_trait::async_trait;
 use std::collections::HashMap;
@@ -527,6 +527,16 @@ mod tests {
     fn entry(actor: &str, object: &str, outcome: &str) -> AuditEntry {
         // `AuditEntry` is `#[non_exhaustive]`, so build it through the builder.
         AuditEntry::new(actor, "POST /x", outcome).on_object(Some(object))
+    }
+
+    #[test]
+    fn the_fake_hasher_marks_verifies_and_refuses_a_foreign_hash() {
+        let hasher = FakePasswordHasher;
+        let stored = hasher.hash("hunter2").unwrap();
+        assert!(stored.starts_with("$fake$") && !stored.contains("hunter2"));
+        assert!(hasher.verify("hunter2", &stored).unwrap());
+        assert!(!hasher.verify("other", &stored).unwrap());
+        assert!(hasher.verify("hunter2", "$argon2id$v=19$x").is_err());
     }
 
     #[tokio::test]

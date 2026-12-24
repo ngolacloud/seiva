@@ -11,10 +11,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use seiva::resilience::time::ManualTimeSource;
 use seiva::egress::cache::{CachingResolver, DEFAULT_MAX_NAMES};
 use seiva::egress::resolve::{check_host_resolved, HostResolver, ResolveError};
 use seiva::egress::{Cidr, EgressError, EgressPolicy};
+use seiva::resilience::time::ManualTimeSource;
 
 /// A resolver that counts the lookups it was asked for and answers from a
 /// script. The script is a `Mutex<Vec<...>>` so a test can change the answer

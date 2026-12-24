@@ -87,7 +87,10 @@ pub(crate) fn next_method(status: StatusCode, method: &Method) -> Result<Method,
 pub(crate) fn is_policy_refusal(error: &reqwest::Error) -> bool {
     let mut source: Option<&(dyn std::error::Error + 'static)> = Some(error);
     while let Some(current) = source {
-        if current.downcast_ref::<crate::egress::EgressError>().is_some() {
+        if current
+            .downcast_ref::<crate::egress::EgressError>()
+            .is_some()
+        {
             return true;
         }
         source = current.source();

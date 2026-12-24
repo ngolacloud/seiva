@@ -47,9 +47,9 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use reqwest::Url;
 use crate::resilience::time::TimeSource;
 use crate::resilience::{BreakerConfig, CircuitBreaker};
+use reqwest::Url;
 
 use crate::egress::origin::origin;
 

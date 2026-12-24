@@ -16,9 +16,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
-use seiva::mfa::testing::{
-    EchoHasher, InMemoryBackupCodeStore, InMemoryMfaSecretStore, NotSealed,
-};
+use seiva::mfa::testing::{EchoHasher, InMemoryBackupCodeStore, InMemoryMfaSecretStore, NotSealed};
 use seiva::mfa::{
     Admission, EnrolledFactor, FactorKind, Mfa, MfaError, MfaPolicy, Provisioning, Totp,
     TotpSecret, VerifiedElsewhere, ENROLMENT_ACTIONS,

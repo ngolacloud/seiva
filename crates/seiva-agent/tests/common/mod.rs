@@ -8,11 +8,11 @@ use std::time::Duration;
 use async_trait::async_trait;
 use futures_util::StreamExt;
 use seiva::http::Ctx;
+use seiva::identity::Principal;
 use seiva::{facade, tools, WireSchema};
 use seiva_ai_gateway::{BudgetScope, Caller, Gateway, InMemoryBudget};
 use seiva_core::testing::{FixedClock, RecordingAuditSink};
 use seiva_core::wire::Problem;
-use seiva::identity::Principal;
 use seiva_llm::testing::ScriptedModel;
 use seiva_llm::{
     HttpRequest, HttpResponse, HttpTransport, LlmError, Method, Residency, Route, Router,

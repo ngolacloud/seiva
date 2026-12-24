@@ -8,9 +8,7 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use seiva::mfa::backup::DEFAULT_BACKUP_CODES;
-use seiva::mfa::testing::{
-    EchoHasher, InMemoryBackupCodeStore, InMemoryMfaSecretStore, NotSealed,
-};
+use seiva::mfa::testing::{EchoHasher, InMemoryBackupCodeStore, InMemoryMfaSecretStore, NotSealed};
 use seiva::mfa::BackupCodeStore;
 use seiva::mfa::{
     Algorithm, BackupCode, CodeHasher, Mfa, MfaError, MfaPolicy, MfaSecretStore, Provisioning,

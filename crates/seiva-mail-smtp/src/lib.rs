@@ -152,8 +152,8 @@ use lettre::transport::smtp::authentication::Credentials;
 use lettre::transport::smtp::client::{Certificate, Tls, TlsParameters};
 use lettre::transport::smtp::PoolConfig;
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
-use seiva_core::ports::{Scope, TenantId};
 use seiva::egress::{EgressError, EgressPolicy};
+use seiva_core::ports::{Scope, TenantId};
 use seiva_mail::{Address, Mail, MailError, MailResult, Mailer};
 
 /// How many connections a mailer keeps when nothing says otherwise.

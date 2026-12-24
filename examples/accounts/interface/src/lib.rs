@@ -268,8 +268,8 @@ mod tests {
     use accounts_infrastructure::InMemoryCredentialRepository;
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
-    use seiva::http::{Principal, PROBLEM_JSON};
     use seiva::auth::verify_password;
+    use seiva::http::{Principal, PROBLEM_JSON};
     use seiva_core::testing::{InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator};
     use serde_json::Value;
     use tower::ServiceExt;

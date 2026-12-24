@@ -1658,13 +1658,14 @@ name = "seiva"
 version = "0.5.1"
 dependencies = [
  "axum",
+ "getrandom 0.3.4",
  "hyper",
  "hyper-util",
  "inventory",
+ "jsonwebtoken",
  "metrics",
  "pin-project-lite",
  "seiva-core",
- "seiva-identity",
  "seiva-macros",
  "serde",
  "serde_ignored",
@@ -1678,6 +1679,7 @@ dependencies = [
  "tower-service",
  "tracing",
  "tracing-subscriber",
+ "url",
 ]
 
 [[package]]
@@ -1688,7 +1690,6 @@ dependencies = [
  "base64",
  "seiva",
  "seiva-core",
- "seiva-identity",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -1722,26 +1723,6 @@ dependencies = [
  "seiva-webhooks",
  "serde_json",
  "uuid",
-]
-
-[[package]]
-name = "seiva-egress"
-version = "0.5.1"
-dependencies = [
- "thiserror",
- "url",
-]
-
-[[package]]
-name = "seiva-identity"
-version = "0.5.1"
-dependencies = [
- "getrandom 0.3.4",
- "jsonwebtoken",
- "seiva-core",
- "serde",
- "serde_json",
- "sha2 0.10.9",
 ]
 
 [[package]]
@@ -1779,7 +1760,6 @@ dependencies = [
  "hmac 0.12.1",
  "seiva",
  "seiva-core",
- "seiva-egress",
  "sha2 0.10.9",
  "thiserror",
  "tokio",

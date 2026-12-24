@@ -54,8 +54,8 @@ use dorm_e2e::{
     accounts_service, notes_table_ddl, run_relay, users_table_ddl, DormCredentialRepository,
     DormNoteRepository, LoggingPublisher, RelaySettings, NOTES_TABLE, USERS_TABLE,
 };
-use seiva::http::{Ctx, Principal};
 use seiva::auth::{hash_password, verify_password};
+use seiva::http::{Ctx, Principal};
 use seiva_core::ports::{IdGenerator, Scope};
 use seiva_data_dorm::{connect, scoped_session, DormConfig, UuidIdGenerator};
 use seiva_messaging::{CloudEvent, Publisher};

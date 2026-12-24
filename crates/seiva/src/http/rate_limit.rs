@@ -46,12 +46,12 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
+use crate::identity::Principal;
 use axum::extract::{ConnectInfo, Request, State};
 use axum::http::{HeaderMap, HeaderValue};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use seiva_core::ports::Clock;
-use crate::identity::Principal;
 
 use crate::http::problem::{problem_type, Problem, ProblemResponse};
 use crate::http::request_id::RequestIdExt;

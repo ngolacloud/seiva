@@ -86,9 +86,9 @@ use std::time::Duration;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
+use crate::identity::Principal;
 use seiva_core::cqrs::{Command, CommandHandler, Query, QueryHandler};
 use seiva_core::ports::{BoxError, IdempotencyOutcome, IdempotencyStore, PortResult};
-use crate::identity::Principal;
 
 use crate::http::ctx::Ctx;
 use crate::http::guard::require_permission;

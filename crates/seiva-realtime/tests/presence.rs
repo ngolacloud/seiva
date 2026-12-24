@@ -13,8 +13,8 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use seiva_core::ports::Scope;
 use seiva::identity::Principal;
+use seiva_core::ports::Scope;
 use seiva_realtime::{
     merge_rosters, Authenticated, Frame, Hub, HubConfig, NoPresence, PresenceBackend,
     PresenceEntry, PresenceError, Topic,

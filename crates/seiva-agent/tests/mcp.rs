@@ -12,12 +12,12 @@ use axum::routing::post;
 use axum::Json;
 use common::{ana, gateway, PaymentsService, RouterTransport};
 use seiva::contract::ToolEffect;
+use seiva::identity::{Principal, TokenAuthenticator};
 use seiva_agent::mcp::{
     self, InMemoryPins, McpClient, McpError, McpServerConfig, PinState, PinStore,
 };
 use seiva_agent::{Agent, CallOutcome, Cancel};
 use seiva_core::testing::RecordingAuditSink;
-use seiva::identity::{Principal, TokenAuthenticator};
 use seiva_llm::testing::ScriptedModel;
 use seiva_llm::{Endpoint, StaticCredentials};
 use seiva_mcp_server::{McpServer, ToolSet};

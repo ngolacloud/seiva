@@ -25,11 +25,11 @@ use axum::body::Bytes;
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
 use axum::Router;
-use seiva_core::ports::Scope;
-use seiva_core::testing::InMemoryIdempotencyStore;
 use seiva::egress::client::GuardedClient;
 use seiva::egress::resolve::StaticResolver;
 use seiva::egress::EgressPolicy;
+use seiva_core::ports::Scope;
+use seiva_core::testing::InMemoryIdempotencyStore;
 use seiva_events::{dispatch, SubscriberRegistry};
 use seiva_messaging::CloudEvent;
 use seiva_webhook_delivery::{

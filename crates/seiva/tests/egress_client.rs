@@ -339,7 +339,8 @@ fn the_builder_still_configures_what_no_behaviour_here_can_observe() {
     // Proving it needs reqwest's `stream` feature, which costs `wasm-streams`
     // in all nine lockfiles — refused, and recorded in the loop's own comment.
     assert!(
-        include_str!("../src/egress/redirect.rs").contains("replay.ok_or(SendError::BodyNotReplayable)?"),
+        include_str!("../src/egress/redirect.rs")
+            .contains("replay.ok_or(SendError::BodyNotReplayable)?"),
         "an unreplayable body must refuse the hop, not send it empty"
     );
     // And that the defaults are the documented ones rather than drifting from

@@ -1,8 +1,8 @@
 //! Authenticate-before-upgrade: the deny-by-default gate and the `Origin`
 //! allowlist (CSWSH) that every transport must run before completing an upgrade.
 
-use seiva_core::ports::Scope;
 use seiva::identity::Principal;
+use seiva_core::ports::Scope;
 use seiva_realtime::{
     authorize_upgrade, Authenticated, OriginAllowlist, RealtimeError, StaticRealtimeAuth,
 };

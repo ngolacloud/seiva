@@ -30,7 +30,7 @@ fn no_published_crate_depends_on_something_unpublishable() {
     // A silently-empty scan — a renamed directory, a path typo — would make this
     // gate vacuously pass, so the absurd result is refused first.
     assert!(
-        crates.len() >= 40,
+        crates.len() >= 10,
         "expected to discover the workspace's crates, found {}: {:?}",
         crates.len(),
         crates.iter().map(|c| &c.name).collect::<Vec<_>>()

@@ -33,12 +33,12 @@
 
 use std::sync::Arc;
 
+use crate::http::{require_permission, Ctx, RequestCtx, Scoped};
 use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use crate::http::{require_permission, Ctx, RequestCtx, Scoped};
 use serde::{Deserialize, Serialize};
 
 use crate::scim::patch::PatchOp;
@@ -680,7 +680,9 @@ where
                 ));
             }
         };
-        group.members.push(crate::scim::ScimMember::user(&external_id));
+        group
+            .members
+            .push(crate::scim::ScimMember::user(&external_id));
     }
     Ok(group)
 }

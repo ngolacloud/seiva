@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use futures_util::StreamExt;
+use seiva::identity::Principal;
 use seiva_ai_gateway::{
     AuditMode, BudgetError, BudgetKey, BudgetScope, BudgetStore, Caller, Gateway, GatewayBuilder,
     GatewayError, GuardContext, Guardrail, InMemoryBudget, JsonOutput, Reservation, RevealPolicy,
@@ -13,7 +14,6 @@ use seiva_ai_gateway::{
 };
 use seiva_core::ports::{AuditEntry, AuditSink, PortResult};
 use seiva_core::testing::{FixedClock, RecordingAuditSink};
-use seiva::identity::Principal;
 use seiva_llm::testing::ScriptedModel;
 use seiva_llm::{
     ChatProvider, ChatRequest, ChatResponse, Content, EventStream, LlmError, Message, Residency,

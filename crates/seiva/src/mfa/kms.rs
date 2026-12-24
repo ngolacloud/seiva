@@ -5,8 +5,8 @@
 //! that actually encrypts, and the ADR's "the secret is encrypted at rest" is a
 //! fact rather than an intention.
 
-use seiva_core::ports::BoxError;
 use crate::kms::{Aad, KeyRing};
+use seiva_core::ports::BoxError;
 
 use crate::mfa::{SealedSecret, SecretSealer, TotpSecret};
 

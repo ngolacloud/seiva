@@ -948,8 +948,10 @@ dependencies = [
  "seiva-macros",
  "serde",
  "serde_json",
+ "thiserror",
  "tokio",
  "tracing",
+ "url",
 ]
 
 [[package]]
@@ -963,14 +965,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
-]
-
-[[package]]
-name = "seiva-egress"
-version = "0.5.1"
-dependencies = [
- "thiserror",
- "url",
 ]
 
 [[package]]
@@ -1015,7 +1009,6 @@ dependencies = [
  "rsa",
  "seiva",
  "seiva-core",
- "seiva-egress",
  "seiva-jobs",
  "seiva-mail",
  "sha2",

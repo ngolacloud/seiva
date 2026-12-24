@@ -28,10 +28,10 @@ use serde::{Deserialize, Serialize};
 
 use seiva::http::bus::{Authorize, Idempotent};
 use seiva::http::{Ctx, IdempotencyKey, Problem, RequiredPermission};
+use seiva::identity::Principal;
 use seiva_core::cqrs::{Command, CommandHandler, Mediator, Transactional, Validate, Validated};
 use seiva_core::ports::{PortResult, Scope};
 use seiva_core::testing::{InMemoryIdempotencyStore, InMemoryUnitOfWork, TxOutcome};
-use seiva::identity::Principal;
 
 // ----- The use case under test ---------------------------------------------
 

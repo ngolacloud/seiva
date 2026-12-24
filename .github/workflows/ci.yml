@@ -161,7 +161,7 @@ jobs:
       # Every adapter: live Vault, and the cloud KMSs against in-process fakes
       # (the GCP test makes its service-account key with openssl).
       - name: Test seiva::kms (all adapters, live Vault)
-        run: cargo test -p seiva --no-default-features --features mfa,kms-vault,kms-gcp,kms-azure,kms-aws,testing
+        run: cargo test -p seiva --features mfa,kms-vault,kms-gcp,kms-azure,kms-aws,testing
 
   # The S3 adapter of seiva-storage (ADR 0032) against a REAL S3 API: signatures,
   # multipart, ranges and presigned URLs, none of which a mock would check. The

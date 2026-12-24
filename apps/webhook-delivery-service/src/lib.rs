@@ -32,11 +32,11 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use reqwest::header::{HeaderName, HeaderValue};
-use seiva::worker::{WorkerConfig, WorkerReport};
-use seiva_data_dorm::{connect, delivery_migrations, DormConfig, DormDeliveryLedger};
 use seiva::egress::client::{ClientError, GuardedClient, GuardedClientBuilder};
 use seiva::egress::resolve::{HostResolver, SystemResolver};
 use seiva::egress::EgressPolicy;
+use seiva::worker::{WorkerConfig, WorkerReport};
+use seiva_data_dorm::{connect, delivery_migrations, DormConfig, DormDeliveryLedger};
 use seiva_webhook_delivery::run_delivery_worker;
 use seiva_webhooks::delivery::{
     DeliveryConfig, DeliveryEngine, HttpRequest, HttpResponse, HttpSender, SendError,

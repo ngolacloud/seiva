@@ -17,8 +17,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use futures_util::{FutureExt, StreamExt};
-use seiva_core::ports::{AuditEntry, AuditSink};
 use seiva::identity::Principal;
+use seiva_core::ports::{AuditEntry, AuditSink};
 use seiva_llm::{
     ChatRequest, ChatResponse, Content, Embedder, Embeddings, EventStream, LlmError, Residency,
     Route, RouteKind, Router, StopReason, StreamEvent, Usage,

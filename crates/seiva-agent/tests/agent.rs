@@ -8,12 +8,12 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use common::{ana, gateway, reader, PaymentsService};
+use seiva::identity::Principal;
 use seiva_agent::{
     facades, Agent, AgentCtx, AgentError, ApproveWrites, CallOutcome, Cancel, FnTool, Hook,
     HookDecision, Limits, StopCause, Tool, ToolCall, ToolOutput,
 };
 use seiva_ai_gateway::{Caller, GatewayError};
-use seiva::identity::Principal;
 use seiva_llm::testing::ScriptedModel;
 use seiva_llm::{ChatResponse, Content, StopReason, Usage};
 use seiva_mcp_server::ToolSet;

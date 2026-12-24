@@ -11,9 +11,7 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use seiva::mfa::testing::{
-    EchoHasher, InMemoryBackupCodeStore, InMemoryMfaSecretStore, NotSealed,
-};
+use seiva::mfa::testing::{EchoHasher, InMemoryBackupCodeStore, InMemoryMfaSecretStore, NotSealed};
 use seiva::mfa::{
     is_enrolment_action, Admission, Mfa, MfaPolicy, Provisioning, Totp, TotpSecret, DISARM_ACTION,
     ENROLMENT_ACTIONS,

@@ -25,8 +25,8 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use seiva_core::ports::Scope;
 use seiva::identity::Principal;
+use seiva_core::ports::Scope;
 use seiva_realtime::{
     Authenticated, BroadcastBackend, ConnectionSink, Frame, Hub, HubConfig, RedisBridge,
 };

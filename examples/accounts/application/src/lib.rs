@@ -194,7 +194,8 @@ pub fn to_user_error(err: BoxError) -> UserError {
 mod tests {
     use super::*;
     use seiva_core::testing::{
-        FakePasswordHasher, InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator, TxOutcome,
+        FakePasswordHasher, InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator,
+        TxOutcome,
     };
     use std::collections::HashMap;
     use std::sync::Mutex;
