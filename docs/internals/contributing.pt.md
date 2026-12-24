@@ -36,7 +36,7 @@ antes de ser implementada — para que o *porquê* sobreviva. A checklist
 
 ## Seguro por omissão, medido
 
-As mudanças a `seiva::http`, `seiva::auth`, `seiva-webhooks` ou ao portão de
+As mudanças a `seiva::http`, `seiva::auth`, `seiva::webhooks` ou ao portão de
 segurança passam pela checklist do OWASP API Top 10 (`seiva-security-review`).
 Prova o comportamento conduzindo-o, não apenas com testes unitários — as
 viagens de ida-e-volta ao vivo neste repositório (autenticação, o caminho de

@@ -4,7 +4,7 @@
 //! in-database outbox stays DORM's (`dorm-outbox`: `relay` one pass, `record_once`
 //! for the inbox); this crate is the **relay loop** the brief assigns to the
 //! framework — one pass drains a `dorm-outbox` batch and forwards each
-//! [`CloudEvent`] through a `seiva-messaging` [`Publisher`], at-least-once. The
+//! [`CloudEvent`] through a `seiva::messaging` [`Publisher`], at-least-once. The
 //! surrounding loop (interval, graceful shutdown, metrics) is the framework's
 //! worker runtime ([`run_relay_worker`]).
 //!
@@ -29,11 +29,11 @@ use dorm_outbox::{RelayConfig, CURSOR, DEAD, OUTBOX};
 use seiva::observability::trace_context::{self, TraceContext};
 use seiva::worker::{run_worker, WorkerConfig, WorkerReport};
 use seiva_core::ports::{BoxError, IdempotencyStore, PortResult};
-use seiva_events::{
+use seiva::events::{
     drain_in_process_with, DeadLetterSink, OutboxReader, OutboxRecord, RelayPolicy,
     SubscriberRegistry,
 };
-use seiva_messaging::{CloudEvent, Publisher};
+use seiva::messaging::{CloudEvent, Publisher};
 use tracing::Instrument;
 
 /// Parse a [`CloudEvent`] from an outbox payload, mapping the messaging error to
@@ -171,7 +171,7 @@ where
 /// deployment configures **one** `RelayPolicy` and both the in-process
 /// [`drain_in_process_with`] and this crate's
 /// broker [`forward`]/[`run_relay_worker`] apply the same max-attempts + backoff
-/// (ADR 0028, D-2). `seiva-events` cannot name `dorm_outbox` (it is DORM-free), so
+/// (ADR 0028, D-2). `seiva::events` cannot name `dorm_outbox` (it is DORM-free), so
 /// the conversion lives here at the boundary, as a free function rather than a
 /// `From` impl (both types are foreign to this crate — the orphan rule forbids the
 /// trait impl).
@@ -191,10 +191,10 @@ pub fn relay_config(policy: RelayPolicy) -> RelayConfig {
     }
 }
 
-/// The DORM adapter of [`seiva_events::DeadLetterSink`]: it buries a poison pill in
+/// The DORM adapter of [`seiva::events::DeadLetterSink`]: it buries a poison pill in
 /// the **real** `dorm_outbox_dead` table, so the in-process driver dead-letters
 /// exactly where `dorm_outbox::relay` does on the broker path — the durable half of
-/// the D-2 parity that [`TracingDeadLetters`](seiva_events::TracingDeadLetters)
+/// the D-2 parity that [`TracingDeadLetters`](seiva::events::TracingDeadLetters)
 /// (log-only) stands in for offline.
 ///
 /// Like every `dorm_core::db` call it runs in the caller's ambient DORM session
@@ -262,7 +262,7 @@ where
                 // Open a handling span and parent it to the trace context the publisher
                 // injected onto the envelope (ADR 0027, Fase 2), so the emitting use
                 // case's span is the parent of this one — the trace survives the
-                // outbox→broker→subscriber hop. Symmetric to `seiva_events::dispatch` on
+                // outbox→broker→subscriber hop. Symmetric to `seiva::events::dispatch` on
                 // the in-process path; a no-op until a service enables
                 // `seiva/tracing-otlp` at its root, so the default build pays
                 // nothing (`set_parent` does not even touch the span).
@@ -307,9 +307,9 @@ where
     Box::new(e)
 }
 
-/// The DORM adapter of [`seiva_events::OutboxReader`]: the pull-based read side of
+/// The DORM adapter of [`seiva::events::OutboxReader`]: the pull-based read side of
 /// the **real** in-database outbox (`dorm-outbox`), so the DORM-free in-process
-/// driver [`seiva_events::drain_in_process`] runs a monolith's choreography off the
+/// driver [`seiva::events::drain_in_process`] runs a monolith's choreography off the
 /// same outbox a split service would relay to a broker (ADR 0021 Fase 2).
 ///
 /// It reuses `dorm_outbox`'s own cursor semantics — read the events for a topic
@@ -623,7 +623,7 @@ where
     pass.unwrap_or(Ok(0))
 }
 
-/// [`run_in_process_dispatch_worker_with`](seiva_events::run_in_process_dispatch_worker_with)
+/// [`run_in_process_dispatch_worker_with`](seiva::events::run_in_process_dispatch_worker_with)
 /// over the DORM outbox with every pass [exclusive](drain_in_process_exclusive):
 /// the in-process worker a DORM monolith runs at N replicas. Same loop, same
 /// policy, same [`WorkerReport`]; a pass that finds the consumer held counts as
@@ -669,7 +669,7 @@ mod tests {
     use std::sync::Arc;
 
     use seiva_core::testing::InMemoryIdempotencyStore;
-    use seiva_events::{
+    use seiva::events::{
         drain_in_process, run_in_process_dispatch_worker, EventSubscriber, SubscriberRegistry,
         WorkerConfig,
     };
@@ -1257,7 +1257,7 @@ mod tests {
     }
 
     impl Publisher for Gate {
-        async fn publish(&self, _topic: &str, event: &CloudEvent) -> seiva_messaging::Result<()> {
+        async fn publish(&self, _topic: &str, event: &CloudEvent) -> seiva::messaging::Result<()> {
             self.pass(&event.id).await;
             Ok(())
         }
@@ -1331,7 +1331,7 @@ mod tests {
                 InMemoryIdempotencyStore::new(),
             );
             let policy = RelayPolicy::default();
-            let dead = seiva_events::TracingDeadLetters;
+            let dead = seiva::events::TracingDeadLetters;
             let first = drain_in_process_exclusive(&reader, &registry, &inbox_a, policy, &dead);
             let second = async {
                 gate.inside.notified().await;

@@ -1,14 +1,14 @@
 //! The composition root for the ADR 0034 **webhook delivery job**.
 //!
-//! [`seiva_webhook_delivery::run_delivery_worker`] is the job — one
-//! [`DeliveryEngine::tick`](seiva_webhooks::delivery::DeliveryEngine) per pass on
+//! [`seiva::webhooks::delivery::run_delivery_worker`] is the job — one
+//! [`DeliveryEngine::tick`](seiva::webhooks::delivery::DeliveryEngine) per pass on
 //! the shared [`seiva::worker`] loop — but it is DORM-free and http-client-free:
 //! it leaves three seams open. This crate is the first place those seams are bound
 //! to **production** adapters and the worker is actually started:
 //!
-//! 1. the durable [`DeliveryLedger`](seiva_webhooks::delivery::DeliveryLedger) →
+//! 1. the durable [`DeliveryLedger`](seiva::webhooks::delivery::DeliveryLedger) →
 //!    [`DormDeliveryLedger`], one PostgreSQL table drained safely at N replicas by
-//!    the lease in [`claim_due`](seiva_webhooks::delivery::DeliveryLedger::claim_due);
+//!    the lease in [`claim_due`](seiva::webhooks::delivery::DeliveryLedger::claim_due);
 //! 2. the [`HttpSender`] → [`ReqwestSender`], a thin reqwest/TLS binding;
 //! 3. the [`SigningSecrets`] → [`StaticSecrets`], a subscription→secret map read
 //!    from the deployment's config.
@@ -37,12 +37,12 @@ use seiva::egress::resolve::{HostResolver, SystemResolver};
 use seiva::egress::EgressPolicy;
 use seiva::worker::{WorkerConfig, WorkerReport};
 use seiva_data_dorm::{connect, delivery_migrations, DormConfig, DormDeliveryLedger};
-use seiva_webhook_delivery::run_delivery_worker;
-use seiva_webhooks::delivery::{
+use seiva::webhooks::delivery::run_delivery_worker;
+use seiva::webhooks::delivery::{
     DeliveryConfig, DeliveryEngine, HttpRequest, HttpResponse, HttpSender, SendError,
     SigningSecrets,
 };
-use seiva_webhooks::{Webhook, ID_HEADER, SIGNATURE_HEADER, TIMESTAMP_HEADER};
+use seiva::webhooks::{Webhook, ID_HEADER, SIGNATURE_HEADER, TIMESTAMP_HEADER};
 
 // ---------------------------------------------------------------------------
 // 1. The production HttpSender adapter (the one seam the engine leaves a port).
@@ -67,7 +67,7 @@ use seiva_webhooks::{Webhook, ID_HEADER, SIGNATURE_HEADER, TIMESTAMP_HEADER};
 /// things were wrong with it even when honoured:
 ///
 /// * the registered URL was checked (by
-///   [`validate_egress`](seiva_webhooks::delivery::validate_egress)) and then
+///   [`validate_egress`](seiva::webhooks::delivery::validate_egress)) and then
 ///   resolved again by the connector, so a name that answered a public address
 ///   to the check and `169.254.169.254` to the dial reached the metadata
 ///   service — the DNS-rebinding hole the check cannot close from where it sits;
@@ -263,7 +263,7 @@ impl Default for DeliverySettings {
 /// This is the composition root proper: the `ledger`, `sender` and `secrets` are
 /// bound here and the worker loops on its own — the backlog drains with **no**
 /// hand-ticking. The ledger's own operations each open their own session
-/// ([`claim_due`](seiva_webhooks::delivery::DeliveryLedger::claim_due) and friends
+/// ([`claim_due`](seiva::webhooks::delivery::DeliveryLedger::claim_due) and friends
 /// wrap `with_session`), so the loop needs no ambient session — unlike the outbox
 /// relay, whose pass runs raw SQL on the ambient session.
 pub async fn run_delivery<S, K, Sig>(
@@ -351,7 +351,7 @@ pub async fn ensure_schema(db: Arc<dorm_core::db::Database>) -> Result<(), RunEr
 /// system resolver.
 ///
 /// **This is the second half of an SSRF guard.** The first half,
-/// [`validate_egress`](seiva_webhooks::delivery::validate_egress), checks the URL
+/// [`validate_egress`](seiva::webhooks::delivery::validate_egress), checks the URL
 /// the tenant REGISTERED. It cannot check the address, because the address is
 /// not known until the connector resolves the name — so a name that answers a
 /// public address to the check and `169.254.169.254` to the dial used to reach
@@ -697,7 +697,7 @@ mod tests {
     fn the_three_webhook_header_names_are_valid_wire_names() {
         // `HeaderName::from_static` PANICS on a name with an uppercase letter or
         // an illegal character, and the adapter calls it on these three
-        // constants once per delivery. They come from `seiva-webhooks`, so the
+        // constants once per delivery. They come from `seiva::webhooks`, so the
         // day one of them is respelled the panic would land in a worker loop
         // rather than here. The call is the assertion.
         for name in [ID_HEADER, TIMESTAMP_HEADER, SIGNATURE_HEADER] {

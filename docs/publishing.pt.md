@@ -31,9 +31,9 @@ um projecto, afirma que o manifesto não traz secção de patch, e compila-o.
 
 ## Fora do crates.io
 
-Vinte e um dos 43 crates da árvore não estão no crates.io (medido a 2026-12-23), e a
+Dezasseis dos 30 crates da árvore não estão no crates.io (medido a 2026-12-24), e a
 [ADR 0061](adr/0061-four-published-crates.md) mantém-nos assim: o Seiva publica quatro
-crates, e não se acrescenta nenhum nome. Dezasseis levam `publish = false`, por isso o cargo
+crates, e não se acrescenta nenhum nome. Treze levam `publish = false`, por isso o cargo
 recusa enviá-los:
 
 | Crate | Porquê |
@@ -47,9 +47,9 @@ O `seiva-core` é um dos quatro e espera pela `0.6.0`. Substitui o `seiva-ports`
 `seiva-contract`, o `seiva-testing` e o `seiva-cqrs`; o `seiva` substitui o `seiva-http`, o
 `seiva-openapi`, o `seiva-server`, o `seiva-config`, o `seiva-worker`, o
 `seiva-observability`, o `seiva-client`, o `seiva-resilience`, o
-`seiva-identity`, o `seiva-auth` e o `seiva-kms`. Os nomes antigos ficam no
-registo na `0.4.0`. Os outros três são o
-`seiva-jobs`, o `seiva-mail` e o
+`seiva-identity`, o `seiva-auth`, o `seiva-kms`, o `seiva-events`, o `seiva-messaging`, o
+`seiva-webhooks`, o `seiva-webhook-delivery` e o `seiva-realtime`. Os nomes antigos ficam no
+registo na `0.4.0`. Os outros dois são o `seiva-mail` e o
 `seiva-notifications`. Há crates no crates.io que dependem deles, por isso continuam
 publicáveis até serem integrados. Não os publiques. O portão `published_names` falha quando
 qualquer outro nome pode ser publicado.

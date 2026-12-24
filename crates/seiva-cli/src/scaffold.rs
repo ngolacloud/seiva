@@ -2292,9 +2292,8 @@ fn bin_cargo_toml(app: &str, kind: ProjectKind) -> String {
         ProjectKind::Event => format!(
             "# An event-processor: the worker-host loop drains the in-process event\n\
              # bus each pass. No HTTP surface. Wire real brokers via the DORM outbox.\n\
-             seiva = \"{FRAMEWORK_VERSION}\"\n\
-             seiva-events = \"{FRAMEWORK_VERSION}\"\n\
-             seiva-messaging = \"{FRAMEWORK_VERSION}\"\n\
+             # `testing` is the DEV-ONLY in-memory outbox: drop it with the outbox.\n\
+             seiva = {{ version = \"{FRAMEWORK_VERSION}\", features = [\"events\", \"testing\"] }}\n\
              # DEV-ONLY in-memory consume-once dedup (the inbox). Replace with the\n\
              # DORM-backed durable inbox in production so a restart does not replay.\n\
              # The `testing` feature goes with it.\n\
@@ -2583,8 +2582,8 @@ fn event_main_rs(name: &str) -> String {
          use async_trait::async_trait;\n\
          use seiva::worker::{{run_worker, WorkerConfig}};\n\
          use seiva::config::AppEnv;\n\
-         use seiva_events::{{drain_in_process, EventSubscriber, InMemoryOutbox, SubscriberRegistry}};\n\
-         use seiva_messaging::CloudEvent;\n\
+         use seiva::events::{{drain_in_process, EventSubscriber, InMemoryOutbox, SubscriberRegistry}};\n\
+         use seiva::messaging::CloudEvent;\n\
          use seiva_core::ports::PortResult;\n\
          use seiva::server::{{observability, shutdown_signal}};\n\
          // DEV-ONLY in-memory consume-once dedup. Replace with the DORM-backed inbox\n\
@@ -2773,14 +2772,10 @@ pub const FRAMEWORK_VERSION: &str = "0.5";
 /// dependencies, so redirecting just these to a local checkout resolves the
 /// whole graph (see [`workspace_patch_section`]). A crate
 /// missing here is resolved from crates.io instead, beside the local one.
-pub const FRAMEWORK_CRATES: [&str; 7] = [
+pub const FRAMEWORK_CRATES: [&str; 5] = [
     "seiva",
     "seiva-core",
     "seiva-grpc",
-    // Named by the event composition root (ADR 0024): the in-process event bus and
-    // its CloudEvent envelope.
-    "seiva-events",
-    "seiva-messaging",
     // `seiva module new --persist`.
     "seiva-data-sqlx",
     // `seiva ext add seiva-console-admin`.

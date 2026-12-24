@@ -3,9 +3,9 @@
 //! handling span, so a choreography reads as one distributed trace across the
 //! `outbox → broker → subscriber` hop after a `seiva module split`.
 //!
-//! This is the **facade** the data-layer-free library crates call: `seiva-messaging`
+//! This is the **facade** the data-layer-free library crates call: `seiva::messaging`
 //! carries the `traceparent`/`tracestate` as plain envelope attributes and knows
-//! nothing of OpenTelemetry; `seiva-events` (and the DORM-backed drain) call
+//! nothing of OpenTelemetry; `seiva::events` (and the DORM-backed drain) call
 //! [`inject_current`] when publishing and [`set_parent`] when handling. The heavy
 //! runtime lives behind the crate's `tracing` feature and reuses the **single**
 //! global W3C propagator installed by `crate::observability::tracing::init` (a code-span, not an
@@ -23,7 +23,7 @@
 ///
 /// It is the transport DTO between the CloudEvents envelope (plain strings, no
 /// OpenTelemetry) and the propagator in this facade — which is what keeps
-/// `seiva-messaging` free of any tracing runtime.
+/// `seiva::messaging` free of any tracing runtime.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TraceContext {
     /// The W3C `traceparent` (`00-<trace-id>-<span-id>-<flags>`), or `None` when no

@@ -6,13 +6,13 @@
 //! Two things are proved, in one run against one database:
 //!
 //! 1. **Atomicity (ADR 0011).** The [`DeliverySubscriber`]'s enqueue and the
-//!    inbox claim+mark of [`dispatch`](seiva_events::dispatch) run inside **one**
+//!    inbox claim+mark of [`dispatch`](seiva::events::dispatch) run inside **one**
 //!    [`DormUnitOfWork::transaction`]. A transaction that dispatches and then fails
 //!    rolls back *both*: no owed delivery row survives, and the inbox key is free
 //!    again (a later `begin` is `Fresh`). This is the whole point of the DORM
 //!    ledger's ambient-session `enqueue`.
 //! 2. **Delivery.** A committed dispatch leaves one `pending` row; one
-//!    [`delivery_tick`] claims it, signs it with `seiva-webhooks`, POSTs it over
+//!    [`delivery_tick`] claims it, signs it with `seiva::webhooks`, POSTs it over
 //!    **real HTTPS** to a local server that VERIFIES the Standard Webhooks
 //!    signature, and the [`DormDeliveryLedger`] records `Delivered`, read back from
 //!    PostgreSQL.
@@ -46,17 +46,17 @@ use seiva_data_dorm::{
     connect, delivery_migrations, idempotency_migrations, DormConfig, DormDeliveryLedger,
     DormIdempotencyStore, DormUnitOfWork,
 };
-use seiva_events::{dispatch, SubscriberRegistry};
-use seiva_messaging::CloudEvent;
-use seiva_webhook_delivery::{
+use seiva::events::{dispatch, SubscriberRegistry};
+use seiva::messaging::CloudEvent;
+use seiva::webhooks::delivery::{
     delivery_id, delivery_tick, DeliverySubscriber, InMemorySubscriptions, Subscription,
 };
-use seiva_webhooks::delivery::{
+use seiva::webhooks::delivery::{
     ClaimToken, Delivery, DeliveryConfig, DeliveryEngine, DeliveryId, DeliveryLedger,
     DeliveryStatus, DeliveryUpdate, HttpRequest, HttpResponse, HttpSender, LedgerError,
     NewDelivery, SendError, SigningSecrets,
 };
-use seiva_webhooks::{
+use seiva::webhooks::{
     SignedHeaders, Webhook, DEFAULT_TOLERANCE, ID_HEADER, SIGNATURE_HEADER, TIMESTAMP_HEADER,
 };
 use tokio::sync::oneshot;

@@ -32,18 +32,26 @@ pub mod client;
 pub mod config;
 #[cfg(feature = "egress")]
 pub mod egress;
+#[cfg(feature = "events")]
+pub mod events;
 #[cfg(feature = "http")]
 pub mod http;
 #[cfg(feature = "identity")]
 pub mod identity;
+#[cfg(feature = "jobs")]
+pub mod jobs;
 #[cfg(feature = "kms")]
 pub mod kms;
+#[cfg(feature = "messaging")]
+pub mod messaging;
 #[cfg(feature = "mfa")]
 pub mod mfa;
 #[cfg(feature = "oauth")]
 pub mod oauth;
 pub mod observability;
 pub mod openapi;
+#[cfg(feature = "realtime")]
+pub mod realtime;
 #[cfg(feature = "resilience")]
 pub mod resilience;
 #[cfg(feature = "scim")]
@@ -51,6 +59,8 @@ pub mod scim;
 pub mod seed;
 #[cfg(feature = "server")]
 pub mod server;
+#[cfg(feature = "webhooks")]
+pub mod webhooks;
 #[cfg(feature = "worker")]
 pub mod worker;
 

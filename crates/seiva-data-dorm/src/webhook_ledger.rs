@@ -1,12 +1,12 @@
 //! The DORM-backed [`DeliveryLedger`] (ADR 0033): the durable source of truth the
-//! webhook [`DeliveryEngine`](seiva_webhooks::delivery::DeliveryEngine) drives,
+//! webhook [`DeliveryEngine`](seiva::webhooks::delivery::DeliveryEngine) drives,
 //! persisted to one PostgreSQL table.
 //!
 //! The decisive property is **where each operation runs its SQL**:
 //!
 //! - [`enqueue`](DeliveryLedger::enqueue) runs on the **ambient** session — it
 //!   issues its `INSERT` through [`dorm_core::db::run`] without opening a session
-//!   of its own, so when the [`DeliverySubscriber`](seiva_webhook_delivery) enqueues
+//!   of its own, so when the [`DeliverySubscriber`](seiva::webhooks::delivery) enqueues
 //!   *inside* a handler running under [`DormUnitOfWork::transaction`](super::DormUnitOfWork)
 //!   (together with the inbox claim+mark of ADR 0011), the owed row commits in the
 //!   **same transaction** as the event is consumed. A committed event always has
@@ -38,7 +38,7 @@ use chrono::{DateTime, Utc};
 use dorm_core::db::{with_session, Database};
 use dorm_core::value::Value;
 use seiva_core::ports::Scope;
-use seiva_webhooks::delivery::{
+use seiva::webhooks::delivery::{
     ClaimToken, Delivery, DeliveryId, DeliveryLedger, DeliveryStatus, DeliveryUpdate, LedgerError,
     LedgerResult, NewDelivery,
 };

@@ -55,7 +55,7 @@ let signature = Webhook::new(secret)?.sign(event_id, unix_seconds, &payload);
 ```
 
 Delivering them is more: retries, one record per delivery, a secret per customer.
-`seiva-webhook-delivery` does that. An event becomes one delivery for each subscription
+`seiva::webhooks::delivery` (feature `webhook-delivery`) does that. An event becomes one delivery for each subscription
 (`DeliverySubscriber`), and `run_delivery_worker` sends what is due.
 
 !!! note "The durable record of deliveries is on DORM"

@@ -1666,12 +1666,16 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 name = "seiva"
 version = "0.5.1"
 dependencies = [
+ "async-trait",
+ "base64 0.23.1",
+ "hmac 0.12.1",
  "inventory",
  "metrics",
  "seiva-core",
  "seiva-macros",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "thiserror",
  "tokio",
  "tracing",
@@ -1706,26 +1710,9 @@ dependencies = [
  "rustls",
  "seiva",
  "seiva-core",
- "seiva-events",
- "seiva-messaging",
- "seiva-webhook-delivery",
- "seiva-webhooks",
  "serde_json",
  "tokio",
  "uuid",
-]
-
-[[package]]
-name = "seiva-events"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "seiva",
- "seiva-core",
- "seiva-messaging",
- "serde_json",
- "tokio",
- "tracing",
 ]
 
 [[package]]
@@ -1735,43 +1722,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.9",
-]
-
-[[package]]
-name = "seiva-messaging"
-version = "0.5.1"
-dependencies = [
- "serde_json",
- "tracing",
-]
-
-[[package]]
-name = "seiva-webhook-delivery"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "seiva",
- "seiva-core",
- "seiva-events",
- "seiva-messaging",
- "seiva-webhooks",
- "serde_json",
- "tracing",
-]
-
-[[package]]
-name = "seiva-webhooks"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "base64 0.22.1",
- "hmac 0.12.1",
- "seiva",
- "seiva-core",
- "sha2 0.10.9",
- "thiserror",
- "tokio",
- "tracing",
 ]
 
 [[package]]

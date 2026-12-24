@@ -942,6 +942,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 name = "seiva"
 version = "0.5.1"
 dependencies = [
+ "async-trait",
  "inventory",
  "metrics",
  "seiva-core",
@@ -968,16 +969,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-jobs"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "seiva-core",
- "tokio",
- "tracing",
-]
-
-[[package]]
 name = "seiva-macros"
 version = "0.5.1"
 dependencies = [
@@ -991,8 +982,8 @@ name = "seiva-mail"
 version = "0.5.1"
 dependencies = [
  "async-trait",
+ "seiva",
  "seiva-core",
- "seiva-jobs",
  "serde",
  "serde_json",
 ]
@@ -1009,7 +1000,6 @@ dependencies = [
  "rsa",
  "seiva",
  "seiva-core",
- "seiva-jobs",
  "seiva-mail",
  "sha2",
  "tokio",

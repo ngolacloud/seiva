@@ -18,7 +18,7 @@
 //! `DORM_RELAY_CONSUMER`, `DORM_RELAY_TOPIC`, `DORM_RELAY_INTERVAL_MS`.
 //!
 //! The broker is stood in for by [`dorm_e2e::LoggingPublisher`], so the binary runs
-//! end to end without a live broker; swap it for a `seiva-messaging` backend
+//! end to end without a live broker; swap it for a `seiva::messaging` backend
 //! (NATS/AMQP/Kafka) to forward for real.
 
 #![forbid(unsafe_code)]

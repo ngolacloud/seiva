@@ -9,10 +9,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use seiva::jobs::testing::InMemoryJobQueue;
+use seiva::jobs::{job_pass, Backoff, JobHandlers, JobPolicy};
 use seiva_core::ports::{PortResult, RateLimitDecision, RateLimitStore, Scope};
 use seiva_core::testing::{FixedClock, InMemoryRateLimitStore};
-use seiva_jobs::testing::InMemoryJobQueue;
-use seiva_jobs::{job_pass, Backoff, JobHandlers, JobPolicy};
 use seiva_mail::budget::budget_key;
 use seiva_mail::testing::MemoryMailer;
 use seiva_mail::{

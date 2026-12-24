@@ -30,7 +30,7 @@ categories = ["database"]
 default = ["sqlx"]
 # The adapter proper. Off → the crate is empty (the ports are not implemented),
 # which is how a build that does not want sqlx leaves it unlinked.
-sqlx = ["dep:sqlx", "dep:seiva-sql-ambient-tx", "dep:seiva-events", "dep:seiva-messaging", "dep:tracing"]
+sqlx = ["dep:sqlx", "dep:seiva-sql-ambient-tx", "dep:seiva", "dep:tracing"]
 # The notification inbox and its preferences (ADR 0042).
 notifications = ["sqlx", "dep:seiva-notifications"]
 
@@ -40,10 +40,6 @@ seiva-core = { version = "0.5.1", path = "../seiva-core" }
 # generic `TxState<T>`, the task-local lookup and `current_scope`. Gated with the
 # adapter so a feature-off build links neither it nor sqlx.
 seiva-sql-ambient-tx = { version = "0.5.1", path = "../seiva-sql-ambient-tx", optional = true }
-# The outbox relay dispatches to the subscribers of `seiva-events`, in the CloudEvents
-# envelope every other path carries. Neither links a database or a broker.
-seiva-events = { version = "0.5.1", path = "../seiva-events", optional = true }
-seiva-messaging = { version = "0.5.1", path = "../seiva-messaging", optional = true }
 seiva-notifications = { version = "0.5.1", path = "../seiva-notifications", optional = true }
 tracing = { version = "0.1", optional = true }
 async-trait = "0.1"
@@ -58,6 +54,8 @@ sqlx = { version = "0.9", default-features = false, features = [
     "postgres",
     "json",
 ], optional = true }
+# The outbox relay dispatches to the subscribers of `seiva::events`. It links no broker.
+seiva = { version = "0.5.1", path = "../seiva", default-features = false, features = ["events"], optional = true }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }

@@ -56,12 +56,12 @@ O sqlx é o predefinido. Os adaptadores marcados *não publicado* só se compila
 
 | Crate | Detém |
 | --- | --- |
-| `seiva-events` | O bus em processo: subscritores, e um despachante que salta eventos já tratados. |
-| `seiva-messaging` | O envelope CloudEvents e os brokers: NATS, AMQP e Kafka, cada um por trás de uma feature. |
-| `seiva-jobs` | A porta da fila de jobs duráveis: leases, novas tentativas, dead letters. |
+| `seiva::events` | O bus em processo: subscritores, e um despachante que salta eventos já tratados. |
+| `seiva::messaging` | O envelope CloudEvents e os brokers: NATS, AMQP e Kafka (features `messaging-nats`, `messaging-amqp`, `messaging-kafka`). |
+| `seiva::jobs` | A porta da fila de jobs duráveis: leases, novas tentativas, dead letters. |
 | `seiva-jobs-sqlx` | A fila de jobs sobre Postgres. *Não publicado.* |
-| `seiva-webhooks` | Assinar e verificar webhooks (Standard Webhooks). |
-| `seiva-webhook-delivery` | Entregar webhooks a subscritores, com novas tentativas. |
+| `seiva::webhooks` | Assinar e verificar webhooks (Standard Webhooks). |
+| `seiva::webhooks::delivery` | Entregar webhooks a subscritores, com novas tentativas (feature `webhook-delivery`). |
 | `seiva::egress` | A guarda das chamadas de saída: bloqueia endereços privados e hosts fora da lista (cliente na feature `egress-client`). |
 
 ## Ficheiros, email e tempo real
@@ -69,7 +69,7 @@ O sqlx é o predefinido. Os adaptadores marcados *não publicado* só se compila
 | Crate | Detém |
 | --- | --- |
 | `seiva-storage` | Armazenamento de objectos por tenant, em disco local ou S3 (feature `s3`), com URLs pré-assinados e intervalos de bytes. |
-| `seiva-realtime` | O hub de WebSocket e SSE (feature `ws`), e a ponte entre réplicas (feature `redis-bridge`). |
+| `seiva::realtime` | O hub de WebSocket e SSE (feature `realtime-ws`), e a ponte entre réplicas (feature `realtime-redis`). |
 | `seiva-notifications` | Uma caixa de notificações, preferências por canal, e distribuição por email e tempo real. |
 | `seiva-mail` | A mensagem de email, a porta `Mailer`, e o envio através da fila de jobs. |
 | `seiva-mail-smtp` | O mailer SMTP; o TLS é obrigatório. *Não publicado.* |

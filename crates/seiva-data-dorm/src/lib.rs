@@ -29,7 +29,7 @@ use seiva_core::ports::{
     AuditEntry, AuditLog, AuditQuery, AuditSink, BoxError, Clock, EventPublisher, Id, IdGenerator,
     IdempotencyOutcome, IdempotencyStore, PortResult, Scope, UnitOfWork,
 };
-use seiva_messaging::CloudEvent;
+use seiva::messaging::CloudEvent;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;

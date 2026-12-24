@@ -3844,13 +3844,17 @@ dependencies = [
  "accounts-interface",
  "aes-gcm",
  "argon2",
+ "async-nats",
  "async-trait",
  "aws-config",
  "aws-sdk-kms",
  "aws-smithy-http-client",
  "axum",
  "base64 0.23.1",
+ "bytes",
  "chacha20poly1305",
+ "chrono",
+ "dashmap",
  "data-encoding",
  "futures-util",
  "getrandom 0.3.4",
@@ -3862,6 +3866,7 @@ dependencies = [
  "hyper-util",
  "inventory",
  "jsonwebtoken",
+ "lapin",
  "metrics",
  "metrics-exporter-prometheus",
  "notes-facade",
@@ -3871,9 +3876,11 @@ dependencies = [
  "password-hash",
  "pin-project-lite",
  "rcgen",
+ "redis",
  "reqwest",
  "ring",
  "rpassword",
+ "rskafka",
  "rustls",
  "seiva-core",
  "seiva-macros",
@@ -3989,23 +3996,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-events"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "opentelemetry",
- "opentelemetry_sdk",
- "seiva",
- "seiva-core",
- "seiva-messaging",
- "serde_json",
- "tokio",
- "tracing",
- "tracing-opentelemetry",
- "tracing-subscriber",
-]
-
-[[package]]
 name = "seiva-grpc"
 version = "0.5.1"
 dependencies = [
@@ -4015,19 +4005,6 @@ dependencies = [
  "seiva-core",
  "tonic 0.12.3",
  "tracing",
-]
-
-[[package]]
-name = "seiva-jobs"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "seiva",
- "seiva-core",
- "seiva-jobs",
- "tokio",
- "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -4061,7 +4038,6 @@ dependencies = [
  "async-trait",
  "seiva",
  "seiva-core",
- "seiva-jobs",
  "seiva-mail",
  "serde",
  "serde_json",
@@ -4097,29 +4073,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-messaging"
-version = "0.5.1"
-dependencies = [
- "async-nats",
- "chrono",
- "lapin",
- "rskafka",
- "serde_json",
- "tokio",
- "tracing",
-]
-
-[[package]]
 name = "seiva-notifications"
 version = "0.5.1"
 dependencies = [
  "async-trait",
  "seiva",
  "seiva-core",
- "seiva-jobs",
  "seiva-mail",
  "seiva-notifications",
- "seiva-realtime",
  "serde",
  "serde_json",
  "tokio",
@@ -4150,24 +4111,6 @@ dependencies = [
  "redis",
  "seiva-core",
  "tokio",
-]
-
-[[package]]
-name = "seiva-realtime"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "axum",
- "base64 0.22.1",
- "bytes",
- "dashmap",
- "futures-util",
- "redis",
- "seiva",
- "seiva-core",
- "sha2 0.10.9",
- "tokio",
- "tracing",
 ]
 
 [[package]]
@@ -4202,36 +4145,6 @@ dependencies = [
  "sha2 0.10.9",
  "tokio",
  "tokio-util",
- "tracing",
-]
-
-[[package]]
-name = "seiva-webhook-delivery"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "seiva",
- "seiva-core",
- "seiva-events",
- "seiva-messaging",
- "seiva-webhooks",
- "serde_json",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "seiva-webhooks"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "base64 0.22.1",
- "hmac 0.12.1",
- "seiva",
- "seiva-core",
- "sha2 0.10.9",
- "thiserror 2.0.21",
- "tokio",
  "tracing",
 ]
 
@@ -4420,8 +4333,6 @@ dependencies = [
  "seiva",
  "seiva-console-admin",
  "seiva-core",
- "seiva-events",
- "seiva-messaging",
  "serde_json",
  "shop-catalog-infrastructure",
  "shop-catalog-interface",

@@ -6,8 +6,8 @@
 //! stores it, consults the preferences, and enqueues. Nothing in the producer's
 //! transaction waits on a push service.
 
+use seiva::jobs::{JobQueue, NewJob};
 use seiva_core::ports::{Id, Scope};
-use seiva_jobs::{JobQueue, NewJob};
 use serde::{Deserialize, Serialize};
 
 use crate::{

@@ -151,12 +151,12 @@ separate build (see the architecture guide). DORM itself is public
 | Area | Crates |
 |------|--------|
 | Contract and core | `seiva` (the framework: each capability is a module), `seiva-core` (what a facade and a use case are written against), `seiva-macros` |
-| Transports | `seiva` (`http`, `openapi`, `client`), `seiva-grpc`, `seiva-realtime` |
+| Transports | `seiva` (`http`, `openapi`, `client`, `realtime`), `seiva-grpc` |
 | Runtime | `seiva` (`server`, `config`, `worker`, `observability`, `resilience`), `seiva-ratelimit-redis` |
 | Data | `seiva-data-sqlx`, `seiva-data-seaorm`, `seiva-sql-ambient-tx`, `seiva-duckdb`, `seiva-storage` |
-| Events and jobs | `seiva-events`, `seiva-messaging`, `seiva-jobs`, `seiva-jobs-sqlx` |
+| Events and jobs | `seiva` (`events`, `messaging`, `jobs`), `seiva-jobs-sqlx` |
 | Identity and security | `seiva` (`identity`, `auth`, `mfa`, `oauth`, `scim`, `kms`, `egress`), `seiva-auth-webauthn` |
-| Mail, notifications, webhooks | `seiva-mail` and its `-smtp`, `-dns` and `-templates` companions, `seiva-notifications`, `seiva-webhooks`, `seiva-webhook-delivery` |
+| Mail, notifications, webhooks | `seiva` (`webhooks`), `seiva-mail` and its `-smtp`, `-dns` and `-templates` companions, `seiva-notifications` |
 | AI | `seiva-llm`, `seiva-llm-reqwest`, `seiva-ai-gateway`, `seiva-agent`, `seiva-mcp-server`, `seiva-rag`, `seiva-rag-pgvector` |
 | Tooling | `seiva-cli` (the CLI, the scaffold and the lint), `seiva-console-admin` |
 | Reference modules | `examples/notes`, `accounts`, `polls`, `shop/*` (one crate per layer) and `bookmarks` (lite) |

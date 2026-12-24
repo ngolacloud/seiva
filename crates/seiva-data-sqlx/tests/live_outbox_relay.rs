@@ -13,8 +13,8 @@ use seiva_data_sqlx::{
     idempotency_migrations, outbox_migrations, with_current_tx, SqlxOutboxPublisher,
     SqlxOutboxRelay, SqlxUnitOfWork,
 };
-use seiva_events::{EventSubscriber, RelayPolicy, SubscriberRegistry};
-use seiva_messaging::CloudEvent;
+use seiva::events::{EventSubscriber, RelayPolicy, SubscriberRegistry};
+use seiva::messaging::CloudEvent;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{AssertSqlSafe, PgPool};
 

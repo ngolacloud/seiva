@@ -29,7 +29,7 @@
 //!   composition change rather than a rewrite.
 //! - **A drainable outbox.** [`build_app`] hands back the [`InMemoryOutbox`], the
 //!   [`SubscriberRegistry`] and the [`InMemoryIdempotencyStore`] so a caller drives
-//!   [`drain_in_process`](seiva_events::drain_in_process) to dispatch pending
+//!   [`drain_in_process`](seiva::events::drain_in_process) to dispatch pending
 //!   events (the in-process twin of the broker drain), deduped through the inbox.
 //!
 //! A valid demo bearer is `shop-token` → a principal holding every shop
@@ -42,15 +42,15 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use seiva::events::{EventSubscriber, InMemoryOutbox, InMemoryOutboxPublisher, SubscriberRegistry};
 use seiva::http::{
     router_with_modules, Authenticator, Health, HttpSecurity, Principal, TokenAuthenticator,
 };
+use seiva::messaging::CloudEvent;
 use seiva_core::ports::{BoxError, PortResult};
 use seiva_core::testing::{
     InMemoryIdempotencyStore, InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator,
 };
-use seiva_events::{EventSubscriber, InMemoryOutbox, InMemoryOutboxPublisher, SubscriberRegistry};
-use seiva_messaging::CloudEvent;
 
 use shop_catalog_interface::{catalog_router, CatalogController};
 use shop_inventory_application::InventoryService;
@@ -160,7 +160,7 @@ impl EventSubscriber for InventorySubscriber {
 /// the choreography progress, drains [`outbox`](Self::outbox) into
 /// [`registry`](Self::registry)'s subscribers through
 /// [`inbox`](Self::inbox) with
-/// [`drain_in_process`](seiva_events::drain_in_process). The shared
+/// [`drain_in_process`](seiva::events::drain_in_process). The shared
 /// [`inventory_repo`](Self::inventory_repo) is exposed so a test can read the stock
 /// the subscriber mutated.
 pub struct BuiltApp {
@@ -168,7 +168,7 @@ pub struct BuiltApp {
     /// wrapped in the framework layers behind the demo token authenticator.
     pub router: axum::Router,
     /// The in-process outbox the `orders` module publishes `orders.placed.v1` into;
-    /// drive [`drain_in_process`](seiva_events::drain_in_process) over it.
+    /// drive [`drain_in_process`](seiva::events::drain_in_process) over it.
     pub outbox: Arc<InMemoryOutbox>,
     /// The routing table mapping `orders.placed.v1` to [`InventorySubscriber`].
     pub registry: SubscriberRegistry,

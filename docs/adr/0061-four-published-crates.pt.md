@@ -239,6 +239,11 @@ D5 serve a CLI, por isso é uma feature do `seiva-cli`. O resto da ADR 0056 mant
 - **O hash de palavras-passe passou a ser uma porta do `seiva-core`** (2026-12-24). A
   `application` do `examples/accounts` chamava o `seiva-auth`, o que a decisão 5 já não
   permite. Agora recebe um `PasswordHasher`, e a sua `interface` liga o Argon2id.
+- **Fatia 4, o grupo dos eventos.** Seis crates são os módulos `events`, `messaging`, `jobs`,
+  `webhooks` e `realtime`: o `seiva-webhook-delivery` juntou-se ao motor que liga, em
+  `webhooks::delivery`. Os brokers são `messaging-nats`, `messaging-amqp` e
+  `messaging-kafka`; os endpoints do hub e a sua ponte são `realtime-ws` e `realtime-redis`.
+  A árvore tem 30 crates e a lista de nomes a retirar tem 13.
 - **A CI verifica cada feature sozinha,** e compila com `-p` um módulo gerado e o seu serviço.
 - **Tempo de compilação, antes e depois,** na `apps/shop-api`, 18 núcleos, debug, mediana de três
   compilações a frio e de cinco edições, com as duas árvores alternadas a 2026-12-24:
@@ -255,8 +260,8 @@ D5 serve a CLI, por isso é uma feature do `seiva-cli`. O resto da ADR 0056 mant
 
 ### Não construído
 
-- Os outros grupos da fatia 4: eventos, correio, IA, os restantes e dados, por esta ordem, que é
-  a que as dependências permitem. O `seiva-notifications` vai com o correio.
+- Os outros grupos da fatia 4: correio, IA, os restantes e dados, por esta ordem, que é a que
+  as dependências permitem. O `seiva-notifications` vai com o correio.
 - Fatia 5.
 - O `seiva upgrade` não reescreve os nomes antigos num projecto. O CHANGELOG dá as
   substituições; o comando tem de o fazer antes da `0.6.0`.

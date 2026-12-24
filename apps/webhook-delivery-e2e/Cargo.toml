@@ -1,7 +1,7 @@
 # webhook-delivery-e2e — the real HttpSender adapter + the end-to-end proof of
 # the ADR 0033 delivery path wired to the runtime.
 #
-# It binds the one seam the DORM-free `seiva-webhook-delivery` leaves open — a
+# It binds the one seam the DORM-free `seiva::webhooks::delivery` leaves open — a
 # REAL `HttpSender` over reqwest/TLS — and proves the whole wire: a published
 # event is enqueued by the subscriber (ADR 0021), one `DeliveryEngine::tick`
 # (the ADR 0034 job) signs and POSTs it over local HTTPS, and the ledger records
@@ -19,11 +19,9 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [dependencies]
-# The engine + its ports (HttpSender/HttpResponse/SendError) the adapter implements.
-seiva-webhooks = { path = "../../crates/seiva-webhooks" }
 # The ADR 0045 guard and its client: the resolve-once-and-pin dial this adapter
 # sends through. `client` is what links reqwest + rustls.
-seiva = { path = "../../crates/seiva", default-features = false, features = ["egress-client"] }
+seiva = { path = "../../crates/seiva", default-features = false, features = ["egress-client", "webhook-delivery"] }
 # A real HTTP client is exactly what this crate adds. `default-features = false` +
 # `rustls-tls` keeps it off native-tls/OpenSSL — a self-contained TLS stack.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
@@ -34,14 +32,7 @@ async-trait = "0.1"
 # `StaticResolver`: the lookup the e2e binds so `webhook.test` answers the
 # loopback its own server listens on, instead of reqwest's `.resolve()` override,
 # which is consulted AHEAD of the configured resolver and so bypasses the guard.
-seiva = { path = "../../crates/seiva", default-features = false, features = ["egress-client", "testing"] }
-# The runtime wiring the e2e drives: the subscriber (enqueue side) and the
-# DeliveryEngine::tick job (send side). Only the test composes them.
-seiva-webhook-delivery = { path = "../../crates/seiva-webhook-delivery" }
-# The bus entrypoint the e2e enqueues through, and the in-memory inbox the
-# dispatch dedups against.
-seiva-events = { path = "../../crates/seiva-events" }
-seiva-messaging = { path = "../../crates/seiva-messaging", default-features = false }
+seiva = { path = "../../crates/seiva", default-features = false, features = ["egress-client", "webhook-delivery", "testing"] }
 seiva-core = { path = "../../crates/seiva-core", features = ["testing"] }
 # A multi-thread runtime so the local TLS server and the engine's POST run truly
 # concurrently (the server must accept while the tick is awaiting the response).

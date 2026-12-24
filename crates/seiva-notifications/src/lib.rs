@@ -18,7 +18,7 @@
 //! 3. [`fan_out`] — store once, then enqueue one job per opted-in channel on the
 //!    ADR 0034 queue. The producer's transaction never waits on a push service.
 //! 4. The **email channel** (`email` feature), over `seiva-mail` (ADR 0041): a
-//!    [`JobHandler`](seiva_jobs::JobHandler) that loads the notification and
+//!    [`JobHandler`](seiva::jobs::JobHandler) that loads the notification and
 //!    enqueues a message the product's own `MailRenderer` rendered. (Behind the
 //!    feature, so this is not a link: with `email` off the item does not exist.)
 //!

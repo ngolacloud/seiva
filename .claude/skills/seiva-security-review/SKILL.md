@@ -1,6 +1,6 @@
 ---
 name: seiva-security-review
-description: Run the OWASP API Security Top 10 (2023) checklist against a Seiva change. Use before any PR that touches seiva::http, seiva::auth, seiva-webhooks or the CI security gate, or when asked to security-review the framework.
+description: Run the OWASP API Security Top 10 (2023) checklist against a Seiva change. Use before any PR that touches seiva::http, seiva::auth, seiva::webhooks or the CI security gate, or when asked to security-review the framework.
 ---
 
 # Seiva security review — OWASP API Security Top 10 (2023)
@@ -21,7 +21,7 @@ tracked broker-client debt in `docs/progress.md`.
 | API3 | Broken Object Property Level Authorization | DTO per facade (explicit wire contract). CHECK: no response DTO leaks a secret field (password/hash/token). |
 | API4 | Unrestricted Resource Consumption | `DefaultBodyLimit` + `rate_limit::RateLimiter` (`seiva::http`). CHECK: a new router still mounts the rate limiter; expensive endpoints are not unbounded. |
 | API5 | Broken Function Level Authorization | `permission_guard` denies by default (`crates/seiva/src/http/guard.rs`); empty `requires` passes. CHECK: every guarded facade method mounts the guard; no endpoint is left "naked". |
-| API6 | Unrestricted Access to Sensitive Business Flows | Webhooks: HMAC-SHA256, constant-time compare, replay window (`seiva-webhooks`). CHECK: a new sensitive flow has an equivalent guard. |
+| API6 | Unrestricted Access to Sensitive Business Flows | Webhooks: HMAC-SHA256, constant-time compare, replay window (`seiva::webhooks`). CHECK: a new sensitive flow has an equivalent guard. |
 | API7 | Server Side Request Forgery | No outbound HTTP client in the framework yet. When one lands, require a destination allowlist. |
 | API8 | Security Misconfiguration | `security::security_headers` (CSP/HSTS/nosniff/X-Frame/Referrer) + CORS by explicit allowlist (`crates/seiva/src/http/security.rs`). CHECK: headers still applied; CORS default stays same-origin (empty allowlist → no layer). |
 | API9 | Improper Inventory Management | Link-time facade discovery (`#[seiva_core::facade]` → `registered_facades()`); runtime `/openapi.json` lists every mounted facade. CHECK: a new facade appears in the served document. |

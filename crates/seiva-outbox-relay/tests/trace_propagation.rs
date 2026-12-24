@@ -2,7 +2,7 @@
 //! path** (ADR 0027, Fase 2): a choreography that crosses `outbox → drain →
 //! handler` over the *real* transactional outbox is ONE distributed trace, with
 //! the span that **emitted** the event as the parent of the span that **handles**
-//! it — the DORM-backed twin of `crates/seiva-events/tests/trace_propagation.rs`
+//! it — the DORM-backed twin of `crates/seiva/tests/events_trace_propagation.rs`
 //! (which proves the same for the in-process driver).
 //!
 //! The test installs a real OpenTelemetry tracer with an in-memory span exporter

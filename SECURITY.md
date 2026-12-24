@@ -56,7 +56,7 @@ Also in scope, and worth saying plainly because a framework is judged on them:
 - internal detail reaching a client through an error, a header or a log
   (OWASP API8);
 - signature verification, token handling, or password hashing that accepts what
-  it should refuse (`seiva::auth`, `seiva-webhooks`, `seiva::identity`);
+  it should refuse (`seiva::auth`, `seiva::webhooks`, `seiva::identity`);
 - a default that is unsafe without the project doing anything wrong.
 
 Out of scope: the example modules under `examples/` and `apps/` where they are

@@ -61,7 +61,7 @@ use dorm_core::model::Model;
 use dorm_outbox::RelayConfig;
 use seiva::server::{serve, ServeError, ServerConfig};
 use seiva_data_dorm::{connect, DormConfig, DormOutboxPublisher, DormUnitOfWork, UuidIdGenerator};
-use seiva_messaging::{CloudEvent, Publisher};
+use seiva::messaging::{CloudEvent, Publisher};
 use std::sync::Mutex;
 
 // ---------------------------------------------------------------------------
@@ -106,7 +106,7 @@ impl Publisher for LoggingPublisher {
         &self,
         topic: &str,
         event: &CloudEvent,
-    ) -> impl Future<Output = seiva_messaging::Result<()>> {
+    ) -> impl Future<Output = seiva::messaging::Result<()>> {
         let topic = topic.to_string();
         let event = event.clone();
         async move {

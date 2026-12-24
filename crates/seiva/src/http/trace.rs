@@ -6,7 +6,7 @@
 //! inside it, and writes the resulting context back on the response. An upstream
 //! service's trace therefore continues through this one, and everything the handler
 //! does — including an event it publishes, whose envelope `inject_current` stamps
-//! (`seiva-events`) — joins the same trace. The event half lives in
+//! (`seiva::events`) — joins the same trace. The event half lives in
 //! `seiva::observability::trace_context`; this module reuses its two calls and the
 //! single global W3C propagator `seiva::observability::tracing::init` installs.
 //!

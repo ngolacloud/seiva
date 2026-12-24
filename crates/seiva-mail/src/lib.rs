@@ -10,7 +10,7 @@
 //!    no TLS stack and no resolver.
 //! 3. The **asynchronous send**: [`enqueue_mail`] persists the message as a job on
 //!    the ADR 0034 queue and returns, and [`MailJobHandler`] is the
-//!    [`seiva_jobs::JobHandler`] that delivers it from a worker. A
+//!    [`seiva::jobs::JobHandler`] that delivers it from a worker. A
 //!    login never waits on a relay.
 //!
 //! # What this slice is not

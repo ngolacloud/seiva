@@ -56,12 +56,12 @@ sqlx is the default. The adapters marked *not published* are built from this rep
 
 | Crate | Owns |
 | --- | --- |
-| `seiva-events` | The in-process bus: subscribers, and a dispatcher that skips events already handled. |
-| `seiva-messaging` | The CloudEvents envelope and the brokers: NATS, AMQP and Kafka, each behind a feature. |
-| `seiva-jobs` | The durable job queue port: leases, retries, dead letters. |
+| `seiva::events` | The in-process bus: subscribers, and a dispatcher that skips events already handled. |
+| `seiva::messaging` | The CloudEvents envelope and the brokers: NATS, AMQP and Kafka (features `messaging-nats`, `messaging-amqp`, `messaging-kafka`). |
+| `seiva::jobs` | The durable job queue port: leases, retries, dead letters. |
 | `seiva-jobs-sqlx` | The job queue on Postgres. *Not published.* |
-| `seiva-webhooks` | Signing and verifying webhooks (Standard Webhooks). |
-| `seiva-webhook-delivery` | Delivering webhooks to subscribers, with retries. |
+| `seiva::webhooks` | Signing and verifying webhooks (Standard Webhooks). |
+| `seiva::webhooks::delivery` | Delivering webhooks to subscribers, with retries (feature `webhook-delivery`). |
 | `seiva::egress` | The guard for outbound calls: blocks private addresses and unlisted hosts (client behind feature `egress-client`). |
 
 ## Files, mail and real time
@@ -69,7 +69,7 @@ sqlx is the default. The adapters marked *not published* are built from this rep
 | Crate | Owns |
 | --- | --- |
 | `seiva-storage` | Object storage per tenant, on local disk or S3 (feature `s3`), with presigned URLs and byte ranges. |
-| `seiva-realtime` | The WebSocket and SSE hub (feature `ws`), and the bridge between replicas (feature `redis-bridge`). |
+| `seiva::realtime` | The WebSocket and SSE hub (feature `realtime-ws`), and the bridge between replicas (feature `realtime-redis`). |
 | `seiva-notifications` | A notification inbox, preferences per channel, and fan-out to email and real time. |
 | `seiva-mail` | The mail message, the `Mailer` port, and sending through the job queue. |
 | `seiva-mail-smtp` | The SMTP mailer; TLS is mandatory. *Not published.* |

@@ -1,4 +1,4 @@
-# seiva-jobs-sqlx — the Postgres `JobQueue` and `DeadLetterQueue` of `seiva-jobs`
+# seiva-jobs-sqlx — the Postgres `JobQueue` and `DeadLetterQueue` of `seiva::jobs`
 # (ADR 0034).
 #
 # This is the slice that makes the word "durable" true: until it existed the only
@@ -37,8 +37,6 @@ keywords = ["jobs", "queue", "postgres", "sqlx", "seiva"]
 categories = ["database", "asynchronous"]
 
 [dependencies]
-# The ports this crate implements.
-seiva-jobs = { version = "0.5.1", path = "../seiva-jobs" }
 seiva-core = { version = "0.5.1", path = "../seiva-core" }
 async-trait = "0.1"
 # The same query layer as `seiva-data-sqlx` and `seiva-rag-pgvector` (ADR 0030):
@@ -54,7 +52,10 @@ chrono = { version = "0.4", default-features = false, features = ["std", "clock"
 # Sixteen bytes of OS entropy per job id. A counter would need coordination
 # between the workers that enqueue, which is the thing a queue exists to avoid.
 getrandom = "0.3"
+# The ports this crate implements.
+seiva = { version = "0.5.1", path = "../seiva", default-features = false, features = ["jobs"] }
 
 [dev-dependencies]
-seiva-jobs = { version = "0.5.1", path = "../seiva-jobs", features = ["testing"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+seiva = { version = "0.5.1", path = "../seiva", default-features = false, features = ["jobs", "testing"] }
+

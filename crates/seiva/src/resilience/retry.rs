@@ -1,7 +1,7 @@
 //! A retry policy with exponential backoff — the same schedule the outbox relay
 //! paces its attempts by, lifted here as a reusable primitive.
 //!
-//! The backoff formula is **byte-for-byte** `seiva_events::RelayPolicy::backoff`
+//! The backoff formula is **byte-for-byte** `seiva::events::RelayPolicy::backoff`
 //! (and therefore `dorm_outbox::relay`): the base doubles each attempt, capped at
 //! 30× the base. A transient failure is thus paced identically whether the
 //! transactional-outbox relay retries a broker publish or a caller wraps a plain
@@ -19,13 +19,13 @@ pub struct RetryPolicy {
     pub max_attempts: u32,
     /// The base backoff between attempts, in milliseconds. It doubles each
     /// attempt, capped at 30× the base — the exact schedule
-    /// `dorm_outbox::relay` and `seiva_events::RelayPolicy` sleep.
+    /// `dorm_outbox::relay` and `seiva::events::RelayPolicy` sleep.
     pub backoff_base_ms: u64,
 }
 
 impl Default for RetryPolicy {
     /// Five attempts with a 50 ms base backoff — the same failure policy as
-    /// `seiva_events::RelayPolicy::default`, so a caller that does not override it
+    /// `seiva::events::RelayPolicy::default`, so a caller that does not override it
     /// gets the framework-wide schedule.
     fn default() -> Self {
         Self {

@@ -31,9 +31,7 @@ seiva-data-dorm = { path = "../../crates/seiva-data-dorm" }
 # The transactional-outbox → broker relay worker (the headline path).
 seiva-outbox-relay = { path = "../../crates/seiva-outbox-relay" }
 # The DORM-free HTTP server (health endpoints, graceful drain).
-seiva = { path = "../../crates/seiva", default-features = false, features = ["server", "auth"] }
-# The CloudEvents envelope + the Publisher trait the relay forwards through.
-seiva-messaging = { path = "../../crates/seiva-messaging" }
+seiva = { path = "../../crates/seiva", default-features = false, features = ["server", "auth", "messaging"] }
 # The framework's worker runtime (WorkerConfig/WorkerReport). Data-layer-free,
 # so default features (the `dorm` flag) are off here.
 # The accounts example use case the DORM gateway must satisfy.

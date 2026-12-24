@@ -1,5 +1,5 @@
 //! The real [`HttpSender`] adapter for the ADR 0033 delivery engine: a thin
-//! binding of the one seam the DORM-free `seiva-webhook-delivery` leaves open,
+//! binding of the one seam the DORM-free `seiva::webhooks::delivery` leaves open,
 //! over the ADR 0045 guarded client.
 //!
 //! The engine hands the adapter an [`HttpRequest`] with the destination URL and
@@ -19,8 +19,8 @@
 use async_trait::async_trait;
 use reqwest::header::{HeaderName, HeaderValue};
 use seiva::egress::client::GuardedClient;
-use seiva_webhooks::delivery::{HttpRequest, HttpResponse, HttpSender, SendError};
-use seiva_webhooks::{ID_HEADER, SIGNATURE_HEADER, TIMESTAMP_HEADER};
+use seiva::webhooks::delivery::{HttpRequest, HttpResponse, HttpSender, SendError};
+use seiva::webhooks::{ID_HEADER, SIGNATURE_HEADER, TIMESTAMP_HEADER};
 
 /// A [`HttpSender`] backed by the egress-guarded client of ADR 0045.
 ///

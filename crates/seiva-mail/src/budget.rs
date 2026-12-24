@@ -52,8 +52,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use seiva::jobs::{Enqueued, JobError, JobQueue};
 use seiva_core::ports::{RateLimitDecision, RateLimitStore, Scope};
-use seiva_jobs::{Enqueued, JobError, JobQueue};
 
 use crate::{enqueue_mail, Mail};
 

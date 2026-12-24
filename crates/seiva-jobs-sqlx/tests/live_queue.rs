@@ -22,8 +22,8 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use seiva_core::ports::Scope;
-use seiva_jobs::{DeadLetterQueue, DEFAULT_DEAD_PAGE};
-use seiva_jobs::{Enqueued, JobError, JobQueue, NewJob, LEASE_LAPSED_WITH_NO_ATTEMPTS_LEFT};
+use seiva::jobs::{DeadLetterQueue, DEFAULT_DEAD_PAGE};
+use seiva::jobs::{Enqueued, JobError, JobQueue, NewJob, LEASE_LAPSED_WITH_NO_ATTEMPTS_LEFT};
 use seiva_jobs_sqlx::sqlx::PgPool;
 use seiva_jobs_sqlx::{PgJobQueue, PgJobsConfig};
 
@@ -949,7 +949,7 @@ async fn a_global_job_and_a_tenant_job_do_not_mix() {
         .await
         .expect("claim");
     assert_eq!(claimed.len(), 2, "a worker claims across scopes");
-    let scopes: Vec<_> = claimed.iter().map(seiva_jobs::LeasedJob::scope).collect();
+    let scopes: Vec<_> = claimed.iter().map(seiva::jobs::LeasedJob::scope).collect();
     assert!(
         scopes.contains(&&Scope::Global),
         "and the global one comes back as Global, not as a tenant called \"global\""
@@ -1026,7 +1026,7 @@ async fn a_table_name_that_is_not_an_identifier_is_refused_before_it_reaches_sql
 // ---------------------------------------------------------------------------
 // Three invariants only the in-memory double held.
 //
-// Measured 2026-12-21: this file and `crates/seiva-jobs/tests` share **zero**
+// Measured 2026-12-21: this file and the `jobs_*` tests of `seiva` share **zero**
 // test names — forty-one against the double, twenty-six here, two suites written
 // by hand for the same two ports. Most of the overlap is real under different
 // wording, and the three below were not covered at all on this side. Reading the

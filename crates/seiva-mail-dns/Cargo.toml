@@ -70,9 +70,7 @@ once_cell = { version = "1", features = ["std"] }
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 seiva-mail = { version = "0.5.1", path = "../seiva-mail", features = ["testing"] }
-# The queue and the clock, so ONE test drives the chain a deployment composes —
-# a real message, the real port, the real resolver, the real guard, and the
-# queue the refused message must never reach. Dev-only: a DNS adapter must not
-# pull a queue into a service that only checks a domain.
-seiva-jobs = { version = "0.5.1", path = "../seiva-jobs", features = ["testing"] }
 seiva-core = { version = "0.5.1", path = "../seiva-core", features = ["testing"] }
+# The queue, for the test that drives a refused message end to end.
+seiva = { version = "0.5.1", path = "../seiva", default-features = false, features = ["jobs", "testing"] }
+
