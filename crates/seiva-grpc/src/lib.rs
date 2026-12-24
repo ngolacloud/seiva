@@ -1,6 +1,6 @@
 //! Delonix Seiva — gRPC artefacts from a facade descriptor (first cut).
 //!
-//! This crate is the gRPC companion to `seiva-http`: where that crate serves a
+//! This crate is the gRPC companion to `seiva::http`: where that crate serves a
 //! module's facades over HTTP, this one turns the same machine-readable
 //! [`FacadeDescriptor`] (ADR 0001) into gRPC artefacts. Everything is derived
 //! from the descriptor and known at **compile time** — there is no reflection.

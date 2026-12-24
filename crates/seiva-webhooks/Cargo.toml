@@ -47,7 +47,7 @@ tracing = { version = "0.1", optional = true }
 # reinvented (ADR 0033). The retry schedule is the engine's own (webhook
 # receivers are down for seconds to hours, not milliseconds). It brings tokio's `time` driver
 # only; the delivery engine starts no runtime of its own (the worker host's).
-seiva-resilience = { version = "0.5.1", path = "../seiva-resilience", optional = true }
+seiva = { version = "0.5.1", path = "../seiva", default-features = false, features = ["resilience"], optional = true }
 # The ambient tenant `Scope` a delivery is keyed under — the same fail-closed
 # isolation model every Seiva capability resolves a tenant from (ADR 0019). A
 # core, data-layer-free crate: no runtime rides in through it.
@@ -63,7 +63,7 @@ seiva-core = { version = "0.5.1", path = "../seiva-core", optional = true }
 seiva-egress = { version = "0.5.1", path = "../seiva-egress", optional = true }
 # The tick's monotonic clock (`tokio::time::Instant`): each row is signed at its
 # send time and a POST only starts while it fits inside the lease. The `time`
-# feature only — already in the tree through `seiva-resilience`; tokio's, not
+# feature only — already in the tree through `seiva::resilience`; tokio's, not
 # std's, `Instant` so a paused test clock moves it with the POST timeout.
 tokio = { version = "1", features = ["time"], optional = true }
 
@@ -73,7 +73,7 @@ tokio = { version = "1", features = ["time"], optional = true }
 # `seiva-webhooks = { default-features = false }` and links none of the above.
 default = ["delivery"]
 # The durable, retrying outbound-delivery engine of ADR 0033.
-delivery = ["dep:async-trait", "dep:tracing", "dep:seiva-resilience", "dep:seiva-core", "dep:seiva-egress", "dep:tokio"]
+delivery = ["dep:async-trait", "dep:tracing", "dep:seiva", "dep:seiva-core", "dep:seiva-egress", "dep:tokio"]
 
 [dev-dependencies]
 # The delivery tests drive the async engine on a current-thread runtime with a

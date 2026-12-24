@@ -29,7 +29,7 @@ It rejects tuple/unit structs, enums and generics (no name→shape mapping).
 ## Resolution
 
 A generator holding a type-name string resolves the real schema via
-`seiva::schema::registered_schema(name)`. `seiva-openapi`'s
+`seiva::schema::registered_schema(name)`. `seiva::openapi`'s
 `schema_for_rust_type` checks the scalars first, then the inventory, and only then
 falls back to the honest placeholder `{"type":"string","x-seiva-rust-type":"<ty>"}`
 for a named type that did not derive `WireSchema`.

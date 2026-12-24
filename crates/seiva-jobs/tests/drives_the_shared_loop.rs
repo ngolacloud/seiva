@@ -2,18 +2,18 @@
 //!
 //! "The loop exists; the queue is new … `seiva-jobs` provides the *pass* it
 //! drives … It must not re-derive the loop." The only way to show that is to hand
-//! `job_pass` to the real `seiva_worker::run_worker` and watch a queue drain.
+//! `job_pass` to the real `seiva::worker::run_worker` and watch a queue drain.
 
 use std::sync::Arc;
 use std::time::Duration;
 
+use seiva::worker::{run_worker, WorkerConfig};
 use seiva_core::ports::Scope;
 use seiva_core::testing::FixedClock;
 use seiva_jobs::testing::{InMemoryJobQueue, RecordingHandler};
 use seiva_jobs::{
     into_port_result, job_pass, JobHandlers, JobPolicy, JobQueue, NewJob, PassReport,
 };
-use seiva_worker::{run_worker, WorkerConfig};
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn the_real_worker_loop_drains_the_queue_through_job_pass() {

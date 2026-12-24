@@ -29,7 +29,7 @@ testing = []
 # platform that does not offer provisioning" — which an unconditional axum
 # dependency would not be. Same shape as `seiva-realtime`'s `ws` and
 # `seiva-ai-gateway`'s `server`.
-http = ["dep:axum", "dep:seiva-http"]
+http = ["dep:axum", "dep:seiva"]
 
 [dependencies]
 # `Id`, `PortResult` and `external_id` — the deterministic key derivation the
@@ -39,7 +39,7 @@ async-trait = { workspace = true }
 serde = { workspace = true }
 serde_json = "1"
 
-# The transport, behind `http`. `seiva-http` brings the pieces this crate must
+# The transport, behind `http`. `seiva::http` brings the pieces this crate must
 # not re-invent: the `Ctx` extractor that carries the authenticated `Principal`,
 # `require_permission` for the function level and `Scoped::owned_by` for the
 # object level. SCIM errors are *not* RFC 9457 problems, so `Problem` is mapped
@@ -50,7 +50,7 @@ axum = { version = "0.8", default-features = false, features = [
     "tokio",
     "http1",
 ], optional = true }
-seiva-http = { version = "0.5.1", path = "../seiva-http", default-features = false, optional = true }
+seiva = { version = "0.5.1", path = "../seiva", default-features = false, features = ["http"], optional = true }
 
 [dev-dependencies]
 seiva-scim = { path = ".", features = ["testing", "http"] }

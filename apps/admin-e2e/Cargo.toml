@@ -11,8 +11,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
-seiva-http = { version = "0.5.1", path = "../../crates/seiva-http" }
-seiva-server = { version = "0.5.1", path = "../../crates/seiva-server" }
+seiva = { version = "0.5.1", path = "../../crates/seiva", default-features = false, features = ["server"] }
 seiva-console-admin = { version = "0.5.1", path = "../../crates/seiva-console-admin" }
 accounts-interface = { path = "../../examples/accounts/interface" }
 accounts-infrastructure = { path = "../../examples/accounts/infrastructure" }

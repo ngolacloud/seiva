@@ -67,7 +67,7 @@ composição adere explicitamente:
 // in your apps/<name>-api composition root, merge into `modules` BEFORE the
 // framework layers wrap them (so /admin gets authn, headers and the rate limit):
 let modules = seiva_console_admin::mount(modules);
-let app = seiva_http::router_with_modules(health, &security, auth, modules);
+let app = seiva::http::router_with_modules(health, &security, auth, modules);
 ```
 
 O `seiva ext add seiva-console-admin` insere essa linha na âncora gerida por ti

@@ -2,7 +2,7 @@
 //!
 //! The key travels on the request context ([`Ctx`](super::Ctx)), so it lives
 //! beside it in the core. The HTTP half — the extractor that reads the header,
-//! the scoped key and the fingerprint — stays in `seiva-http`, which re-exports
+//! the scoped key and the fingerprint — stays in `seiva::http`, which re-exports
 //! these items at their old paths.
 
 use http::StatusCode;

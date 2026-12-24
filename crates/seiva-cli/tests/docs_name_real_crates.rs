@@ -74,6 +74,16 @@ fn the_reference_tables_name_crates_that_exist() {
             named.len()
         );
         for name in &named {
+            // A capability folded into the framework is a module of it (ADR 0061).
+            if let Some(module) = name.strip_prefix("seiva::") {
+                let src = repo_root().join("crates/seiva/src");
+                if !src.join(format!("{module}.rs")).is_file()
+                    && !src.join(module).join("mod.rs").is_file()
+                {
+                    problems.push(format!("{page}: `{name}` is not a module of `seiva`."));
+                }
+                continue;
+            }
             if !real.contains(name) {
                 problems.push(format!(
                     "{page}: names `{name}`, which is not a crate in this workspace. \

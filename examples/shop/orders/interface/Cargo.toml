@@ -13,13 +13,11 @@ publish = false
 [dependencies]
 shop-orders-facade = { path = "../facade" }
 shop-orders-application = { path = "../application" }
-seiva = { workspace = true }
-seiva-http = { path = "../../../../crates/seiva-http" }
+seiva = { workspace = true, features = ["http"] }
 seiva-core = { workspace = true }
 # The command bus the controller dispatches `place` through (ADR 0020): the
 # `Mediator`, the transport-free `Validate`/`Transactional` behaviors and the
 # `CommandHandler` the controller implements. CQRS is allowed in this layer.
-seiva-cqrs = { path = "../../../../crates/seiva-cqrs" }
 async-trait = { workspace = true }
 axum = "0.8"
 # The command body is fingerprinted as canonical JSON for the `Idempotent` behavior.

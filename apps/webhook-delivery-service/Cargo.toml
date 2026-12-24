@@ -10,7 +10,7 @@
 # made it abort with "package `seiva-jobs` is ambiguous".
 #
 # `seiva-webhook-delivery` owns `run_delivery_worker` (the ADR 0034 job on the
-# shared `seiva-worker` loop) but is DORM-free and http-client-free: it leaves
+# shared `seiva::worker` loop) but is DORM-free and http-client-free: it leaves
 # three seams open — the durable `DeliveryLedger`, the real `HttpSender`, and the
 # `SigningSecrets` resolver. This crate is the first place those three are bound to
 # PRODUCTION adapters and the worker is actually started:

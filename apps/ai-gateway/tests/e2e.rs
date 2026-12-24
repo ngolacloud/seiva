@@ -96,7 +96,7 @@ struct Running {
     gateway: String,
     seen: Seen,
     audit: RecordingAuditSink,
-    health: seiva_http::Health,
+    health: seiva::http::Health,
 }
 
 async fn start() -> Running {
@@ -164,7 +164,7 @@ area = "support"
     );
     let config = Config::parse(&toml).unwrap();
     let audit = RecordingAuditSink::new();
-    let health = seiva_http::Health::starting();
+    let health = seiva::http::Health::starting();
     let app = build(
         &config,
         Arc::new(ReqwestTransport::with_defaults().unwrap()),
@@ -354,7 +354,7 @@ fn a_wrong_configuration_is_refused_with_its_reason() {
             Arc::new(StaticCredentials::new()),
             Arc::new(RecordingAuditSink::new()),
             Arc::new(SystemClock),
-            seiva_http::Health::starting(),
+            seiva::http::Health::starting(),
         )
         .map(|_| ())
     };

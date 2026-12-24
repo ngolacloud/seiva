@@ -37,7 +37,7 @@ public docs and time limits. The generated `main` passes them on as
 ## Your own settings
 
 Read your module's variables with the same crate. Implement `FromEnv` for a struct, and
-`seiva_config::load()` reports every missing or wrong variable at once, at startup:
+`seiva::config::load()` reports every missing or wrong variable at once, at startup:
 
 ```rust
 struct MailConfig { host: String, port: u16 }

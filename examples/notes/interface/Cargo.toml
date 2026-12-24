@@ -14,5 +14,5 @@ notes-facade = { path = "../facade" }
 # port, derives the tenant `Scope` from the `&Ctx`, and delegates. It depends on
 # `application` (never `infrastructure`/`domain`) and the HTTP/ports kernel.
 notes-application = { path = "../application" }
-seiva-http = { path = "../../../crates/seiva-http" }
+seiva = { path = "../../../crates/seiva", default-features = false, features = ["http"] }
 seiva-core = { workspace = true }

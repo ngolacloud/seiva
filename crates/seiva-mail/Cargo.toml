@@ -6,7 +6,7 @@
 #   * This crate owns the MESSAGE and the PORT: `Mail` (a value that cannot be
 #     built with an injected header), `Mailer`, and the `SendMail` job that hands
 #     a message to the durable queue instead of to the request thread.
-#   * `seiva-jobs` (ADR 0034) owns the queue contract, and `seiva-worker` owns
+#   * `seiva-jobs` (ADR 0034) owns the queue contract, and `seiva::worker` owns
 #     the loop. This crate writes neither: `MailJobHandler` is a `JobHandler`, so
 #     a product registers it in the pass it already runs.
 #   * An SMTP TRANSPORT (`lettre`) owns the wire, behind the port, in a later
@@ -51,6 +51,6 @@ seiva-jobs = { version = "0.5.1", path = "../seiva-jobs", features = ["testing"]
 # not pull a loop into a service that only enqueues. It is here so one test
 # drives the handler through the REAL `run_worker`, which is where ADR 0041's
 # "sending is not request work" either holds or does not.
-seiva-worker = { workspace = true }
+seiva = { workspace = true, features = ["worker"] }
 seiva-core = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["rt", "macros", "time", "test-util"] }

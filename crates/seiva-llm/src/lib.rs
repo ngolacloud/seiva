@@ -94,8 +94,8 @@ pub use error::LlmError;
 pub use model::{replay, ChatModel, ChatProvider, Embedder};
 pub use router::{Residency, Route, RouteHandle, RouteKind, Router, RouterBuilder, Upstream};
 /// The retry schedule of each upstream ([`RouterBuilder::retry`]), re-exported
-/// from `seiva-resilience` so a composition root needs no extra dependency.
-pub use seiva_resilience::RetryPolicy;
+/// from `seiva::resilience` so a composition root needs no extra dependency.
+pub use seiva::resilience::RetryPolicy;
 pub use stream::EventStream;
 pub use transport::{
     BodyStream, Endpoint, HeaderValue, HttpRequest, HttpResponse, HttpTransport, Method,

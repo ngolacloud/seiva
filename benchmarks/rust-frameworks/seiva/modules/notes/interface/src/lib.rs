@@ -21,11 +21,11 @@
 
 use std::sync::Arc;
 
+use notes_application::{RecordRepository, RecordService};
+use notes_facade::{CreateRecord, Notes, NotesFacade, RecordDto, RecordError, RecordList};
 use seiva::contract::Facade;
 use seiva::controller;
 use seiva_core::ports::{EventPublisher, IdGenerator, UnitOfWork};
-use notes_application::{RecordRepository, RecordService};
-use notes_facade::{CreateRecord, RecordDto, RecordError, RecordList, Notes, NotesFacade};
 
 /// Transport adapter: a concrete `Notes` service exposed over HTTP,
 /// generic over the repository port `R` and the id-generator port `G`.
@@ -80,8 +80,8 @@ where
 /// `seiva proto`; it is not generated per-module to keep this crate free
 /// of the gRPC generator.)
 pub fn openapi() -> serde_json::Value {
-    seiva_openapi::openapi_document(
-        seiva_openapi::ApiInfo {
+    seiva::openapi::openapi_document(
+        seiva::openapi::ApiInfo {
             title: "notes API".to_string(),
             version: NotesFacade::DESCRIPTOR.version.to_string(),
         },
@@ -119,7 +119,12 @@ where
         let Some(title) = row.get("title") else {
             continue;
         };
-        match controller.create(CreateRecord { title: title.clone() }).await {
+        match controller
+            .create(CreateRecord {
+                title: title.clone(),
+            })
+            .await
+        {
             Ok(_) => loaded += 1,
             Err(error) => eprintln!("seiva: skipping demo row: {error}"),
         }

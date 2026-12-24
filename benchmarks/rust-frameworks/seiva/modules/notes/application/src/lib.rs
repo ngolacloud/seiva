@@ -19,7 +19,7 @@ use notes_domain::{DomainError, Record};
 // `domain`), keeping the layer rule intact. The application maps the domain
 // `RepositoryError` to the framework's `PortResult` at the use-case boundary.
 pub use notes_domain::{RecordRepository, RepositoryError};
-use notes_facade::{CreateRecord, RecordDto, RecordError, RecordList, Notes};
+use notes_facade::{CreateRecord, Notes, RecordDto, RecordError, RecordList};
 use seiva_core::ports::{BoxError, EventPublisher, IdGenerator, PortResult, Scope, UnitOfWork};
 
 /// The `notes.record.created` event payload. The id travels as a string: a
@@ -112,7 +112,10 @@ where
         Ok(RecordList {
             items: records
                 .into_iter()
-                .map(|record| RecordDto { id: record.id, title: record.title })
+                .map(|record| RecordDto {
+                    id: record.id,
+                    title: record.title,
+                })
                 .collect(),
         })
     }
@@ -134,7 +137,9 @@ fn to_record_error(err: BoxError) -> RecordError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use seiva_core::testing::{InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator, TxOutcome};
+    use seiva_core::testing::{
+        InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator, TxOutcome,
+    };
     use std::sync::Mutex;
 
     #[derive(Default)]
@@ -154,7 +159,8 @@ mod tests {
     }
 
     fn service(
-    ) -> RecordService<FakeRepo, SequenceIdGenerator, InMemoryUnitOfWork, RecordingEventPublisher> {
+    ) -> RecordService<FakeRepo, SequenceIdGenerator, InMemoryUnitOfWork, RecordingEventPublisher>
+    {
         RecordService {
             repository: FakeRepo::default(),
             ids: SequenceIdGenerator::new(),
@@ -167,7 +173,9 @@ mod tests {
     async fn create_persists_commits_and_emits() {
         let service = service();
         let dto = service
-            .create(CreateRecord { title: "hello".into() })
+            .create(CreateRecord {
+                title: "hello".into(),
+            })
             .await
             .unwrap();
         assert_eq!(dto.id, 1);
@@ -181,7 +189,11 @@ mod tests {
     #[tokio::test]
     async fn empty_title_is_rejected_before_any_transaction() {
         let service = service();
-        let result = service.create(CreateRecord { title: "   ".into() }).await;
+        let result = service
+            .create(CreateRecord {
+                title: "   ".into(),
+            })
+            .await;
         assert!(result.is_err());
         // Nothing committed or emitted when the domain rule rejected the command.
         assert!(service.uow.outcomes().is_empty());
@@ -191,8 +203,14 @@ mod tests {
     #[tokio::test]
     async fn list_returns_the_saved_records() {
         let service = service();
-        service.create(CreateRecord { title: "a".into() }).await.unwrap();
-        service.create(CreateRecord { title: "b".into() }).await.unwrap();
+        service
+            .create(CreateRecord { title: "a".into() })
+            .await
+            .unwrap();
+        service
+            .create(CreateRecord { title: "b".into() })
+            .await
+            .unwrap();
         let page = service.list().await.unwrap();
         assert_eq!(page.items.len(), 2, "both records are listed");
     }

@@ -26,6 +26,7 @@ use async_trait::async_trait;
 use dorm_core::value::Value;
 use dorm_core::{db, Error, Result};
 use dorm_outbox::{RelayConfig, CURSOR, DEAD, OUTBOX};
+use seiva::observability::trace_context::{self, TraceContext};
 use seiva::worker::{run_worker, WorkerConfig, WorkerReport};
 use seiva_core::ports::{BoxError, IdempotencyStore, PortResult};
 use seiva_events::{
@@ -33,7 +34,6 @@ use seiva_events::{
     SubscriberRegistry,
 };
 use seiva_messaging::{CloudEvent, Publisher};
-use seiva_observability::trace_context::{self, TraceContext};
 use tracing::Instrument;
 
 /// Parse a [`CloudEvent`] from an outbox payload, mapping the messaging error to
@@ -177,10 +177,10 @@ where
 /// trait impl).
 #[must_use]
 pub fn relay_config(policy: RelayPolicy) -> RelayConfig {
-    // Derive the retry budget/backoff from the policy's `seiva_resilience::RetryPolicy`
+    // Derive the retry budget/backoff from the policy's `seiva::resilience::RetryPolicy`
     // — the one crate that owns the exponential-backoff schedule — so the broker relay
     // paces a transient failure on the SAME schedule as the in-process drain and any
-    // `seiva-client` inter-service call (ADR 0028, D-2). The `batch` knob is the drain's
+    // `seiva::client` inter-service call (ADR 0028, D-2). The `batch` knob is the drain's
     // alone (an i64 cursor count on the broker side), so it stays on `RelayPolicy`.
     let retry = policy.retry_policy();
     RelayConfig {
@@ -264,7 +264,7 @@ where
                 // case's span is the parent of this one — the trace survives the
                 // outbox→broker→subscriber hop. Symmetric to `seiva_events::dispatch` on
                 // the in-process path; a no-op until a service enables
-                // `seiva-observability/tracing` at its root, so the default build pays
+                // `seiva/tracing-otlp` at its root, so the default build pays
                 // nothing (`set_parent` does not even touch the span).
                 let span = tracing::info_span!(
                     "seiva.outbox.drain",

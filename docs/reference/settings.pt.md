@@ -37,8 +37,8 @@ gerado não, até lhe juntares a chamada aqui indicada.
 
 | Variável | Significado |
 | --- | --- |
-| `SEIVA_EXPOSE_ERROR_DETAILS` | `true` põe o texto real do erro nas respostas `500`, para desenvolvimento; a produção recusa-a no arranque. No teu próprio `main`, passa `config.expose_error_details` a `seiva_http::problem::set_expose_error_details`. |
-| `SEIVA_METRICS_ADDR` | Endereço do servidor Prometheus de `/metrics`, separado da porta pública (feature `metrics`). No teu próprio `main`, arranca nele o `seiva_observability::metrics::serve_metrics`. |
+| `SEIVA_EXPOSE_ERROR_DETAILS` | `true` põe o texto real do erro nas respostas `500`, para desenvolvimento; a produção recusa-a no arranque. No teu próprio `main`, passa `config.expose_error_details` a `seiva::http::problem::set_expose_error_details`. |
+| `SEIVA_METRICS_ADDR` | Endereço do servidor Prometheus de `/metrics`, separado da porta pública (feature `metrics`). No teu próprio `main`, arranca nele o `seiva::observability::metrics::serve_metrics`. |
 
 ## Autenticação (OIDC/JWT)
 

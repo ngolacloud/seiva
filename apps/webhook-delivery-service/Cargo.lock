@@ -1677,11 +1677,14 @@ name = "seiva"
 version = "0.5.1"
 dependencies = [
  "inventory",
+ "metrics",
  "seiva-core",
  "seiva-macros",
- "seiva-worker",
  "serde",
  "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -1705,9 +1708,9 @@ dependencies = [
  "chrono",
  "dorm-core",
  "dorm-outbox",
+ "seiva",
  "seiva-core",
  "seiva-messaging",
- "seiva-observability",
  "seiva-webhooks",
  "serde_json",
  "uuid",
@@ -1719,7 +1722,7 @@ version = "0.5.1"
 dependencies = [
  "async-trait",
  "reqwest",
- "seiva-resilience",
+ "seiva",
  "thiserror",
  "tokio",
  "url",
@@ -1733,8 +1736,6 @@ dependencies = [
  "seiva",
  "seiva-core",
  "seiva-messaging",
- "seiva-observability",
- "seiva-resilience",
  "serde_json",
  "tokio",
  "tracing",
@@ -1754,19 +1755,6 @@ name = "seiva-messaging"
 version = "0.5.1"
 dependencies = [
  "serde_json",
- "tracing",
-]
-
-[[package]]
-name = "seiva-observability"
-version = "0.5.1"
-
-[[package]]
-name = "seiva-resilience"
-version = "0.5.1"
-dependencies = [
- "thiserror",
- "tokio",
  "tracing",
 ]
 
@@ -1791,21 +1779,11 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "hmac 0.12.1",
+ "seiva",
  "seiva-core",
  "seiva-egress",
- "seiva-resilience",
  "sha2 0.10.9",
  "thiserror",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "seiva-worker"
-version = "0.5.1"
-dependencies = [
- "metrics",
- "seiva-core",
  "tokio",
  "tracing",
 ]

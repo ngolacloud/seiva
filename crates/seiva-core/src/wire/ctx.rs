@@ -13,7 +13,7 @@
 //!
 //! `Ctx` is plain data and lives in this transport-neutral core, so a `facade`
 //! that names it depends on no transport. Each transport builds one its own way:
-//! HTTP through the `seiva_http::RequestCtx` extractor, MCP and gRPC from their
+//! HTTP through the `seiva::http::RequestCtx` extractor, MCP and gRPC from their
 //! own request metadata, a test or a direct caller through [`Ctx::new`].
 
 use std::sync::Arc;

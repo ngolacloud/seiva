@@ -33,7 +33,7 @@ esse é todo o ponto da [camadização](../architecture.md).
 
 ## Testes de controlador / HTTP
 
-O `seiva-controller-test` prova que um `#[seiva::controller]` gera um router
+O `crates/seiva/tests/controller` prova que um `#[seiva::controller]` gera um router
 funcional, conduzido por fachada, de ponta a ponta: rotas guardadas, caminhos
 versionados, erros RFC 9457, e que a autenticação se aplica de facto às rotas de
 módulo fundidas.

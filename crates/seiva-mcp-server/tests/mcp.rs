@@ -6,11 +6,11 @@ use std::sync::{Arc, Mutex};
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
+use seiva::http::Ctx;
 use seiva::{facade, tools, WireSchema};
 use seiva_core::ports::{AuditEntry, AuditSink, PortResult};
 use seiva_core::testing::RecordingAuditSink;
 use seiva_core::wire::Problem;
-use seiva_http::Ctx;
 use seiva_identity::{Principal, TokenAuthenticator};
 use seiva_mcp_server::{McpServer, ToolSet, APPROVAL_ARG, PROTOCOL_VERSION};
 use serde::{Deserialize, Serialize};

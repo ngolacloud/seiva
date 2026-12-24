@@ -5,7 +5,7 @@ API) is slow or failing, and the service's **circuit breaker has tripped open**.
 
 ## What an open breaker means
 
-A [`CircuitBreaker`](https://github.com/ngolacloud/seiva/tree/main/crates/seiva-resilience)
+A [`CircuitBreaker`](https://github.com/ngolacloud/seiva/tree/main/crates/seiva/src/resilience)
 wraps a dependency call. After `failure_threshold` consecutive failures it moves
 to **Open** and **rejects calls without running them** (`BreakerError::Open`),
 shedding load off the dependency so it is not hammered while already down. After

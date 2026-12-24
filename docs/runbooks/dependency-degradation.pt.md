@@ -6,7 +6,7 @@ para aberto**.
 
 ## O que significa um breaker aberto
 
-Um [`CircuitBreaker`](https://github.com/ngolacloud/seiva/tree/main/crates/seiva-resilience)
+Um [`CircuitBreaker`](https://github.com/ngolacloud/seiva/tree/main/crates/seiva/src/resilience)
 envolve uma chamada a uma dependência. Após `failure_threshold` falhas
 consecutivas passa a **Open** e **rejeita chamadas sem as executar**
 (`BreakerError::Open`), largando carga da dependência para não a martelar enquanto

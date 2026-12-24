@@ -863,7 +863,7 @@ fn is_ctx_type(ty: &Type) -> bool {
 ///
 /// The required permission for each route is the method's
 /// `#[requires(..)]`, read from the descriptor and enforced by
-/// `seiva_http::permission_guard`. A method whose `requires` is empty is
+/// `seiva::http::permission_guard`. A method whose `requires` is empty is
 /// unguarded.
 ///
 /// # The generated handler
@@ -872,10 +872,10 @@ fn is_ctx_type(ty: &Type) -> bool {
 /// deserialises the request into the facade's parameter DTO, calls the facade
 /// method, maps the error to a transport-neutral `seiva_core::wire::Problem` and
 /// serialises the `Ok` value to JSON (the HTTP edge wraps the `Problem` in
-/// `seiva_http::ProblemResponse` to render it — ADR 0003):
+/// `seiva::http::ProblemResponse` to render it — ADR 0003):
 ///
 /// - **write** methods (`create` and the `POST` fallback): the single primary
-///   parameter is read with `seiva_http::Valid<T>` (a validated JSON body); a
+///   parameter is read with `seiva::http::Valid<T>` (a validated JSON body); a
 ///   write with no primary parameter takes no body.
 /// - **`get`**: the single primary parameter is read from the path with
 ///   `axum::extract::Path<T>`.
@@ -885,14 +885,14 @@ fn is_ctx_type(ty: &Type) -> bool {
 /// # Simplifying assumptions (first cut)
 ///
 /// - The facade's **own** parameter DTO is the wire type: a write DTO must
-///   implement `serde::Deserialize` + `seiva_http::Validate`, a `get`/`list`
+///   implement `serde::Deserialize` + `seiva::http::Validate`, a `get`/`list`
 ///   parameter must implement `serde::Deserialize`, and every `Ok` type must
 ///   implement `serde::Serialize`.
 /// - The method's **error** type must implement `Into<seiva_core::wire::Problem>`,
 ///   so each facade maps its failures to an RFC 9457 document (define
 ///   `impl From<MyError> for seiva_core::wire::Problem` in the facade) WITHOUT
 ///   depending on any transport crate; the HTTP edge wraps it in
-///   `seiva_http::ProblemResponse`.
+///   `seiva::http::ProblemResponse`.
 /// - A `&Ctx`/`Ctx` parameter is a framework context and is **skipped** when
 ///   mapping to the wire; it leaves at most one *primary* parameter per method.
 /// - The service is injected as axum state, so its type must be
@@ -912,7 +912,7 @@ fn is_ctx_type(ty: &Type) -> bool {
 /// # The hand-written equivalent
 ///
 /// For the `Notes` facade (one guarded `create`), the macro generates exactly
-/// what `seiva-http`'s `notes_router` writes by hand — the route path and the
+/// what `seiva::http`'s `notes_router` writes by hand — the route path and the
 /// guard permission both taken from `NotesFacade::DESCRIPTOR`:
 ///
 /// ```ignore
@@ -928,8 +928,8 @@ fn is_ctx_type(ty: &Type) -> bool {
 ///             &format!("/{}/{}", descriptor.version, resource), // "/v1/notes"
 ///             axum::routing::post(/* handler calling service.create */).layer(
 ///                 axum::middleware::from_fn_with_state(
-///                     seiva_http::RequiredPermission(create.requires), // "notes.create"
-///                     seiva_http::permission_guard,
+///                     seiva::http::RequiredPermission(create.requires), // "notes.create"
+///                     seiva::http::permission_guard,
 ///                 ),
 ///             ),
 ///         )
@@ -1025,7 +1025,7 @@ pub fn controller(attr: TokenStream, item: TokenStream) -> TokenStream {
             // `Ctx` is transport-neutral data (`seiva-core`); its axum
             // extractor is the `RequestCtx` newtype, destructured here so the
             // call below still receives a plain `Ctx`.
-            extractor.push(quote!(::seiva_http::RequestCtx(__ctx): ::seiva_http::RequestCtx));
+            extractor.push(quote!(::seiva::http::RequestCtx(__ctx): ::seiva::http::RequestCtx));
         }
 
         match method_name.as_str() {
@@ -1092,7 +1092,7 @@ pub fn controller(attr: TokenStream, item: TokenStream) -> TokenStream {
                     ok_status = quote!(::axum::http::StatusCode::OK);
                 }
                 if let Some(ty) = primary.first() {
-                    extractor.push(quote!(::seiva_http::Valid(__arg): ::seiva_http::Valid<#ty>));
+                    extractor.push(quote!(::seiva::http::Valid(__arg): ::seiva::http::Valid<#ty>));
                 }
             }
         }
@@ -1127,7 +1127,7 @@ pub fn controller(attr: TokenStream, item: TokenStream) -> TokenStream {
                                         )),
                                     ::core::result::Result::Err(__err) =>
                                         ::axum::response::IntoResponse::into_response(
-                                            ::seiva_http::ProblemResponse(
+                                            ::seiva::http::ProblemResponse(
                                                 ::core::convert::Into::into(__err),
                                             ),
                                         ),
@@ -1136,8 +1136,8 @@ pub fn controller(attr: TokenStream, item: TokenStream) -> TokenStream {
                         },
                     )
                     .layer(::axum::middleware::from_fn_with_state(
-                        ::seiva_http::RequiredPermission(__method.requires),
-                        ::seiva_http::permission_guard,
+                        ::seiva::http::RequiredPermission(__method.requires),
+                        ::seiva::http::permission_guard,
                     )),
                 );
                 __router = __router.merge(__leaf);

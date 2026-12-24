@@ -24,7 +24,7 @@
 //!   with uploads cut into parts so an object never sits whole in memory.
 //! - [`ObjectStore::get_range`] reads part of an object, and `serve_object` (feature
 //!   `http`) answers a `Range` request with it: what seeking in a video needs.
-//! - [`ResilientStore`] — decorates any store with `seiva-resilience` retry,
+//! - [`ResilientStore`] — decorates any store with `seiva::resilience` retry,
 //!   timeout and an optional circuit breaker, reused rather than reinvented.
 //!
 //! # Zero-cost when unused, DORM-free

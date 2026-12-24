@@ -3,7 +3,7 @@
 The ADR 0034 durable job queue: the **port** and the **one-pass function**. No
 loop, no backend.
 
-Seiva had a worker *loop* and no worker *queue*. `seiva-worker::run_worker`
+Seiva had a worker *loop* and no worker *queue*. `seiva::worker::run_worker`
 already carries interval, drain-fast, graceful shutdown and metrics, so this
 crate supplies only the *pass* that loop drives — and
 `tests/drives_the_shared_loop.rs` hands `job_pass` to the real `run_worker` to

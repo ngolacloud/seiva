@@ -1,13 +1,13 @@
 //! Proofs for the `ResilientStore` decorator: a transient backend error is
 //! retried to success, a permanent error short-circuits, and a hung call times
-//! out — reusing `seiva-resilience`, not reinventing it.
+//! out — reusing `seiva::resilience`, not reinventing it.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use seiva::resilience::RetryPolicy;
 use seiva_core::ports::Scope;
-use seiva_resilience::RetryPolicy;
 use seiva_storage::{
     ByteReader, MultipartUpload, ObjectMeta, ObjectRef, ObjectStore, PartTag, PresignVerb,
     PresignedUrl, ResilientStore, StorageError, StorageResult,

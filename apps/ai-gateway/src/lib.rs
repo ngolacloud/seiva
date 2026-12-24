@@ -345,7 +345,7 @@ pub fn build(
     credentials: Arc<dyn CredentialSource>,
     audit: Arc<dyn AuditSink>,
     clock: Arc<dyn Clock>,
-    health: seiva_http::Health,
+    health: seiva::http::Health,
 ) -> Result<axum::Router, String> {
     let mut rb = Router::builder().attempt_timeout(Duration::from_secs(
         config.limits.attempt_timeout_secs.max(1),
@@ -452,7 +452,7 @@ pub fn build(
         body_limit: config.limits.body_limit_mb.max(1) * 1024 * 1024,
     };
     let state = ServerState::new(gateway, keys).with_options(options);
-    Ok(router(state).merge(seiva_http::health_router(health)))
+    Ok(router(state).merge(seiva::http::health_router(health)))
 }
 
 /// The wall clock.

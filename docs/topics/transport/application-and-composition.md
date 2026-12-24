@@ -20,7 +20,7 @@ async fn main() -> ExitCode {
         Ok(auth) => auth,
         Err(error) => { tracing::error!(%error, "invalid authentication"); return ExitCode::FAILURE; }
     };
-    if let Some(report) = seiva_http::route_collision_report() {
+    if let Some(report) = seiva::http::route_collision_report() {
         tracing::error!("seiva: {report}");           // two facades on one path
         return ExitCode::FAILURE;
     }
@@ -37,7 +37,7 @@ async fn main() -> ExitCode {
 }
 ```
 
-The runtime pieces come from `seiva-server`: the serve loop, 12-factor
+The runtime pieces come from `seiva::server`: the serve loop, 12-factor
 [configuration](../configuration.md), [observability](../observability.md), and a
 graceful drain on `SIGTERM` (readiness turns `503`, the listener keeps serving for the
 drain delay, then in-flight requests finish). The framework surface — `/health/live`,

@@ -1,6 +1,6 @@
 ---
 name: security-reviewer
-description: Per-PR security gate for Seiva. Use before merging any change to seiva-http, seiva-auth, seiva-webhooks or the CI security gate. Runs the OWASP API Top 10 checklist and the dependency scan, and returns a GO/NO-GO verdict.
+description: Per-PR security gate for Seiva. Use before merging any change to seiva::http, seiva-auth, seiva-webhooks or the CI security gate. Runs the OWASP API Top 10 checklist and the dependency scan, and returns a GO/NO-GO verdict.
 tools: Read, Grep, Glob, Bash
 ---
 

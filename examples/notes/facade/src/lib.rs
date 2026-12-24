@@ -24,7 +24,7 @@ pub struct NoteDto {
 /// The `notes` module's public contract.
 ///
 /// `create` takes the framework request context `&Ctx` (the authenticated caller:
-/// tenant + permissions). The `#[seiva_core::controller]` macro **skips it from the
+/// tenant + permissions). The `#[seiva::controller]` macro **skips it from the
 /// wire** (ADR 0006) and injects it from the request, so it never appears in a DTO;
 /// the interface derives the tenant [`Scope`](seiva_core::wire::Ctx::scope) from it **server-side** —
 /// the tenant is never read from the request body (OWASP API1), and the use case

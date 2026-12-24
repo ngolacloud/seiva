@@ -57,9 +57,9 @@
 //! # Runtime-free library
 //!
 //! The engine composes futures; it starts no runtime of its own. A worker host
-//! (the job queue of ADR 0034, or `seiva-worker`) calls [`DeliveryEngine::tick`]
+//! (the job queue of ADR 0034, or `seiva::worker`) calls [`DeliveryEngine::tick`]
 //! on a cadence; the timing of the retry is the stored `next_attempt_at`, not an
-//! in-process sleep. The only timer is the per-POST [`seiva_resilience::timeout`],
+//! in-process sleep. The only timer is the per-POST [`seiva::resilience::timeout`],
 //! driven by the caller's runtime (whose monotonic clock also measures how much
 //! of the lease a tick has spent).
 

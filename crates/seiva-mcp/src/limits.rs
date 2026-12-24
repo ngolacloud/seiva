@@ -4,7 +4,7 @@
 //! The body-size limit on [`router`](crate::router) bounds *one* request; this
 //! bounds the *rate* of requests from one client, so a single caller cannot pin
 //! the executor (and DORM behind it) with a burst. It is deliberately small and
-//! self-contained: `seiva-http`'s richer limiter (tenant dimension, injected
+//! self-contained: `seiva::http`'s richer limiter (tenant dimension, injected
 //! clock, distributed store) lives behind its whole framework graph, which this
 //! DORM-coupled transport does not pull in — a smaller in-process window is the
 //! right first line of defence here, and a deployment that needs more puts a

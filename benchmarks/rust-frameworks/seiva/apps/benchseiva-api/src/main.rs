@@ -3,8 +3,8 @@
 //! logic out.
 
 use axum::Router;
-use seiva_http::{router_with_modules, Health};
-use seiva_server::{
+use seiva::http::{router_with_modules, Health};
+use seiva::server::{
     auth_from_config, observability, serve_router_with_drain, shutdown_signal, ServerConfig,
 };
 use std::process::ExitCode;
@@ -115,8 +115,8 @@ fn emit_contract(kind: &str) -> ExitCode {
     let facades = seiva::contract::registered_facades();
     match kind {
         "openapi" => {
-            let doc = seiva_openapi::openapi_document(
-                seiva_openapi::ApiInfo {
+            let doc = seiva::openapi::openapi_document(
+                seiva::openapi::ApiInfo {
                     title: "benchseiva API".to_string(),
                     version: "0.1.0".to_string(),
                 },

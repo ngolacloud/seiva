@@ -6,7 +6,7 @@
 //! `in_country` route with an `abroad` upstream, a route with no access policy
 //! are configuration errors, not surprises at request time — and then serves each
 //! call: every attempt has a time budget, transient failures are retried with the
-//! framework-wide backoff (`seiva-resilience`), and an upstream that keeps failing
+//! framework-wide backoff (`seiva::resilience`), and an upstream that keeps failing
 //! hands over to the next one.
 //!
 //! A route serves one [`RouteKind`] — chat by default, or embeddings — and a call
@@ -25,7 +25,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use futures_util::StreamExt;
-use seiva_resilience::{timeout, RetryPolicy};
+use seiva::resilience::{timeout, RetryPolicy};
 
 use crate::stream::EventStream;
 use crate::{

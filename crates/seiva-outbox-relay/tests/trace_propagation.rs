@@ -19,7 +19,7 @@
 //!    so the trace survived the outbox→broker→subscriber hop.
 //!
 //! The facade's real runtime is on because this crate's dev-dependency enables
-//! `seiva-observability/tracing`; a plain `cargo build -p seiva-outbox-relay` still
+//! `seiva/tracing-otlp`; a plain `cargo build -p seiva-outbox-relay` still
 //! links nothing and both facade calls stay no-ops.
 //!
 //! Gated on `SEIVA_DORM_TEST_DSN` (a libpq DSN) like the crate's other live tests:
@@ -59,7 +59,7 @@ async fn the_emitting_span_is_the_parent_of_the_relay_handling_span() {
     let tracer = provider.tracer("seiva-outbox-relay-trace-test");
 
     // The single global W3C propagator the facade injects/extracts through — the
-    // same type `seiva_observability::tracing::init` installs at a real root.
+    // same type `seiva::observability::tracing::init` installs at a real root.
     global::set_text_map_propagator(TraceContextPropagator::new());
 
     // Bridge `tracing` spans to the OTel tracer. `#[tokio::test]` runs on a

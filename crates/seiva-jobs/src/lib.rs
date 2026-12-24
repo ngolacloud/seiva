@@ -1,6 +1,6 @@
 //! The ADR 0034 durable job queue: the **port** and the **one-pass function**.
 //!
-//! Seiva already had a worker *loop* and no worker *queue*. `seiva-worker` owns
+//! Seiva already had a worker *loop* and no worker *queue*. `seiva::worker` owns
 //! the loop — interval, drain-fast, graceful shutdown, metrics — and ADR 0034
 //! rejects writing a second one. This crate supplies the *pass* that loop drives:
 //! claim a batch of due jobs under a lease, hand each to the handler registered
@@ -25,7 +25,7 @@
 //! # What this crate does not contain
 //!
 //! No loop, no database, no Redis, no scheduler — in *this* crate. [`job_pass`]
-//! is shaped to be handed straight to `seiva_worker::run_worker`.
+//! is shaped to be handed straight to `seiva::worker::run_worker`.
 //!
 //! The in-memory doubles behind the `testing` feature are **not** the only
 //! implementations of [`JobQueue`] in the tree: `seiva-jobs-sqlx` carries

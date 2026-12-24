@@ -53,7 +53,7 @@ Montado à frente da guarda de permissão por `router_with_auth` /
 
 ## Ligá-lo num serviço
 
-O `seiva-server` lê a config OIDC do ambiente e constrói um `JwtAuthenticator` a
+O `seiva::server` lê a config OIDC do ambiente e constrói um `JwtAuthenticator` a
 partir do ficheiro JWKS, montando `authn` por ti:
 
 ```

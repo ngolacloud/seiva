@@ -87,7 +87,7 @@ documentado em `seiva::contract`.
 
 Um contrato, três transportes — nenhum mantido à mão:
 
-- **HTTP** (`seiva-http` + `#[seiva::controller]`): a macro gera
+- **HTTP** (`seiva::http` + `#[seiva::controller]`): a macro gera
   `<trait>_router(service) -> axum::Router`, uma rota por método. A versão do
   caminho e a permissão exigida são lidas do descritor (nunca fixadas no código); a
   guarda rejeita um chamador sem a permissão com um `application/problem+json`
@@ -101,7 +101,7 @@ Um contrato, três transportes — nenhum mantido à mão:
   escolhe o código gRPC, de modo que uma variante se apresenta da mesma forma nos
   dois transportes. Um erro `String` sem tipo recorre a uma pesquisa de
   palavras-chave na sua mensagem.
-- **OpenAPI** (`seiva-openapi`): `openapi_document(ApiInfo, &[FacadeDescriptor])`
+- **OpenAPI** (`seiva::openapi`): `openapi_document(ApiInfo, &[FacadeDescriptor])`
   constrói um documento OpenAPI 3.1 válido — operações sob os seus caminhos
   versionados, `x-seiva-requires` e segurança bearer para métodos guardados,
   esquemas placeholder honestos para tipos opacos. Servido ao vivo em
@@ -130,7 +130,7 @@ memória):
 O mesmo crate define as portas opcionais: `IdempotencyStore`, `AuditSink`,
 `RateLimitStore`, `RefreshTokenStore` e `AnalyticalQueries`.
 
-## Despacho de comandos/consultas (`seiva-cqrs`)
+## Despacho de comandos/consultas (`seiva::cqrs`)
 
 O barramento interno de aplicação: traits `Command`/`Query`, os seus handlers, e um
 `Mediator<H>` ligado estaticamente (monomorfizado — um handler em falta é um erro
@@ -139,12 +139,12 @@ de compilação, não um panic em runtime). Middleware tipado embrulha o despach
 os comandos). Esta é a costura onde os atributos `#[cached]`/`#[policy]` da fachada
 assentam.
 
-## O servidor (`seiva-server`)
+## O servidor (`seiva::server`)
 
 O runtime que um módulo instala — o "main":
 
 - `serve(config, shutdown)` liga um listener, constrói a app a partir de
-  `seiva_http::router` (`/openapi.json`, `/docs`, `/health/live`, `/health/ready`), comuta a saúde
+  `seiva::http::router` (`/openapi.json`, `/docs`, `/health/live`, `/health/ready`), comuta a saúde
   `Starting → Ready` uma vez ligado e `→ Draining` no sinal de encerramento,
   continua a servir durante o atraso de drenagem (`SEIVA_SHUTDOWN_DRAIN_SECS`)
   para o orquestrador o tirar de rotação, e serve com
@@ -153,7 +153,7 @@ O runtime que um módulo instala — o "main":
 - As passagens de fundo — o relay da outbox, uma fila de jobs — correm ao lado com o
   `seiva::worker::run_worker`, que é dono do intervalo, da verificação de encerramento
   e das métricas.
-- `ServerConfig` é lido 12-factor (`seiva-config`): `SEIVA_HTTP_ADDR` > `PORT` >
+- `ServerConfig` é lido 12-factor (`seiva::config`): `SEIVA_HTTP_ADDR` > `PORT` >
   `127.0.0.1:8080`, mais `APP_ENV` e uma guarda que rejeita atalhos de dev em
   produção.
 
@@ -164,13 +164,13 @@ Todos são por adesão, e [os crates](reference/crates/index.md) lista-os todos:
 - **Contrato** — `seiva-core`: `Ctx`, `Principal`, `Problem` e `Validate` sem
   transporte, para uma fachada não depender nem de axum nem de tokio.
 - **Eventos e trabalho** — `seiva-events`, `seiva-messaging` (NATS, AMQP, Kafka),
-  `seiva-worker`, `seiva-jobs`.
+  `seiva::worker`, `seiva-jobs`.
 - **Identidade** — `seiva-identity`, `seiva-auth` (Argon2id), `seiva-auth-mfa`,
   `seiva-auth-webauthn`, `seiva-oauth`, `seiva-scim`.
 - **Chegar às pessoas** — `seiva-mail`, `seiva-notifications`, `seiva-realtime`.
 - **Ficheiros e chamadas de saída** — `seiva-storage`, `seiva-egress`, `seiva-webhooks`,
   `seiva-webhook-delivery`.
-- **Operação** — `seiva-config`, `seiva-observability`, `seiva-resilience`,
+- **Operação** — `seiva::config`, `seiva::observability`, `seiva::resilience`,
   `seiva-ratelimit-redis`, `seiva-kms`.
 - **Inteligência artificial** — `seiva-llm`, `seiva-ai-gateway`, `seiva-agent`,
   `seiva-mcp-server`, `seiva-rag`.

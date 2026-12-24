@@ -47,7 +47,7 @@ Para cada rota o handler puxa o serviço injectado a partir do estado do axum,
 extrai o pedido, invoca o método da fachada e mapeia o resultado:
 
 - os métodos de **escrita** lêem o único parâmetro de corpo com
-  `seiva_http::Valid<T>` — um corpo JSON validado (ver [Validação](../validation.md));
+  `seiva::http::Valid<T>` — um corpo JSON validado (ver [Validação](../validation.md));
   o corpo **é** o DTO, por isso o OpenAPI documenta-o directamente (sem envelope
   `{cmd: …}`).
 - **`get`** lê o id com `axum::extract::Path<T>`; **`list`** um
@@ -59,7 +59,7 @@ extrai o pedido, invoca o método da fachada e mapeia o resultado:
 ## Permissão por rota
 
 A permissão exigida de cada rota é o `#[requires("…")]` do método, lido do
-descriptor em tempo de execução e imposto por `seiva_http::permission_guard` —
+descriptor em tempo de execução e imposto por `seiva::http::permission_guard` —
 nunca codificado à mão. Uma rota que qualquer um pode chamar di-lo com `#[public]` em vez
 de `#[requires]`. Quem não traz credencial recebe `401`; quem não tem a permissão recebe
 `403`.

@@ -25,7 +25,7 @@ impl Validate for CreateRecord {
 
 ## O extractor `Valid<T>`
 
-O controlador gerado lê um corpo de escrita com `seiva_http::Valid<T>`: desserializa
+O controlador gerado lê um corpo de escrita com `seiva::http::Valid<T>`: desserializa
 o JSON para `T` e depois chama `T::validate()`. O corpo **é** o DTO — não há objecto
 de envolvimento. Em caso de falha:
 

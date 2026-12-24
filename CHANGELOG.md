@@ -26,6 +26,30 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **A crate that uses `#[facade]` or `#[derive(WireSchema)]` must depend on `seiva-core`.**
   The code they generate names it. `seiva::facade` and `seiva::WireSchema` still resolve, and
   a facade no longer needs `seiva` at all.
+- **The HTTP and server crates are modules of `seiva`** (ADR 0061). In each manifest, replace
+  them with one line. A composition root writes `seiva = "0.6"`: its default features are the
+  server. A module's `interface` writes
+  `seiva = { version = "0.6", default-features = false, features = ["http"] }`.
+
+  | before | after | feature of `seiva` |
+  | --- | --- | --- |
+  | `seiva_http::X` | `seiva::http::X` | `http` |
+  | `seiva_server::X` | `seiva::server::X` | `server`, on by default |
+  | `seiva_worker::X` | `seiva::worker::X` | `worker` |
+  | `seiva_openapi::X` | `seiva::openapi::X` | none |
+  | `seiva_config::X` | `seiva::config::X` | none |
+  | `seiva_observability::X` | `seiva::observability::X` | `metrics`, `tracing-otlp` |
+  | `seiva_resilience::X` | `seiva::resilience::X` | `resilience` |
+  | `seiva_client::X` | `seiva::client::X` | `client` |
+  | `seiva_cqrs::X` | `seiva_core::cqrs::X` | in `seiva-core` |
+
+  Features: `trace-context` of `seiva-http` and `tracing` of `seiva-observability` are now
+  `tracing-otlp`; `mtls`, `http2` and `metrics` keep their names.
+- **The default features of `seiva` changed** from `dorm` and `worker` to `server`. Code
+  behind `cfg(feature = "dorm")` of `seiva` has to ask for `dorm`.
+- **`seiva lint` refuses a `facade` that depends on `seiva`.** Everything it needs is in
+  `seiva-core`. It also reads the source of an `interface`, and refuses one that names a data
+  module of `seiva`.
 - **`cargo seiva lint` comes with `seiva-cli`.** The `cargo-seiva` crate is gone: replace
   `cargo install cargo-seiva` with `cargo install seiva-cli`, which installs both binaries.
 - **`seiva::scaffold` and `seiva::manifest` left the framework.** They are internals of the

@@ -114,7 +114,7 @@ multiple-versions = "warn"
 # wildcard in this workspace today is an internal `{ path = "..." }` dependency
 # between the 5-layer module crates (a local wildcard with no such risk).
 # `allow-wildcard-paths` exempts path deps on *private* crates but not on the
-# publishable ones (seiva-cli, seiva-cqrs, ...), so wildcards are a WARNING here:
+# publishable ones (seiva-cli, seiva-core, ...), so wildcards are a WARNING here:
 # still surfaced, but not failing the gate on an internal-only pattern. A real
 # registry `*` would stand out in the warning and must be fixed before publish.
 wildcards = "warn"

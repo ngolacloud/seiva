@@ -13,7 +13,7 @@ Cada método de fachada declara a permissão que quem chama tem de deter:
 async fn create(&self, cmd: CreateRecord) -> Result<RecordDto, RecordError>;
 ```
 
-O `seiva_http::permission_guard` lê isso do descritor em tempo de execução e
+O `seiva::http::permission_guard` lê isso do descritor em tempo de execução e
 impõe-no antes de o handler correr: quem se autenticou mas não
 tem `notes.create` recebe `403`, e quem não apresentou credencial recebe `401`. Isto
 é OWASP API5 (autorização quebrada ao nível da função), fechada por construção — a

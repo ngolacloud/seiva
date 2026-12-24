@@ -4,8 +4,8 @@
 //! publishes carry a [`Validate`] check — a structural, synchronous validation
 //! that is a *contract* concern, not a *transport* one. These types live here,
 //! with **no axum, no http, no framework**, so the `facade` layer can validate
-//! without depending on a transport crate (ADR 0003). `seiva-http` re-exports
-//! them (`seiva_http::{Validate, ValidationError}`), so existing code keeps
+//! without depending on a transport crate (ADR 0003). `seiva::http` re-exports
+//! them (`seiva::http::{Validate, ValidationError}`), so existing code keeps
 //! compiling and the HTTP `Valid<T>` extractor runs the same check.
 //!
 //! ```
@@ -78,7 +78,7 @@ impl std::error::Error for ValidationError {}
 // `Problem` is the error a use case maps to at the module boundary. It is pure
 // DATA (an `http::StatusCode` + the RFC 9457 members) with NO axum / response
 // impl, so the `facade` layer declares its error without naming a transport
-// crate. The HTTP transport (`seiva-http`) wraps it in a `ProblemResponse` that
+// crate. The HTTP transport (`seiva::http`) wraps it in a `ProblemResponse` that
 // implements `axum::IntoResponse`; another transport maps it its own way.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -112,7 +112,7 @@ pub fn expose_error_details() -> bool {
 ///
 /// Construct one with a status helper ([`Problem::forbidden`],
 /// [`Problem::unprocessable_entity`], [`Problem::internal`], …) and refine it with
-/// the builder methods. The transport renders it (`seiva-http` as
+/// the builder methods. The transport renders it (`seiva::http` as
 /// `application/problem+json`); here it is transport-neutral data.
 ///
 /// The string members are stored as `Box<str>` rather than `String`: a problem is

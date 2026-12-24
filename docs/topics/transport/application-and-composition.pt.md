@@ -20,7 +20,7 @@ async fn main() -> ExitCode {
         Ok(auth) => auth,
         Err(error) => { tracing::error!(%error, "invalid authentication"); return ExitCode::FAILURE; }
     };
-    if let Some(report) = seiva_http::route_collision_report() {
+    if let Some(report) = seiva::http::route_collision_report() {
         tracing::error!("seiva: {report}");           // two facades on one path
         return ExitCode::FAILURE;
     }
@@ -37,7 +37,7 @@ async fn main() -> ExitCode {
 }
 ```
 
-As peças de runtime vêm de `seiva-server`: o serve loop, a
+As peças de runtime vêm de `seiva::server`: o serve loop, a
 [configuração](../configuration.md) 12-factor, a [observabilidade](../observability.md)
 e um esvaziamento gracioso em `SIGTERM` (a prontidão passa a `503`, o listener
 continua a servir durante o atraso de drenagem, e depois os pedidos em curso terminam). A

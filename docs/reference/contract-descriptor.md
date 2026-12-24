@@ -43,7 +43,7 @@ code for any facade.
 
 ## How consumers read it
 
-- `seiva-openapi` turns descriptors into an OpenAPI 3.1 document — resolving each
+- `seiva::openapi` turns descriptors into an OpenAPI 3.1 document — resolving each
   named type's real shape from the [wire-schema inventory](wire-schema.md) when
   the DTO derives `WireSchema`, falling back to an honest placeholder otherwise.
 - `seiva-grpc` turns them into a proto3 service.

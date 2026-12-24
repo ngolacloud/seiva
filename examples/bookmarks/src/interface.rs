@@ -80,8 +80,8 @@ where
 /// `seiva proto`; it is not generated per-module to keep this crate free
 /// of the gRPC generator.)
 pub fn openapi() -> serde_json::Value {
-    seiva_openapi::openapi_document(
-        seiva_openapi::ApiInfo {
+    seiva::openapi::openapi_document(
+        seiva::openapi::ApiInfo {
             title: "bookmarks API".to_string(),
             version: BookmarksFacade::DESCRIPTOR.version.to_string(),
         },

@@ -52,7 +52,7 @@ Mounted ahead of the permission guard by `router_with_auth` /
 
 ## Wiring it in a service
 
-`seiva-server` reads OIDC config from the environment and builds a
+`seiva::server` reads OIDC config from the environment and builds a
 `JwtAuthenticator` from the JWKS file, mounting `authn` for you:
 
 ```

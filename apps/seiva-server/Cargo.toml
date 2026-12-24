@@ -1,0 +1,18 @@
+# The bare Seiva server: the runtime with no module, for the reference image in
+# `deploy/seiva-server`. A real service has its own composition root.
+[package]
+name = "seiva-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+seiva = { workspace = true, features = ["server"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }
+tracing = "0.1"
+
+[features]
+# The `/metrics` exporter, on when `SEIVA_METRICS_ADDR` is set (ADR 0027).
+metrics = ["seiva/metrics"]

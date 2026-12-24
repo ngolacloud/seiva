@@ -42,7 +42,6 @@ seiva = { workspace = true }
 thiserror = { workspace = true }
 # What `APP_ENV` means, read by the server's own rule: `db reset` must refuse every
 # spelling of production the server accepts. std only.
-seiva-config = { workspace = true }
 # `seiva token` (ADR 0059): the framework's own ES256 issuer signs, so the token is what
 # a real server verifies. AWS-LC makes the key; the issuer already links it, and so does
 # every project this CLI generates.
@@ -63,7 +62,6 @@ serde_json = "1"
 # publishable crate (even optional path deps block `cargo publish`). The demo
 # facade and user-create are therefore self-contained in `src/demo.rs`, built
 # only from these published crates. See docs/publishing.md.
-seiva-openapi = { path = "../seiva-openapi", version = "0.5.1", optional = true }
 seiva-auth = { path = "../seiva-auth", version = "0.5.1", optional = true }
 
 [features]
@@ -74,4 +72,4 @@ dorm = ["seiva/dorm"]
 # The built-in demonstration commands (`seiva openapi`/`user create` outside a
 # project). Off in the published binary; a project's own `openapi`/`proto` work
 # without it. `cargo install seiva-cli --features demo` turns them on.
-demo = ["dep:seiva-openapi", "dep:seiva-auth"]
+demo = ["dep:seiva-auth"]

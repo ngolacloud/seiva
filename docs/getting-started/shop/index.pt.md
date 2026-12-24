@@ -34,7 +34,7 @@ módulo possui os seus dados e o seu contrato; o fluxo é ligação, não acopla
 3. [Eventos entre módulos](part-3-events-between-modules.md) — um módulo reage ao evento de outro.
 4. [A camada de dados](part-4-the-data-layer.md) — dar à loja tabelas reais, com o sqlx.
 5. [Autorização entre módulos](part-5-authorization.md) — quem pode fazer o quê, imposto pelo contrato.
-6. [CQRS](part-6-cqrs.md) — separar leituras de escritas com `seiva-cqrs`.
+6. [CQRS](part-6-cqrs.md) — separar leituras de escritas com `seiva::cqrs`.
 7. [Documentação de API auto-gerada & Swagger](part-7-api-docs-and-swagger.md) — cada fluxo documentado, sem escrever especificação.
 8. [Testar a loja](part-8-testing.md) — testes unitários, o fluxo de eventos, funções de fitness.
 9. [Do monólito aos microserviços](part-9-monolith-to-microservices.md) — dar a `payments` e `notifications` os seus próprios serviços.

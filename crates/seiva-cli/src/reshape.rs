@@ -14,7 +14,7 @@
 //! - **manifests**: layered → lite is the union of the five; lite → layered gives
 //!   each layer the crates its source names (the scanner `seiva lint` uses), its
 //!   sibling layers by path, and every crate no layer names — the ones only a
-//!   macro expansion reaches, like `seiva-http` behind `#[seiva::controller]` — to
+//!   macro expansion reaches, like `axum` behind `#[seiva::controller]` — to
 //!   `interface`, the transport shell. A feature goes to the one layer that holds
 //!   its dependencies and names it in `cfg(feature = ..)`;
 //! - **consumers**: the app, a split service, another module — their dependency
@@ -441,6 +441,35 @@ fn toml_key(key: &str) -> String {
     } else {
         format!("{:?}", key)
     }
+}
+
+/// One declaration for a dependency that two layers declare alike but for its
+/// `features`: `infrastructure` asks `seiva` for none and `interface` for `http`, and
+/// one crate needs both. `None` when they differ in anything else.
+fn union_of_features(a: &toml::Value, b: &toml::Value) -> Option<toml::Value> {
+    let split = |value: &toml::Value| {
+        let mut table = match value {
+            toml::Value::String(_) => toml::Table::from_iter([("version".into(), value.clone())]),
+            other => other.as_table()?.clone(),
+        };
+        let features = match table.remove("features") {
+            Some(list) => list.as_array()?.clone(),
+            None => Vec::new(),
+        };
+        Some((table, features))
+    };
+    let (mut table, mut features) = split(a)?;
+    let (other, more) = split(b)?;
+    if table != other {
+        return None;
+    }
+    for feature in more {
+        if !features.contains(&feature) {
+            features.push(feature);
+        }
+    }
+    table.insert("features".into(), toml::Value::Array(features));
+    Some(toml::Value::Table(table))
 }
 
 fn deps_of<'a>(table: &'a toml::Table, section: &str) -> Option<&'a toml::Table> {
@@ -931,6 +960,10 @@ fn layered_to_lite(
                 let into = merged.entry(section).or_default();
                 match into.get(key) {
                     Some(existing) if existing != value => {
+                        if let Some(both) = union_of_features(existing, value) {
+                            into.insert(key.clone(), both);
+                            continue;
+                        }
                         return Err(format!(
                             "{display}: `{key}` in `[{section}]` is `{value}` here and `{existing}` \
                              in another layer; one crate can declare it once — align them, then \
@@ -1347,6 +1380,26 @@ mod tests {
         assert!(path.is_err());
         // In a comment it is prose, not a construct.
         assert!(lite_file_to_layered("notes", "domain", 0, "// no #[path] here\n", "f").is_ok());
+    }
+
+    #[test]
+    fn layers_that_differ_only_in_features_share_one_declaration() {
+        let value = |text: &str| toml::from_str::<toml::Table>(text).expect("toml")["d"].clone();
+        assert_eq!(
+            union_of_features(
+                &value("d = \"0.5\""),
+                &value("d = { version = \"0.5\", features = [\"http\"] }")
+            ),
+            Some(value("d = { version = \"0.5\", features = [\"http\"] }"))
+        );
+        assert_eq!(
+            union_of_features(
+                &value("d = { version = \"0.5\", default-features = false }"),
+                &value("d = \"0.5\"")
+            ),
+            None,
+            "turning the default features off is a decision, not a detail"
+        );
     }
 
     #[test]

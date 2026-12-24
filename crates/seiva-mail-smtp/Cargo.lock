@@ -939,6 +939,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
+name = "seiva"
+version = "0.5.1"
+dependencies = [
+ "inventory",
+ "metrics",
+ "seiva-core",
+ "seiva-macros",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "seiva-core"
 version = "0.5.1"
 dependencies = [
@@ -999,26 +1013,16 @@ dependencies = [
  "rand",
  "rcgen",
  "rsa",
+ "seiva",
  "seiva-core",
  "seiva-egress",
  "seiva-jobs",
  "seiva-mail",
- "seiva-worker",
  "sha2",
  "tokio",
  "tokio-rustls",
  "tracing",
  "tracing-subscriber",
-]
-
-[[package]]
-name = "seiva-worker"
-version = "0.5.1"
-dependencies = [
- "metrics",
- "seiva-core",
- "tokio",
- "tracing",
 ]
 
 [[package]]

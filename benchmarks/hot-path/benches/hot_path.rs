@@ -30,11 +30,10 @@ use serde::Deserialize;
 use serde_json::json;
 use tower::ServiceExt;
 
-use seiva_http::{
-    router_with_modules, AuthConfig, Health, HttpSecurity,
-    authn, permission_guard, rate_limit, request_id, track_metrics, Authenticator, Authn,
-    Principal, RateLimit, RateLimiter, RequestCtx, RequiredPermission, TokenAuthenticator, Valid, Validate,
-    ValidationError,
+use seiva::http::{
+    authn, permission_guard, rate_limit, request_id, router_with_modules, track_metrics,
+    AuthConfig, Authenticator, Authn, Health, HttpSecurity, Principal, RateLimit, RateLimiter,
+    RequestCtx, RequiredPermission, TokenAuthenticator, Valid, Validate, ValidationError,
 };
 
 #[derive(Debug, Deserialize)]
@@ -165,10 +164,7 @@ fn axum_guarded_app() -> Router {
 // --- Requests ----------------------------------------------------------------
 
 fn ping_request() -> Request<Body> {
-    Request::builder()
-        .uri("/ping")
-        .body(Body::empty())
-        .unwrap()
+    Request::builder().uri("/ping").body(Body::empty()).unwrap()
 }
 
 fn demo_request() -> Request<Body> {

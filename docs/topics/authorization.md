@@ -13,7 +13,7 @@ Each facade method declares the permission a caller must hold:
 async fn create(&self, cmd: CreateRecord) -> Result<RecordDto, RecordError>;
 ```
 
-`seiva_http::permission_guard` reads that from the descriptor at run time and
+`seiva::http::permission_guard` reads that from the descriptor at run time and
 enforces it before the handler runs: an authenticated caller without `notes.create`
 gets `403`, and one that presented no credential gets `401`.
 This is OWASP API5 (broken function-level authorization), closed by construction —

@@ -2,7 +2,7 @@
 #
 # This crate composes the REAL DORM gateway (`seiva-data-dorm`), the
 # transactional-outbox → broker relay worker (`seiva-outbox-relay`) and the HTTP
-# server (`seiva-server`) into one runnable `main`, proving the whole write →
+# server (`seiva::server`) into one runnable `main`, proving the whole write →
 # outbox → relay path links and runs against the real `dorm-core`/`dorm-outbox`
 # (published on crates.io).
 #
@@ -31,12 +31,11 @@ seiva-data-dorm = { path = "../../crates/seiva-data-dorm" }
 # The transactional-outbox → broker relay worker (the headline path).
 seiva-outbox-relay = { path = "../../crates/seiva-outbox-relay" }
 # The DORM-free HTTP server (health endpoints, graceful drain).
-seiva-server = { path = "../../crates/seiva-server" }
+seiva = { path = "../../crates/seiva", default-features = false, features = ["server"] }
 # The CloudEvents envelope + the Publisher trait the relay forwards through.
 seiva-messaging = { path = "../../crates/seiva-messaging" }
 # The framework's worker runtime (WorkerConfig/WorkerReport). Data-layer-free,
 # so default features (the `dorm` flag) are off here.
-seiva = { path = "../../crates/seiva", default-features = false, features = ["worker"] }
 # The accounts example use case the DORM gateway must satisfy.
 accounts-application = { path = "../../examples/accounts/application" }
 accounts-domain = { path = "../../examples/accounts/domain" }
@@ -66,4 +65,4 @@ accounts-facade = { path = "../../examples/accounts/facade" }
 # The request context (`Ctx`) + `Principal` the live test builds to drive the use
 # case under a tenant, exactly as the HTTP transport would (SG1 P0-2c). `Ctx`/
 # `Principal` are re-exported here from `seiva-identity`.
-seiva-http = { path = "../../crates/seiva-http" }
+seiva = { path = "../../crates/seiva", default-features = false, features = ["http"] }

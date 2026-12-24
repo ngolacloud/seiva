@@ -56,7 +56,7 @@ pub use tools::{FacadeTools, Tool, ToolFailure, ToolFuture, ToolSet, ToolSetErro
 #[doc(hidden)]
 pub mod __private {
     pub use crate::tools::ToolFuture;
-    pub use seiva_http::Ctx;
+    pub use seiva::http::Ctx;
     pub use serde_json::Value;
 
     use crate::tools::ToolFailure;

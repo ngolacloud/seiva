@@ -17,7 +17,7 @@ autenticador OIDC/JWT.
    # optional: SEIVA_OIDC_TENANT_CLAIM, SEIVA_OIDC_PERMISSION_CLAIM
    ```
 
-   O `seiva-server` constrói um `JwtAuthenticator` a partir do JWKS e monta-o
+   O `seiva::server` constrói um `JwtAuthenticator` a partir do JWKS e monta-o
    antes da verificação de permissões de cada rota.
 
 3. **Protege os métodos da tua fachada** com as permissões que os chamadores têm

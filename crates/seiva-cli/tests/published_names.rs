@@ -18,14 +18,11 @@ const PUBLISHED: [&str; 4] = ["seiva", "seiva-core", "seiva-macros", "seiva-cli"
 /// Publishable today, and to become modules of the four. **This list only shrinks**:
 /// an entry leaves when its crate is folded in or marked `publish = false`, and
 /// `every_retiring_name_is_still_publishable` fails until it does.
-const RETIRING: [&str; 32] = [
+const RETIRING: [&str; 23] = [
     "seiva-agent",
     "seiva-ai-gateway",
     "seiva-auth",
-    "seiva-client",
-    "seiva-config",
     "seiva-console-admin",
-    "seiva-cqrs",
     "seiva-data-sqlx",
     // Never published, like the three marked below. Crates that are on crates.io
     // depend on them, and `publication_rules` refuses a published crate that
@@ -33,7 +30,6 @@ const RETIRING: [&str; 32] = [
     "seiva-egress",
     "seiva-events",
     "seiva-grpc",
-    "seiva-http",
     "seiva-identity",
     "seiva-jobs", // never published
     "seiva-kms",
@@ -42,18 +38,13 @@ const RETIRING: [&str; 32] = [
     "seiva-mcp-server",
     "seiva-messaging",
     "seiva-notifications", // never published
-    "seiva-observability",
-    "seiva-openapi",
     "seiva-rag",
     "seiva-ratelimit-redis",
     "seiva-realtime",
-    "seiva-resilience",
-    "seiva-server",
     "seiva-sql-ambient-tx",
     "seiva-storage",
     "seiva-webhook-delivery",
     "seiva-webhooks",
-    "seiva-worker",
 ];
 
 fn workspace_root() -> PathBuf {
@@ -134,6 +125,6 @@ fn every_retiring_name_is_still_publishable() {
 /// The gate names an offender, and only the offender.
 #[test]
 fn an_undecided_name_is_named() {
-    let names = ["seiva", "seiva-http", "seiva-brand-new"].map(String::from);
+    let names = ["seiva", "seiva-grpc", "seiva-brand-new"].map(String::from);
     assert_eq!(undecided(&names), ["seiva-brand-new"]);
 }

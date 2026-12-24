@@ -42,14 +42,14 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use seiva::http::{
+    router_with_modules, Authenticator, Health, HttpSecurity, Principal, TokenAuthenticator,
+};
 use seiva_core::ports::{BoxError, PortResult};
 use seiva_core::testing::{
     InMemoryIdempotencyStore, InMemoryUnitOfWork, RecordingEventPublisher, SequenceIdGenerator,
 };
 use seiva_events::{EventSubscriber, InMemoryOutbox, InMemoryOutboxPublisher, SubscriberRegistry};
-use seiva_http::{
-    router_with_modules, Authenticator, Health, HttpSecurity, Principal, TokenAuthenticator,
-};
 use seiva_messaging::CloudEvent;
 
 use shop_catalog_interface::{catalog_router, CatalogController};

@@ -96,7 +96,7 @@ where
     /// its own. The in-process [`place`](Self::place) wraps the same work in a
     /// transaction for the direct (non-bus) caller.
     ///
-    /// The service stays transport-free: it names no `seiva-http` item and never
+    /// The service stays transport-free: it names no `seiva::http` item and never
     /// sees a `Ctx`.
     pub async fn place_work(&self, cmd: PlaceOrder) -> Result<OrderDto, OrdersError> {
         let (order, event) = self.prepare(cmd)?;

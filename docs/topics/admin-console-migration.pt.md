@@ -6,7 +6,7 @@ que mudou e como o restaurar.
 
 ## O que mudou
 
-- **Antes:** todo o backend Seiva servia `/admin` (a consola vivia em `seiva-http`).
+- **Antes:** todo o backend Seiva servia `/admin` (a consola vivia em `seiva::http`).
 - **Depois:** o framework base não carrega código de admin. `GET /admin` é `404`. A
   consola é entregue como a crate opcional **`seiva-console-admin`**, montada
   explicitamente pela tua raiz de composição.
@@ -36,7 +36,7 @@ depois recompilas.
    ```rust
    let modules = /* your merged module routers */;
    let modules = seiva_console_admin::mount(modules); // adds GET /admin (+ registry)
-   let app = seiva_http::router_with_modules(health, &security, auth, modules);
+   let app = seiva::http::router_with_modules(health, &security, auth, modules);
    ```
 
    Montá-la sobre o `app` já em camadas (depois de `router_with_modules`) deixaria

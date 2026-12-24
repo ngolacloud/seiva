@@ -6,6 +6,7 @@
 //! | [`ports`] | the capabilities a use case asks for: `UnitOfWork`, `EventPublisher`, `Clock`, `IdGenerator` |
 //! | [`wire`] | what travels on the wire: `Validate`, `Problem`, the request context `Ctx` |
 //! | [`contract`], [`schema`], [`event`], [`id`] | the descriptors [`facade`] and [`WireSchema`] generate |
+//! | [`cqrs`] | commands, queries and the mediator |
 //! | [`git`] | git as a port |
 //! | `testing` | in-memory doubles, behind the feature of the same name |
 //!
@@ -18,6 +19,7 @@
 extern crate self as seiva_core;
 
 pub mod contract;
+pub mod cqrs;
 pub mod event;
 pub mod git;
 pub mod id;

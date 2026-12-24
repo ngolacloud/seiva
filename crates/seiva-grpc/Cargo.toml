@@ -1,6 +1,6 @@
 # seiva-grpc — turns a facade descriptor into gRPC artefacts (proto3 + tonic).
 #
-# The companion to `seiva-http`: where that crate serves a module's facades over
+# The companion to `seiva::http`: where that crate serves a module's facades over
 # HTTP, this one renders the same machine-readable `FacadeDescriptor` (ADR 0001)
 # into a proto3 service document and a tonic `Status` mapping — all from the
 # descriptor, known at compile time, with zero reflection.

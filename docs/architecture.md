@@ -84,7 +84,7 @@ documented in `seiva::contract`.
 
 One contract, three transports — none hand-maintained:
 
-- **HTTP** (`seiva-http` + `#[seiva::controller]`): the macro generates
+- **HTTP** (`seiva::http` + `#[seiva::controller]`): the macro generates
   `<trait>_router(service) -> axum::Router`, one route per method. The path
   version and the required permission are read from the descriptor (never
   hard-coded); the guard rejects a caller without the permission with an RFC 9457
@@ -97,7 +97,7 @@ One contract, three transports — none hand-maintained:
   conversion HTTP uses), and the problem's status picks the gRPC code, so a
   variant renders the same over both transports. An untyped `String` error falls
   back to a keyword scan of its message.
-- **OpenAPI** (`seiva-openapi`): `openapi_document(ApiInfo, &[FacadeDescriptor])`
+- **OpenAPI** (`seiva::openapi`): `openapi_document(ApiInfo, &[FacadeDescriptor])`
   builds a valid OpenAPI 3.1 document — operations under their versioned paths,
   `x-seiva-requires` and bearer security for guarded methods, honest placeholder
   schemas for opaque types. Served live at `/openapi.json`.
@@ -123,7 +123,7 @@ with no server, broker or database (`seiva_core::testing` provides in-memory dou
 The same crate defines the optional ports: `IdempotencyStore`, `AuditSink`,
 `RateLimitStore`, `RefreshTokenStore` and `AnalyticalQueries`.
 
-## Command/query dispatch (`seiva-cqrs`)
+## Command/query dispatch (`seiva::cqrs`)
 
 The internal application bus: `Command`/`Query` traits, their handlers, and a
 statically-wired `Mediator<H>` (monomorphised — a missing handler is a compile
@@ -132,12 +132,12 @@ error, not a runtime panic). Typed middleware wraps dispatch: `Instrument`
 through). This is the seam the facade's `#[cached]`/`#[policy]` attributes map
 onto.
 
-## The server (`seiva-server`)
+## The server (`seiva::server`)
 
 The runtime a module installs — the "main":
 
 - `serve(config, shutdown)` binds a listener, builds the app from
-  `seiva_http::router` (`/openapi.json`, `/docs`, `/health/live`, `/health/ready`), flips health
+  `seiva::http::router` (`/openapi.json`, `/docs`, `/health/live`, `/health/ready`), flips health
   `Starting → Ready` once bound and `→ Draining` on the shutdown signal, keeps
   serving for the drain delay (`SEIVA_SHUTDOWN_DRAIN_SECS`) so the orchestrator
   takes it out of rotation, and serves with
@@ -146,7 +146,7 @@ The runtime a module installs — the "main":
 - Background passes — the outbox relay, a job queue — run beside it with
   `seiva::worker::run_worker`, which owns the interval, the shutdown check and the
   metrics.
-- `ServerConfig` is read 12-factor (`seiva-config`): `SEIVA_HTTP_ADDR` > `PORT` >
+- `ServerConfig` is read 12-factor (`seiva::config`): `SEIVA_HTTP_ADDR` > `PORT` >
   `127.0.0.1:8080`, plus `APP_ENV` and a guard that rejects dev shortcuts in
   production.
 
@@ -157,13 +157,13 @@ Each is opt-in, and [the crates](reference/crates/index.md) lists them all:
 - **Contract** — `seiva-core`: `Ctx`, `Principal`, `Problem` and `Validate` with no
   transport, so a facade depends on neither axum nor tokio.
 - **Events and work** — `seiva-events`, `seiva-messaging` (NATS, AMQP, Kafka),
-  `seiva-worker`, `seiva-jobs`.
+  `seiva::worker`, `seiva-jobs`.
 - **Identity** — `seiva-identity`, `seiva-auth` (Argon2id), `seiva-auth-mfa`,
   `seiva-auth-webauthn`, `seiva-oauth`, `seiva-scim`.
 - **Reaching people** — `seiva-mail`, `seiva-notifications`, `seiva-realtime`.
 - **Files and outbound calls** — `seiva-storage`, `seiva-egress`, `seiva-webhooks`,
   `seiva-webhook-delivery`.
-- **Operations** — `seiva-config`, `seiva-observability`, `seiva-resilience`,
+- **Operations** — `seiva::config`, `seiva::observability`, `seiva::resilience`,
   `seiva-ratelimit-redis`, `seiva-kms`.
 - **Artificial intelligence** — `seiva-llm`, `seiva-ai-gateway`, `seiva-agent`,
   `seiva-mcp-server`, `seiva-rag`.

@@ -92,9 +92,10 @@ pieces a service needs — the framework core, the HTTP transport and the runtim
 
 ```sh
 cargo add seiva seiva-http seiva-server
-# the trait-only data boundary + in-memory doubles for tests (one crate,
-# `seiva-core`, from 0.6)
+# the trait-only data boundary + in-memory doubles for tests
 cargo add seiva-ports --dev seiva-testing
+# from 0.6 these are two crates: `seiva`, with the server in its default features,
+# and `seiva-core`
 ```
 
 The **`seiva` CLI** (scaffolds projects/modules, runs the dev loop, lints the
@@ -149,9 +150,9 @@ separate build (see the architecture guide). DORM itself is public
 
 | Area | Crates |
 |------|--------|
-| Contract and core | `seiva` (entrypoint), `seiva-core` (what a facade and a use case are written against), `seiva-macros`, `seiva-cqrs`, `seiva-config` |
-| Transports | `seiva-http`, `seiva-grpc`, `seiva-openapi`, `seiva-realtime`, `seiva-client` |
-| Runtime | `seiva-server`, `seiva-worker`, `seiva-observability`, `seiva-resilience`, `seiva-ratelimit-redis` |
+| Contract and core | `seiva` (the framework: each capability is a module), `seiva-core` (what a facade and a use case are written against), `seiva-macros` |
+| Transports | `seiva` (`http`, `openapi`, `client`), `seiva-grpc`, `seiva-realtime` |
+| Runtime | `seiva` (`server`, `config`, `worker`, `observability`, `resilience`), `seiva-ratelimit-redis` |
 | Data | `seiva-data-sqlx`, `seiva-data-seaorm`, `seiva-sql-ambient-tx`, `seiva-duckdb`, `seiva-storage` |
 | Events and jobs | `seiva-events`, `seiva-messaging`, `seiva-jobs`, `seiva-jobs-sqlx` |
 | Identity and security | `seiva-identity`, `seiva-auth`, `seiva-auth-mfa`, `seiva-auth-webauthn`, `seiva-oauth`, `seiva-scim`, `seiva-kms`, `seiva-egress` |
@@ -169,7 +170,7 @@ revision for the RAG/MCP companions) in dedicated CI jobs that need no secret.
 
 ## Seiva vs other Rust frameworks
 
-Seiva is not another router — `seiva-http` builds *on* one (axum/tower). It sits
+Seiva is not another router — `seiva::http` builds *on* one (axum/tower). It sits
 where a batteries-included, opinionated framework sits; its closest neighbour is
 Loco.rs. An honest comparison (for the FastAPI/Django angle, see
 [docs/competitive-landscape.md](docs/competitive-landscape.md)):
@@ -197,7 +198,7 @@ that holds up in high-criticality systems.
 
 The framework is wired end to end and green in CI: the facade/controller/CQRS
 core, the three transports (HTTP, gRPC, OpenAPI) generated from one descriptor,
-the `seiva-server` runtime, the scaffolder, and the reference modules in
+the `seiva::server` runtime, the scaffolder, and the reference modules in
 `examples/`. Persistence through DORM is proven end to end in CI by the
 excluded DORM-coupled crates and `apps/dorm-e2e`; wiring it into the framework's
 `dorm` feature is still to come.

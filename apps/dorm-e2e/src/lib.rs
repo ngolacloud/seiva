@@ -22,7 +22,7 @@
 //!    tenant, and `dorm_core::scope` injects the `tenant = <current>` predicate.
 //! 3. **The runnable `main`.** [`run`] reads a [`ServerConfig`] and a
 //!    [`DormConfig`] from the environment, installs one shutdown, and runs the HTTP
-//!    server ([`seiva_server::serve`]) and the relay worker concurrently under it.
+//!    server ([`seiva::server::serve`]) and the relay worker concurrently under it.
 //!
 //! # What is and is not proven without a live Postgres
 //!
@@ -58,9 +58,9 @@ use seiva::worker::{WorkerConfig, WorkerReport};
 // which would shadow `std::Result` across this file.
 use dorm_core::model::Model;
 use dorm_outbox::RelayConfig;
+use seiva::server::{serve, ServeError, ServerConfig};
 use seiva_data_dorm::{connect, DormConfig, DormOutboxPublisher, DormUnitOfWork, UuidIdGenerator};
 use seiva_messaging::{CloudEvent, Publisher};
-use seiva_server::{serve, ServeError, ServerConfig};
 use std::sync::Mutex;
 
 // ---------------------------------------------------------------------------
@@ -464,7 +464,7 @@ impl std::error::Error for RunError {
 ///    keyset cursor key).
 /// 2. One `shutdown` is fanned out to both halves over a `watch` channel, so a
 ///    single Ctrl-C / SIGTERM stops the HTTP server and the relay worker together.
-/// 3. [`seiva_server::serve`] and the relay worker run concurrently under
+/// 3. [`seiva::server::serve`] and the relay worker run concurrently under
 ///    `tokio::join!`. The relay worker is wrapped in
 ///    [`with_session`](dorm_core::db::with_session) over the handle, so every relay
 ///    pass runs inside the module's session (strict sessions require one) — the

@@ -42,7 +42,7 @@ tracing = { version = "0.1" }
 [dev-dependencies]
 seiva-core = { workspace = true, features = ["testing"] }
 seiva-llm = { path = "../seiva-llm", features = ["testing"] }
-seiva-http = { path = "../seiva-http" }
+seiva = { path = "../seiva", default-features = false, features = ["http"] }
 serde = { workspace = true }
 tokio = { workspace = true, features = ["rt", "macros", "time", "test-util"] }
 axum = { version = "0.8", default-features = false, features = ["json", "tokio", "http1"] }

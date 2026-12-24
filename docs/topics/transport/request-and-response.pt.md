@@ -21,7 +21,7 @@ esta página é sobre o que o handler lê e devolve.
 O handler `#[seiva::controller]` extrai exactamente o que o método precisa:
 
 - um corpo de **escrita** é desserializado e validado como o DTO da fachada
-  (`seiva_http::Valid<T>`) — o corpo **é** o DTO (ver [Validação](../validation.md));
+  (`seiva::http::Valid<T>`) — o corpo **é** o DTO (ver [Validação](../validation.md));
 - um **`get`** lê o id a partir do caminho; um **`list`** lê uma consulta opcional.
 
 Um corpo de tamanho excessivo (acima do limite por omissão de 1 MiB) é rejeitado com

@@ -3,7 +3,7 @@
 #
 # The division of labour this crate exists to respect:
 #
-#   * `seiva-worker` owns the LOOP (interval, drain-fast, graceful shutdown,
+#   * `seiva::worker` owns the LOOP (interval, drain-fast, graceful shutdown,
 #     metrics). This crate writes none of that — ADR 0034 rejects a second loop
 #     explicitly, and `job_pass` is shaped to be handed straight to `run_worker`.
 #   * This crate owns the QUEUE CONTRACT: `JobQueue`, the job lifecycle, the lease
@@ -40,7 +40,7 @@ async-trait = { workspace = true }
 # has to be visible somewhere, and a counter nobody reads is not somewhere.
 tracing = "0.1"
 # The clock `job_pass` renews leases by while a handler runs. No runtime feature: the
-# loop, and the runtime with it, still belong to `seiva-worker`.
+# loop, and the runtime with it, still belong to `seiva::worker`.
 tokio = { workspace = true, features = ["time"] }
 
 [features]
@@ -57,7 +57,7 @@ seiva-core = { workspace = true, features = ["testing"] }
 # enqueues. It is here so one test drives `job_pass` through the REAL
 # `run_worker` — ADR 0034's central claim is that the queue supplies the pass and
 # never re-derives the loop, and a doc example marked `ignore` proves nothing.
-seiva-worker = { workspace = true }
+seiva = { workspace = true, features = ["worker"] }
 tokio = { workspace = true, features = ["rt", "macros", "time", "test-util"] }
 # Reads what the pass logs: a failing job that says nothing cannot be operated.
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }

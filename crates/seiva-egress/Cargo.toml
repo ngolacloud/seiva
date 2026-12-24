@@ -61,7 +61,7 @@ reqwest = { version = "0.12", default-features = false, features = [
 # since 2026-12-20, because the cache is a `HostResolver` and lives there; a
 # resolver without `CachingResolver` and a client without `with_breaker` build
 # neither.
-seiva-resilience = { version = "0.5.1", path = "../seiva-resilience", optional = true }
+seiva = { version = "0.5.1", path = "../seiva", default-features = false, features = ["resilience"], optional = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt"] }
@@ -83,12 +83,12 @@ reqwest = { version = "0.12", default-features = false, features = [
 # The host-resolution port, the resolve-and-pin check, the `tokio` resolver
 # behind it and the short resolution cache. Off by default: a crate that only
 # calls `check_url` links no runtime, and `cargo tree` proves it.
-resolve = ["dep:async-trait", "dep:tokio", "dep:seiva-resilience"]
+resolve = ["dep:async-trait", "dep:tokio", "dep:seiva"]
 # The `StaticResolver` double, so a product can prove its own egress decisions
 # without DNS, a network, or a name somebody has to keep pointed at 127.0.0.1.
 testing = ["resolve"]
 # The guarded outbound client: a `reqwest` resolver that asks the policy, and a
 # client built with redirects off and bounded timeouts. Off by default, because a
 # crate that only wanted to know whether a URL is allowed must not link an HTTP
-# stack to find out. `seiva-resilience` arrives through `resolve`.
+# stack to find out. `seiva::resilience` arrives through `resolve`.
 client = ["resolve", "dep:reqwest"]

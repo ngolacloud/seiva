@@ -35,15 +35,15 @@ pedido de ponta a ponta. Ver [middleware e a pilha de camadas](transport/middlew
 O framework e o runtime de workers emitem spans de `tracing` (custo quase nulo quando
 não há subscritor instalado). O `observability::init()` instala um que escreve logs.
 Para exportar os spans para um colector por OTLP, activa a feature `tracing` do
-`seiva-observability` e chama `seiva_observability::tracing::init` **em vez de**
+`seiva::observability` e chama `seiva::observability::tracing::init` **em vez de**
 `observability::init()`: ganha o primeiro subscritor global. O endpoint e a amostragem
-vêm das variáveis `OTEL_*` normais. Com a feature `trace-context` do `seiva-http`, um
+vêm das variáveis `OTEL_*` normais. Com a feature `tracing-otlp` do `seiva::http`, um
 pedido continua o trace de quem o fez.
 
 ## Métricas
 
 A camada HTTP e os workers registam métricas sem custo até haver um exportador
-instalado. A feature `metrics` do `seiva-observability` traz um de Prometheus: o
+instalado. A feature `metrics` do `seiva::observability` traz um de Prometheus: o
 `install_recorder()` e um servidor de `/metrics`. Dá-lhe um endereço próprio, para que a
 superfície de recolha nunca partilhe a porta pública (ADR 0027).
 

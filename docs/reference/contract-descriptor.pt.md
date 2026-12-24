@@ -43,7 +43,7 @@ para qualquer fachada.
 
 ## Como os consumidores o lêem
 
-- `seiva-openapi` transforma descritores num documento OpenAPI 3.1 — resolvendo a
+- `seiva::openapi` transforma descritores num documento OpenAPI 3.1 — resolvendo a
   forma real de cada tipo nomeado a partir do [inventário de wire-schema](wire-schema.md)
   quando o DTO deriva `WireSchema`, recorrendo a um placeholder honesto caso
   contrário.

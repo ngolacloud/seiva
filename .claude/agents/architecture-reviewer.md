@@ -24,7 +24,7 @@ Method:
   (ADR 0003). The rule is about *direct* dependencies — do not flag a legitimate
   transitive link.
 - Cross-check the relevant ADR against the artifact: drift between a recorded
-  decision and the code (e.g. ADR 0003 vs `facade → seiva-http`) is a finding.
+  decision and the code (e.g. ADR 0003 vs `facade → seiva::http`) is a finding.
 - Reconcile every finding with the backlog
   `docs/audits/2026-11-architecture-review.md` (F1–F6): reference the matching
   item and its closing fitness function; a finding is "closed" only when its

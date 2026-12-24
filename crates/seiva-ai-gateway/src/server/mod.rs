@@ -93,7 +93,7 @@ impl ServerState {
     }
 }
 
-/// The endpoints, ready to nest in a `seiva-server` app or serve on their own.
+/// The endpoints, ready to nest in a `seiva::server` app or serve on their own.
 pub fn router(state: ServerState) -> axum::Router {
     let limit = state.options.body_limit;
     axum::Router::new()

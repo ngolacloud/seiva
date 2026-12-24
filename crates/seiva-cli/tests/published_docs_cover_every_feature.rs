@@ -14,7 +14,7 @@
 //! |-------|--------------:|------------|
 //! | `seiva_kms` | 40 | `AwsKms`, `AzureKms`, `AzureAuth`, `AwsKmsConfig` |
 //! | `seiva_egress` | 21 | the guarded client |
-//! | `seiva_http` | 18 | |
+//! | `seiva::http` | 18 | |
 //! | `seiva_ai_gateway` | 12 | |
 //! | `seiva_scim` | 11 | the whole `http` module: `users_router`, `groups_router` |
 //! | `seiva_messaging` | 7 | `AmqpPublisher`, `KafkaPublisher`, `NatsPublisher` |

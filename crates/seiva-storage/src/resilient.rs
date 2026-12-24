@@ -1,4 +1,4 @@
-//! `ResilientStore` — wraps any [`ObjectStore`] with `seiva-resilience`'s retry,
+//! `ResilientStore` — wraps any [`ObjectStore`] with `seiva::resilience`'s retry,
 //! timeout and optional circuit breaker (ADR 0032: "resilience is reused, not
 //! reinvented").
 //!
@@ -16,8 +16,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use seiva::resilience::{BreakerError, CircuitBreaker, RetryPolicy};
 use seiva_core::ports::Scope;
-use seiva_resilience::{BreakerError, CircuitBreaker, RetryPolicy};
 
 use crate::error::{StorageError, StorageResult};
 use crate::key::PresignVerb;
@@ -73,7 +73,7 @@ impl<S> ResilientStore<S> {
         Fut: std::future::Future<Output = StorageResult<T>>,
     {
         let timed = async {
-            match seiva_resilience::timeout(self.timeout, fut).await {
+            match seiva::resilience::timeout(self.timeout, fut).await {
                 Ok(inner) => inner,
                 Err(t) => Err(StorageError::Backend(Box::new(t))),
             }

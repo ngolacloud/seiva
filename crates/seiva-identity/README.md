@@ -1,7 +1,7 @@
 # seiva-identity
 
 The caller and how a transport authenticates it, for the Delonix Seiva
-framework. Transport-free (no HTTP types) so every transport — `seiva-http`,
+framework. Transport-free (no HTTP types) so every transport — `seiva::http`,
 `seiva-mcp`, a future gRPC — shares one identity model.
 
 - [`Principal`] — the authenticated caller: a subject, the tenant it is scoped

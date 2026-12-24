@@ -63,7 +63,7 @@ Nada a escrever para os docs. Vêm dos contratos que já tens:
 
 ```text
 modules/<module>/facade/src/lib.rs   # the #[seiva_core::facade] trait + WireSchema DTOs
-apps/shop-api/src/main.rs            # composes the modules; seiva-server serves /openapi.json + /docs
+apps/shop-api/src/main.rs            # composes the modules; seiva::server serves /openapi.json + /docs
 ```
 
 ## Construir e testar

@@ -14,17 +14,17 @@
 //! - `facade` — a `#[seiva_core::facade(version = "v1")]` trait plus serde wire DTOs,
 //!   the `Validate` impl and the error→`Problem` mapping. The facade's own DTOs
 //!   are the wire types, so this layer depends on `seiva`, `serde` and
-//!   `seiva-http`.
+//!   `seiva::http`.
 //! - `domain` — entities and rules; depends on nothing but `shared/kernel`.
 //! - `application` — the service implementing the facade over an outbound
 //!   repository port and the `seiva-core` cross-cutting ports. Transport-free:
-//!   it names no `seiva`, `seiva-http` or `axum` item.
+//!   it names no `seiva` or `axum` item.
 //! - `infrastructure` — an in-memory repository adapter (a DORM-backed one
 //!   arrives via the `dorm` feature); depends on `application` + `domain` +
 //!   `seiva-core`.
 //! - `interface` — the transport. It holds the `#[seiva::controller]` adapter
 //!   that yields `<trait>_router`, and generates the module's OpenAPI document
-//!   from the facade descriptor via `seiva-openapi`. (Proto generation is a CLI
+//!   from the facade descriptor via `seiva::openapi`. (Proto generation is a CLI
 //!   tool, not a per-module dependency, so the module crate stays gRPC-free.)
 //!
 //! The controller is placed in `interface` (not `application`) by deliberate
@@ -963,11 +963,17 @@ fn lite_cargo_toml(module: &str, manifests: &[String]) -> String {
                 continue;
             }
             let lines = &mut sections[index].1;
-            if !lines
-                .iter()
-                .any(|l| l.split_once(" = ").map(|(n, _)| n) == Some(name))
+            match lines
+                .iter_mut()
+                .find(|l| l.split_once(" = ").map(|(n, _)| n) == Some(name))
             {
-                lines.push(trimmed.to_owned());
+                None => lines.push(trimmed.to_owned()),
+                // The same dependency with features on top: `interface` asks `seiva`
+                // for `http`, and the layer before it asked for none.
+                Some(line) if trimmed.starts_with(line.trim_end_matches(" }")) => {
+                    trimmed.clone_into(line);
+                }
+                Some(_) => {}
             }
         }
     }
@@ -1368,12 +1374,9 @@ fn service_cargo_toml(module: &str) -> String {
          [dependencies]\n\
          # The service runtime: the serve loop, 12-factor config, structured logging\n\
          # and the shutdown signal — shared with the monolith composition root.\n\
-         seiva-server = \"{FRAMEWORK_VERSION}\"\n\
-         seiva-http = \"{FRAMEWORK_VERSION}\"\n\
+         seiva = \"{FRAMEWORK_VERSION}\"\n\
          axum = \"0.8\"\n\
-         # Emitting THIS service's contract (`seiva openapi`/`proto`, via SEIVA_EMIT).\n\
-         seiva = {{ version = \"{FRAMEWORK_VERSION}\", default-features = false }}\n\
-         seiva-openapi = \"{FRAMEWORK_VERSION}\"\n\
+         # Emitting THIS service's proto (`seiva proto`, via SEIVA_EMIT).\n\
          seiva-grpc = \"{FRAMEWORK_VERSION}\"\n\
          serde_json = \"1\"\n\
          tokio = {{ version = \"1\", features = [\"rt-multi-thread\", \"macros\"] }}\n\
@@ -1396,8 +1399,8 @@ fn service_main_rs(module: &str) -> String {
          //! `{module}` module; the same module still runs inside the monolith\n\
          //! (`apps/<project>-api`). Keep business logic out of here.\n\n\
          use axum::Router;\n\
-         use seiva_http::{{router_with_modules, Health}};\n\
-         use seiva_server::{{\n\
+         use seiva::http::{{router_with_modules, Health}};\n\
+         use seiva::server::{{\n\
          \x20   auth_from_config, observability, serve_router_with_drain, shutdown_signal, ServerConfig,\n\
          }};\n\
          use std::process::ExitCode;\n\n\
@@ -1473,8 +1476,8 @@ fn service_main_rs(module: &str) -> String {
          \x20   let facades = seiva::contract::registered_facades();\n\
          \x20   match kind {{\n\
          \x20       \"openapi\" => {{\n\
-         \x20           let doc = seiva_openapi::openapi_document(\n\
-         \x20               seiva_openapi::ApiInfo {{\n\
+         \x20           let doc = seiva::openapi::openapi_document(\n\
+         \x20               seiva::openapi::ApiInfo {{\n\
          \x20                   title: \"{module} service API\".to_string(),\n\
          \x20                   version: \"0.1.0\".to_string(),\n\
          \x20               }},\n\
@@ -2262,20 +2265,14 @@ fn bin_cargo_toml(app: &str, kind: ProjectKind) -> String {
     );
     let body = match kind {
         ProjectKind::Api => format!(
-            "# The service runtime: the serve loop, 12-factor config, structured\n\
-             # logging and the shutdown signal. The composition root reuses it instead\n\
-             # of writing its own `main`.\n\
-             seiva-server = \"{FRAMEWORK_VERSION}\"\n\
-             # The HTTP application builder (`router_with_modules` + health +\n\
-             # /openapi.json + /docs); merge your modules' routers through it below.\n\
-             seiva-http = \"{FRAMEWORK_VERSION}\"\n\
+            "# The framework. Its default features are the HTTP server: the serve loop,\n\
+             # 12-factor config, logging, shutdown, and `/openapi.json`. Everything\n\
+             # else is a feature you add here.\n\
+             seiva = \"{FRAMEWORK_VERSION}\"\n\
              # The composition root holds the merged module routes as an `axum::Router`.\n\
              axum = \"0.8\"\n\
-             # Emitting THIS project's contract (`seiva openapi`/`proto`, via SEIVA_EMIT):\n\
-             # the facade registry and the OpenAPI/proto generators, driven by the\n\
-             # linked modules.\n\
-             seiva = {{ version = \"{FRAMEWORK_VERSION}\", default-features = false }}\n\
-             seiva-openapi = \"{FRAMEWORK_VERSION}\"\n\
+             # Emitting THIS project's proto (`seiva proto`, via SEIVA_EMIT), driven by\n\
+             # the linked modules.\n\
              seiva-grpc = \"{FRAMEWORK_VERSION}\"\n\
              serde_json = \"1\"\n\
              tokio = {{ version = \"1\", features = [\"rt-multi-thread\", \"macros\"] }}\n\
@@ -2287,21 +2284,15 @@ fn bin_cargo_toml(app: &str, kind: ProjectKind) -> String {
         ),
         ProjectKind::Worker => format!(
             "# A background worker: the worker-host loop + the shutdown signal from\n\
-             # the runtime, 12-factor `AppEnv` from the config crate. No HTTP surface.\n\
-             # `worker`: the shared loop, `seiva::worker::{{run_worker, WorkerConfig}}`.\n\
-             seiva = {{ version = \"{FRAMEWORK_VERSION}\", default-features = false, features = [\"worker\"] }}\n\
-             seiva-server = \"{FRAMEWORK_VERSION}\"\n\
-             seiva-config = \"{FRAMEWORK_VERSION}\"\n\
+             # the runtime, 12-factor `AppEnv` from `seiva::config`. No HTTP surface.\n\
+             seiva = \"{FRAMEWORK_VERSION}\"\n\
              tokio = {{ version = \"1\", features = [\"rt-multi-thread\", \"macros\"] }}\n\
              tracing = \"0.1\"\n"
         ),
         ProjectKind::Event => format!(
             "# An event-processor: the worker-host loop drains the in-process event\n\
              # bus each pass. No HTTP surface. Wire real brokers via the DORM outbox.\n\
-             # `worker`: the shared loop, `seiva::worker::{{run_worker, WorkerConfig}}`.\n\
-             seiva = {{ version = \"{FRAMEWORK_VERSION}\", default-features = false, features = [\"worker\"] }}\n\
-             seiva-server = \"{FRAMEWORK_VERSION}\"\n\
-             seiva-config = \"{FRAMEWORK_VERSION}\"\n\
+             seiva = \"{FRAMEWORK_VERSION}\"\n\
              seiva-events = \"{FRAMEWORK_VERSION}\"\n\
              seiva-messaging = \"{FRAMEWORK_VERSION}\"\n\
              # DEV-ONLY in-memory consume-once dedup (the inbox). Replace with the\n\
@@ -2317,8 +2308,7 @@ fn bin_cargo_toml(app: &str, kind: ProjectKind) -> String {
             "# An HTTP edge/gateway shell: the serve loop + the HTTP application\n\
              # builder (health, security headers, authn), with NO modules of its own.\n\
              # Add an HTTP client (reqwest/hyper) yourself to call upstream services.\n\
-             seiva-server = \"{FRAMEWORK_VERSION}\"\n\
-             seiva-http = \"{FRAMEWORK_VERSION}\"\n\
+             seiva = \"{FRAMEWORK_VERSION}\"\n\
              axum = \"0.8\"\n\
              tokio = {{ version = \"1\", features = [\"rt-multi-thread\", \"macros\"] }}\n\
              tracing = \"0.1\"\n"
@@ -2338,8 +2328,8 @@ fn app_main_rs(name: &str) -> String {
          //! wires each module's router in at the managed anchor below; keep business\n\
          //! logic out.\n\n\
          use axum::Router;\n\
-         use seiva_http::{{router_with_modules, Health}};\n\
-         use seiva_server::{{\n\
+         use seiva::http::{{router_with_modules, Health}};\n\
+         use seiva::server::{{\n\
          \x20   auth_from_config, observability, serve_router_with_drain, shutdown_signal, ServerConfig,\n\
          }};\n\
          use std::process::ExitCode;\n\n\
@@ -2381,7 +2371,7 @@ fn app_main_rs(name: &str) -> String {
          \x20   // `Router::merge` calls below panic as the modules go in — before any\n\
          \x20   // serve function sees the router — so the check belongs HERE, ahead of\n\
          \x20   // the merges, and it names the facades that collide.\n\
-         \x20   if let Some(report) = seiva_http::route_collision_report() {{\n\
+         \x20   if let Some(report) = seiva::http::route_collision_report() {{\n\
          \x20       tracing::error!(\"seiva: {{report}}\");\n\
          \x20       return ExitCode::FAILURE;\n\
          \x20   }}\n\
@@ -2434,8 +2424,8 @@ fn app_main_rs(name: &str) -> String {
          \x20   let facades = seiva::contract::registered_facades();\n\
          \x20   match kind {{\n\
          \x20       \"openapi\" => {{\n\
-         \x20           let doc = seiva_openapi::openapi_document(\n\
-         \x20               seiva_openapi::ApiInfo {{\n\
+         \x20           let doc = seiva::openapi::openapi_document(\n\
+         \x20               seiva::openapi::ApiInfo {{\n\
          \x20                   title: \"{name} API\".to_string(),\n\
          \x20                   version: \"0.1.0\".to_string(),\n\
          \x20               }},\n\
@@ -2478,8 +2468,8 @@ fn worker_main_rs(name: &str) -> String {
          use std::process::ExitCode;\n\
          use std::time::Duration;\n\n\
          use seiva::worker::{{run_worker, WorkerConfig}};\n\
-         use seiva_config::AppEnv;\n\
-         use seiva_server::{{observability, shutdown_signal}};\n\n\
+         use seiva::config::AppEnv;\n\
+         use seiva::server::{{observability, shutdown_signal}};\n\n\
          #[tokio::main(flavor = \"multi_thread\")]\n\
          async fn main() -> ExitCode {{\n\
          \x20   observability::init();\n\
@@ -2522,8 +2512,8 @@ fn gateway_main_rs(name: &str) -> String {
          //! where marked (bring an HTTP client such as reqwest/hyper). Keep business\n\
          //! logic in the services behind the gateway, not here.\n\n\
          use axum::Router;\n\
-         use seiva_http::{{router_with_modules, Health}};\n\
-         use seiva_server::{{\n\
+         use seiva::http::{{router_with_modules, Health}};\n\
+         use seiva::server::{{\n\
          \x20   auth_from_config, observability, serve_router_with_drain, shutdown_signal, ServerConfig,\n\
          }};\n\
          use std::process::ExitCode;\n\n\
@@ -2592,11 +2582,11 @@ fn event_main_rs(name: &str) -> String {
          use std::time::Duration;\n\n\
          use async_trait::async_trait;\n\
          use seiva::worker::{{run_worker, WorkerConfig}};\n\
-         use seiva_config::AppEnv;\n\
+         use seiva::config::AppEnv;\n\
          use seiva_events::{{drain_in_process, EventSubscriber, InMemoryOutbox, SubscriberRegistry}};\n\
          use seiva_messaging::CloudEvent;\n\
          use seiva_core::ports::PortResult;\n\
-         use seiva_server::{{observability, shutdown_signal}};\n\
+         use seiva::server::{{observability, shutdown_signal}};\n\
          // DEV-ONLY in-memory consume-once dedup. Replace with the DORM-backed inbox\n\
          // (a durable `IdempotencyStore`) in production so a restart does not replay.\n\
          use seiva_core::testing::InMemoryIdempotencyStore;\n\n\
@@ -2783,17 +2773,12 @@ pub const FRAMEWORK_VERSION: &str = "0.5";
 /// dependencies, so redirecting just these to a local checkout resolves the
 /// whole graph (see [`workspace_patch_section`]). A crate
 /// missing here is resolved from crates.io instead, beside the local one.
-pub const FRAMEWORK_CRATES: [&str; 11] = [
+pub const FRAMEWORK_CRATES: [&str; 7] = [
     "seiva",
     "seiva-core",
-    "seiva-http",
-    "seiva-openapi",
     "seiva-grpc",
-    "seiva-server",
-    // Named directly by the worker/event composition roots (ADR 0024): the
-    // 12-factor `AppEnv`, the in-process event bus and its CloudEvent envelope.
-    // Patched like the rest.
-    "seiva-config",
+    // Named by the event composition root (ADR 0024): the in-process event bus and
+    // its CloudEvent envelope.
     "seiva-events",
     "seiva-messaging",
     // `seiva module new --persist`.
@@ -3323,7 +3308,7 @@ fn interface_lib(snake: &str, pascal: &str, admin: bool) -> String {
          /// (A proto3 document is available from the same descriptor via\n\
          /// `seiva proto`; it is not generated per-module to keep this crate free\n\
          /// of the gRPC generator.)\n\
-         pub fn openapi() -> serde_json::Value {{\n    seiva_openapi::openapi_document(\n        seiva_openapi::ApiInfo {{\n            title: \"{snake} API\".to_string(),\n            version: {pascal}Facade::DESCRIPTOR.version.to_string(),\n        }},\n        &[{pascal}Facade::DESCRIPTOR],\n    )\n}}\n\n\
+         pub fn openapi() -> serde_json::Value {{\n    seiva::openapi::openapi_document(\n        seiva::openapi::ApiInfo {{\n            title: \"{snake} API\".to_string(),\n            version: {pascal}Facade::DESCRIPTOR.version.to_string(),\n        }},\n        &[{pascal}Facade::DESCRIPTOR],\n    )\n}}\n\n\
          /// The `demo/` demonstration data, embedded at build time (ADR 0022).\n\
          /// Declared in the seed registry as a DEMO source and applied by\n\
          /// [`load_demo`] — in DEV ONLY — through the facade, so each row runs the\n\
@@ -3371,7 +3356,7 @@ fn application_cargo_toml(module: &str) -> String {
          {module}-domain = {{ path = \"../domain\" }}\n\
          {module}-facade = {{ path = \"../facade\" }}\n\
          # The trait-only cross-cutting ports. The application codes against these,\n\
-         # NEVER against `seiva`, `seiva-http` or DORM — that is what keeps\n\
+         # NEVER against `seiva` or DORM — that is what keeps\n\
          # it transport- and data-layer-independent.\n\
          seiva-core = \"{FRAMEWORK_VERSION}\"\n\
          # The domain event is a JSON envelope the use case serialises inside the\n\
@@ -3471,11 +3456,10 @@ fn interface_cargo_toml(module: &str) -> String {
          # `interface -> infrastructure`. The composition root in `apps/` injects\n\
          # the concrete adapters.\n\
          {module}-application = {{ path = \"../application\" }}\n\
-         # The controller macro + contract, the HTTP primitives it emits, and the\n\
-         # OpenAPI generator — all driven by the facade descriptor.\n\
-         seiva = {{ version = \"{FRAMEWORK_VERSION}\", default-features = false }}\n\
-         seiva-http = \"{FRAMEWORK_VERSION}\"\n\
-         seiva-openapi = \"{FRAMEWORK_VERSION}\"\n\
+         # The controller macro, the HTTP primitives it emits, and the OpenAPI\n\
+         # generator, all driven by the facade descriptor. No server: that is the\n\
+         # composition root's.\n\
+         seiva = {{ version = \"{FRAMEWORK_VERSION}\", default-features = false, features = [\"http\"] }}\n\
          seiva-core = \"{FRAMEWORK_VERSION}\"\n\
          axum = \"0.8\"\n\
          serde_json = \"1\"\n"
@@ -4021,14 +4005,24 @@ mod tests {
         // commits one transaction and emits the event via the `seiva-core`
         // doubles), so the test's dev-dependencies and the transaction/event shape
         // are verified to compile, not just the production code.
-        let status = std::process::Command::new(cargo_bin)
-            .args(["build", "--tests"])
-            .current_dir(&work)
-            .env("CARGO_TARGET_DIR", &target_dir)
-            .status()
-            .expect("run cargo build on the generated project");
+        let cargo = |args: &[&str]| {
+            std::process::Command::new(&cargo_bin)
+                .args(args)
+                .current_dir(&work)
+                .env("CARGO_TARGET_DIR", &target_dir)
+                .status()
+                .expect("run cargo on the generated project")
+        };
+        // The module alone first: in the project cargo unifies features, so the
+        // composition root lends a module the ones its manifest forgot (ADR 0061).
+        let alone = cargo(match shape {
+            ModuleShape::Layered => &["check", "-p", "notes-interface"],
+            ModuleShape::Lite => &["check", "-p", "notes"],
+        });
+        let status = cargo(&["build", "--tests"]);
 
         let _ = std::fs::remove_dir_all(&work);
+        assert!(alone.success(), "the module must compile on its own");
         assert!(
             status.success(),
             "the generated project must compile standalone (rc {:?})",
@@ -4203,7 +4197,7 @@ mod tests {
         // `seiva-core`. The facade names NO transport crate at all.
         assert!(facade.contains("use seiva_core::wire::{Problem, Validate, ValidationError};"));
         assert!(
-            !facade.contains("seiva_http") && !facade.contains("seiva-http"),
+            !facade.contains("seiva::http") && !facade.contains("seiva-http"),
             "the facade must not name the HTTP transport (F1):\n{facade}"
         );
         assert!(facade.contains("#[facade(version = \"v1\")]"));
@@ -4304,7 +4298,7 @@ mod tests {
         // The application layer is transport-free: no HTTP, axum or framework
         // runtime item leaks into it (ADR 0003).
         assert!(
-            !app.contains("seiva_http"),
+            !app.contains("seiva::http"),
             "application must be transport-free"
         );
         assert!(!app.contains("axum"), "application must be transport-free");
@@ -4558,11 +4552,11 @@ mod tests {
         // OpenAPI generation from the facade descriptor. Proto generation is NOT
         // per-module (it would pull the gRPC generator into every module crate);
         // it is available from the same descriptor via the `seiva proto` CLI.
-        assert!(interface.contains("seiva_openapi::openapi_document("));
+        assert!(interface.contains("seiva::openapi::openapi_document("));
         assert!(!interface.contains("seiva_grpc"));
         assert!(interface.contains("NotesFacade::DESCRIPTOR"));
         // The generated interface must NOT silence `result_large_err`: `Problem`
-        // is small enough (see seiva-http) that handlers returning it by value
+        // is small enough (see `seiva::http`) that handlers returning it by value
         // never trip the lint, so scaffolded projects keep the gate intact.
         assert!(!interface.contains("result_large_err"));
         // Without `--admin` the module registers NOTHING: it is private to the
@@ -4701,11 +4695,11 @@ mod tests {
             "interface must not depend on infrastructure (layering rule)"
         );
         assert!(interface.contains(&format!("seiva-core = \"{FRAMEWORK_VERSION}\"")));
-        assert!(interface.contains(&format!("seiva = {{ version = \"{FRAMEWORK_VERSION}\"")));
-        assert!(interface.contains(&format!("seiva-http = \"{FRAMEWORK_VERSION}\"")));
+        assert!(interface.contains(&format!(
+            "seiva = {{ version = \"{FRAMEWORK_VERSION}\", default-features = false, features = [\"http\"] }}"
+        )));
         // No seiva-grpc: proto generation is not per-module (it is a CLI tool).
         assert!(!interface.contains("seiva-grpc"));
-        assert!(interface.contains(&format!("seiva-openapi = \"{FRAMEWORK_VERSION}\"")));
         assert!(interface.contains("axum = \"0.8\""));
         assert!(interface.contains("serde_json = \"1\""));
     }
@@ -4849,7 +4843,7 @@ mod tests {
 
     #[test]
     fn upgrade_rewrites_framework_requirements_only() {
-        let cargo = "[dependencies]\nseiva = \"0.1\"\nseiva-http = { version = \"0.1\", default-features = false }\nseiva-cqrs-extra = \"0.1\"\nserde = \"1\"\nseiva-core = { path = \"../x\" }\n";
+        let cargo = "[dependencies]\nseiva = \"0.1\"\nseiva-grpc = { version = \"0.1\", default-features = false }\nseiva-cqrs-extra = \"0.1\"\nserde = \"1\"\nseiva-core = { path = \"../x\" }\n";
         let (out, n) = upgrade_framework_requirements(cargo);
         assert_eq!(n, 2, "{out}");
         assert!(
@@ -4858,7 +4852,7 @@ mod tests {
         );
         assert!(
             out.contains(&format!(
-                "seiva-http = {{ version = \"{FRAMEWORK_VERSION}\", default-features = false }}"
+                "seiva-grpc = {{ version = \"{FRAMEWORK_VERSION}\", default-features = false }}"
             )),
             "{out}"
         );

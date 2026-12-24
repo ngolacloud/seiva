@@ -8,7 +8,7 @@
 //! and sibling layers the layer's code names by path. It then hands those names to
 //! the unchanged rule ([`crate::lint::check_layers`], the neutrality gate), spelled the
 //! way a layered module would declare them — `super::domain` reads as
-//! `<module>-domain`, `seiva_http::` as `seiva-http` — so the two shapes are held
+//! `<module>-domain`, `axum::Router` as `axum` — so the two shapes are held
 //! to one rule, not two that can drift.
 //!
 //! **What this does not see**, recorded in ADR 0058 so nobody reads more into a
@@ -147,6 +147,58 @@ fn is_ident_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
+/// The modules of the framework crate that `text` names, as `seiva::<module>`: from a
+/// path (`seiva::http::Valid`), from a group (`use seiva::{http, sqlx::Pool}`), or
+/// through an alias (`use seiva as fw`). An item at the root (`seiva::controller`)
+/// reads the same way; the rule knows which names are modules it cares about.
+#[must_use]
+pub fn framework_modules(text: &str) -> BTreeSet<String> {
+    let toks = tokens(text);
+    let ident = |k: usize| match toks.get(k) {
+        Some(Token::Ident(s)) => Some(s.as_str()),
+        _ => None,
+    };
+    let is_sep = |k: usize| matches!(toks.get(k), Some(Token::PathSep));
+    let mut roots = BTreeSet::from(["seiva"]);
+    for k in 0..toks.len() {
+        if ident(k) == Some("seiva") && ident(k + 1) == Some("as") {
+            roots.extend(ident(k + 2));
+        }
+    }
+    let mut out = BTreeSet::new();
+    for k in 0..toks.len() {
+        let is_root = k == 0 || !is_sep(k - 1) || k < 2 || ident(k - 2).is_none();
+        if !(ident(k).is_some_and(|name| roots.contains(name)) && is_root && is_sep(k + 1)) {
+            continue;
+        }
+        if let Some(name) = ident(k + 2) {
+            out.insert(format!("seiva::{name}"));
+        }
+        if toks.get(k + 2) != Some(&Token::Punct('{')) {
+            continue;
+        }
+        let mut depth = 0usize;
+        for j in k + 2..toks.len() {
+            match &toks[j] {
+                Token::Punct('{') => depth += 1,
+                Token::Punct('}') => {
+                    depth -= 1;
+                    if depth == 0 {
+                        break;
+                    }
+                }
+                Token::Ident(name)
+                    if depth == 1 && matches!(toks[j - 1], Token::Punct('{' | ',')) =>
+                {
+                    out.insert(format!("seiva::{name}"));
+                }
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
 /// The dependency names the code of `layer` (one file's `text`) names, spelled the
 /// way a layered module's manifest would declare them, so [`crate::lint::check_layers`]
 /// reads them unchanged:
@@ -155,7 +207,7 @@ fn is_ident_char(c: char) -> bool {
 ///   `top_level`), a bare `<l>::` brought into scope by `use`, or a member of a
 ///   `super::{…}` group → `<module>-<l>`;
 /// - a crate the module's manifest declares (`declared`, dash-spelled), as the
-///   root of a path (`seiva_http::…`, `::axum::…`) or a `use` → its name; when that
+///   root of a path (`seiva::http::…`, `::axum::…`) or a `use` → its name; when that
 ///   crate is another lite module and the path goes on into one of its layers
 ///   (`orders::domain::…`), → `<crate>-<l>`, so the cross-module rule still applies.
 ///
@@ -338,7 +390,7 @@ pub fn read_lite_module(dir: &Path) -> Result<Option<LiteModule>, LintError> {
 }
 
 /// Every `.rs` file under `dir`, sorted.
-fn rust_files(dir: &Path) -> Result<Vec<PathBuf>, LintError> {
+pub(super) fn rust_files(dir: &Path) -> Result<Vec<PathBuf>, LintError> {
     let io = |path: &Path| {
         let path = path.display().to_string();
         move |source| LintError::Io { path, source }
@@ -373,6 +425,9 @@ impl LiteModule {
                 &self.declared,
                 *top,
             ));
+            if super::FRAMEWORK_LAYERS.contains(&layer.as_str()) {
+                entry.extend(framework_modules(text));
+            }
             entry.sort();
             entry.dedup();
         }
@@ -435,13 +490,32 @@ mod tests {
 
     #[test]
     fn a_crate_is_read_only_when_declared_and_named_as_a_path_root() {
-        let text = "use seiva_http::ProblemResponse;\n\
+        let text = "use seiva::http::ProblemResponse;\n\
                     fn f() -> ::axum::Router { tracing::info!(\"x\"); todo!() }\n\
                     use serde;\n\
                     fn g() { other_crate::y(); }\n";
         assert_eq!(
-            deps("facade", text, &["seiva-http", "axum", "tracing", "serde"]),
-            vec!["axum", "seiva-http", "serde", "tracing"]
+            deps("facade", text, &["seiva", "axum", "tracing", "serde"]),
+            vec!["axum", "seiva", "serde", "tracing"]
+        );
+    }
+
+    #[test]
+    fn a_framework_module_is_read_however_the_path_reaches_it() {
+        let read = |text: &str| framework_modules(text).into_iter().collect::<Vec<_>>();
+        assert_eq!(read("fn f(p: ::seiva::sqlx::Pool) {}"), ["seiva::sqlx"]);
+        assert_eq!(
+            read("use seiva::{http::{Valid, cors::X}, sqlx as db};"),
+            ["seiva::http", "seiva::sqlx"],
+            "the members of the group, and not those of the group inside it"
+        );
+        assert_eq!(
+            read("use seiva as fw;\nfn f(p: fw::sqlx::Pool) {}"),
+            ["seiva::sqlx"]
+        );
+        assert!(
+            read("// seiva::sqlx\nconst S: &str = \"seiva::sqlx\"; use my::seiva::sqlx;")
+                .is_empty()
         );
     }
 
@@ -450,10 +524,10 @@ mod tests {
         let text = "// use super::infrastructure::X;\n\
                     /* super::interface /* nested */ super::interface */\n\
                     /// [`super::infrastructure`]\n\
-                    const URL: &str = \"seiva_http::nope super::interface\";\n\
+                    const URL: &str = \"seiva::http::nope super::interface\";\n\
                     const RAW: &str = r#\"super::infrastructure \"quoted\"\"#;\n\
                     fn f<'a>(x: &'a str) -> char { 'c' }\n";
-        assert!(deps("domain", text, &["seiva-http"]).is_empty());
+        assert!(deps("domain", text, &["seiva"]).is_empty());
     }
 
     #[test]
@@ -486,7 +560,7 @@ mod tests {
         // naming a transport: each is the violation a layered module would get.
         let module = LiteModule {
             module: "notes".to_owned(),
-            declared: declared(&["seiva-http"]),
+            declared: declared(&["seiva"]),
             sources: vec![
                 (
                     "domain".into(),
@@ -504,7 +578,7 @@ mod tests {
                     "facade".into(),
                     "f.rs".into(),
                     true,
-                    "use seiva_http::Z;".into(),
+                    "use seiva::http::Z;".into(),
                 ),
                 (
                     "application".into(),

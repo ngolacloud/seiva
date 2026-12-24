@@ -1,7 +1,7 @@
 # ai-gateway — the runnable AI gateway
 
 The server shape of [ADR 0048](../../docs/adr/0048-ai-gateway-and-llm-harness.md) (G3):
-one TOML file in, the OpenAI- and Anthropic-compatible endpoints out, on `seiva-server`
+one TOML file in, the OpenAI- and Anthropic-compatible endpoints out, on `seiva::server`
 with `/health/live` and `/health/ready`. Every call — chat or embeddings — goes through the
 gateway stages of `seiva-ai-gateway` (identity, route permission, residency, budget,
 masking, guardrails, audit). Model calls go out through `seiva-llm-reqwest`.
@@ -90,4 +90,4 @@ with no `[[keys]]` is refused: every request would be.
   `any_tool` permission — its tools run on the developer's machine.
 
 The provider keys stay in the gateway's environment; clients never see them. Put TLS in
-front (or terminate it with `seiva-server`'s mTLS, ADR 0047).
+front (or terminate it with `seiva::server`'s mTLS, ADR 0047).

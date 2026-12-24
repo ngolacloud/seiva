@@ -373,9 +373,17 @@ pub fn persist_in_app_manifest(cargo: &str) -> Result<String, ScaffoldError> {
     let line = out
         .lines()
         .find(|line| line.starts_with("seiva = "))
-        .unwrap_or("seiva = ")
+        .ok_or_else(|| ScaffoldError::MissingAnchor {
+            anchor: "seiva = ".to_owned(),
+            what: what.to_owned(),
+        })?
         .to_owned();
-    if !line.contains("\"worker\"") {
+    // The worker loop is in the default features; a root that turned them off names it.
+    if line.contains("default-features = false")
+        && !["\"worker\"", "\"server\""]
+            .iter()
+            .any(|f| line.contains(f))
+    {
         let with_worker = if line.contains("features = [") {
             line.replace("features = [", "features = [\"worker\", ")
         } else {
@@ -434,7 +442,7 @@ const POOL: &str = r##"    // The database of the modules that persist (ADR 0060
         .drain_fast_at(1);
     tokio::spawn(seiva::worker::run_worker(
         outbox,
-        seiva_server::shutdown_signal(),
+        seiva::server::shutdown_signal(),
         move || {
             let relay = relay.clone();
             async move { relay.pass().await }

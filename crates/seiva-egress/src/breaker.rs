@@ -1,6 +1,6 @@
 //! A circuit breaker per destination, inside the client.
 //!
-//! ADR 0045 asks for one, and ADR 0033's `seiva-resilience` already has the
+//! ADR 0045 asks for one, and ADR 0033's `seiva::resilience` already has the
 //! mechanism, so this module is a map from origin to [`CircuitBreaker`] and the
 //! argument for where it sits.
 //!
@@ -48,8 +48,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use reqwest::Url;
-use seiva_resilience::time::TimeSource;
-use seiva_resilience::{BreakerConfig, CircuitBreaker};
+use seiva::resilience::time::TimeSource;
+use seiva::resilience::{BreakerConfig, CircuitBreaker};
 
 use crate::origin::origin;
 

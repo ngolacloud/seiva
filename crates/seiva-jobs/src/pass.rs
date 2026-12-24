@@ -1,6 +1,6 @@
 //! The one-pass function the shared worker loop drives.
 //!
-//! ADR 0034 is explicit that this crate must not write a loop: `seiva-worker`
+//! ADR 0034 is explicit that this crate must not write a loop: `seiva::worker`
 //! already carries interval, drain-fast, graceful shutdown and metrics, and
 //! duplicating it would fork the loop's semantics. So the unit here is a single
 //! *pass* — claim, dispatch, record — and the loop is somebody else's.
@@ -239,7 +239,7 @@ pub struct PassReport {
 
 impl PassReport {
     /// How many jobs this pass reached a decision on, which is what
-    /// `seiva_worker::run_worker` compares against its drain threshold.
+    /// `seiva::worker::run_worker` compares against its drain threshold.
     #[must_use]
     pub fn processed(self) -> u64 {
         self.acked + self.retried + self.dead
@@ -248,7 +248,7 @@ impl PassReport {
 
 /// Claims a batch, runs each job through its handler, records each outcome.
 ///
-/// This is the function handed to `seiva_worker::run_worker`:
+/// This is the function handed to `seiva::worker::run_worker`:
 ///
 /// ```ignore
 /// let report = run_worker(worker_config, shutdown, || async {

@@ -1,6 +1,6 @@
 ---
 name: dx-advocate
-description: Represents the FastAPI developer's first day on Seiva. Use when changing seiva-http, seiva-openapi or the CLI, to ensure the developer experience does not regress.
+description: Represents the FastAPI developer's first day on Seiva. Use when changing seiva::http, seiva::openapi or the CLI, to ensure the developer experience does not regress.
 tools: Read, Grep, Glob, Bash
 ---
 

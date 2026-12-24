@@ -24,7 +24,7 @@ impl Validate for CreateRecord {
 
 ## The `Valid<T>` extractor
 
-The generated controller reads a write body with `seiva_http::Valid<T>`: it
+The generated controller reads a write body with `seiva::http::Valid<T>`: it
 deserialises the JSON into `T` and then calls `T::validate()`. The body **is** the
 DTO — there is no wrapper object. On failure:
 

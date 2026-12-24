@@ -10,7 +10,7 @@
 //! 2. [Validate egress](super::validate_egress) — blocked ⇒ permanent `Failed`.
 //! 3. Sign with [`Webhook`], then POST through the destination's
 //!    [`CircuitBreaker`], each POST bounded by a
-//!    [`timeout`](seiva_resilience::timeout). The breaker counts a timeout, a
+//!    [`timeout`](seiva::resilience::timeout). The breaker counts a timeout, a
 //!    transport error, a `5xx` and a `429` as endpoint unhealth; any other `4xx`
 //!    means the receiver is up and answering, so it stays healthy for everyone
 //!    else.
@@ -45,7 +45,7 @@ use std::task::Poll;
 use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
-use seiva_resilience::{BreakerConfig, BreakerError, CircuitBreaker, RetryPolicy};
+use seiva::resilience::{BreakerConfig, BreakerError, CircuitBreaker, RetryPolicy};
 // tokio's `Instant` (not std's) so a paused test clock moves the tick's elapsed
 // time together with the per-POST timeout.
 use tokio::time::Instant;
@@ -643,7 +643,7 @@ where
         let sender = &self.sender;
         let outcome = breaker
             .call(async move {
-                match seiva_resilience::timeout(post_timeout, sender.post(request)).await {
+                match seiva::resilience::timeout(post_timeout, sender.post(request)).await {
                     // A `5xx` or a `429`: the receiver is down, failing or asking
                     // us to back off — endpoint unhealth, so it counts against
                     // the breaker like a timeout does.

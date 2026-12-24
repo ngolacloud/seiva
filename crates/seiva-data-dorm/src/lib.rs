@@ -24,12 +24,12 @@ mod webhook_ledger;
 pub use webhook_ledger::{delivery_migrations, DormDeliveryLedger};
 
 use async_trait::async_trait;
+use seiva::observability::trace_context;
 use seiva_core::ports::{
     AuditEntry, AuditLog, AuditQuery, AuditSink, BoxError, Clock, EventPublisher, Id, IdGenerator,
     IdempotencyOutcome, IdempotencyStore, PortResult, Scope, UnitOfWork,
 };
 use seiva_messaging::CloudEvent;
-use seiva_observability::trace_context;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -258,7 +258,7 @@ impl EventPublisher for DormOutboxPublisher {
         // outbox (ADR 0027, Fase 2), so the relay consumer can parent its handling
         // span to the emitting use case — symmetric to `InMemoryOutboxPublisher` on
         // the in-process path. A no-op (empty context) until a service opts into
-        // `seiva-observability/tracing` at its root, so the default build carries no
+        // `seiva/tracing-otlp` at its root, so the default build carries no
         // trace attributes and pays nothing.
         let tc = trace_context::inject_current();
         if let Some(traceparent) = tc.traceparent {

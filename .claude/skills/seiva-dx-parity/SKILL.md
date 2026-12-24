@@ -1,12 +1,12 @@
 ---
 name: seiva-dx-parity
-description: Run the FastAPI developer-experience parity checklist when changing seiva-http, seiva-openapi or the CLI. Fails if a FastAPI developer's "first day" gets worse.
+description: Run the FastAPI developer-experience parity checklist when changing seiva::http, seiva::openapi or the CLI. Fails if a FastAPI developer's "first day" gets worse.
 ---
 
 # Seiva ↔ FastAPI DX parity
 
 A developer who knows FastAPI should orient in a day. Run this checklist when a
-change touches `seiva-http`, `seiva-openapi` or `seiva-cli`. The baseline lives
+change touches `seiva::http`, `seiva::openapi` or `seiva-cli`. The baseline lives
 in `docs/first-day.md` — update it when the status changes.
 
 ## Checklist (each: still true? did this change improve or regress it?)
@@ -14,8 +14,8 @@ in `docs/first-day.md` — update it when the status changes.
 | Habit (FastAPI) | Seiva today | Must not regress |
 | --- | --- | --- |
 | Route decorator | `#[seiva_core::facade]` method → route generated from the descriptor | a facade method still maps to a route with no hand-written router |
-| `pydantic` body | `Valid<T>` extractor → `422` RFC 9457 (`seiva-http/src/valid.rs`) | bodies stay typed + validated |
-| `/docs` (Swagger UI) + `/redoc` | `GET /docs` serves Swagger UI, `/redoc` ReDoc, `/scalar` Scalar over `/openapi.json` (`seiva-http/src/docs.rs`) | the docs pages still load and point at the service's own spec |
+| `pydantic` body | `Valid<T>` extractor → `422` RFC 9457 (`crates/seiva/src/http/valid.rs`) | bodies stay typed + validated |
+| `/docs` (Swagger UI) + `/redoc` | `GET /docs` serves Swagger UI, `/redoc` ReDoc, `/scalar` Scalar over `/openapi.json` (`crates/seiva/src/http/docs.rs`) | the docs pages still load and point at the service's own spec |
 | `/openapi.json` | generated from every linked facade (`registered_facades`) | a mounted module still appears |
 | `fastapi dev --reload` | `seiva start` (cargo-watch hot-reload else plain run) | `start` still runs the project in dev |
 | `Depends()` | ports injected into the application service (documented in `docs/architecture.md`) | DI stays explicit and documented |

@@ -198,7 +198,7 @@ mod tests {
             "std",
             "tokio",
             "kernel",
-            "seiva_http",
+            "seiva_grpc",
         ] {
             let error = validate_new_module_name(name).expect_err(name).to_string();
             assert!(error.contains("cannot be used here"), "{error}");

@@ -1,5 +1,5 @@
 //! The console serves itself, self-contained, under a strict hash-based CSP —
-//! and nothing else. Migrated from the tests that lived in `seiva-http`'s
+//! and nothing else. Migrated from the tests that lived in `seiva::http`'s
 //! `admin` module before the extraction (ADR 0008), plus the hardening checks.
 
 use axum::body::Body;
@@ -216,7 +216,7 @@ use std::sync::Arc;
 
 #[tokio::test]
 async fn registry_sees_the_authenticated_principal_through_the_layers() {
-    use seiva_http::{
+    use seiva::http::{
         router_with_modules, AuthConfig, Health, HttpSecurity, Principal, TokenAuthenticator,
     };
 

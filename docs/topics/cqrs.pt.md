@@ -1,6 +1,6 @@
 # Despacho CQRS
 
-O Seiva oferece um mediador comando/consulta ligado estaticamente (`seiva-cqrs`)
+O Seiva oferece um mediador comando/consulta ligado estaticamente (`seiva::cqrs`)
 para a camada de aplicação — com middleware tipado — **quando a complexidade de um
 módulo o justifica**. É uma ferramenta, não um mandato.
 
@@ -40,7 +40,7 @@ precisa:
 - **`Instrument`** conta o que é despachado;
 - **`CacheQueries`** guarda o resultado de uma consulta ([Caching](caching.md) tem os
   limites);
-- **`Authorize`** e **`Idempotent`**, no `seiva-http`, precisam do pedido: o
+- **`Authorize`** e **`Idempotent`**, no `seiva::http`, precisam do pedido: o
   `Idempotent` responde a uma `Idempotency-Key` repetida com o primeiro resultado.
 
 O módulo `orders` da loja encadeia `Validate → Transactional → Idempotent → handler`:

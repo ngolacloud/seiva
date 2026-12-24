@@ -33,7 +33,7 @@ serde_json = "1"
 # so the auth layer surfaces failures in Seiva's vocabulary, not axum's.
 seiva-core = { path = "../seiva-core" }
 # The framework's SINGLE identity model: `Principal`, `Authenticator`, `AuthError`
-# and `TokenAuthenticator` — the very types `seiva-http` authenticates against
+# and `TokenAuthenticator` — the very types `seiva::http` authenticates against
 # (ADR 0006). Transport-free and DORM-free, so a token means the same thing on
 # the HTTP edge and here. The MCP transport adds only the write-permission
 # convention and the DORM-token bridge (see `auth.rs`).

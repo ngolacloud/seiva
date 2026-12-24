@@ -16,12 +16,12 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use dorm_core::value::Value;
 use seiva::admin::{AdminPermissions, AdminResource};
+use seiva::http::{fingerprint, scoped_key, Ctx, Problem, Validate, ValidationError};
 use seiva::{controller, facade, register_admin};
 use seiva_core::ports::{
     BoxError, IdempotencyOutcome, IdempotencyStore, PortResult, Scope, UnitOfWork,
 };
 use seiva_data_dorm::DormUnitOfWork;
-use seiva_http::{fingerprint, scoped_key, Ctx, Problem, Validate, ValidationError};
 use serde::{Deserialize, Serialize};
 
 /// The durable idempotency window: a key is honoured for replay for this long
@@ -368,7 +368,7 @@ impl Catalog for CatalogController {
                         }
                         // A future outcome kind is treated as a conflict (fail-closed):
                         // refuse rather than silently re-run the insert, as
-                        // seiva-http's bus does.
+                        // seiva::http's bus does.
                         _ => {
                             return Ok(CreateOutcome::Conflict(
                                 "a request with this Idempotency-Key is still being processed; retry shortly",

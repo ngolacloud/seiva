@@ -124,9 +124,6 @@ dependencies = [
  "notes-interface",
  "seiva",
  "seiva-grpc",
- "seiva-http",
- "seiva-openapi",
- "seiva-server",
  "serde_json",
  "tokio",
  "tracing",
@@ -608,7 +605,6 @@ version = "0.1.0"
 name = "notes-facade"
 version = "0.1.0"
 dependencies = [
- "seiva",
  "seiva-core",
  "serde",
 ]
@@ -634,8 +630,6 @@ dependencies = [
  "notes-facade",
  "seiva",
  "seiva-core",
- "seiva-http",
- "seiva-openapi",
  "serde_json",
 ]
 
@@ -809,17 +803,27 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 name = "seiva"
 version = "0.5.1"
 dependencies = [
+ "axum",
+ "hyper",
+ "hyper-util",
  "inventory",
+ "metrics",
+ "pin-project-lite",
  "seiva-core",
+ "seiva-identity",
  "seiva-macros",
- "seiva-worker",
  "serde",
+ "serde_ignored",
  "serde_json",
+ "sha2",
+ "tokio",
+ "tower",
+ "tower-http",
+ "tower-layer",
+ "tower-service",
+ "tracing",
+ "tracing-subscriber",
 ]
-
-[[package]]
-name = "seiva-config"
-version = "0.5.1"
 
 [[package]]
 name = "seiva-core"
@@ -835,40 +839,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-cqrs"
-version = "0.5.1"
-dependencies = [
- "seiva-core",
-]
-
-[[package]]
 name = "seiva-grpc"
 version = "0.5.1"
 dependencies = [
  "seiva",
-]
-
-[[package]]
-name = "seiva-http"
-version = "0.5.1"
-dependencies = [
- "axum",
- "metrics",
- "pin-project-lite",
- "seiva",
- "seiva-core",
- "seiva-cqrs",
- "seiva-identity",
- "seiva-openapi",
- "serde",
- "serde_ignored",
- "serde_json",
- "sha2",
- "tokio",
- "tower-http",
- "tower-layer",
- "tower-service",
- "tracing",
 ]
 
 [[package]]
@@ -890,41 +864,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
-]
-
-[[package]]
-name = "seiva-openapi"
-version = "0.5.1"
-dependencies = [
- "seiva",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "seiva-server"
-version = "0.5.1"
-dependencies = [
- "axum",
- "hyper",
- "hyper-util",
- "seiva",
- "seiva-config",
- "seiva-http",
- "tokio",
- "tower",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "seiva-worker"
-version = "0.5.1"
-dependencies = [
- "metrics",
- "seiva-core",
- "tokio",
- "tracing",
 ]
 
 [[package]]

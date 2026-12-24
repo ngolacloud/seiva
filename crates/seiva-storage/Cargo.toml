@@ -40,7 +40,7 @@ tokio = { version = "1", default-features = false, features = ["io-util", "fs"] 
 seiva-core = { workspace = true }
 # The retry/timeout/breaker primitives the resilience decorator reuses rather
 # than reinventing (ADR 0032: "resilience is reused, not reinvented").
-seiva-resilience = { version = "0.5.1", path = "../seiva-resilience" }
+seiva = { version = "0.5.1", path = "../seiva", default-features = false, features = ["resilience"] }
 # Presigned-URL signatures and the local adapter's content digest — the same
 # hash `seiva-realtime` and `seiva-identity` use for tokens at rest.
 sha2 = "0.10"

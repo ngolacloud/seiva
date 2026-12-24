@@ -8,7 +8,7 @@ They assume the service is deployed with the chart in
 [`deploy/seiva-server`](https://github.com/ngolacloud/seiva/tree/main/deploy/seiva-server)
 (a non-root distroless pod with `/health/live` and `/health/ready` probes, an HPA
 and a PodDisruptionBudget) and that it uses the resilience primitives in
-[`seiva-resilience`](https://github.com/ngolacloud/seiva/tree/main/crates/seiva-resilience)
+[`seiva::resilience`](https://github.com/ngolacloud/seiva/tree/main/crates/seiva/src/resilience)
 (circuit breaker, retry, timeout).
 
 | Runbook | When to reach for it |
