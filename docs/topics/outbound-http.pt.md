@@ -55,7 +55,7 @@ let signature = Webhook::new(secret)?.sign(event_id, unix_seconds, &payload);
 ```
 
 Entregá-los é mais do que isso: novas tentativas, um registo por entrega, um segredo por
-cliente. O `seiva-webhook-delivery` faz isso. Um evento torna-se uma entrega por cada
+cliente. O `seiva::webhooks::delivery` (feature `webhook-delivery`) faz isso. Um evento torna-se uma entrega por cada
 subscrição (`DeliverySubscriber`), e o `run_delivery_worker` envia o que está na hora.
 
 !!! note "O registo durável das entregas está em DORM"

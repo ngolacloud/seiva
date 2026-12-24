@@ -17,7 +17,7 @@
 //! | `seiva::http` | 18 | |
 //! | `seiva_ai_gateway` | 12 | |
 //! | `seiva::scim` | 11 | the whole `http` module: `users_router`, `groups_router` |
-//! | `seiva_messaging` | 7 | `AmqpPublisher`, `KafkaPublisher`, `NatsPublisher` |
+//! | `seiva::messaging` | 7 | `AmqpPublisher`, `KafkaPublisher`, `NatsPublisher` |
 //! | `seiva_grpc` | 4 | `seiva_grpc::status`, the whole error mapping |
 //!
 //! This is not a gate that cannot fail: nothing here was ever red. It is
@@ -93,7 +93,7 @@ fn the_crates_whose_pages_were_missing_really_do_gate_them() {
         ("seiva", "kms-aws"),
         ("seiva", "kms-azure"),
         ("seiva", "scim"),
-        ("seiva-messaging", "kafka"),
+        ("seiva", "messaging-kafka"),
         ("seiva-grpc", "tonic"),
     ] {
         let manifest = std::fs::read_to_string(root.join("crates").join(krate).join("Cargo.toml"))

@@ -6,7 +6,7 @@
 //! requests from one client.
 //!
 //! The design follows the framework's "inject the clock" rule (as
-//! [`seiva_webhooks`](https://docs.rs) does for its replay window): a
+//! `seiva::webhooks` does for its replay window): a
 //! [`RateLimiter`] holds a [`Clock`] port, so a test advances time deterministically
 //! instead of sleeping. The algorithm is a fixed window — simple, allocation-light,
 //! and good enough as a first line of defence; a deployment that needs a smoother

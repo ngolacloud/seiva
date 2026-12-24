@@ -10,9 +10,10 @@
 use std::sync::Arc;
 
 use seiva::identity::Principal;
+use seiva::jobs::testing::InMemoryJobQueue;
+use seiva::realtime::{Authenticated, Frame, Hub, HubConfig, NoBridge};
 use seiva_core::ports::Scope;
 use seiva_core::testing::FixedClock;
-use seiva_jobs::testing::InMemoryJobQueue;
 use seiva_notifications::testing::{
     InMemoryNotificationStore, InMemoryPreferences, RecordingPublisher,
 };
@@ -21,7 +22,6 @@ use seiva_notifications::{
     LiveNotice, NewNotification, NoLivePush, NotificationError, NotificationPreferences,
     NotificationStore, SupportedChannels, INBOX_TOPIC_PREFIX,
 };
-use seiva_realtime::{Authenticated, Frame, Hub, HubConfig, NoBridge};
 
 const TOKEN: &str = "inv-7-secret-token";
 

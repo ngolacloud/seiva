@@ -43,12 +43,12 @@ use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use seiva_core::ports::{Id, Scope};
-use seiva_jobs::{
+use seiva::jobs::{
     backend, check_claim_arguments, check_new_job, dead_page_size, idempotency_scope, ClaimToken,
     DeadJob, DeadLetterQueue, Enqueued, JobQueue, JobResult, JobStatus, LeasedJob, NewJob,
     LEASE_LAPSED_WITH_NO_ATTEMPTS_LEFT,
 };
+use seiva_core::ports::{Id, Scope};
 use sqlx::AssertSqlSafe;
 
 pub use sqlx;
@@ -170,7 +170,7 @@ impl PgJobQueue {
     ///
     /// # Errors
     ///
-    /// [`JobError::Backend`](seiva_jobs::JobError::Backend) if the DDL fails.
+    /// [`JobError::Backend`](seiva::jobs::JobError::Backend) if the DDL fails.
     pub async fn migrate(&self) -> JobResult<()> {
         let table = self.table();
         let ddl = format!(
@@ -219,8 +219,8 @@ impl PgJobQueue {
     ///
     /// # Errors
     ///
-    /// [`JobError::Backend`](seiva_jobs::JobError::Backend) if the read fails.
-    pub async fn counts(&self, scope: &Scope) -> JobResult<seiva_jobs::StatusCounts> {
+    /// [`JobError::Backend`](seiva::jobs::JobError::Backend) if the read fails.
+    pub async fn counts(&self, scope: &Scope) -> JobResult<seiva::jobs::StatusCounts> {
         let sql = format!(
             "SELECT status, COUNT(*)::BIGINT AS n FROM {} WHERE scope = $1 GROUP BY status",
             self.table()
@@ -230,7 +230,7 @@ impl PgJobQueue {
             .fetch_all(&self.pool)
             .await
             .map_err(backend)?;
-        let mut counts = seiva_jobs::StatusCounts::new();
+        let mut counts = seiva::jobs::StatusCounts::new();
         for (status, n) in rows {
             if let Some(known) = status_from_str(&status) {
                 counts.insert(known.as_str(), usize::try_from(n).unwrap_or(usize::MAX));

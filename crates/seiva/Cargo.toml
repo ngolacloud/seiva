@@ -33,6 +33,8 @@ inventory = "0.3"
 # Opens dxstorage's `kms1:` values, never seals.
 aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc"], optional = true }
 argon2 = { version = "0.5", optional = true }
+# One client for each broker.
+async-nats = { version = "0.51", optional = true }
 async-trait = { workspace = true, optional = true }
 # The AWS SDK with rustls and `ring`: no default features, so no native-tls. It sets its
 # own MSRV, newer than the workspace's.
@@ -41,9 +43,14 @@ aws-sdk-kms = { version = "1", default-features = false, features = ["rt-tokio",
 aws-smithy-http-client = { version = "1", default-features = false, features = ["rustls-ring"], optional = true }
 axum = { version = "0.8", optional = true }
 base64 = { version = "0.23", optional = true }
+bytes = { version = "1", optional = true }
+# `rskafka` stamps a record with `chrono::Utc::now()`, which needs `clock`.
+chrono = { version = "0.4", default-features = false, features = ["clock"], optional = true }
 # No default features: that drops aead's `OsRng`, because nonces come from `getrandom`.
 chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"], optional = true }
+dashmap = { version = "6", optional = true }
 data-encoding = { version = "2", optional = true }
+futures-util = { version = "0.3", optional = true }
 # The operating system's CSPRNG and nothing else: no `rand`.
 getrandom = { version = "0.3", optional = true }
 hex = { version = "0.4", optional = true }
@@ -56,6 +63,7 @@ hyper-util = { version = "0.1", features = ["server-auto", "http1", "service", "
 # verification panics. `rust_crypto` pulls `rsa 0.9`, with RUSTSEC-2023-0071 (Marvin)
 # and RUSTSEC-2026-0387 on the RSA path the allowlist uses; hence `aws_lc_rs`.
 jsonwebtoken = { version = "10.4", default-features = false, features = ["aws_lc_rs", "use_pem"], optional = true }
+lapin = { version = "4", optional = true }
 metrics = { version = "0.24", optional = true }
 # `default-features = false` drops the push-gateway and its hyper client: this
 # exporter only renders, on the bind the server opens.
@@ -66,11 +74,14 @@ opentelemetry-otlp = { version = "0.32", default-features = false, features = ["
 # argon2's own line of `password-hash`, named to turn on the feature that gives `OsRng`.
 password-hash = { version = "0.5", features = ["getrandom"], optional = true }
 pin-project-lite = { version = "0.2", optional = true }
+redis = { version = "0.27", default-features = false, features = ["tokio-comp", "connection-manager", "aio"], optional = true }
 # rustls and no default features: one TLS stack, no OpenSSL.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"], optional = true }
 # Signs the Google service-account JWT (RS256); rustls already links it.
 ring = { version = "0.17", optional = true }
 rpassword = { version = "7", optional = true }
+# Kafka in Rust: no librdkafka, no C.
+rskafka = { version = "0.6", optional = true }
 # The `ring` provider, as everywhere else in the workspace (ADR 0047).
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "logging"], optional = true }
 # Reports the unknown fields of a request body (ADR 0007).
@@ -164,6 +175,29 @@ egress = ["dep:thiserror", "dep:url"]
 egress-resolve = ["egress", "resilience", "dep:async-trait", "tokio/net", "tokio/rt"]
 # The guarded outbound client.
 egress-client = ["egress-resolve", "dep:reqwest"]
+# `seiva::messaging`: the CloudEvents envelope and the `Publisher` trait. Each broker is a
+# feature of its own.
+messaging = ["dep:tracing"]
+messaging-nats = ["messaging", "dep:async-nats"]
+messaging-amqp = ["messaging", "dep:lapin"]
+messaging-kafka = ["messaging", "dep:chrono", "dep:rskafka"]
+# `seiva::events`: the in-process event bus (ADR 0021).
+events = ["messaging", "resilience", "worker", "dep:async-trait"]
+# `seiva::jobs`: the durable queue port (ADR 0034). It brings no loop: that is `worker`.
+jobs = ["dep:async-trait", "dep:tokio", "dep:tracing", "tokio/time"]
+# `seiva::webhooks`: sign and verify (Standard Webhooks).
+webhooks = ["dep:base64", "dep:hmac", "dep:sha2", "dep:thiserror"]
+# Send them with retries (ADR 0033), from an event to the POST.
+webhook-delivery = ["webhooks", "egress", "events"]
+# `seiva::realtime`: the WebSocket and SSE hub (ADR 0031). Alone it links no runtime.
+realtime = [
+    "identity", "dep:async-trait", "dep:bytes", "dep:dashmap", "dep:sha2", "dep:tokio",
+    "dep:tracing", "tokio/macros", "tokio/sync", "tokio/time",
+]
+# The axum endpoints of the hub.
+realtime-ws = ["realtime", "dep:axum", "axum/ws", "dep:base64", "dep:futures-util"]
+# One hub across several replicas, over Redis.
+realtime-redis = ["realtime", "dep:futures-util", "dep:redis"]
 # The in-memory doubles, `seiva-core`'s included. For tests: some of them do not protect
 # what they hold.
 testing = ["seiva-core/testing"]

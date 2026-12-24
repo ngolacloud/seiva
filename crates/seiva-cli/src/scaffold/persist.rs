@@ -378,26 +378,27 @@ pub fn persist_in_app_manifest(cargo: &str) -> Result<String, ScaffoldError> {
             what: what.to_owned(),
         })?
         .to_owned();
-    // The worker loop is in the default features; a root that turned them off names it.
-    if line.contains("default-features = false")
-        && !["\"worker\"", "\"server\""]
-            .iter()
-            .any(|f| line.contains(f))
-    {
-        let with_worker = if line.contains("features = [") {
-            line.replace("features = [", "features = [\"worker\", ")
+    // The relay names `seiva::events`, which is not a default feature. It turns on the
+    // worker loop, for a root that dropped the defaults.
+    if !line.contains("\"events\"") {
+        let with_events = if line.contains("features = [") {
+            line.replacen("features = [", "features = [\"events\", ", 1)
+        } else if line.contains(" }") {
+            line.replacen(" }", ", features = [\"events\"] }", 1)
+        } else if let Some(version) = line
+            .strip_prefix("seiva = \"")
+            .and_then(|rest| rest.strip_suffix('"'))
+        {
+            format!("seiva = {{ version = \"{version}\", features = [\"events\"] }}")
         } else {
-            line.replace(" }", ", features = [\"worker\"] }")
-        };
-        if with_worker == line {
             return Err(ScaffoldError::MissingAnchor {
                 anchor: "seiva = { version = .. }".to_owned(),
                 what: what.to_owned(),
             });
-        }
-        out = replaced(&out, &line, &with_worker, what)?;
+        };
+        out = replaced(&out, &line, &with_events, what)?;
     }
-    for name in ["seiva-core", "seiva-events", "seiva-data-sqlx"] {
+    for name in ["seiva-core", "seiva-data-sqlx"] {
         let present = |line: &str| {
             line.strip_prefix(name)
                 .is_some_and(|rest| rest.starts_with([' ', '=', '.']))
@@ -431,12 +432,12 @@ const POOL: &str = r##"    // The database of the modules that persist (ADR 0060
     };
     // Delivers the events the use cases leave in the outbox. Register here what reacts
     // to one; an event nobody reacts to is marked as delivered.
-    let subscribers = seiva_events::SubscriberRegistry::new();
+    let subscribers = seiva::events::SubscriberRegistry::new();
     let relay = seiva_data_sqlx::SqlxOutboxRelay::new(
         pool.clone(),
         env!("CARGO_PKG_NAME"),
         subscribers,
-        seiva_events::RelayPolicy::default(),
+        seiva::events::RelayPolicy::default(),
     );
     let outbox = seiva::worker::WorkerConfig::new("outbox", std::time::Duration::from_millis(500))
         .drain_fast_at(1);
@@ -546,4 +547,40 @@ pub fn persisted_service_note(module: &str) -> String {
         "The service keeps its records in the PostgreSQL database `{env}` names. Create the \
          tables before it starts: `DATABASE_URL=\"${env}\" seiva db migrate`."
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The relay the composition root gets names `seiva::events`, so its manifest has to
+    /// turn that feature on, however the line was written.
+    #[test]
+    fn the_root_manifest_turns_on_the_events_feature() {
+        for (before, after) in [
+            (
+                "seiva = \"0.5\"",
+                "seiva = { version = \"0.5\", features = [\"events\"] }",
+            ),
+            (
+                "seiva = { version = \"0.5\" }",
+                "seiva = { version = \"0.5\", features = [\"events\"] }",
+            ),
+            (
+                "seiva = { version = \"0.5\", default-features = false, features = [\"server\"] }",
+                "seiva = { version = \"0.5\", default-features = false, features = [\"events\", \"server\"] }",
+            ),
+        ] {
+            let manifest = format!("[dependencies]\n{before}\nserde_json = \"1\"\n");
+            let once = persist_in_app_manifest(&manifest).expect("a generated manifest");
+            assert!(once.contains(&format!("\n{after}\n")), "{once}");
+            let twice = persist_in_app_manifest(&once).expect("twice");
+            assert_eq!(once, twice, "applying it twice changes nothing");
+        }
+        // Not a line it can edit safely: say so, and do not write a broken manifest.
+        for odd in ["seiva = {", "seiva = \"0.5\" # pinned"] {
+            let manifest = format!("[dependencies]\n{odd}\nserde_json = \"1\"\n");
+            assert!(persist_in_app_manifest(&manifest).is_err(), "{odd}");
+        }
+    }
 }

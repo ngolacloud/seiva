@@ -63,7 +63,7 @@ ships a break bumps the minor version (`0.2.x` → `0.3.0`), never the patch.
 
 If you change `seiva::http`, `seiva::openapi` or the CLI, also run the
 developer-experience parity checklist; if you touch `seiva::http`, `seiva::auth`
-or `seiva-webhooks`, run the OWASP security review. Both live as project skills
+or `seiva::webhooks`, run the OWASP security review. Both live as project skills
 in `.claude/skills/`.
 
 ## Commits and pull requests

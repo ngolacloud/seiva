@@ -64,6 +64,20 @@ While the project is pre-1.0, the public API may change in a minor release.
   `seiva`, so `PasswordHasher` is now in `seiva_core::ports`; the composition passes
   `seiva::auth::Argon2idHasher`, and a test passes `seiva_core::testing::FakePasswordHasher`.
   `examples/accounts` shows it.
+- **The crates for events, jobs, webhooks and real time are modules of `seiva`** (ADR 0061).
+  Replace each one with its feature, on the same `seiva` line:
+
+  | before | after | feature of `seiva` |
+  | --- | --- | --- |
+  | `seiva_events::X` | `seiva::events::X` | `events` |
+  | `seiva_messaging::X` | `seiva::messaging::X` | `messaging`; `nats`, `amqp` and `kafka` are now `messaging-nats`, `messaging-amqp` and `messaging-kafka` |
+  | `seiva_jobs::X` | `seiva::jobs::X` | `jobs` |
+  | `seiva_webhooks::X` | `seiva::webhooks::X` | `webhooks`; `webhook-delivery` for `delivery` |
+  | `seiva_webhook_delivery::X` | `seiva::webhooks::delivery::X` | `webhook-delivery` |
+  | `seiva_realtime::X` | `seiva::realtime::X` | `realtime`; `ws` and `redis-bridge` are now `realtime-ws` and `realtime-redis` |
+
+  `InMemoryOutbox`, `InMemoryOutboxPublisher` and `InMemorySubscriptions` were on by default.
+  They now need `testing`.
 - **The default features of `seiva` changed** from `dorm` and `worker` to `server`. Code
   behind `cfg(feature = "dorm")` of `seiva` has to ask for `dorm`.
 - **`seiva lint` refuses a `facade` that depends on `seiva`.** Everything it needs is in

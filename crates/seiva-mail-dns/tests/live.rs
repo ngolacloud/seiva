@@ -14,10 +14,10 @@
 use std::time::Duration;
 
 use seiva::egress::EgressPolicy;
+use seiva::jobs::testing::InMemoryJobQueue;
+use seiva::jobs::JobQueue;
 use seiva_core::ports::Scope;
 use seiva_core::testing::FixedClock;
-use seiva_jobs::testing::InMemoryJobQueue;
-use seiva_jobs::JobQueue;
 use seiva_mail::precheck::{check_recipients, DomainVerdict, MxPreCheck};
 use seiva_mail::{enqueue_mail_checked, Address, Mail, MailError, MAIL_JOB_KIND};
 use seiva_mail_dns::DnsPreCheck;

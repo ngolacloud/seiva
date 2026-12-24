@@ -22,5 +22,3 @@ members = [
 seiva = { path = "../../../crates/seiva" }
 seiva-core = { path = "../../../crates/seiva-core" }
 seiva-grpc = { path = "../../../crates/seiva-grpc" }
-seiva-events = { path = "../../../crates/seiva-events" }
-seiva-messaging = { path = "../../../crates/seiva-messaging" }

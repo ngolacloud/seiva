@@ -10,7 +10,7 @@
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use seiva_events::drain_in_process;
+use seiva::events::drain_in_process;
 use shop_api::build_app;
 use tower::ServiceExt;
 

@@ -31,9 +31,9 @@ builds it.
 
 ## Not on crates.io
 
-Twenty-one of the 43 crates in the tree are not on crates.io (measured 2026-12-23), and
+Sixteen of the 30 crates in the tree are not on crates.io (measured 2026-12-24), and
 [ADR 0061](adr/0061-four-published-crates.md) keeps it that way: Seiva publishes four
-crates, and no new name is added. Sixteen carry `publish = false`, so cargo refuses to
+crates, and no new name is added. Thirteen carry `publish = false`, so cargo refuses to
 upload them:
 
 | Crate | Why |
@@ -46,8 +46,10 @@ upload them:
 `seiva-core` is one of the four and waits for `0.6.0`. It replaces `seiva-ports`,
 `seiva-contract`, `seiva-testing` and `seiva-cqrs`; `seiva` replaces `seiva-http`,
 `seiva-openapi`, `seiva-server`, `seiva-config`, `seiva-worker`, `seiva-observability`,
-`seiva-client`, `seiva-resilience`, `seiva-identity`, `seiva-auth` and `seiva-kms`. The old names
-stay on the registry at `0.4.0`. The other three are `seiva-jobs`, `seiva-mail` and `seiva-notifications`.
+`seiva-client`, `seiva-resilience`, `seiva-identity`, `seiva-auth`, `seiva-kms`,
+`seiva-events`, `seiva-messaging`, `seiva-webhooks`, `seiva-webhook-delivery` and
+`seiva-realtime`. The old names stay on the registry at `0.4.0`. The other two are
+`seiva-mail` and `seiva-notifications`.
 Crates that are on crates.io depend on them, so they stay publishable until they are folded
 in. Do not publish them. The `published_names` gate fails when any other name can be
 published.

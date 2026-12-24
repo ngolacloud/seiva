@@ -4,10 +4,10 @@
 //! The whole wire, no doubles on the hot path except the ledger:
 //!
 //! 1. a [`DeliverySubscriber`] is registered on the event bus and a domain event
-//!    is pushed through [`seiva_events::dispatch`] — the subscriber enqueues one
+//!    is pushed through [`seiva::events::dispatch`] — the subscriber enqueues one
 //!    owed [`Delivery`] into the ledger (the ADR 0021 enqueue side);
 //! 2. one [`delivery_tick`] (the ADR 0034 job) claims the row, signs it with
-//!    `seiva-webhooks`, validates egress, and POSTs it through a **real**
+//!    `seiva::webhooks`, validates egress, and POSTs it through a **real**
 //!    [`ReqwestSender`] to a **local HTTPS** server;
 //! 3. the server VERIFIES the Standard Webhooks signature and answers `200`;
 //! 4. the ledger row is observed `Delivered`.
@@ -28,17 +28,17 @@ use axum::Router;
 use seiva::egress::client::GuardedClient;
 use seiva::egress::resolve::StaticResolver;
 use seiva::egress::EgressPolicy;
-use seiva_core::ports::Scope;
-use seiva_core::testing::InMemoryIdempotencyStore;
-use seiva_events::{dispatch, SubscriberRegistry};
-use seiva_messaging::CloudEvent;
-use seiva_webhook_delivery::{
+use seiva::events::{dispatch, SubscriberRegistry};
+use seiva::messaging::CloudEvent;
+use seiva::webhooks::delivery::{
     delivery_id, delivery_tick, DeliverySubscriber, InMemorySubscriptions, Subscription,
 };
-use seiva_webhooks::delivery::{
+use seiva::webhooks::delivery::{
     DeliveryConfig, DeliveryEngine, DeliveryLedger, DeliveryStatus, InMemoryLedger, SigningSecrets,
 };
-use seiva_webhooks::{SignedHeaders, Webhook, DEFAULT_TOLERANCE};
+use seiva::webhooks::{SignedHeaders, Webhook, DEFAULT_TOLERANCE};
+use seiva_core::ports::Scope;
+use seiva_core::testing::InMemoryIdempotencyStore;
 use tokio::sync::oneshot;
 use webhook_delivery_e2e::ReqwestSender;
 

@@ -3,7 +3,7 @@
 //! worker is started once via [`webhook_delivery_service::run_delivery`], and all N rows reach
 //! `Delivered` — recorded in PostgreSQL and verified over real HTTPS by the
 //! receiver — **without the test ever hand-ticking the engine**. The drain is the
-//! [`run_delivery_worker`](seiva_webhook_delivery::run_delivery_worker) loop, not a
+//! [`run_delivery_worker`](seiva::webhooks::delivery::run_delivery_worker) loop, not a
 //! sequence of `delivery_tick` calls.
 //!
 //! This is the behaviour the existing single-tick proofs cannot show: the
@@ -29,18 +29,18 @@ use axum::routing::post;
 use axum::Router;
 use seiva::egress::resolve::StaticResolver;
 use seiva::egress::EgressPolicy;
+use seiva::events::{dispatch, SubscriberRegistry};
+use seiva::messaging::CloudEvent;
+use seiva::webhooks::delivery::{
+    delivery_id, DeliverySubscriber, InMemorySubscriptions, Subscription,
+};
+use seiva::webhooks::delivery::{DeliveryConfig, DeliveryLedger, DeliveryStatus, SigningSecrets};
+use seiva::webhooks::{SignedHeaders, Webhook, DEFAULT_TOLERANCE};
 use seiva_core::ports::{BoxError, Scope, UnitOfWork};
 use seiva_data_dorm::{
     connect, delivery_migrations, idempotency_migrations, DormConfig, DormDeliveryLedger,
     DormIdempotencyStore, DormUnitOfWork,
 };
-use seiva_events::{dispatch, SubscriberRegistry};
-use seiva_messaging::CloudEvent;
-use seiva_webhook_delivery::{
-    delivery_id, DeliverySubscriber, InMemorySubscriptions, Subscription,
-};
-use seiva_webhooks::delivery::{DeliveryConfig, DeliveryLedger, DeliveryStatus, SigningSecrets};
-use seiva_webhooks::{SignedHeaders, Webhook, DEFAULT_TOLERANCE};
 use tokio::sync::oneshot;
 use webhook_delivery_service::{
     delivery_client_builder, run_delivery, DeliverySettings, ReqwestSender,

@@ -9,7 +9,7 @@
 # not honour the workspace `exclude`, so two manifests declaring `seiva-jobs`
 # made it abort with "package `seiva-jobs` is ambiguous".
 #
-# `seiva-webhook-delivery` owns `run_delivery_worker` (the ADR 0034 job on the
+# `seiva::webhooks::delivery` owns `run_delivery_worker` (the ADR 0034 job on the
 # shared `seiva::worker` loop) but is DORM-free and http-client-free: it leaves
 # three seams open — the durable `DeliveryLedger`, the real `HttpSender`, and the
 # `SigningSecrets` resolver. This crate is the first place those three are bound to
@@ -43,16 +43,9 @@ path = "src/main.rs"
 # The DORM-backed delivery ledger (the durable source of truth) + connect/config
 # + the idempotent delivery-table DDL. All DORM coupling lives behind this gateway.
 seiva-data-dorm = { path = "../../crates/seiva-data-dorm" }
-# The ADR 0034 job this crate starts: `run_delivery_worker` on the shared worker
-# loop. Default features keep `testing` on (the in-memory `InMemorySubscriptions`
-# the e2e enqueues through); harmless for the binary.
-seiva-webhook-delivery = { path = "../../crates/seiva-webhook-delivery" }
-# The engine + its ports (DeliveryEngine/DeliveryConfig/HttpSender/SigningSecrets)
-# the composition binds concrete adapters under.
-seiva-webhooks = { path = "../../crates/seiva-webhooks" }
 # The framework worker runtime re-export (WorkerConfig/WorkerReport). Data-layer
 # free, so default features (the `dorm` toggle) are off here.
-seiva = { path = "../../crates/seiva", default-features = false, features = ["worker", "egress-client"] }
+seiva = { path = "../../crates/seiva", default-features = false, features = ["worker", "egress-client", "webhook-delivery"] }
 # DORM used directly for the startup migration (db::with_session + db::run) and
 # the e2e's raw-SQL clean slate. Published version, same as the gateway resolves.
 dorm-core = "0.6"
@@ -69,10 +62,6 @@ tokio = { version = "1", features = ["rt-multi-thread", "signal", "macros", "net
 tracing = "0.1"
 
 [dev-dependencies]
-# The enqueue side the e2e drives: the subscriber (ADR 0021) + the in-memory
-# subscription catalogue + delivery_id. Through the real `seiva_events::dispatch`.
-seiva-events = { path = "../../crates/seiva-events" }
-seiva-messaging = { path = "../../crates/seiva-messaging", default-features = false }
 # The unit of work + the DORM inbox the e2e enqueues inside, plus the idempotency
 # DDL. `DormDeliveryLedger`/`connect`/`DormConfig` come from the main dep above.
 seiva-core = { path = "../../crates/seiva-core" }

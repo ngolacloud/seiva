@@ -28,7 +28,7 @@ use std::path::{Path, PathBuf};
 const CLAIMS: &[(&str, &str, &str, &str)] = &[
     (
         "A durable backend is a later slice",
-        "crates/seiva-jobs/src/lib.rs",
+        "crates/seiva/src/jobs/mod.rs",
         "impl JobQueue for PgJobQueue",
         "crates/seiva-jobs-sqlx/src/lib.rs",
     ),
@@ -111,7 +111,7 @@ fn the_corrected_docs_say_what_shipped_instead_of_going_quiet() {
     // Deleting the stale sentence would also pass the first test. The point is
     // that the reader is told what is there, so each correction names it.
     for (doc, named) in [
-        ("crates/seiva-jobs/src/lib.rs", "PgJobQueue"),
+        ("crates/seiva/src/jobs/mod.rs", "PgJobQueue"),
         ("crates/seiva-mail/src/lib.rs", "check_recipients"),
         ("crates/seiva-mail/README.md", "check_recipients"),
         ("crates/seiva/src/scim/mod.rs", "users_router"),

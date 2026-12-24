@@ -18,29 +18,23 @@ const PUBLISHED: [&str; 4] = ["seiva", "seiva-core", "seiva-macros", "seiva-cli"
 /// Publishable today, and to become modules of the four. **This list only shrinks**:
 /// an entry leaves when its crate is folded in or marked `publish = false`, and
 /// `every_retiring_name_is_still_publishable` fails until it does.
-const RETIRING: [&str; 19] = [
+const RETIRING: [&str; 13] = [
     "seiva-agent",
     "seiva-ai-gateway",
     "seiva-console-admin",
     "seiva-data-sqlx",
-    // Three of these were never published, and are marked below. Crates that are on crates.io
+    // Two of these were never published, and are marked below. Crates that are on crates.io
     // depend on them, and `publication_rules` refuses a published crate that
     // depends on a `publish = false` one.
-    "seiva-events",
     "seiva-grpc",
-    "seiva-jobs", // never published
     "seiva-llm",
     "seiva-mail", // never published
     "seiva-mcp-server",
-    "seiva-messaging",
     "seiva-notifications", // never published
     "seiva-rag",
     "seiva-ratelimit-redis",
-    "seiva-realtime",
     "seiva-sql-ambient-tx",
     "seiva-storage",
-    "seiva-webhook-delivery",
-    "seiva-webhooks",
 ];
 
 fn workspace_root() -> PathBuf {

@@ -105,10 +105,10 @@ impl EventSubscriber for ForwardToBroker {
 }
 ```
 
-`seiva-messaging` has a publisher for NATS, Kafka and AMQP, each behind a feature
-(`nats`, `kafka`, `amqp`). With NATS, use `connect_jetstream`: plain `connect` loses the
-event when nobody is listening. The consumer sees some events twice, so it must skip an
-event id it already handled.
+`seiva::messaging` has a publisher for NATS, Kafka and AMQP, each behind a feature
+(`messaging-nats`, `messaging-kafka`, `messaging-amqp`). With NATS, use
+`connect_jetstream`: plain `connect` loses the event when nobody is listening. The consumer
+sees some events twice, so it must skip an event id it already handled.
 
 ## The envelope
 

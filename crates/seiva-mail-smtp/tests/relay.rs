@@ -1027,9 +1027,9 @@ mod through_the_queue {
     use std::sync::Arc;
     use std::time::Duration;
 
+    use seiva::jobs::testing::InMemoryJobQueue;
+    use seiva::jobs::{job_pass, Backoff, JobHandlers, JobPolicy};
     use seiva_core::testing::FixedClock;
-    use seiva_jobs::testing::InMemoryJobQueue;
-    use seiva_jobs::{job_pass, Backoff, JobHandlers, JobPolicy};
     use seiva_mail::{enqueue_mail, MailJobHandler, MAIL_JOB_KIND};
 
     fn policy() -> JobPolicy {
@@ -1046,7 +1046,7 @@ mod through_the_queue {
         }
         let handlers = JobHandlers::new().with(
             MAIL_JOB_KIND,
-            Arc::new(MailJobHandler::new(relay.mailer())) as Arc<dyn seiva_jobs::JobHandler>,
+            Arc::new(MailJobHandler::new(relay.mailer())) as Arc<dyn seiva::jobs::JobHandler>,
         );
         let report = job_pass(&*queue, &handlers, &policy())
             .await

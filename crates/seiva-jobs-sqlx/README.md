@@ -1,6 +1,6 @@
 # seiva-jobs-sqlx
 
-The Postgres `JobQueue` and `DeadLetterQueue` of [`seiva-jobs`](../seiva-jobs) —
+The Postgres `JobQueue` and `DeadLetterQueue` of [`seiva::jobs`](../seiva/src/jobs/mod.rs) —
 [ADR 0034](https://github.com/ngolacloud/seiva/blob/main/docs/adr/0034-durable-job-queue.md).
 DORM-free; built on sqlx (the query layer of `seiva-data-sqlx` and
 `seiva-rag-pgvector`), so it is kept out of Seiva's default build.

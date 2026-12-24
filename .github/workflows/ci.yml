@@ -38,7 +38,10 @@ jobs:
           set -euo pipefail
           for feature in "" http server http2 mtls metrics tracing-otlp worker resilience client dorm \
                          identity auth mfa oauth scim kms kms-vault kms-gcp kms-azure kms-aws \
-                         egress egress-resolve egress-client testing; do
+                         egress egress-resolve egress-client \
+                         messaging messaging-nats messaging-amqp messaging-kafka events \
+                         jobs webhooks webhook-delivery realtime realtime-ws realtime-redis \
+                         testing; do
             echo "::group::seiva --features '$feature'"
             cargo clippy -p seiva --no-default-features --features "$feature" -- -D warnings
             echo "::endgroup::"
@@ -77,6 +80,10 @@ jobs:
       # out. The remote guardians of `kms` run in the `kms-vault` job.
       - name: Test (auth features)
         run: cargo test -p seiva --features auth,mfa,oauth,scim,kms,egress-client,testing
+      # The events group (ADR 0061, slice 4). The proofs that need a broker or a Redis skip
+      # here; the `realtime-redis` job has a Redis.
+      - name: Test (events features)
+        run: cargo test -p seiva --features events,messaging-nats,messaging-amqp,messaging-kafka,jobs,webhook-delivery,realtime-ws,realtime-redis,tracing-otlp,testing
       # Every other workspace member whose manifest declares a feature that is
       # NOT on by default. `cargo test --workspace` builds each of them with
       # default features only, so a test behind such a feature is compiled out
@@ -93,9 +100,7 @@ jobs:
       - name: Test (every non-default feature of a workspace member)
         run: |
           set -euo pipefail
-          for crate in seiva-cli seiva-grpc seiva-messaging \
-                       seiva-notifications seiva-realtime \
-                       seiva-storage; do
+          for crate in seiva-cli seiva-grpc seiva-notifications seiva-storage; do
             echo "::group::$crate --all-features"
             cargo test -p "$crate" --all-features
             echo "::endgroup::"
@@ -204,7 +209,7 @@ jobs:
   #
   # Two HARD passes (both must be clean):
   #   1. DEFAULT features — what a Seiva service ships.
-  #   2. ALL features — everything, including seiva-messaging's OPTIONAL broker
+  #   2. ALL features — everything, including `seiva::messaging`'s OPTIONAL broker
   #      backends (nats/amqp/kafka). A hard gate too; the only exceptions are the
   #      dated, justified entries in deny.toml's `advisories.ignore`.
   audit:
@@ -910,7 +915,7 @@ jobs:
         # `set -o pipefail` and not just the pipe: see the note in auth-webauthn.
         run: |
           set -o pipefail
-          cargo test -p seiva-realtime --features redis-bridge --locked \
+          cargo test -p seiva --features realtime-redis --test realtime_redis_bridge --locked \
             -- --nocapture | tee realtime-redis.log
       - name: The live bridge really ran
         run: |

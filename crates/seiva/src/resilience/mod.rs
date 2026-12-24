@@ -9,7 +9,7 @@
 //!   (closed → open → half-open → closed), shedding load and probing recovery.
 //! - [`RetryPolicy`] — retries a transient failure with exponential backoff, on
 //!   the **same schedule** as the transactional-outbox relay
-//!   (`seiva_events::RelayPolicy`), so the framework has one retry cadence.
+//!   (`seiva::events::RelayPolicy`), so the framework has one retry cadence.
 //! - [`timeout()`] — cuts an operation off with a typed [`TimedOut`] error if it
 //!   outlives its budget.
 //!

@@ -1,10 +1,10 @@
 # Tempo real (WebSocket e SSE)
 
-O `seiva-realtime` envia mensagens aos browsers ligados. Um **hub** guarda as ligações; o
+O `seiva::realtime` envia mensagens aos browsers ligados. Um **hub** guarda as ligações; o
 teu código publica num tópico, e todos os subscritos recebem a mensagem.
 
 Usa **SSE** quando só o servidor fala, e **WebSocket** quando o cliente também fala. Ambos
-vêm com a feature `ws`.
+vêm com a feature `realtime-ws`.
 
 ## Publicar
 
@@ -76,7 +76,7 @@ Para SSE, autoriza da mesma forma e devolve
 ## Mais do que uma réplica
 
 Cada processo só conhece as suas próprias ligações. Com várias réplicas, uma ponte Redis
-(feature `redis-bridge`) leva cada mensagem a todas elas:
+(feature `realtime-redis`) leva cada mensagem a todas elas:
 
 ```rust
 let bridge = Arc::new(RedisBridge::connect("redis://127.0.0.1").await?);

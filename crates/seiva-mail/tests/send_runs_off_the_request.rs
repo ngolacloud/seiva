@@ -8,14 +8,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use seiva::worker::{run_worker, WorkerConfig};
-use seiva_core::ports::Scope;
-use seiva_core::testing::FixedClock;
-use seiva_jobs::testing::InMemoryJobQueue;
-use seiva_jobs::{
+use seiva::jobs::testing::InMemoryJobQueue;
+use seiva::jobs::{
     into_port_result, job_pass, Backoff, Enqueued, JobHandlers, JobPolicy, JobQueue, JobStatus,
     PassReport,
 };
+use seiva::worker::{run_worker, WorkerConfig};
+use seiva_core::ports::Scope;
+use seiva_core::testing::FixedClock;
 use seiva_mail::testing::{ConsoleMailer, MemoryMailer};
 use seiva_mail::{
     enqueue_mail, Address, Attachment, Mail, MailJobHandler, MailWire, Mailer, MAIL_JOB_KIND,
@@ -78,7 +78,7 @@ async fn a_worker_pass_delivers_what_was_enqueued() {
     let mailer = MemoryMailer::new();
     let handlers = JobHandlers::new().with(
         MAIL_JOB_KIND,
-        Arc::new(MailJobHandler::new(mailer.clone())) as Arc<dyn seiva_jobs::JobHandler>,
+        Arc::new(MailJobHandler::new(mailer.clone())) as Arc<dyn seiva::jobs::JobHandler>,
     );
 
     let original = message();
@@ -110,7 +110,7 @@ async fn the_handler_claims_only_mail() {
     let queue = queue();
     let mailer = MemoryMailer::new();
     queue
-        .enqueue(seiva_jobs::NewJob::new("transcode", vec![1], scope()))
+        .enqueue(seiva::jobs::NewJob::new("transcode", vec![1], scope()))
         .await
         .expect("enqueue a foreign kind");
     enqueue_mail(&*queue, &message(), None)
@@ -119,7 +119,7 @@ async fn the_handler_claims_only_mail() {
 
     let handlers = JobHandlers::new().with(
         MAIL_JOB_KIND,
-        Arc::new(MailJobHandler::new(mailer.clone())) as Arc<dyn seiva_jobs::JobHandler>,
+        Arc::new(MailJobHandler::new(mailer.clone())) as Arc<dyn seiva::jobs::JobHandler>,
     );
     let report = job_pass(&*queue, &handlers, &policy())
         .await
@@ -139,7 +139,7 @@ async fn a_transient_relay_failure_is_retried_and_a_refusal_is_dead_lettered() {
         let mailer = MemoryMailer::failing(transient, "the relay said so");
         let handlers = JobHandlers::new().with(
             MAIL_JOB_KIND,
-            Arc::new(MailJobHandler::new(mailer)) as Arc<dyn seiva_jobs::JobHandler>,
+            Arc::new(MailJobHandler::new(mailer)) as Arc<dyn seiva::jobs::JobHandler>,
         );
         enqueue_mail(&*queue, &message(), None)
             .await
@@ -168,7 +168,7 @@ async fn a_relay_that_recovers_delivers_the_same_job_on_its_next_attempt() {
     let mailer = MemoryMailer::failing(true, "connection reset");
     let handlers = JobHandlers::new().with(
         MAIL_JOB_KIND,
-        Arc::new(MailJobHandler::new(mailer.clone())) as Arc<dyn seiva_jobs::JobHandler>,
+        Arc::new(MailJobHandler::new(mailer.clone())) as Arc<dyn seiva::jobs::JobHandler>,
     );
     let id = enqueue_mail(&*queue, &message(), None)
         .await
@@ -236,7 +236,7 @@ async fn a_payload_edited_to_carry_a_header_is_refused_at_the_worker() {
     let mailer = MemoryMailer::new();
     let handlers = JobHandlers::new().with(
         MAIL_JOB_KIND,
-        Arc::new(MailJobHandler::new(mailer.clone())) as Arc<dyn seiva_jobs::JobHandler>,
+        Arc::new(MailJobHandler::new(mailer.clone())) as Arc<dyn seiva::jobs::JobHandler>,
     );
 
     let mut wire = MailWire::from(&message());
@@ -244,7 +244,7 @@ async fn a_payload_edited_to_carry_a_header_is_refused_at_the_worker() {
         .push(("Bcc".to_owned(), "attacker@example.test".to_owned()));
     let payload = serde_json::to_vec(&wire).expect("a forged payload still serialises");
     let forged = queue
-        .enqueue(seiva_jobs::NewJob::new(MAIL_JOB_KIND, payload, scope()))
+        .enqueue(seiva::jobs::NewJob::new(MAIL_JOB_KIND, payload, scope()))
         .await
         .expect("enqueue the forged job")
         .id();
@@ -275,10 +275,10 @@ async fn a_payload_that_is_not_a_message_at_all_is_dead_lettered_not_retried() {
     let mailer = MemoryMailer::new();
     let handlers = JobHandlers::new().with(
         MAIL_JOB_KIND,
-        Arc::new(MailJobHandler::new(mailer.clone())) as Arc<dyn seiva_jobs::JobHandler>,
+        Arc::new(MailJobHandler::new(mailer.clone())) as Arc<dyn seiva::jobs::JobHandler>,
     );
     queue
-        .enqueue(seiva_jobs::NewJob::new(
+        .enqueue(seiva::jobs::NewJob::new(
             MAIL_JOB_KIND,
             b"not json".to_vec(),
             scope(),
@@ -355,7 +355,7 @@ async fn the_real_worker_loop_delivers_the_mail() {
 
     let handlers = JobHandlers::new().with(
         MAIL_JOB_KIND,
-        Arc::new(MailJobHandler::new(mailer.clone())) as Arc<dyn seiva_jobs::JobHandler>,
+        Arc::new(MailJobHandler::new(mailer.clone())) as Arc<dyn seiva::jobs::JobHandler>,
     );
     let policy = JobPolicy::new(2, Duration::from_secs(60), Backoff::default());
 

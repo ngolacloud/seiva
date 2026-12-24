@@ -55,8 +55,8 @@ strings — it catches drift a text check cannot.
 
 The adapters are the part a fake cannot prove. Test your repository against a real
 Postgres, inside `SqlxUnitOfWork::transaction` as the use case runs it, with the database
-URL in a variable the test reads. `seiva-jobs`, `seiva-events`, `seiva-notifications` and
-others have a `testing` feature with in-memory stores for everything above the adapter.
+URL in a variable the test reads. The `testing` feature of `seiva`,
+and the one of `seiva-notifications`, has in-memory stores for everything above the adapter.
 
 `seiva check` runs format, clippy, the architecture rules, OpenAPI drift and the tests
 in one pass: what a pull request should pass.

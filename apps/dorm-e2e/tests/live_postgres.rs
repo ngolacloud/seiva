@@ -56,9 +56,9 @@ use dorm_e2e::{
 };
 use seiva::auth::{hash_password, verify_password};
 use seiva::http::{Ctx, Principal};
+use seiva::messaging::{CloudEvent, Publisher};
 use seiva_core::ports::{IdGenerator, Scope};
 use seiva_data_dorm::{connect, scoped_session, DormConfig, UuidIdGenerator};
-use seiva_messaging::{CloudEvent, Publisher};
 
 /// The environment variable that gates the live tests. When unset or empty the
 /// tests skip; when set to a reachable DSN they run against it.
@@ -140,7 +140,7 @@ impl Publisher for SharedPublisher {
         &self,
         topic: &str,
         event: &CloudEvent,
-    ) -> impl Future<Output = seiva_messaging::Result<()>> {
+    ) -> impl Future<Output = seiva::messaging::Result<()>> {
         self.0.publish(topic, event)
     }
 }

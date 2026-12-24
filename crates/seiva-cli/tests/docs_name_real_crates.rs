@@ -56,7 +56,7 @@ fn table_crate_names(page: &Path) -> BTreeSet<String> {
 fn the_reference_tables_name_crates_that_exist() {
     let real = workspace_crate_names();
     assert!(
-        real.len() >= 30,
+        real.len() >= 10,
         "expected to read the workspace's crate manifests, found {}: {:?}",
         real.len(),
         real
@@ -76,9 +76,10 @@ fn the_reference_tables_name_crates_that_exist() {
         for name in &named {
             // A capability folded into the framework is a module of it (ADR 0061).
             if let Some(module) = name.strip_prefix("seiva::") {
+                let module = module.replace("::", "/");
                 let src = repo_root().join("crates/seiva/src");
                 if !src.join(format!("{module}.rs")).is_file()
-                    && !src.join(module).join("mod.rs").is_file()
+                    && !src.join(&module).join("mod.rs").is_file()
                 {
                     problems.push(format!("{page}: `{name}` is not a module of `seiva`."));
                 }

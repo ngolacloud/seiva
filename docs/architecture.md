@@ -156,13 +156,13 @@ Each is opt-in, and [the crates](reference/crates/index.md) lists them all:
 
 - **Contract** — `seiva-core`: `Ctx`, `Principal`, `Problem` and `Validate` with no
   transport, so a facade depends on neither axum nor tokio.
-- **Events and work** — `seiva-events`, `seiva-messaging` (NATS, AMQP, Kafka),
-  `seiva::worker`, `seiva-jobs`.
+- **Events and work** — `seiva::events`, `seiva::messaging` (NATS, AMQP, Kafka),
+  `seiva::worker`, `seiva::jobs`.
 - **Identity** — `seiva::identity`, `seiva::auth` (Argon2id), `seiva::mfa`,
   `seiva-auth-webauthn`, `seiva::oauth`, `seiva::scim`.
-- **Reaching people** — `seiva-mail`, `seiva-notifications`, `seiva-realtime`.
-- **Files and outbound calls** — `seiva-storage`, `seiva::egress`, `seiva-webhooks`,
-  `seiva-webhook-delivery`.
+- **Reaching people** — `seiva-mail`, `seiva-notifications`, `seiva::realtime`.
+- **Files and outbound calls** — `seiva-storage`, `seiva::egress`, `seiva::webhooks`,
+  `seiva::webhooks::delivery`.
 - **Operations** — `seiva::config`, `seiva::observability`, `seiva::resilience`,
   `seiva-ratelimit-redis`, `seiva::kms`.
 - **Artificial intelligence** — `seiva-llm`, `seiva-ai-gateway`, `seiva-agent`,

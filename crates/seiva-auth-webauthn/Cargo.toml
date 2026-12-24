@@ -30,7 +30,7 @@ testing = []
 # It lives HERE rather than in a crate of its own because the `ChallengeStore`
 # port lives here: a separate crate would have to depend on this one and so drag
 # `webauthn-rs` (MPL-2.0, Rust 1.89) in just to see a two-method trait over
-# `Vec<u8>`. `seiva-realtime`'s `redis-bridge` is the same shape; a separate
+# `Vec<u8>`. `seiva::realtime`'s Redis bridge is the same shape; a separate
 # crate (`seiva-ratelimit-redis`) is what a port that lives in a workspace
 # MEMBER gets.
 redis = ["dep:redis"]
@@ -62,7 +62,7 @@ url = "2"
 # Credential ids as text (base64url without padding, as the browser sends them).
 base64 = "0.23"
 # The shared ceremony store, behind the `redis` feature. Same client and features
-# as `seiva-ratelimit-redis` and `seiva-realtime`, so one deployment runs one
+# as `seiva-ratelimit-redis` and `seiva::realtime`, so one deployment runs one
 # Redis client: no `script`, because `GETDEL` already spends a ceremony in one
 # atomic command and a Lua script would be a second way to do the same thing.
 redis = { version = "0.27", default-features = false, features = [

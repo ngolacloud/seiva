@@ -9,14 +9,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use seiva::worker::{run_worker, WorkerConfig};
-use seiva_core::ports::Scope;
-use seiva_core::testing::FixedClock;
-use seiva_jobs::testing::InMemoryJobQueue;
-use seiva_jobs::{
+use seiva::jobs::testing::InMemoryJobQueue;
+use seiva::jobs::{
     into_port_result, job_pass, Backoff, JobHandler, JobHandlers, JobPolicy, JobQueue, JobStatus,
     PassReport,
 };
+use seiva::worker::{run_worker, WorkerConfig};
+use seiva_core::ports::Scope;
+use seiva_core::testing::FixedClock;
 use seiva_mail::testing::MemoryMailer;
 use seiva_mail::{Address, Mail, MailJobHandler, MailResult, MAIL_JOB_KIND};
 use seiva_notifications::testing::{
@@ -475,7 +475,7 @@ async fn the_email_channel_refuses_a_delivery_for_another_channel() {
         recipient: "user-7".to_owned(),
     };
     notifications
-        .enqueue(seiva_jobs::NewJob::new(
+        .enqueue(seiva::jobs::NewJob::new(
             DELIVERY_JOB_KIND,
             serde_json::to_vec(&payload).expect("serialise"),
             acme(),
@@ -518,7 +518,7 @@ async fn the_email_channel_will_not_read_another_tenants_notification() {
         recipient: "user-7".to_owned(),
     };
     notifications
-        .enqueue(seiva_jobs::NewJob::new(
+        .enqueue(seiva::jobs::NewJob::new(
             DELIVERY_JOB_KIND,
             serde_json::to_vec(&payload).expect("serialise"),
             Scope::tenant("globex").expect("a valid tenant"),
@@ -559,7 +559,7 @@ async fn an_unmailable_recipient_dead_letters_instead_of_burning_five_attempts()
         recipient: "user-7".to_owned(),
     };
     let id = notifications
-        .enqueue(seiva_jobs::NewJob::new(
+        .enqueue(seiva::jobs::NewJob::new(
             DELIVERY_JOB_KIND,
             serde_json::to_vec(&payload).expect("serialise"),
             acme(),

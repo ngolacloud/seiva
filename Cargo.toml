@@ -42,7 +42,7 @@ exclude = [
     # the default workspace (like the siblings) and built by its own dedicated CI
     # job via `--manifest-path`. Nothing in `cargo check --workspace` links it.
     "apps/webhook-delivery-e2e",
-    # The ADR 0034 delivery JOB composition root: the real `seiva-jobs` service
+    # The ADR 0034 delivery JOB composition root: the real `seiva::jobs` service
     # that composes the DORM delivery ledger + the reqwest/TLS `HttpSender` + the
     # signing secrets and runs `run_delivery_worker` to drain the ledger. DORM-
     # coupled (via the ledger) and links reqwest + rustls, so — like the siblings —
@@ -64,7 +64,7 @@ exclude = [
     # seiva-llm-reqwest. Excluded for the same reason (reqwest + rustls); its own
     # CI job builds and tests it end to end over real HTTP.
     "apps/ai-gateway",
-    # The Postgres `JobQueue` + `DeadLetterQueue` of seiva-jobs (ADR 0034): the
+    # The Postgres `JobQueue` + `DeadLetterQueue` of `seiva::jobs` (ADR 0034): the
     # slice that makes "durable" true. DORM-free, but it links sqlx and a Postgres
     # client, so — like `seiva-data-sqlx` and `seiva-rag-pgvector` — it is kept out
     # of the default members (the core build pulls no Postgres client); its own CI
@@ -103,14 +103,6 @@ members = [
     "crates/seiva-sql-ambient-tx",
     # The framework's procedural macros (#[seiva::facade], ...).
     "crates/seiva-macros",
-    # Messaging: CloudEvents envelope + Publisher + broker backends (features).
-    # Moved out of DORM with its history (Parte DORM-A). Data-layer-free.
-    "crates/seiva-messaging",
-    # The in-process event bus core (ADR 0021): a subscriber registry + an
-    # inbox-deduplicating dispatcher, the in-process twin of the broker drain so a
-    # subscriber handler is identical in a monolith and after `module split`.
-    # DORM-free and broker-free (the outbox driver/worker is Fase 2, DORM-coupled).
-    "crates/seiva-events",
     # The framework crate: the public entrypoint downstream apps depend on.
     "crates/seiva",
     # The bare server, for the reference image in `deploy/seiva-server`.
@@ -123,11 +115,6 @@ members = [
     # base dependency; a multi-replica deployment opts in. A member so CI builds
     # and audits it (the `redis` client is not DORM-git-coupled).
     "crates/seiva-ratelimit-redis",
-    # The OPTIONAL real-time hub (ADR 0031): a protocol-neutral WebSocket + SSE
-    # fan-out primitive. DORM-free and runtime-free by default (the axum transport
-    # is behind the `ws` feature, the Redis bridge behind `redis-bridge`); a member
-    # so CI builds/tests it, but nothing in the base depends on it.
-    "crates/seiva-realtime",
     # The OPTIONAL object store (ADR 0032): a tenant-aware, fail-closed
     # `ObjectStore` port with a path-confined local-fs adapter (streaming,
     # multipart, presigned URLs) and a seiva::resilience decorator. DORM-free and
@@ -135,15 +122,9 @@ members = [
     # future feature); a member so CI builds/tests it, nothing in the base
     # depends on it.
     "crates/seiva-storage",
-    # The durable job queue port (ADR 0034): JobQueue, a fenced lease, retry with
-    # bounded backoff, dead-lettering, and the one-pass function the shared
-    # seiva::worker loop drives. No loop and no backend of its own; the DORM/Redis
-    # backends are later slices. The ADR 0033 delivery composition root that used
-    # to carry this name is now apps/webhook-delivery-service.
-    "crates/seiva-jobs",
     # Transactional mail (ADR 0041): the `Mailer` port, a `Mail` that cannot be
     # built with an injected header, and the `seiva.mail.send` job that puts the
-    # send OFF the request, on the seiva-jobs queue. No SMTP transport of its own
+    # send OFF the request, on the `seiva::jobs` queue. No SMTP transport of its own
     # — `lettre`, TLS and the pool are `crates/seiva-mail-smtp`, excluded above —
     # and no template engine either, so a service that sends no mail links nothing.
     "crates/seiva-mail",
@@ -156,24 +137,16 @@ members = [
     "crates/seiva-mail-templates",
     # The notification hub (ADR 0042): the tenant-scoped inbox, per-user and
     # per-channel preferences, and the fan-out that turns one domain event into
-    # one job per opted-in channel on the seiva-jobs queue. The email channel is
+    # one job per opted-in channel on the `seiva::jobs` queue. The email channel is
     # real, over seiva-mail; Web Push is NOT — RFC 8291/8292 get their own slice,
     # and until then the fan-out refuses that channel instead of skipping it.
     "crates/seiva-notifications",
     # The notification hub (ADR 0042): the tenant-scoped inbox, per-user and
     # per-channel preferences, and the fan-out that turns one domain event into
-    # one job per opted-in channel on the seiva-jobs queue. The email channel is
+    # one job per opted-in channel on the `seiva::jobs` queue. The email channel is
     # real, over seiva-mail; Web Push is NOT — RFC 8291/8292 get their own slice,
     # and until then the fan-out refuses that channel instead of skipping it.
     "crates/seiva-notifications",
-    # Standard Webhooks signing/verification (HMAC-SHA256, replay window).
-    "crates/seiva-webhooks",
-    # Wiring of the ADR 0033 delivery engine into the runtime: a seiva-events
-    # subscriber that enqueues one delivery per subscription (ADR 0021) and the
-    # DeliveryEngine::tick job on the shared worker loop (ADR 0034). DORM-free and
-    # http-client-free (the real reqwest sender lives in the excluded e2e crate),
-    # so a default member.
-    "crates/seiva-webhook-delivery",
     # The provider-neutral language-model port of the AI gateway (ADR 0048, G1):
     # types, routes with data residency and fallback, credentials, and the
     # Anthropic / OpenAI-compatible codecs over an injected HttpTransport. Links no

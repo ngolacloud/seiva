@@ -4,9 +4,9 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use seiva::events::{dispatch, RelayPolicy, SubscriberRegistry};
+use seiva::messaging::CloudEvent;
 use seiva_core::ports::{BoxError, PortResult, Scope, UnitOfWork};
-use seiva_events::{dispatch, RelayPolicy, SubscriberRegistry};
-use seiva_messaging::CloudEvent;
 use sqlx::PgPool;
 
 use crate::{with_current_tx, SqlxIdempotencyStore, SqlxUnitOfWork};

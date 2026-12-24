@@ -167,6 +167,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
 
 [[package]]
+name = "base64"
+version = "0.23.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
+
+[[package]]
 name = "base64ct"
 version = "1.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -481,7 +487,7 @@ version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "341009ad071e6f87b85110b2c6c56c4379236d79772b34131e468190c61a9688"
 dependencies = [
- "base64",
+ "base64 0.22.1",
  "chrono",
  "cidr",
  "deadpool-postgres",
@@ -527,7 +533,6 @@ dependencies = [
  "seiva",
  "seiva-core",
  "seiva-data-dorm",
- "seiva-messaging",
  "seiva-outbox-relay",
  "serde_json",
  "tokio",
@@ -1013,7 +1018,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eba32bfb4ffdeaca3e34431072faf01745c9b26d25504aa7a6cf5684334fc4fc"
 dependencies = [
  "aws-lc-rs",
- "base64",
+ "base64 0.22.1",
  "getrandom 0.2.17",
  "js-sys",
  "pem",
@@ -1231,7 +1236,7 @@ version = "3.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1d30c53c26bc5b31a98cd02d20f25a7c8567146caf63ed593a9d87b2775291be"
 dependencies = [
- "base64",
+ "base64 0.22.1",
  "serde_core",
 ]
 
@@ -1284,7 +1289,7 @@ version = "0.6.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "08808e3c483c46e999108051c78334f473d5adb59d78bb80a1268c7e6aa6c514"
 dependencies = [
- "base64",
+ "base64 0.22.1",
  "byteorder",
  "bytes",
  "fallible-iterator",
@@ -1624,8 +1629,11 @@ name = "seiva"
 version = "0.5.1"
 dependencies = [
  "argon2",
+ "async-trait",
  "axum",
+ "base64 0.23.1",
  "getrandom 0.3.4",
+ "hmac 0.12.1",
  "hyper",
  "hyper-util",
  "inventory",
@@ -1674,22 +1682,8 @@ dependencies = [
  "dorm-outbox",
  "seiva",
  "seiva-core",
- "seiva-messaging",
- "seiva-webhooks",
  "serde_json",
  "uuid",
-]
-
-[[package]]
-name = "seiva-events"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "seiva",
- "seiva-core",
- "seiva-messaging",
- "tokio",
- "tracing",
 ]
 
 [[package]]
@@ -1702,14 +1696,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-messaging"
-version = "0.5.1"
-dependencies = [
- "serde_json",
- "tracing",
-]
-
-[[package]]
 name = "seiva-outbox-relay"
 version = "0.5.1"
 dependencies = [
@@ -1718,24 +1704,7 @@ dependencies = [
  "dorm-outbox",
  "seiva",
  "seiva-core",
- "seiva-events",
- "seiva-messaging",
  "serde_json",
- "tracing",
-]
-
-[[package]]
-name = "seiva-webhooks"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "base64",
- "hmac 0.12.1",
- "seiva",
- "seiva-core",
- "sha2 0.10.9",
- "thiserror",
- "tokio",
  "tracing",
 ]
 

@@ -75,7 +75,7 @@ o router com `router_with_modules_distributed` sobre o armazém do
   com que uma adulteração se note (ADR 0043).
 
 Corre a checklist antes de qualquer PR que toque em `seiva::http`, `seiva::auth`,
-`seiva-webhooks` ou o portão de segurança da CI — ver a skill `seiva-security-review`.
+`seiva::webhooks` ou o portão de segurança da CI — ver a skill `seiva-security-review`.
 
 ## Relacionado
 

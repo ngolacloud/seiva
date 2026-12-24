@@ -4,7 +4,7 @@
 //! SMTP handshake can take seconds and can fail transiently; doing it inside the
 //! request ties a login or a signup to a relay's health. [`enqueue_mail`] persists
 //! the message and returns, and [`MailJobHandler`] — a plain
-//! [`seiva_jobs::JobHandler`] — delivers it from the worker pass the
+//! [`seiva::jobs::JobHandler`] — delivers it from the worker pass the
 //! product already runs.
 //!
 //! # The payload is not trusted
@@ -17,8 +17,8 @@
 //! not delivered because it came off our own queue.
 
 use async_trait::async_trait;
+use seiva::jobs::{Enqueued, HandlerError, JobError, JobHandler, JobQueue, LeasedJob, NewJob};
 use seiva_core::ports::Scope;
-use seiva_jobs::{Enqueued, HandlerError, JobError, JobHandler, JobQueue, LeasedJob, NewJob};
 use serde::{Deserialize, Serialize};
 
 use crate::precheck::{check_recipients, MxPreCheck};

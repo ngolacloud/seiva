@@ -73,7 +73,7 @@ the router with `router_with_modules_distributed` over the store in
   makes tampering show (ADR 0043).
 
 Run the checklist before any PR touching `seiva::http`, `seiva::auth`,
-`seiva-webhooks` or the CI security gate — see the `seiva-security-review` skill.
+`seiva::webhooks` or the CI security gate — see the `seiva-security-review` skill.
 
 ## Related
 

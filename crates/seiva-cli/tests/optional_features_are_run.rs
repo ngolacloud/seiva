@@ -67,7 +67,7 @@ fn members() -> Vec<(String, String)> {
         }
     }
     // ADR 0061 folds crates into `seiva`, so this floor falls with each slice.
-    assert!(out.len() > 20, "the workspace has members: {}", out.len());
+    assert!(out.len() > 5, "the workspace has members: {}", out.len());
     out
 }
 
@@ -109,7 +109,7 @@ fn the_rule_is_not_vacuous_and_the_three_measured_crates_are_in_the_list() {
     );
 
     for (name, expected) in [
-        ("seiva-messaging", "kafka"),
+        ("seiva", "messaging-kafka"),
         ("seiva-grpc", "tonic"),
         ("seiva-cli", "demo"),
     ] {
