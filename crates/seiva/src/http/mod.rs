@@ -82,9 +82,9 @@ pub use security::{cors_layer, security_headers, HttpSecurity, SecurityHeadersLa
 pub use seiva_core::ports::{AuditEntry, AuditSink};
 pub use seiva_core::ports::{RateLimitDecision, RateLimitStore};
 pub use valid::{Valid, Validate, ValidationError};
-// The identity model is owned by `seiva-identity` (transport-free, shared with
+// The identity model is owned by `seiva::identity` (transport-free, shared with
 // MCP); re-exported here so a `seiva::http::Principal` import keeps working.
-pub use seiva_identity::{
+pub use crate::identity::{
     ApiKeyAuthenticator, AuthError, Authenticator, JwtAuthenticator, Principal, TokenAuthenticator,
 };
 

@@ -5,7 +5,7 @@
 //! on them — even an optional one — blocks `cargo publish`. So the handful of
 //! commands that need something to *show* outside a project carry their own tiny,
 //! self-contained demonstration here, built only from crates that are published
-//! to crates.io (`seiva`, `seiva-auth`).
+//! to crates.io (`seiva`, `seiva-core`).
 //!
 //! This is a demonstration, not the canonical module shape — `examples/notes`
 //! and `examples/accounts` remain the five-layer references a real project copies.
@@ -56,7 +56,7 @@ const MAX_USERNAME_LEN: usize = 64;
 /// Creates a user the way the `accounts` module's use case would, but inline and
 /// without persistence: it enforces the same domain rules (a non-empty, bounded
 /// username) and hashes the password with the **same** Argon2id primitive a
-/// production module uses (`seiva-auth`), then returns the created user as JSON.
+/// production module uses (`seiva::auth`), then returns the created user as JSON.
 ///
 /// The returned value carries only `{ "id", "username" }` — never the password
 /// or its hash, matching the `accounts` facade's contract. Persistence is nil:
@@ -80,7 +80,7 @@ pub fn create_user(username: &str, password: &str) -> Result<serde_json::Value, 
     }
 
     // The real Argon2id hashing a module uses — a PHC string, never the plaintext.
-    let password_hash = seiva_auth::hash_password(password).map_err(|err| err.to_string())?;
+    let password_hash = seiva::auth::hash_password(password).map_err(|err| err.to_string())?;
     // Prove the credential was hashed without ever revealing it: report only the
     // algorithm id embedded in the PHC string (`$argon2id$...`).
     let algorithm = password_hash.split('$').nth(1).unwrap_or("argon2id");

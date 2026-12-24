@@ -933,11 +933,12 @@ name = "seiva"
 version = "0.5.1"
 dependencies = [
  "axum",
+ "getrandom 0.3.4",
  "inventory",
+ "jsonwebtoken",
  "metrics",
  "pin-project-lite",
  "seiva-core",
- "seiva-identity",
  "seiva-macros",
  "serde",
  "serde_ignored",
@@ -974,18 +975,6 @@ dependencies = [
  "serde_json",
  "tokio",
  "tower",
-]
-
-[[package]]
-name = "seiva-identity"
-version = "0.5.1"
-dependencies = [
- "getrandom 0.3.4",
- "jsonwebtoken",
- "seiva-core",
- "serde",
- "serde_json",
- "sha2",
 ]
 
 [[package]]

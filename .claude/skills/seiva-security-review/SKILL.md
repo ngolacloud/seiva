@@ -1,6 +1,6 @@
 ---
 name: seiva-security-review
-description: Run the OWASP API Security Top 10 (2023) checklist against a Seiva change. Use before any PR that touches seiva::http, seiva-auth, seiva-webhooks or the CI security gate, or when asked to security-review the framework.
+description: Run the OWASP API Security Top 10 (2023) checklist against a Seiva change. Use before any PR that touches seiva::http, seiva::auth, seiva-webhooks or the CI security gate, or when asked to security-review the framework.
 ---
 
 # Seiva security review — OWASP API Security Top 10 (2023)
@@ -17,7 +17,7 @@ tracked broker-client debt in `docs/progress.md`.
 | # | Risk | Control today (verify it still holds) |
 | --- | --- | --- |
 | API1 | Broken Object Level Authorization | `Principal.tenant` + `Principal::require_owns` (`crates/seiva/src/http/guard.rs`). Object-level checks live where the resource is loaded (handler/application), not the middleware. CHECK: a new resource-returning path calls `require_owns`. |
-| API2 | Broken Authentication | Argon2id PHC (`seiva-auth`); `LoginThrottle` lockout. GAP still open: no reference auth middleware that *populates* `Principal` (JWT/session). CHECK: any new login path uses the throttle; secrets never logged or returned. |
+| API2 | Broken Authentication | Argon2id PHC (`seiva::auth`); `LoginThrottle` lockout. GAP still open: no reference auth middleware that *populates* `Principal` (JWT/session). CHECK: any new login path uses the throttle; secrets never logged or returned. |
 | API3 | Broken Object Property Level Authorization | DTO per facade (explicit wire contract). CHECK: no response DTO leaks a secret field (password/hash/token). |
 | API4 | Unrestricted Resource Consumption | `DefaultBodyLimit` + `rate_limit::RateLimiter` (`seiva::http`). CHECK: a new router still mounts the rate limiter; expensive endpoints are not unbounded. |
 | API5 | Broken Function Level Authorization | `permission_guard` denies by default (`crates/seiva/src/http/guard.rs`); empty `requires` passes. CHECK: every guarded facade method mounts the guard; no endpoint is left "naked". |

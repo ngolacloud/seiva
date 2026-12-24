@@ -19,7 +19,7 @@
 //! - [`authorize_upgrade`] — the deny-by-default gate: authenticate the
 //!   connection-token through a [`RealtimeAuth`] and check the `Origin` against an
 //!   [`OriginAllowlist`] **before** the upgrade completes, binding the socket to a
-//!   [`Principal`](seiva_identity::Principal) + [`Scope`](seiva_core::ports::Scope).
+//!   [`Principal`](seiva::identity::Principal) + [`Scope`](seiva_core::ports::Scope).
 //! - [`BroadcastBackend`] — the multi-pod seam (a Redis adapter behind the
 //!   `redis-bridge` feature); [`NoBridge`] (local-only) is the default.
 //!

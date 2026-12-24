@@ -165,13 +165,13 @@ Todos são por adesão, e [os crates](reference/crates/index.md) lista-os todos:
   transporte, para uma fachada não depender nem de axum nem de tokio.
 - **Eventos e trabalho** — `seiva-events`, `seiva-messaging` (NATS, AMQP, Kafka),
   `seiva::worker`, `seiva-jobs`.
-- **Identidade** — `seiva-identity`, `seiva-auth` (Argon2id), `seiva-auth-mfa`,
-  `seiva-auth-webauthn`, `seiva-oauth`, `seiva-scim`.
+- **Identidade** — `seiva::identity`, `seiva::auth` (Argon2id), `seiva::mfa`,
+  `seiva-auth-webauthn`, `seiva::oauth`, `seiva::scim`.
 - **Chegar às pessoas** — `seiva-mail`, `seiva-notifications`, `seiva-realtime`.
-- **Ficheiros e chamadas de saída** — `seiva-storage`, `seiva-egress`, `seiva-webhooks`,
+- **Ficheiros e chamadas de saída** — `seiva-storage`, `seiva::egress`, `seiva-webhooks`,
   `seiva-webhook-delivery`.
 - **Operação** — `seiva::config`, `seiva::observability`, `seiva::resilience`,
-  `seiva-ratelimit-redis`, `seiva-kms`.
+  `seiva-ratelimit-redis`, `seiva::kms`.
 - **Inteligência artificial** — `seiva-llm`, `seiva-ai-gateway`, `seiva-agent`,
   `seiva-mcp-server`, `seiva-rag`.
 

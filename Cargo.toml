@@ -135,28 +135,12 @@ members = [
     # future feature); a member so CI builds/tests it, nothing in the base
     # depends on it.
     "crates/seiva-storage",
-    # Password/credential primitives (Argon2id PHC) — accounts out of DORM's CLI.
-    "crates/seiva-auth",
-    # Identity: one verified Principal + Authenticator (OIDC/JWT via JWKS). Transport-free.
-    "crates/seiva-identity",
-    # SCIM 2.0 provisioning (ADR 0039): the User/Group resource model, a
-    # DirectorySink port and an idempotent sync by externalId. Transport-free and
-    # data-layer-free, so the /Users and /Groups endpoints are a later slice.
-    "crates/seiva-scim",
-    # OAuth 2.1 authorization server (ADR 0038): the client registry, PKCE S256
-    # and the single-use authorization code. Transport-free, so the endpoints,
-    # the JWT minting and the JWKS are later slices.
-    "crates/seiva-oauth",
     # The durable job queue port (ADR 0034): JobQueue, a fenced lease, retry with
     # bounded backoff, dead-lettering, and the one-pass function the shared
     # seiva::worker loop drives. No loop and no backend of its own; the DORM/Redis
     # backends are later slices. The ADR 0033 delivery composition root that used
     # to carry this name is now apps/webhook-delivery-service.
     "crates/seiva-jobs",
-    # The TOTP second factor (ADR 0036): sealed secrets, anti-replay, one-time
-    # recovery codes and step-up. No crypto written here; the real sealer is
-    # behind the `kms` feature and the only other one is named `NotSealed`.
-    "crates/seiva-auth-mfa",
     # Transactional mail (ADR 0041): the `Mailer` port, a `Mail` that cannot be
     # built with an injected header, and the `seiva.mail.send` job that puts the
     # send OFF the request, on the seiva-jobs queue. No SMTP transport of its own
@@ -182,10 +166,6 @@ members = [
     # real, over seiva-mail; Web Push is NOT — RFC 8291/8292 get their own slice,
     # and until then the fan-out refuses that channel instead of skipping it.
     "crates/seiva-notifications",
-    # ADR 0045: the shared egress guard. A workspace MEMBER and not an excluded
-    # crate, because it carries no HTTP client, no DNS and no runtime — the
-    # heavy half of that ADR arrives later behind a feature.
-    "crates/seiva-egress",
     # Standard Webhooks signing/verification (HMAC-SHA256, replay window).
     "crates/seiva-webhooks",
     # Wiring of the ADR 0033 delivery engine into the runtime: a seiva-events
@@ -219,11 +199,6 @@ members = [
     # that cite their sources. DORM-free; the excluded `seiva-rag-pgvector` implements
     # the port on Postgres.
     "crates/seiva-rag",
-    # Envelope encryption (ADR 0049): the `KeyWrapper` port (KEK in a local file or
-    # in Vault transit), a pure `KeyRing` that seals with associated data, the
-    # `RingStore` / `Reseal` ports and the `RingKeeper` (load, rotate, retire).
-    # DORM-free; the Vault adapter (reqwest + rustls) is the opt-in `vault` feature.
-    "crates/seiva-kms",
     # gRPC artefact generation (proto3 + tonic Status) from a facade descriptor.
     # Data-layer-free: reads only the contract, so a workspace member.
     "crates/seiva-grpc",
@@ -275,7 +250,7 @@ members = [
     "examples/shop/notifications/application",
     "examples/shop/notifications/infrastructure",
     "examples/shop/notifications/interface",
-    # The `accounts` module (five layers) over seiva-auth: a real module the CLI
+    # The `accounts` module (five layers) over `seiva::auth`: a real module the CLI
     # `seiva user create` persists through. In-memory repository, DORM-free.
     "examples/accounts/facade",
     "examples/accounts/domain",
@@ -306,7 +281,7 @@ homepage = "https://github.com/ngolacloud/seiva"
 # and `icu_*` via `url`/`idna`), and the `msrv` CI job proves it with
 # `cargo +<this> check --workspace --locked`. A `cargo update` that raises the
 # floor turns that job red: bump this value, the README badge and CONTRIBUTING
-# together. Exceptions above it: `seiva-kms`'s `aws` feature and its tests (the
+# together. Exceptions above it: `seiva`'s `kms-aws` feature and its tests (the
 # AWS SDK, 1.94.1), `seiva-data-sqlx` / `seiva-rag-pgvector` (sqlx, 1.94), and
 # `seiva-auth-webauthn` (`webauthn-rs` 0.6, 1.89).
 rust-version = "1.88"

@@ -231,6 +231,14 @@ D5 serve a CLI, por isso é uma feature do `seiva-cli`. O resto da ADR 0056 mant
   dados. A lista de módulos de dados é `sqlx` e `orm`; um teste falha quando o `seiva` ganha um
   módulo que ninguém classificou. Até à fatia 4 a camada de dados ainda são crates à parte, por
   isso esta regra guarda nomes que ainda não existem.
+- **Fatia 4, o grupo da autenticação.** Os sete crates são os módulos `identity`, `auth`, `mfa`,
+  `oauth`, `scim`, `kms` e `egress`, cada um atrás de uma feature com esse nome. Os guardiões
+  remotos de chaves são `kms-vault`, `kms-gcp`, `kms-azure` e `kms-aws`; o resolvedor e o cliente
+  da guarda de saída são `egress-resolve` e `egress-client`. A `testing` liga os doubles.
+  A árvore tem 36 crates e a lista de nomes a retirar tem 19.
+- **O hash de palavras-passe passou a ser uma porta do `seiva-core`** (2026-12-24). A
+  `application` do `examples/accounts` chamava o `seiva-auth`, o que a decisão 5 já não
+  permite. Agora recebe um `PasswordHasher`, e a sua `interface` liga o Argon2id.
 - **A CI verifica cada feature sozinha,** e compila com `-p` um módulo gerado e o seu serviço.
 - **Tempo de compilação, antes e depois,** na `apps/shop-api`, 18 núcleos, debug, mediana de três
   compilações a frio e de cinco edições, com as duas árvores alternadas a 2026-12-24:
@@ -247,6 +255,8 @@ D5 serve a CLI, por isso é uma feature do `seiva-cli`. O resto da ADR 0056 mant
 
 ### Não construído
 
-- Fatias 4 e 5.
+- Os outros grupos da fatia 4: eventos, correio, IA, os restantes e dados, por esta ordem, que é
+  a que as dependências permitem. O `seiva-notifications` vai com o correio.
+- Fatia 5.
 - O `seiva upgrade` não reescreve os nomes antigos num projecto. O CHANGELOG dá as
   substituições; o comando tem de o fazer antes da `0.6.0`.

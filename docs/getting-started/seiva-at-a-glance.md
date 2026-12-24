@@ -63,7 +63,7 @@ A small module can keep the five layers in **one** crate (`seiva module new <nam
   (experimental) or your own source by choice. `seiva db` drives the migrations.
 - **Project scaffolding** — `seiva project new` / `seiva module new`.
 - **Built-in auth** — verified JWT/OIDC, API keys and rotating sessions via
-  `seiva-identity`, deny-by-default.
+  `seiva::identity`, deny-by-default.
 - **Work outside the request** — events, workers, durable jobs, mail, notifications.
 - **Files and live updates** — object storage (local or S3), WebSocket and SSE.
 - **Cloud-native build** — distroless, non-root, `/health/live` and `/health/ready`.

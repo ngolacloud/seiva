@@ -41,13 +41,13 @@ upload them:
 | `seiva-mcp`, `seiva-rag-worker` | They depend on DORM by **git revision**, which crates.io refuses outright |
 | `seiva-data-dorm`, `seiva-outbox-relay` | `publish = false`: the DORM boundary, kept out of the published surface ([ADR 0004](adr/0004-dorm-data-layer-gateway.md)) |
 | `seiva-data-seaorm` | `publish = false`, unlike its sqlx sibling. `--data seaorm` records the layer and the project builds, but the reference adapter cannot be installed from the registry |
-| `seiva-auth-mfa`, `seiva-auth-webauthn`, `seiva-duckdb`, `seiva-jobs-sqlx`, `seiva-llm-reqwest`, `seiva-mail-dns`, `seiva-mail-smtp`, `seiva-mail-templates`, `seiva-oauth`, `seiva-rag-pgvector`, `seiva-scim` | `publish = false`: never published. All but `seiva-duckdb` and `seiva-auth-webauthn` become part of one of the four |
+| `seiva-auth-webauthn`, `seiva-duckdb`, `seiva-jobs-sqlx`, `seiva-llm-reqwest`, `seiva-mail-dns`, `seiva-mail-smtp`, `seiva-mail-templates`, `seiva-rag-pgvector` | `publish = false`: never published. All but `seiva-duckdb` and `seiva-auth-webauthn` become part of one of the four |
 
 `seiva-core` is one of the four and waits for `0.6.0`. It replaces `seiva-ports`,
 `seiva-contract`, `seiva-testing` and `seiva-cqrs`; `seiva` replaces `seiva-http`,
 `seiva-openapi`, `seiva-server`, `seiva-config`, `seiva-worker`, `seiva-observability`,
-`seiva-client` and `seiva-resilience`. The old names stay on the registry at `0.4.0`. The other four
-are `seiva-egress`, `seiva-jobs`, `seiva-mail` and `seiva-notifications`.
+`seiva-client`, `seiva-resilience`, `seiva-identity`, `seiva-auth` and `seiva-kms`. The old names
+stay on the registry at `0.4.0`. The other three are `seiva-jobs`, `seiva-mail` and `seiva-notifications`.
 Crates that are on crates.io depend on them, so they stay publishable until they are folded
 in. Do not publish them. The `published_names` gate fails when any other name can be
 published.

@@ -635,7 +635,7 @@ fn dorm(e: DormError) -> RagError {
 mod tests {
     use super::*;
     use dorm_core::compiler::StatementKind;
-    use seiva_identity::Principal;
+    use seiva::identity::Principal;
 
     fn shape(tenant: bool, permission: PermissionOf, writer: WriterOf) -> Shape {
         Shape {

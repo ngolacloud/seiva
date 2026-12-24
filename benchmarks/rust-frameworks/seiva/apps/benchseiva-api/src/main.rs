@@ -38,7 +38,7 @@ async fn main() -> ExitCode {
     // Bearer JWTs are verified when SEIVA_OIDC_JWKS_FILE / _ISSUER / _AUDIENCE
     // are set (a missing or malformed key set fails the boot). Unset, no caller
     // is authenticated: guarded routes answer 403, public routes still serve.
-    // Chain `.with_api_key(..)` (see `seiva-identity`) to admit API keys too.
+    // Chain `.with_api_key(..)` (see `seiva::identity`) to admit API keys too.
     let auth = match auth_from_config(&config) {
         Ok(auth) => auth,
         Err(error) => {

@@ -67,8 +67,8 @@ use axum::{Json, Router};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
 use seiva::admin::{admin_registry_conflicts, registered_admin_resources, AdminResource};
+use seiva::identity::Principal;
 use seiva_core::ports::{AuditEntry, AuditLog, AuditQuery};
-use seiva_identity::Principal;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 

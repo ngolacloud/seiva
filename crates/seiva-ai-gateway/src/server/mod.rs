@@ -32,7 +32,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Json;
 use futures_util::StreamExt;
-use seiva_identity::AuthError;
+use seiva::identity::AuthError;
 use seiva_llm::{ChatRequest, LlmError};
 use serde_json::{json, Value};
 

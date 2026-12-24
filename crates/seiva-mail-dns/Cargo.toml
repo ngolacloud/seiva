@@ -36,7 +36,7 @@ seiva-mail = { version = "0.5.1", path = "../seiva-mail" }
 # The shared egress guard (ADR 0045). Only `check_ip` is used, which is in the
 # default build: this crate asks for no feature of it, links no second resolver
 # through it, and therefore does not depend on the resolve-and-pin slice.
-seiva-egress = { version = "0.5.1", path = "../seiva-egress" }
+seiva = { path = "../seiva", default-features = false, features = ["egress"] }
 async-trait = "0.1"
 # The resolver. `default-features = false` and then exactly two of them:
 # `system-config` so the deployment's own `/etc/resolv.conf` and `/etc/hosts` are

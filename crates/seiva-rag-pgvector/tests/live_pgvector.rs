@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use seiva_identity::Principal;
+use seiva::identity::Principal;
 use seiva_llm::testing::HashEmbedder;
 use seiva_rag::{
     Access, AccessFilter, Chunk, Document, InMemoryIndex, Ingestor, Provenance, RagError,

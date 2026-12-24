@@ -37,7 +37,7 @@ seiva-core = { path = "../seiva-core" }
 # (ADR 0006). Transport-free and DORM-free, so a token means the same thing on
 # the HTTP edge and here. The MCP transport adds only the write-permission
 # convention and the DORM-token bridge (see `auth.rs`).
-seiva-identity = { path = "../seiva-identity" }
+seiva = { path = "../seiva", default-features = false, features = ["identity"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }

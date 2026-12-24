@@ -87,7 +87,7 @@ role.
 ## Install
 
 The library crates are on **crates.io** (dual MIT/Apache, MSRV 1.88, proven in
-CI; `seiva-kms`'s `aws` feature needs 1.94.1 and `seiva-data-sqlx` 1.94). Add the
+CI; the `kms-aws` feature needs 1.94.1 and `seiva-data-sqlx` 1.94). Add the
 pieces a service needs — the framework core, the HTTP transport and the runtime:
 
 ```sh
@@ -155,7 +155,7 @@ separate build (see the architecture guide). DORM itself is public
 | Runtime | `seiva` (`server`, `config`, `worker`, `observability`, `resilience`), `seiva-ratelimit-redis` |
 | Data | `seiva-data-sqlx`, `seiva-data-seaorm`, `seiva-sql-ambient-tx`, `seiva-duckdb`, `seiva-storage` |
 | Events and jobs | `seiva-events`, `seiva-messaging`, `seiva-jobs`, `seiva-jobs-sqlx` |
-| Identity and security | `seiva-identity`, `seiva-auth`, `seiva-auth-mfa`, `seiva-auth-webauthn`, `seiva-oauth`, `seiva-scim`, `seiva-kms`, `seiva-egress` |
+| Identity and security | `seiva` (`identity`, `auth`, `mfa`, `oauth`, `scim`, `kms`, `egress`), `seiva-auth-webauthn` |
 | Mail, notifications, webhooks | `seiva-mail` and its `-smtp`, `-dns` and `-templates` companions, `seiva-notifications`, `seiva-webhooks`, `seiva-webhook-delivery` |
 | AI | `seiva-llm`, `seiva-llm-reqwest`, `seiva-ai-gateway`, `seiva-agent`, `seiva-mcp-server`, `seiva-rag`, `seiva-rag-pgvector` |
 | Tooling | `seiva-cli` (the CLI, the scaffold and the lint), `seiva-console-admin` |

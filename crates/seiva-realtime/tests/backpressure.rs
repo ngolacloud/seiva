@@ -4,8 +4,8 @@
 
 use std::time::Duration;
 
+use seiva::identity::Principal;
 use seiva_core::ports::Scope;
-use seiva_identity::Principal;
 use seiva_realtime::{Authenticated, Frame, Hub, HubConfig, Topic};
 
 fn identity() -> Authenticated {

@@ -4,8 +4,8 @@
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use seiva::identity::Principal;
 use seiva_core::ports::Scope;
-use seiva_identity::Principal;
 use seiva_realtime::{Authenticated, BridgeError, BroadcastBackend, Frame, Hub, HubConfig, Topic};
 
 fn identity(subject: &str, tenant: &str) -> Authenticated {

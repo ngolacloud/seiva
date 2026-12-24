@@ -54,16 +54,23 @@ fn examples_obey_the_layer_dependency_rule() {
 /// placed here by hand, and a new one fails until it is.
 #[test]
 fn seiva_modules_are_classified() {
-    const NOT_DATA: [&str; 13] = [
+    const NOT_DATA: [&str; 20] = [
         "admin",
+        "auth",
         "client",
         "config",
         "contract",
+        "egress",
         "http",
+        "identity",
+        "kms",
+        "mfa",
+        "oauth",
         "observability",
         "openapi",
         "ports",
         "resilience",
+        "scim",
         "seed",
         "server",
         "wire",

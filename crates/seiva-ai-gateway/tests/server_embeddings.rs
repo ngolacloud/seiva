@@ -8,10 +8,10 @@ use std::time::Duration;
 use async_trait::async_trait;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
+use seiva::identity::Principal;
 use seiva_ai_gateway::server::{hash_key, router, GatewayKeys, KeyEntry, ServerState};
 use seiva_ai_gateway::{BudgetScope, Gateway, InMemoryBudget};
 use seiva_core::testing::{FixedClock, RecordingAuditSink};
-use seiva_identity::Principal;
 use seiva_llm::providers::openai::OpenAiCompatible;
 use seiva_llm::testing::ScriptedModel;
 use seiva_llm::{

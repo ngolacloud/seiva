@@ -62,7 +62,7 @@ sqlx is the default. The adapters marked *not published* are built from this rep
 | `seiva-jobs-sqlx` | The job queue on Postgres. *Not published.* |
 | `seiva-webhooks` | Signing and verifying webhooks (Standard Webhooks). |
 | `seiva-webhook-delivery` | Delivering webhooks to subscribers, with retries. |
-| `seiva-egress` | The guard for outbound calls: blocks private addresses and unlisted hosts (client behind feature `client`). |
+| `seiva::egress` | The guard for outbound calls: blocks private addresses and unlisted hosts (client behind feature `egress-client`). |
 
 ## Files, mail and real time
 
@@ -80,13 +80,13 @@ sqlx is the default. The adapters marked *not published* are built from this rep
 
 | Crate | Owns |
 | --- | --- |
-| `seiva-identity` | Who is calling: JWT and API-key authenticators, JWKS rotation, access and refresh tokens. |
-| `seiva-auth` | Password hashing (Argon2id). |
-| `seiva-auth-mfa` | TOTP codes, recovery codes and step-up. *Not published.* |
+| `seiva::identity` | Who is calling: JWT and API-key authenticators, JWKS rotation, access and refresh tokens. |
+| `seiva::auth` | Password hashing (Argon2id). |
+| `seiva::mfa` | TOTP codes, recovery codes and step-up. |
 | `seiva-auth-webauthn` | Passkeys. *Not published.* |
-| `seiva-oauth` | The logic of an OAuth 2.1 authorization server, without its HTTP endpoints. *Not published.* |
-| `seiva-scim` | SCIM 2.0 user and group provisioning (routes behind feature `http`). *Not published.* |
-| `seiva-kms` | Encryption of stored secrets, with keys in Vault, a cloud KMS or a local file. |
+| `seiva::oauth` | The logic of an OAuth 2.1 authorization server, without its HTTP endpoints. |
+| `seiva::scim` | SCIM 2.0 user and group provisioning (routes behind feature `http` as well). |
+| `seiva::kms` | Encryption of stored secrets, with keys in Vault, a cloud KMS or a local file. |
 
 ## Language models
 

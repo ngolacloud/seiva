@@ -22,7 +22,7 @@ use seiva_mail::{
 
 /// A limiter double that records what it was asked and answers from a script.
 ///
-/// Local to this test on purpose. `seiva-auth-mfa` exposes an equivalent behind
+/// Local to this test on purpose. `seiva::mfa` exposes an equivalent behind
 /// its `testing` feature for products composing *that* crate; the right long-term
 /// home for one double is `seiva-core`, next to `InMemoryRateLimitStore`, and
 /// that move is worth doing when a third crate wants it rather than now.
@@ -334,7 +334,7 @@ async fn a_limiter_that_cannot_be_reached_sends_the_message_anyway() {
     ));
     recorder.break_limiter();
 
-    // The port's documented default, and the opposite of `seiva-auth-mfa`'s: a
+    // The port's documented default, and the opposite of `seiva::mfa`'s: a
     // password-reset mail that is not sent because Redis blinked locks a real
     // person out of a real account, and rate limiting is abuse-dampening rather
     // than a durable business guarantee.

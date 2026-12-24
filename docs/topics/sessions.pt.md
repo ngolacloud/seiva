@@ -13,7 +13,7 @@ a cada pedido — o token carrega a identidade e o serviço mantém-se sem estad
 ## Emitir os teus próprios tokens
 
 Quando é outro fornecedor de identidade a autenticar os utilizadores, só verificas os
-tokens dele. Quando o teu serviço **é** o fornecedor de identidade, o `seiva-identity`
+tokens dele. Quando o teu serviço **é** o fornecedor de identidade, o `seiva::identity`
 emite-os: um token de acesso curto (um JWT assinado) e um refresh token que o renova.
 
 ```rust

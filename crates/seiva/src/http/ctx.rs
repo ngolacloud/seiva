@@ -16,9 +16,9 @@ use std::convert::Infallible;
 use std::ops::Deref;
 use std::sync::Arc;
 
+use crate::identity::Principal;
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
-use seiva_identity::Principal;
 
 pub use seiva_core::wire::Ctx;
 

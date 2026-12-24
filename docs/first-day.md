@@ -76,7 +76,7 @@ A *module* is a **business** module, and only an `api` project hosts one
 - **Security headers** by default (CSP, HSTS, `nosniff`, `X-Frame-Options`) and
   **CORS** by explicit allowlist.
 - **Rate limiting** per client, with `Retry-After`.
-- **Login lockout** (`seiva_auth::LoginThrottle`) and **Argon2id** hashing.
+- **Login lockout** (`seiva::auth::LoginThrottle`) and **Argon2id** hashing.
 - **Health** as `Starting / Ready / Draining`, mappable to Kubernetes
   `liveness`/`readiness`, with **graceful shutdown** (SIGTERM drains in-flight
   work).

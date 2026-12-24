@@ -38,14 +38,13 @@ path = "src/main.rs"
 doc = false
 
 [dependencies]
-seiva = { workspace = true }
+seiva = { workspace = true, features = ["identity"] }
 thiserror = { workspace = true }
 # What `APP_ENV` means, read by the server's own rule: `db reset` must refuse every
 # spelling of production the server accepts. std only.
 # `seiva token` (ADR 0059): the framework's own ES256 issuer signs, so the token is what
 # a real server verifies. AWS-LC makes the key; the issuer already links it, and so does
 # every project this CLI generates.
-seiva-identity = { path = "../seiva-identity", version = "0.5.1" }
 seiva-core = { workspace = true }
 aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
 base64 = "0.22"
@@ -55,14 +54,6 @@ clap_complete = { workspace = true }
 toml = { workspace = true }
 serde = { workspace = true }
 serde_json = "1"
-# Demonstration-only, behind the `demo` feature (default off). Both are published
-# to crates.io, so their `version` lets `cargo publish` resolve them even though
-# the feature is off by default — unlike the `examples/` crates (`notes-*`,
-# `accounts-*`), which are `publish = false` and so cannot be dependencies of a
-# publishable crate (even optional path deps block `cargo publish`). The demo
-# facade and user-create are therefore self-contained in `src/demo.rs`, built
-# only from these published crates. See docs/publishing.md.
-seiva-auth = { path = "../seiva-auth", version = "0.5.1", optional = true }
 
 [features]
 # Forward the data-layer toggle to the framework crate so `--no-default-features`
@@ -72,4 +63,4 @@ dorm = ["seiva/dorm"]
 # The built-in demonstration commands (`seiva openapi`/`user create` outside a
 # project). Off in the published binary; a project's own `openapi`/`proto` work
 # without it. `cargo install seiva-cli --features demo` turns them on.
-demo = ["dep:seiva-auth"]
+demo = ["seiva/auth"]

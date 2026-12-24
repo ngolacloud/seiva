@@ -12,11 +12,11 @@
 //!
 //! | crate | pages missing | among them |
 //! |-------|--------------:|------------|
-//! | `seiva_kms` | 40 | `AwsKms`, `AzureKms`, `AzureAuth`, `AwsKmsConfig` |
-//! | `seiva_egress` | 21 | the guarded client |
+//! | `seiva::kms` | 40 | `AwsKms`, `AzureKms`, `AzureAuth`, `AwsKmsConfig` |
+//! | `seiva::egress` | 21 | the guarded client |
 //! | `seiva::http` | 18 | |
 //! | `seiva_ai_gateway` | 12 | |
-//! | `seiva_scim` | 11 | the whole `http` module: `users_router`, `groups_router` |
+//! | `seiva::scim` | 11 | the whole `http` module: `users_router`, `groups_router` |
 //! | `seiva_messaging` | 7 | `AmqpPublisher`, `KafkaPublisher`, `NatsPublisher` |
 //! | `seiva_grpc` | 4 | `seiva_grpc::status`, the whole error mapping |
 //!
@@ -90,9 +90,9 @@ fn the_crates_whose_pages_were_missing_really_do_gate_them() {
     // absent from the published site.
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     for (krate, feature) in [
-        ("seiva-kms", "aws"),
-        ("seiva-kms", "azure"),
-        ("seiva-scim", "http"),
+        ("seiva", "kms-aws"),
+        ("seiva", "kms-azure"),
+        ("seiva", "scim"),
         ("seiva-messaging", "kafka"),
         ("seiva-grpc", "tonic"),
     ] {

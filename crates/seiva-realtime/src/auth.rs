@@ -18,8 +18,8 @@ use std::collections::{HashMap, HashSet};
 use std::time::SystemTime;
 
 use async_trait::async_trait;
+use seiva::identity::Principal;
 use seiva_core::ports::Scope;
-use seiva_identity::Principal;
 
 use crate::RealtimeError;
 
@@ -61,7 +61,7 @@ impl Authenticated {
 ///
 /// Implementations **must deny by default**: an empty or unrecognised token is a
 /// rejection ([`RealtimeError::Unauthenticated`]), never an anonymous pass. This
-/// is the real-time twin of `seiva_identity::Authenticator`, async because token
+/// is the real-time twin of `seiva::identity::Authenticator`, async because token
 /// validation may hit a store or a JWKS.
 #[async_trait]
 pub trait RealtimeAuth: Send + Sync {
@@ -166,7 +166,7 @@ fn token_digest(token: &str) -> [u8; 32] {
 
 /// A static connection-token → [`Authenticated`] map: the dev/test authenticator.
 ///
-/// The real-time counterpart to `seiva_identity::TokenAuthenticator`. Tokens are
+/// The real-time counterpart to `seiva::identity::TokenAuthenticator`. Tokens are
 /// stored only as their SHA-256 digest (hash at rest); an empty map denies every
 /// upgrade — zero trust out of the box. Real deployments validate a short-lived
 /// signed token (minted by a REST call) with their own [`RealtimeAuth`].

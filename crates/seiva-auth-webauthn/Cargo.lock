@@ -1996,14 +1996,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-auth-mfa"
+name = "seiva"
 version = "0.5.1"
 dependencies = [
  "async-trait",
  "data-encoding",
  "getrandom 0.3.4",
  "hmac 0.12.1",
+ "inventory",
  "seiva-core",
+ "seiva-macros",
+ "serde",
+ "serde_json",
  "sha1 0.10.7",
  "sha2 0.10.9",
  "subtle",
@@ -2017,7 +2021,7 @@ dependencies = [
  "base64 0.23.1",
  "p256",
  "redis",
- "seiva-auth-mfa",
+ "seiva",
  "seiva-auth-webauthn",
  "seiva-core",
  "serde",

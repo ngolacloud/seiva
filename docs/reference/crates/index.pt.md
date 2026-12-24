@@ -62,7 +62,7 @@ O sqlx é o predefinido. Os adaptadores marcados *não publicado* só se compila
 | `seiva-jobs-sqlx` | A fila de jobs sobre Postgres. *Não publicado.* |
 | `seiva-webhooks` | Assinar e verificar webhooks (Standard Webhooks). |
 | `seiva-webhook-delivery` | Entregar webhooks a subscritores, com novas tentativas. |
-| `seiva-egress` | A guarda das chamadas de saída: bloqueia endereços privados e hosts fora da lista (cliente na feature `client`). |
+| `seiva::egress` | A guarda das chamadas de saída: bloqueia endereços privados e hosts fora da lista (cliente na feature `egress-client`). |
 
 ## Ficheiros, email e tempo real
 
@@ -80,13 +80,13 @@ O sqlx é o predefinido. Os adaptadores marcados *não publicado* só se compila
 
 | Crate | Detém |
 | --- | --- |
-| `seiva-identity` | Quem está a chamar: autenticadores de JWT e de chaves de API, rotação de JWKS, tokens de acesso e refresh tokens. |
-| `seiva-auth` | Hashing de palavras-passe (Argon2id). |
-| `seiva-auth-mfa` | Códigos TOTP, códigos de recuperação e step-up. *Não publicado.* |
+| `seiva::identity` | Quem está a chamar: autenticadores de JWT e de chaves de API, rotação de JWKS, tokens de acesso e refresh tokens. |
+| `seiva::auth` | Hashing de palavras-passe (Argon2id). |
+| `seiva::mfa` | Códigos TOTP, códigos de recuperação e step-up. |
 | `seiva-auth-webauthn` | Passkeys. *Não publicado.* |
-| `seiva-oauth` | A lógica de um servidor de autorização OAuth 2.1, sem os endpoints HTTP. *Não publicado.* |
-| `seiva-scim` | Aprovisionamento de utilizadores e grupos por SCIM 2.0 (rotas na feature `http`). *Não publicado.* |
-| `seiva-kms` | Cifra de segredos guardados, com chaves no Vault, num KMS de cloud ou num ficheiro local. |
+| `seiva::oauth` | A lógica de um servidor de autorização OAuth 2.1, sem os endpoints HTTP. |
+| `seiva::scim` | Aprovisionamento de utilizadores e grupos por SCIM 2.0 (rotas com a feature `http` também). |
+| `seiva::kms` | Cifra de segredos guardados, com chaves no Vault, num KMS de cloud ou num ficheiro local. |
 
 ## Modelos de linguagem
 

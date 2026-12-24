@@ -13,7 +13,7 @@ one binary with no sticky sessions.
 ## Issuing your own tokens
 
 When another identity provider signs your users in, you only verify its tokens. When
-your service **is** the identity provider, `seiva-identity` issues them: a short
+your service **is** the identity provider, `seiva::identity` issues them: a short
 access token (a signed JWT) and a refresh token that renews it.
 
 ```rust

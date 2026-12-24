@@ -30,7 +30,7 @@ use axum::http::{HeaderName, HeaderValue};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
-use seiva_identity::{Authenticator, Principal};
+use crate::identity::{Authenticator, Principal};
 
 use crate::http::guard::ChallengeScheme;
 #[cfg(feature = "mtls")]

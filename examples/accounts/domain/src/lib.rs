@@ -5,7 +5,7 @@
 //! application or the database.
 //!
 //! The domain never sees a plaintext password. Hashing is the application
-//! layer's concern (it uses `seiva-auth`); [`User::new`] accepts an
+//! layer's concern (through the `PasswordHasher` port); [`User::new`] accepts an
 //! **already-hashed** credential (a PHC string) and only checks that it is
 //! present. This keeps the domain free of any cryptography dependency.
 

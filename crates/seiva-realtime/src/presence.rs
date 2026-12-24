@@ -10,7 +10,7 @@
 //! learn which of them is an administrator, from a feature nobody thought of as
 //! an authorisation surface.
 //!
-//! [`Principal`]: seiva_identity::Principal
+//! [`Principal`]: seiva::identity::Principal
 //!
 //! # One person, several devices
 //!

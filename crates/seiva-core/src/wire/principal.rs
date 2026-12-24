@@ -1,8 +1,8 @@
 //! The authenticated caller, as transport-neutral data.
 //!
-//! [`Principal`] is built by an authenticator (`seiva-identity`) from verified
+//! [`Principal`] is built by an authenticator (`seiva::identity`) from verified
 //! credentials and read by every transport and by the request context
-//! ([`Ctx`](super::Ctx)). It lives in this core crate, not in `seiva-identity`,
+//! ([`Ctx`](super::Ctx)). It lives in this core crate, not in `seiva::identity`,
 //! because it is plain data — a subject, an optional tenant, a permission set —
 //! and a `facade` that names the request context must not pull a JWT stack or a
 //! transport in to do so.
@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 /// The authenticated caller: who they are, the tenant their requests are scoped
 /// to (if any), and the permissions they hold.
 ///
-/// Built only by an an authenticator (`seiva_identity::Authenticator`) from verified credentials — never from a
+/// Built only by an an authenticator (`seiva::identity::Authenticator`) from verified credentials — never from a
 /// request argument. `tenant` of `None` means the caller is not tenant-scoped
 /// (a tenant-wide or single-tenant deployment); an empty [`Principal`] is the
 /// anonymous caller.

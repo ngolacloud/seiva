@@ -41,7 +41,7 @@ sqlx = { version = "0.9", default-features = false, features = [
 ] }
 
 [dev-dependencies]
-seiva-identity = { path = "../seiva-identity" }
+seiva = { path = "../seiva", default-features = false, features = ["identity"] }
 seiva-core = { path = "../seiva-core", features = ["testing"] }
 seiva-llm = { path = "../seiva-llm", features = ["testing"], default-features = false }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }

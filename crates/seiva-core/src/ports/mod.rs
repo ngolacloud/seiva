@@ -197,6 +197,61 @@ pub trait IdGenerator: Send + Sync {
     fn new_id(&self) -> Id;
 }
 
+/// What a password hashing operation can refuse.
+///
+/// Kept deliberately small (a single owned message per variant) so that a
+/// `Result<_, PasswordError>` returned by value stays well under clippy's
+/// `result_large_err` threshold.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PasswordError {
+    /// The Argon2id hashing operation failed.
+    Hash(String),
+    /// A stored PHC string could not be parsed (malformed or unsupported).
+    Phc(String),
+}
+
+impl std::fmt::Display for PasswordError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            PasswordError::Hash(m) => write!(f, "password hashing failed: {m}"),
+            PasswordError::Phc(m) => write!(f, "invalid PHC hash string: {m}"),
+        }
+    }
+}
+
+impl std::error::Error for PasswordError {}
+
+/// A password hashing backend — one algorithm that can hash a new password and
+/// verify a stored PHC string it recognises. Implement this to add an algorithm
+/// (bcrypt, scrypt, …) to a `seiva::auth::PasswordHashers` registry **without
+/// editing the framework** — the extension point modelled on Django's `PASSWORD_HASHERS`.
+pub trait PasswordHasher: Send + Sync {
+    /// The PHC algorithm identifier this backend produces and recognises, e.g.
+    /// `"argon2id"`.
+    fn id(&self) -> &'static str;
+
+    /// Hashes `password`, returning a storable PHC string.
+    ///
+    /// # Errors
+    /// Returns [`PasswordError::Hash`] if the computation fails.
+    fn hash(&self, password: &str) -> Result<String, PasswordError>;
+
+    /// Whether this backend recognises (and so can [`verify`](Self::verify)) `phc`.
+    fn identifies(&self, phc: &str) -> bool;
+
+    /// Verifies `password` against a PHC string this backend recognises.
+    ///
+    /// # Errors
+    /// Returns [`PasswordError::Phc`] if `phc` is malformed for this backend.
+    fn verify(&self, password: &str, phc: &str) -> Result<bool, PasswordError>;
+
+    /// Whether a hash this backend produced should be re-made because its
+    /// parameters drifted from the backend's current defaults. Defaults to `false`.
+    fn needs_rehash(&self, _phc: &str) -> bool {
+        false
+    }
+}
+
 /// Publishes a domain event. The payload is already serialized by the caller
 /// (the interface layer owns the envelope format, e.g. CloudEvents); this port
 /// only moves bytes to a topic, so no serialization library rides in here.

@@ -16,12 +16,12 @@
 
 use std::sync::Arc;
 
+use crate::identity::Principal;
 use axum::extract::{Request, State};
 use axum::http::Method;
 use axum::middleware::Next;
 use axum::response::Response;
 use seiva_core::ports::{AuditEntry, AuditSink};
-use seiva_identity::Principal;
 
 use crate::http::request_id::RequestIdExt;
 

@@ -44,11 +44,11 @@ o acima. Ver [Middleware e camadas](transport/middleware-layers.md).
 | | Controlo no Seiva |
 | --- | --- |
 | API1 Broken Object Level Auth | `Scoped<T>`, fail-closed por tipo |
-| API2 Broken Authentication | `seiva-identity`, JWT/OIDC verificado, negação por omissão |
+| API2 Broken Authentication | `seiva::identity`, JWT/OIDC verificado, negação por omissão |
 | API3 Broken Object Property Level Auth | DTOs são tipos de fio explícitos; um campo não declarado é recusado com `422` |
 | API4 Unrestricted Resource Consumption | limite de taxa, limites de tempo e de corpo, todos ligados por omissão |
 | API5 Broken Function Level Auth | `#[requires]` + `permission_guard` |
-| API7 SSRF | o `seiva-egress` verifica cada chamada de saída que faças passar por ele |
+| API7 SSRF | o `seiva::egress` verifica cada chamada de saída que faças passar por ele |
 | API8 Security Misconfiguration | cabeçalhos seguros sempre ligados; guarda de produção AppEnv; `SEIVA_EXPOSE_DOCS=false` esconde o contrato |
 | API9 Improper Inventory | `/openapi.json` a partir da descoberta de fachadas em tempo de ligação |
 
@@ -68,13 +68,13 @@ o router com `router_with_modules_distributed` sobre o armazém do
 
 - **Chamadas de saída** — um URL escrito por um utilizador pode apontar para a tua própria
   rede. Chama-o pelo cliente guardado: [HTTP de saída e webhooks](outbound-http.md).
-- **Segredos guardados** — o `seiva-kms` cifra-os com chaves detidas pelo Vault, por um KMS
+- **Segredos guardados** — o `seiva::kms` cifra-os com chaves detidas pelo Vault, por um KMS
   de cloud ou por um ficheiro local (ADR 0049).
 - **Serviço a serviço** — TLS mútuo, feature `mtls` do `seiva::server` (ADR 0047).
 - **Auditoria** — o `SqlxAuditSink` acrescenta quem mudou o quê; o `SqlxChainedAuditSink` faz também
   com que uma adulteração se note (ADR 0043).
 
-Corre a checklist antes de qualquer PR que toque em `seiva::http`, `seiva-auth`,
+Corre a checklist antes de qualquer PR que toque em `seiva::http`, `seiva::auth`,
 `seiva-webhooks` ou o portão de segurança da CI — ver a skill `seiva-security-review`.
 
 ## Relacionado

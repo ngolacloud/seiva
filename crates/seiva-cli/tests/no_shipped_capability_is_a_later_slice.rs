@@ -46,15 +46,15 @@ const CLAIMS: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "`/Bulk` are later slices",
-        "crates/seiva-scim/src/lib.rs",
+        "crates/seiva/src/scim/mod.rs",
         "pub fn users_router",
-        "crates/seiva-scim/src/http.rs",
+        "crates/seiva/src/scim/http.rs",
     ),
     (
         "Redirects are **off**, not re-validated",
-        "crates/seiva-egress/src/client.rs",
+        "crates/seiva/src/egress/client.rs",
         "fn strip_credentials",
-        "crates/seiva-egress/src/redirect.rs",
+        "crates/seiva/src/egress/redirect.rs",
     ),
 ];
 
@@ -114,8 +114,8 @@ fn the_corrected_docs_say_what_shipped_instead_of_going_quiet() {
         ("crates/seiva-jobs/src/lib.rs", "PgJobQueue"),
         ("crates/seiva-mail/src/lib.rs", "check_recipients"),
         ("crates/seiva-mail/README.md", "check_recipients"),
-        ("crates/seiva-scim/src/lib.rs", "users_router"),
-        ("crates/seiva-egress/src/client.rs", "redirect.rs"),
+        ("crates/seiva/src/scim/mod.rs", "users_router"),
+        ("crates/seiva/src/egress/client.rs", "redirect.rs"),
     ] {
         assert!(
             read(doc).contains(named),

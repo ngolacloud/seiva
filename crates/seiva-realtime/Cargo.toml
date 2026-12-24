@@ -40,9 +40,9 @@ tokio = { version = "1", default-features = false, features = ["sync", "time", "
 # The authenticated caller the socket is bound to, and the isolation scope — the
 # same identity model every Seiva transport builds on (ADR 0006). Both are core,
 # data-layer-free crates: no runtime rides in through them.
-seiva-identity = { version = "0.5.1", path = "../seiva-identity" }
+seiva = { version = "0.5.1", path = "../seiva", default-features = false, features = ["identity"] }
 seiva-core = { version = "0.5.1", path = "../seiva-core" }
-# Hash the dev connection-token at rest, exactly like `seiva-identity`'s token map.
+# Hash the dev connection-token at rest, exactly like `seiva::identity`'s token map.
 sha2 = "0.10"
 
 # --- optional transports / bridges (zero-cost when the feature is off) ---

@@ -30,7 +30,7 @@
 //! that is not sent because Redis blinked locks a real person out of a real
 //! account.
 //!
-//! `seiva-auth-mfa` takes the other branch unconditionally, and that is not an
+//! `seiva::mfa` takes the other branch unconditionally, and that is not an
 //! inconsistency: there, an unthrottled window makes a six-digit code
 //! brute-forceable, which is worse than shedding load. Same port, two call sites,
 //! two opposite answers, each argued from what the unthrottled window costs. A

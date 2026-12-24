@@ -2,7 +2,7 @@
 //!
 //! ADR 0036 carries the vocabulary — [`FactorKind`], [`VerifiedElsewhere`],
 //! [`EnrolledFactor`] — because the dependency can only run this way round: this
-//! crate asks Rust 1.89 and is MPL-2.0-adjacent, so `seiva-auth-mfa` cannot
+//! crate asks Rust 1.89 and is MPL-2.0-adjacent, so `seiva::mfa` cannot
 //! depend on it. This module is the other end.
 //!
 //! # The one text form
@@ -18,7 +18,7 @@
 //! [`Passkeys::is_enrolled`]: EnrolledFactor::is_enrolled
 
 use async_trait::async_trait;
-use seiva_auth_mfa::{EnrolledFactor, FactorKind, VerifiedElsewhere};
+use seiva::mfa::{EnrolledFactor, FactorKind, VerifiedElsewhere};
 use seiva_core::ports::PortResult;
 use uuid::Uuid;
 

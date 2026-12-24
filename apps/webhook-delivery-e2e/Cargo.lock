@@ -1066,8 +1066,10 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 name = "seiva"
 version = "0.5.1"
 dependencies = [
+ "async-trait",
  "inventory",
  "metrics",
+ "reqwest",
  "seiva-core",
  "seiva-macros",
  "serde",
@@ -1075,6 +1077,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+ "url",
 ]
 
 [[package]]
@@ -1088,18 +1091,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
-]
-
-[[package]]
-name = "seiva-egress"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "reqwest",
- "seiva",
- "thiserror",
- "tokio",
- "url",
 ]
 
 [[package]]
@@ -1155,7 +1146,6 @@ dependencies = [
  "hmac",
  "seiva",
  "seiva-core",
- "seiva-egress",
  "sha2",
  "thiserror",
  "tokio",
@@ -1661,8 +1651,8 @@ dependencies = [
  "rcgen",
  "reqwest",
  "rustls",
+ "seiva",
  "seiva-core",
- "seiva-egress",
  "seiva-events",
  "seiva-messaging",
  "seiva-webhook-delivery",

@@ -49,7 +49,7 @@ seiva-core = { version = "0.5.1", path = "../seiva-core" }
 # round: that crate is on the workspace MSRV, this one asks 1.89, so it cannot
 # depend on this. Nothing of `webauthn-rs` crosses over — only `FactorKind`,
 # `VerifiedElsewhere` and the `EnrolledFactor` port travel.
-seiva-auth-mfa = { version = "0.5.1", path = "../seiva-auth-mfa" }
+seiva = { path = "../seiva", default-features = false, features = ["mfa"] }
 # `danger-allow-state-serialisation`: the ceremony state must be stored to finish
 # on another pod (ADR 0037). It is kept SERVER-side, in the `ChallengeStore`, and
 # never sent to the browser, which is what the "danger" warns about.
@@ -85,7 +85,7 @@ sqlx = { version = "0.9", default-features = false, features = [
 seiva-auth-webauthn = { path = ".", features = ["testing", "redis", "postgres"] }
 # The far side of the seam, with its own doubles: the tests mint a real
 # `StepUpChallenge` rather than asserting against a hand-built look-alike.
-seiva-auth-mfa = { path = "../seiva-auth-mfa", features = ["testing"] }
+seiva = { path = "../seiva", default-features = false, features = ["mfa", "testing"] }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "time"] }
 # The simulated authenticator: a P-256 key, the CBOR of the attestation object and
 # the COSE key, and the SHA-256 the signature covers.

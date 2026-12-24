@@ -1,4 +1,4 @@
-//! The delivery engine's egress guard — now a thin call into `seiva-egress`.
+//! The delivery engine's egress guard — now a thin call into `seiva::egress`.
 //!
 //! A webhook endpoint is attacker-influenced data: left unchecked it is a
 //! Server-Side Request Forgery (SSRF) vector — a tenant pointing it at
@@ -8,7 +8,7 @@
 //! The rules used to live here, and that was the problem ADR 0045 names: one
 //! good check inside one engine, reachable by nothing else, with three more
 //! outbound vectors (a mail relay's MX, Web Push, OIDC discovery) waiting for
-//! their own copy of it. The rules now live in `seiva-egress`, which has no HTTP
+//! their own copy of it. The rules now live in `seiva::egress`, which has no HTTP
 //! client and no DNS so that every one of those callers can use it. What remains
 //! here is [`validate_egress`] and this engine's own error type, so a caller that
 //! matches on [`EgressError`] keeps matching on it.
@@ -22,7 +22,7 @@
 //! wrong. The delivery client is built with `redirect(Policy::none())` and two
 //! tests prove it.
 
-use seiva_egress::{EgressError as SharedError, EgressPolicy};
+use seiva::egress::{EgressError as SharedError, EgressPolicy};
 
 /// Why a destination URL was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]

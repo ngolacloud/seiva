@@ -231,6 +231,14 @@ library adapter serves the CLI, so it is a feature of `seiva-cli`. The rest of A
   module. The list of data modules is `sqlx` and `orm`; a test fails when `seiva` gains a
   module nobody has classified. Until slice 4 the data layer is still separate crates, so
   this rule guards names that do not exist yet.
+- **Slice 4, the auth group.** The seven crates are the modules `identity`, `auth`, `mfa`,
+  `oauth`, `scim`, `kms` and `egress`, each behind a feature of that name. The remote key
+  guardians are `kms-vault`, `kms-gcp`, `kms-azure` and `kms-aws`; the resolver and the client of
+  the egress guard are `egress-resolve` and `egress-client`. `testing` turns on the doubles.
+  The tree has 36 crates and the retiring list 19.
+- **Password hashing became a port of `seiva-core`** (2026-12-24). The `application` of
+  `examples/accounts` called `seiva-auth`, which decision 5 no longer allows. It takes a
+  `PasswordHasher`, and its `interface` binds Argon2id.
 - **CI checks each feature alone,** and builds a generated module and its service with `-p`.
 - **Build time, before and after,** on `apps/shop-api`, 18 cores, debug, median of three cold
   builds and of five edits, the two trees alternated on 2026-12-24:
@@ -247,6 +255,8 @@ library adapter serves the CLI, so it is a feature of `seiva-cli`. The rest of A
 
 ### Not built
 
-- Slices 4 and 5.
+- The other groups of slice 4: events, mail, AI, the rest and data, in that order, which is
+  the one their dependencies allow. `seiva-notifications` goes with mail.
+- Slice 5.
 - `seiva upgrade` does not rewrite a project's old crate names. The CHANGELOG gives the
   replacements; the command has to do it before `0.6.0`.

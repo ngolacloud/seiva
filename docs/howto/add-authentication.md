@@ -34,7 +34,7 @@ For per-row (object-level) checks, use `Scoped<T>` — see [Authorization](../to
 
 ## Issue the tokens yourself
 
-Without an identity provider, `seiva-identity` also signs short access tokens and
+Without an identity provider, `seiva::identity` also signs short access tokens and
 rotates refresh tokens, and checks API keys: see
 [Sessions](../topics/sessions.md) and [Authentication](../topics/authentication.md).
 

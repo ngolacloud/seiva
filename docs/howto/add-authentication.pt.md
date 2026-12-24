@@ -38,7 +38,7 @@ Para verificações por linha (ao nível do objecto), usa `Scoped<T>` — ver
 
 ## Emitir tu próprio os tokens
 
-Sem fornecedor de identidade, o `seiva-identity` também assina tokens de acesso curtos e
+Sem fornecedor de identidade, o `seiva::identity` também assina tokens de acesso curtos e
 roda refresh tokens, e verifica chaves de API: ver
 [Sessões](../topics/sessions.md) e [Autenticação](../topics/authentication.md).
 

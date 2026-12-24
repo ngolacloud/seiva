@@ -13,9 +13,9 @@
 
 use std::time::Duration;
 
+use seiva::egress::EgressPolicy;
 use seiva_core::ports::Scope;
 use seiva_core::testing::FixedClock;
-use seiva_egress::EgressPolicy;
 use seiva_jobs::testing::InMemoryJobQueue;
 use seiva_jobs::JobQueue;
 use seiva_mail::precheck::{check_recipients, DomainVerdict, MxPreCheck};

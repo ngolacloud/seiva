@@ -27,10 +27,9 @@ default = ["facades"]
 facades = ["dep:seiva-mcp-server"]
 
 [dependencies]
-seiva = { workspace = true }
+seiva = { workspace = true, features = ["identity"] }
 seiva-llm = { version = "0.5.1", path = "../seiva-llm", default-features = false }
 seiva-ai-gateway = { version = "0.5.1", path = "../seiva-ai-gateway" }
-seiva-identity = { version = "0.5.1", path = "../seiva-identity" }
 seiva-mcp-server = { version = "0.5.1", path = "../seiva-mcp-server", optional = true }
 async-trait = { workspace = true }
 thiserror = { workspace = true }

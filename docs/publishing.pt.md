@@ -41,14 +41,15 @@ recusa enviá-los:
 | `seiva-mcp`, `seiva-rag-worker` | Dependem do DORM por **revisão de git**, e o crates.io recusa isso à partida |
 | `seiva-data-dorm`, `seiva-outbox-relay` | `publish = false`: a fronteira do DORM, mantida fora da superfície publicada ([ADR 0004](adr/0004-dorm-data-layer-gateway.md)) |
 | `seiva-data-seaorm` | `publish = false`, ao contrário do irmão de sqlx. O `--data seaorm` regista a camada e o projecto compila, mas o adaptador de referência não se instala a partir do registo |
-| `seiva-auth-mfa`, `seiva-auth-webauthn`, `seiva-duckdb`, `seiva-jobs-sqlx`, `seiva-llm-reqwest`, `seiva-mail-dns`, `seiva-mail-smtp`, `seiva-mail-templates`, `seiva-oauth`, `seiva-rag-pgvector`, `seiva-scim` | `publish = false`: nunca publicados. Todos menos o `seiva-duckdb` e o `seiva-auth-webauthn` passam a fazer parte de um dos quatro |
+| `seiva-auth-webauthn`, `seiva-duckdb`, `seiva-jobs-sqlx`, `seiva-llm-reqwest`, `seiva-mail-dns`, `seiva-mail-smtp`, `seiva-mail-templates`, `seiva-rag-pgvector` | `publish = false`: nunca publicados. Todos menos o `seiva-duckdb` e o `seiva-auth-webauthn` passam a fazer parte de um dos quatro |
 
 O `seiva-core` é um dos quatro e espera pela `0.6.0`. Substitui o `seiva-ports`, o
 `seiva-contract`, o `seiva-testing` e o `seiva-cqrs`; o `seiva` substitui o `seiva-http`, o
 `seiva-openapi`, o `seiva-server`, o `seiva-config`, o `seiva-worker`, o
-`seiva-observability`, o `seiva-client` e o `seiva-resilience`. Os nomes antigos ficam no
-registo na `0.4.0`. Os outros quatro são o
-`seiva-egress`, o `seiva-jobs`, o `seiva-mail` e o
+`seiva-observability`, o `seiva-client`, o `seiva-resilience`, o
+`seiva-identity`, o `seiva-auth` e o `seiva-kms`. Os nomes antigos ficam no
+registo na `0.4.0`. Os outros três são o
+`seiva-jobs`, o `seiva-mail` e o
 `seiva-notifications`. Há crates no crates.io que dependem deles, por isso continuam
 publicáveis até serem integrados. Não os publiques. O portão `published_names` falha quando
 qualquer outro nome pode ser publicado.

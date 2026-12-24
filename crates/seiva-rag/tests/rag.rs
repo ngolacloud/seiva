@@ -4,10 +4,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use seiva::identity::Principal;
 use seiva_agent::{Agent, Cancel};
 use seiva_ai_gateway::{detect, BudgetScope, Caller, Gateway, InMemoryBudget};
 use seiva_core::testing::{FixedClock, RecordingAuditSink};
-use seiva_identity::Principal;
 use seiva_llm::testing::{HashEmbedder, ScriptedModel};
 use seiva_llm::{LlmError, Residency, Route, RouteKind, Router};
 use seiva_rag::{

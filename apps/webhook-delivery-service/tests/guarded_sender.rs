@@ -29,8 +29,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use seiva_egress::resolve::StaticResolver;
-use seiva_egress::{Cidr, EgressPolicy};
+use seiva::egress::resolve::StaticResolver;
+use seiva::egress::{Cidr, EgressPolicy};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use webhook_delivery_service::{delivery_http_client, delivery_http_client_with};
@@ -186,10 +186,10 @@ async fn the_default_policy_refuses_loopback_and_the_metadata_address() {
 /// in a `reqwest::Error`, and `EgressError` survives the chain. A test that
 /// matched on wording would pass the day the wording changed and keep passing
 /// while the guard was gone.
-fn is_policy_refusal(error: &seiva_egress::SendError) -> bool {
+fn is_policy_refusal(error: &seiva::egress::SendError) -> bool {
     let mut source: Option<&(dyn std::error::Error + 'static)> = Some(error);
     while let Some(error) = source {
-        if error.downcast_ref::<seiva_egress::EgressError>().is_some() {
+        if error.downcast_ref::<seiva::egress::EgressError>().is_some() {
             return true;
         }
         source = error.source();
@@ -199,7 +199,7 @@ fn is_policy_refusal(error: &seiva_egress::SendError) -> bool {
 
 /// A client that fails fast, so a control aimed at an address nobody answers
 /// does not spend the five-second default on proving it.
-fn impatient(policy: EgressPolicy, resolver: StaticResolver) -> seiva_egress::GuardedClient {
+fn impatient(policy: EgressPolicy, resolver: StaticResolver) -> seiva::egress::GuardedClient {
     webhook_delivery_service::delivery_client_builder(policy, Arc::new(resolver))
         .connect_timeout(Duration::from_millis(100))
         .build()

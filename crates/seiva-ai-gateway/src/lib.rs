@@ -6,7 +6,7 @@
 //!
 //! | Stage | What it does | OWASP LLM Top 10 |
 //! |---|---|---|
-//! | Identify | an authenticated [`Principal`](seiva_identity::Principal) is required | — |
+//! | Identify | an authenticated [`Principal`](seiva::identity::Principal) is required | — |
 //! | Authorize | the route's permission, the caller's residency, every tool offered | LLM06 |
 //! | Budget | tokens held per principal, tenant and area; a store outage stops the call | LLM10 |
 //! | Mask | personal data becomes `‹LABEL_N›`; a credential refuses the request; tool output is labelled untrusted | LLM01, LLM02, LLM07 |
@@ -21,7 +21,7 @@
 //! # use std::sync::Arc;
 //! # use std::time::Duration;
 //! use seiva_ai_gateway::{BudgetScope, Caller, Gateway, InMemoryBudget};
-//! use seiva_identity::Principal;
+//! use seiva::identity::Principal;
 //! use seiva_llm::{ChatRequest, Residency, Route, Router};
 //! use seiva_llm::testing::ScriptedModel;
 //! use seiva_core::testing::{FixedClock, RecordingAuditSink};

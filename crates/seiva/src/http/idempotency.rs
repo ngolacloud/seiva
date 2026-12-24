@@ -28,10 +28,10 @@
 //! the caller's identity: a different caller gets a different key and never reads
 //! a prior caller's response.
 
+use crate::identity::Principal;
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use axum::http::StatusCode;
-use seiva_identity::Principal;
 use sha2::{Digest, Sha256};
 
 use crate::http::problem::{problem_type, Problem, ProblemResponse};

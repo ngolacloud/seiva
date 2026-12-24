@@ -8,7 +8,6 @@ version = "0.1.0"
 dependencies = [
  "accounts-domain",
  "accounts-facade",
- "seiva-auth",
  "seiva-core",
  "serde_json",
  "tokio",
@@ -47,7 +46,6 @@ dependencies = [
  "async-trait",
  "axum",
  "seiva",
- "seiva-auth",
  "seiva-core",
  "serde_json",
  "tokio",
@@ -3844,29 +3842,47 @@ version = "0.5.1"
 dependencies = [
  "accounts-infrastructure",
  "accounts-interface",
+ "aes-gcm",
+ "argon2",
  "async-trait",
+ "aws-config",
+ "aws-sdk-kms",
+ "aws-smithy-http-client",
  "axum",
+ "base64 0.23.1",
+ "chacha20poly1305",
+ "data-encoding",
  "futures-util",
+ "getrandom 0.3.4",
+ "hex",
+ "hmac 0.12.1",
+ "http",
  "http-body-util",
  "hyper",
  "hyper-util",
  "inventory",
+ "jsonwebtoken",
  "metrics",
  "metrics-exporter-prometheus",
  "notes-facade",
  "opentelemetry",
  "opentelemetry-otlp",
  "opentelemetry_sdk",
+ "password-hash",
  "pin-project-lite",
  "rcgen",
+ "reqwest",
+ "ring",
+ "rpassword",
  "rustls",
  "seiva-core",
- "seiva-identity",
  "seiva-macros",
  "serde",
  "serde_ignored",
  "serde_json",
+ "sha1 0.10.7",
  "sha2 0.10.9",
+ "subtle",
  "thiserror 2.0.21",
  "tokio",
  "tokio-rustls",
@@ -3877,7 +3893,9 @@ dependencies = [
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
+ "url",
  "x509-parser",
+ "zeroize",
 ]
 
 [[package]]
@@ -3890,7 +3908,6 @@ dependencies = [
  "seiva",
  "seiva-ai-gateway",
  "seiva-core",
- "seiva-identity",
  "seiva-llm",
  "seiva-mcp-server",
  "serde",
@@ -3911,8 +3928,8 @@ dependencies = [
  "futures-core",
  "futures-util",
  "regex",
+ "seiva",
  "seiva-core",
- "seiva-identity",
  "seiva-llm",
  "serde_json",
  "sha2 0.10.9",
@@ -3920,32 +3937,6 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
-]
-
-[[package]]
-name = "seiva-auth"
-version = "0.5.1"
-dependencies = [
- "argon2",
- "password-hash",
- "rpassword",
-]
-
-[[package]]
-name = "seiva-auth-mfa"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "data-encoding",
- "getrandom 0.3.4",
- "hmac 0.12.1",
- "seiva-auth-mfa",
- "seiva-core",
- "seiva-kms",
- "sha1 0.10.7",
- "sha2 0.10.9",
- "subtle",
- "tokio",
 ]
 
 [[package]]
@@ -3957,9 +3948,7 @@ dependencies = [
  "clap",
  "clap_complete",
  "seiva",
- "seiva-auth",
  "seiva-core",
- "seiva-identity",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3976,7 +3965,6 @@ dependencies = [
  "seiva",
  "seiva-cli",
  "seiva-core",
- "seiva-identity",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -3998,19 +3986,6 @@ dependencies = [
  "serde_json",
  "tokio",
  "tracing",
-]
-
-[[package]]
-name = "seiva-egress"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "http",
- "reqwest",
- "seiva",
- "thiserror 2.0.21",
- "tokio",
- "url",
 ]
 
 [[package]]
@@ -4043,20 +4018,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-identity"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "getrandom 0.3.4",
- "jsonwebtoken",
- "seiva-core",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tokio",
-]
-
-[[package]]
 name = "seiva-jobs"
 version = "0.5.1"
 dependencies = [
@@ -4067,30 +4028,6 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
-]
-
-[[package]]
-name = "seiva-kms"
-version = "0.5.1"
-dependencies = [
- "aes-gcm",
- "async-trait",
- "aws-config",
- "aws-sdk-kms",
- "aws-smithy-http-client",
- "axum",
- "base64 0.22.1",
- "chacha20poly1305",
- "getrandom 0.2.17",
- "hex",
- "reqwest",
- "ring",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "thiserror 2.0.21",
- "tokio",
- "zeroize",
 ]
 
 [[package]]
@@ -4151,7 +4088,6 @@ dependencies = [
  "axum",
  "seiva",
  "seiva-core",
- "seiva-identity",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -4180,27 +4116,12 @@ dependencies = [
  "async-trait",
  "seiva",
  "seiva-core",
- "seiva-identity",
  "seiva-jobs",
  "seiva-mail",
  "seiva-notifications",
  "seiva-realtime",
  "serde",
  "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "seiva-oauth"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "base64 0.23.1",
- "getrandom 0.3.4",
- "seiva-core",
- "seiva-oauth",
- "serde",
- "sha2 0.10.9",
  "tokio",
 ]
 
@@ -4214,7 +4135,6 @@ dependencies = [
  "seiva-agent",
  "seiva-ai-gateway",
  "seiva-core",
- "seiva-identity",
  "seiva-llm",
  "serde_json",
  "sha2 0.10.9",
@@ -4243,28 +4163,11 @@ dependencies = [
  "dashmap",
  "futures-util",
  "redis",
+ "seiva",
  "seiva-core",
- "seiva-identity",
  "sha2 0.10.9",
  "tokio",
  "tracing",
-]
-
-[[package]]
-name = "seiva-scim"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "axum",
- "http-body-util",
- "seiva",
- "seiva-core",
- "seiva-identity",
- "seiva-scim",
- "serde",
- "serde_json",
- "tokio",
- "tower",
 ]
 
 [[package]]
@@ -4326,7 +4229,6 @@ dependencies = [
  "hmac 0.12.1",
  "seiva",
  "seiva-core",
- "seiva-egress",
  "sha2 0.10.9",
  "thiserror 2.0.21",
  "tokio",

@@ -18,7 +18,7 @@
 
 use async_trait::async_trait;
 use reqwest::header::{HeaderName, HeaderValue};
-use seiva_egress::client::GuardedClient;
+use seiva::egress::client::GuardedClient;
 use seiva_webhooks::delivery::{HttpRequest, HttpResponse, HttpSender, SendError};
 use seiva_webhooks::{ID_HEADER, SIGNATURE_HEADER, TIMESTAMP_HEADER};
 

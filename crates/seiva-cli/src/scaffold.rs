@@ -2359,7 +2359,7 @@ fn app_main_rs(name: &str) -> String {
          \x20   // Bearer JWTs are verified when SEIVA_OIDC_JWKS_FILE / _ISSUER / _AUDIENCE\n\
          \x20   // are set (a missing or malformed key set fails the boot). Unset, no caller\n\
          \x20   // is authenticated: guarded routes answer 401, public routes still serve.\n\
-         \x20   // Chain `.with_api_key(..)` (see `seiva-identity`) to admit API keys too.\n\
+         \x20   // Chain `.with_api_key(..)` (see `seiva::identity`) to admit API keys too.\n\
          \x20   let auth = match auth_from_config(&config) {{\n\
          \x20       Ok(auth) => auth,\n\
          \x20       Err(error) => {{\n\

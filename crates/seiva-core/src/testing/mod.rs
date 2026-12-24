@@ -12,8 +12,8 @@ pub use analytics::ScriptedAnalytics;
 
 use crate::ports::{
     AuditEntry, AuditLog, AuditQuery, AuditSink, Clock, EventPublisher, Id, IdGenerator,
-    IdempotencyOutcome, IdempotencyStore, PortResult, RateLimitDecision, RateLimitStore,
-    RefreshTokenRecord, RefreshTokenStore, Scope, UnitOfWork,
+    IdempotencyOutcome, IdempotencyStore, PasswordError, PasswordHasher, PortResult,
+    RateLimitDecision, RateLimitStore, RefreshTokenRecord, RefreshTokenStore, Scope, UnitOfWork,
 };
 use async_trait::async_trait;
 use std::collections::HashMap;
@@ -49,6 +49,37 @@ impl FixedClock {
 impl Clock for FixedClock {
     fn now(&self) -> SystemTime {
         *self.now.lock().expect("FixedClock poisoned")
+    }
+}
+
+/// A [`PasswordHasher`] that hashes nothing: it writes the password's bytes in hex
+/// behind a `$fake$` marker, so a test can tell a stored credential from the plaintext
+/// without paying for a real key derivation.
+///
+/// **Never bind it outside a test.** Anyone who reads the stored value reads the
+/// password. `seiva::auth::Argon2idHasher` is the real one.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct FakePasswordHasher;
+
+impl PasswordHasher for FakePasswordHasher {
+    fn id(&self) -> &'static str {
+        "fake"
+    }
+
+    fn hash(&self, password: &str) -> Result<String, PasswordError> {
+        let hex: String = password.bytes().map(|b| format!("{b:02x}")).collect();
+        Ok(format!("$fake${hex}"))
+    }
+
+    fn identifies(&self, phc: &str) -> bool {
+        phc.starts_with("$fake$")
+    }
+
+    fn verify(&self, password: &str, phc: &str) -> Result<bool, PasswordError> {
+        if !self.identifies(phc) {
+            return Err(PasswordError::Phc("not a `$fake$` string".to_owned()));
+        }
+        Ok(self.hash(password)? == phc)
     }
 }
 
@@ -496,6 +527,16 @@ mod tests {
     fn entry(actor: &str, object: &str, outcome: &str) -> AuditEntry {
         // `AuditEntry` is `#[non_exhaustive]`, so build it through the builder.
         AuditEntry::new(actor, "POST /x", outcome).on_object(Some(object))
+    }
+
+    #[test]
+    fn the_fake_hasher_marks_verifies_and_refuses_a_foreign_hash() {
+        let hasher = FakePasswordHasher;
+        let stored = hasher.hash("hunter2").unwrap();
+        assert!(stored.starts_with("$fake$") && !stored.contains("hunter2"));
+        assert!(hasher.verify("hunter2", &stored).unwrap());
+        assert!(!hasher.verify("other", &stored).unwrap());
+        assert!(hasher.verify("hunter2", "$argon2id$v=19$x").is_err());
     }
 
     #[tokio::test]

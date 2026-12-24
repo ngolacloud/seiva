@@ -6,7 +6,7 @@ its credentials. This attack is called SSRF.
 
 ## Call through the guard
 
-`seiva-egress` (feature `client`) is an HTTP client that refuses those addresses:
+`seiva::egress` (feature `egress-client`) is an HTTP client that refuses those addresses:
 
 ```rust
 let client = GuardedClient::builder(EgressPolicy::https_only(), Arc::new(SystemResolver)).build()?;
