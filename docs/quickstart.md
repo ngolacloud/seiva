@@ -13,15 +13,15 @@ measured on a freshly scaffolded project.
 $ cargo install seiva-cli --locked
 $ seiva doctor
 toolchain
-  ok    rustc            rustc 1.99.1 (58cf8f9c3 2026-10-13)
-  ok    rustfmt          rustfmt 1.10.0-stable (58cf8f9c35 2026-10-13)
-  ok    clippy           clippy 0.1.99 (58cf8f9c35 2026-10-13)
+  ok    rustc            rustc 1.100.1 (20ddd0171 2026-11-25)
+  ok    rustfmt          rustfmt 1.11.0-stable (20ddd01716 2026-11-25)
+  ok    clippy           clippy 0.1.100 (20ddd01716 2026-11-25)
 project
   warn  seiva.toml       none here — not inside a Seiva project
 tools
-  warn  cargo-watch      not found (optional) — hot-reload in `seiva start`: cargo install cargo-watch
-  ok    cargo-expand     cargo-expand 1.0.129
-  ok    containers       delonix: delonix 0.2.1
+  ok    cargo-watch      cargo-watch 8.5.3
+  warn  cargo-expand     not found (optional) — `seiva expand`: cargo install cargo-expand
+  ok    containers       docker: Docker version 29.10.2, build 57d3ebd
 environment
   ok    APP_ENV          unset
   ok    SEIVA_HTTP_ADDR  unset
@@ -29,7 +29,7 @@ environment
   ok    DATABASE_URL     unset
   ok    DELONIX_ORM_DSN  unset
 binary
-  ok    version          0.4.0
+  ok    version          0.6.0
   ok    dorm feature     on (marks the boundary; no gateway linked)
   ok    demo commands    off (feature `demo`)
 ```

@@ -17,8 +17,8 @@ so you write behaviour, not boilerplate.
 > builds a five-module shop as a monolith and then gives a module its own microservice.
 
 !!! note "This site follows `main`"
-    Some of what it describes is newer than the release on crates.io: the CLI there
-    is 0.4.0. The [cheatsheet](reference/cheatsheet.md) lists what changed since; to
+    Some of what it describes may be newer than the release on crates.io: it is under
+    **Unreleased** in the [CHANGELOG](https://github.com/ngolacloud/seiva/blob/main/CHANGELOG.md). To
     use it today, install the CLI from a checkout ([quick install](getting-started/quick-install.md)).
 
 ## Why Seiva

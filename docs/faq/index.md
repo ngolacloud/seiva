@@ -48,8 +48,8 @@ no `/admin`. See [the tutorial](../getting-started/shop/part-10-admin-console.md
 
 Seiva is pre-1.0: what these pages describe is built and tested, and the API may
 still change in a minor release ([stability](../stability.md)). This site follows
-`main`, so some of it waits for the next release; the
-[cheatsheet](../reference/cheatsheet.md) lists what is newer than 0.4.0. What is
+`main`; what is not released yet is under **Unreleased** in the
+[CHANGELOG](https://github.com/ngolacloud/seiva/blob/main/CHANGELOG.md). What is
 decided but not built is in the [ADRs](../internals/adrs.md) and the
 [roadmap](../roadmap.md).
 

@@ -24,9 +24,9 @@ $ seiva --version
 > run it with `dx tool run seiva …`.
 
 !!! note "This site follows `main`"
-    crates.io has 0.4.0. `seiva service add`, `--shape lite`, `seiva client generate`
-    and the rest of [what changed since 0.4.0](../reference/cheatsheet.md) need the next
-    release, or a CLI installed from a checkout.
+    crates.io has the latest release. What these pages describe and it does not have yet is
+    under **Unreleased** in the [CHANGELOG](https://github.com/ngolacloud/seiva/blob/main/CHANGELOG.md);
+    to use it today, install the CLI from a checkout.
 
 ## Create and run a project
 

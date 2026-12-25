@@ -20,9 +20,9 @@ $ cargo install seiva-cli                    # a partir de um checkout: cargo in
 $ seiva --help
 ```
 
-> **Esta página acompanha o `main`.** O `--shape lite`, o `module reshape` e outras
-> novidades vêm depois da 0.4.0, a versão que está no crates.io. Para as usares já,
-> instala a partir de um checkout. A [cheatsheet](cheatsheet.md) lista o que mudou.
+> **Esta página acompanha o `main`.** O que ainda não está no crates.io está em
+> **Unreleased**, no [CHANGELOG](https://github.com/ngolacloud/seiva/blob/main/CHANGELOG.md); para
+> o usares já, instala a partir de um checkout. A [cheatsheet](cheatsheet.md) lista o que mudou desde a 0.4.0.
 
 > **Utilizadores do `dx`:** para fixar o `seiva` como ferramenta local do projecto
 > e offline, usa antes `dx tool install --path crates/seiva-cli` e corre-o via
@@ -132,9 +132,9 @@ imprime só `seiva <versão>`, para scripts.
 
 ```console
 $ seiva --version
-seiva 0.4.0
+seiva 0.6.0
 Delonix Seiva — a Rust backend framework for robust, high-criticality systems
-commit: 5f535006d (+105 commits since v0.4.0) · built: 2026-12-23 · rustc 1.100.1 · MIT OR Apache-2.0
+commit: 1f5815d86 · built: 2026-12-25 · rustc 1.100.1 · MIT OR Apache-2.0
 …
 ```
 

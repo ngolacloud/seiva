@@ -116,7 +116,7 @@ seria apagado.
 
 ## O que mudou desde a 0.4.0
 
-Está no `main`, ainda por publicar. O
+Está na 0.6.0, a primeira versão no crates.io depois da 0.4.0. O
 [CHANGELOG](https://github.com/ngolacloud/seiva/blob/main/CHANGELOG.md) tem os pormenores.
 
 ### Novidades
@@ -164,6 +164,7 @@ Está no `main`, ainda por publicar. O
 
 | Se tens | Faz isto |
 |---|---|
+| Um projecto já criado | Corre `seiva upgrade`, `cargo update` e `seiva check`: os crates `seiva-*` antigos passam a features do `seiva` |
 | Um `Delonixfile` gerado | Muda `FROM rust:1-slim AS builder` para `FROM rust:1-slim-bookworm AS builder` |
 | Clientes ou testes que esperam `403` sem credencial | Espera `401` |
 | Um facade com nome terminado em `ch`, `sh`, `x` ou `z` | Muda os clientes para o novo endereço, como `/v1/searches` |

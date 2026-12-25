@@ -24,9 +24,9 @@ $ seiva --version
 > `dx tool install --path crates/seiva-cli` e corre-o com `dx tool run seiva …`.
 
 !!! note "Este site acompanha o `main`"
-    O crates.io tem a 0.4.0. O `seiva service add`, o `--shape lite`, o `seiva client
-    generate` e o resto do [que mudou desde a 0.4.0](../reference/cheatsheet.md) precisam
-    da próxima versão, ou de uma CLI instalada a partir de um checkout.
+    O crates.io tem a última versão. O que estas páginas descrevem e ela ainda não tem está em
+    **Unreleased**, no [CHANGELOG](https://github.com/ngolacloud/seiva/blob/main/CHANGELOG.md);
+    para o usares já, instala a CLI a partir de um checkout.
 
 ## Criar e correr um projecto
 

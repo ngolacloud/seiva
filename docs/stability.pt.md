@@ -78,8 +78,8 @@ esquema e as migrações como sujeitas a mudar sem as garantias acima.
 O `seiva project new` gera **sqlx** a não ser que peça outra coisa, que é o
 caminho provado em produção.
 
-**Vinte e um dos quarenta e três crates da árvore nunca foram publicados** (árvore e
-registo medidos a 2026-12-23), e não carregam promessa nenhuma de compatibilidade. A
+**Sete dos onze crates da árvore nunca foram publicados** (árvore e
+registo medidos a 2026-12-25), e não carregam promessa nenhuma de compatibilidade. A
 [ADR 0061](adr/0061-four-published-crates.md) não acrescenta nomes ao crates.io, por isso
 nenhum deles será publicado com o seu:
 
@@ -89,7 +89,6 @@ nenhum deles será publicado com o seu:
   `publish = false`. Os dois primeiros são a fronteira do DORM.
 - O `seiva-duckdb` e o `seiva-auth-webauthn` ficam no repositório: o primeiro compila uma
   biblioteca em C++, o segundo exige Rust 1.89 e uma dependência MPL-2.0.
-- Os outros catorze passam a módulos do `seiva` ou do `seiva-core`.
 
 Há uma consequência que vale a pena dizer por extenso. O
 `seiva project new --data seaorm` funciona e o projecto compila, porque o

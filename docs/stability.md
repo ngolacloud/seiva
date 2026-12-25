@@ -75,8 +75,8 @@ the guarantees above.
 `seiva project new` scaffolds **sqlx** unless you ask for something else, which
 is the production-proven path.
 
-**Twenty-one of the forty-three crates in the tree have never been published** (tree and
-registry measured 2026-12-23), and they carry no compatibility promise at all.
+**Seven of the eleven crates in the tree have never been published** (tree and
+registry measured 2026-12-25), and they carry no compatibility promise at all.
 [ADR 0061](adr/0061-four-published-crates.md) adds no new name to crates.io, so none of
 them will be published under its own:
 
@@ -86,7 +86,6 @@ them will be published under its own:
   `publish = false`. The first two are the DORM boundary.
 - `seiva-duckdb` and `seiva-auth-webauthn` stay in the repository: the first compiles a C++
   library, the second needs Rust 1.89 and an MPL-2.0 dependency.
-- The other fourteen become modules of `seiva` or `seiva-core`.
 
 One consequence is worth spelling out. `seiva project new --data seaorm` works
 and the project builds, because the scaffold only records the layer in

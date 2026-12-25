@@ -285,6 +285,9 @@ D5 serve a CLI, por isso é uma feature do `seiva-cli`. O resto da ADR 0056 mant
 - **O canário de adopção pede os dois nomes** (2026-12-25). Acrescenta um módulo de cada formato
   e um serviço, e falha se um manifesto nomeia um crate do framework que não seja `seiva` ou
   `seiva-core`. Começa com a primeira CLI a partir da 0.6 no crates.io.
+- **Decisão 7: a `0.6.0` está no crates.io** (2026-12-25), os quatro crates e mais nenhum. O
+  canário de adopção instalou-a, e o passo novo dele correu pela primeira vez:
+  [execução 51810024241](https://github.com/ngolacloud/seiva/actions/runs/51810024241).
 - **A CI verifica cada feature sozinha,** e compila com `-p` um módulo gerado e o seu serviço.
 - **Tempo de compilação, antes e depois,** na `apps/shop-api`, 18 núcleos, debug, mediana de três
   compilações a frio e de cinco edições, com as duas árvores alternadas a 2026-12-24:
@@ -301,7 +304,4 @@ D5 serve a CLI, por isso é uma feature do `seiva-cli`. O resto da ADR 0056 mant
 
 ### Não construído
 
-- Decisão 7: a árvore está na `0.6.0`, e os quatro crates passam no `cargo package`.
-  Publicá-los é o passo do dono. Até lá o crates.io tem a 0.4.0, e o passo novo do canário
-  di-lo e salta-se.
-- Decisão 8: um último patch de cada crate retirado, a apontar para o `seiva`. Vem depois da `0.6.0`.
+- Decisão 8: um último patch de cada um dos 32 crates retirados, a apontar para o `seiva`.

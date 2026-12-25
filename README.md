@@ -205,15 +205,13 @@ the `seiva::server` runtime, the scaffolder, and the reference modules in
 excluded DORM-coupled crates and `apps/dorm-e2e`; wiring it into the framework's
 `dorm` feature is still to come.
 
-The framework is **published on crates.io** (v0.4.0) under a dual
+The framework is **published on crates.io** (v0.6.0) under a dual
 MIT/Apache licence. This is an early release: the API may still change before
 1.0, and the ecosystem is nascent — feedback and contributions are welcome (see
 [CONTRIBUTING.md](CONTRIBUTING.md)).
 
-This README follows `main`. What the [CHANGELOG](CHANGELOG.md) lists after
-0.4.0 — the four crates, the lite shape and `seiva service add` among it — is not on
-crates.io yet: until it is, install the CLI from a checkout with
-`cargo install --path crates/seiva-cli`.
+This README follows `main`. What is not released yet is under **Unreleased** in the
+[CHANGELOG](CHANGELOG.md).
 
 Before you bet on it, read what the version number does and does not promise:
 **[Stability and compatibility](docs/stability.md)** (what SemVer covers, the
