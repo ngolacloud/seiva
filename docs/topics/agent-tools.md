@@ -1,8 +1,8 @@
 # Agent tools (MCP)
 
 > **Status: phase G4 of [ADR 0048](../adr/0048-ai-gateway-and-llm-harness.md).** Facade
-> methods become tools with `#[tool]` and `#[seiva::tools]`; `seiva-mcp-server` serves
-> them over MCP.
+> methods become tools with `#[tool]` and `#[seiva::tools]`; `seiva::mcp_server`
+> (feature `mcp-server`) serves them over MCP.
 
 A module's facade already drives its HTTP routes, its gRPC service and its OpenAPI
 document. The same contract now drives its **agent tools**: an assistant — an IDE, a

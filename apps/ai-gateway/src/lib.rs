@@ -57,16 +57,16 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
+use seiva::ai_gateway::server::{router, GatewayKeys, KeyEntry, ServerOptions, ServerState};
+use seiva::ai_gateway::{BudgetScope, Gateway, InMemoryBudget, RevealPolicy};
 use seiva::identity::Principal;
-use seiva_ai_gateway::server::{router, GatewayKeys, KeyEntry, ServerOptions, ServerState};
-use seiva_ai_gateway::{BudgetScope, Gateway, InMemoryBudget, RevealPolicy};
-use seiva_core::ports::{AuditEntry, AuditSink, Clock, PortResult};
-use seiva_llm::providers::anthropic::Anthropic;
-use seiva_llm::providers::openai::OpenAiCompatible;
-use seiva_llm::{
+use seiva::llm::providers::anthropic::Anthropic;
+use seiva::llm::providers::openai::OpenAiCompatible;
+use seiva::llm::{
     ChatProvider, CredentialSource, Embedder, Endpoint, HttpTransport, Residency, Route, RouteKind,
     Router,
 };
+use seiva_core::ports::{AuditEntry, AuditSink, Clock, PortResult};
 use serde::Deserialize;
 
 /// The whole configuration file.
@@ -325,15 +325,15 @@ impl ChatProvider for NamedProvider {
     async fn complete(
         &self,
         model: &str,
-        request: &seiva_llm::ChatRequest,
-    ) -> Result<seiva_llm::ChatResponse, seiva_llm::LlmError> {
+        request: &seiva::llm::ChatRequest,
+    ) -> Result<seiva::llm::ChatResponse, seiva::llm::LlmError> {
         self.inner.complete(model, request).await
     }
     async fn stream(
         &self,
         model: &str,
-        request: &seiva_llm::ChatRequest,
-    ) -> Result<seiva_llm::EventStream, seiva_llm::LlmError> {
+        request: &seiva::llm::ChatRequest,
+    ) -> Result<seiva::llm::EventStream, seiva::llm::LlmError> {
         self.inner.stream(model, request).await
     }
 }

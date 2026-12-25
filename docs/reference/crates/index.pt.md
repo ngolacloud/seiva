@@ -92,13 +92,13 @@ O sqlx é o predefinido. Os adaptadores marcados *não publicado* só se compila
 
 | Crate | Detém |
 | --- | --- |
-| `seiva-llm` | A porta do modelo: mensagens, ferramentas, streaming, rotas e alternativas. |
-| `seiva-llm-reqwest` | O transporte HTTP do `seiva-llm`. *Não publicado.* |
-| `seiva-ai-gateway` | Identidade, orçamento, máscara, guardrails e auditoria à volta de cada chamada ao modelo. |
-| `seiva-agent` | Um ciclo de agente com limites, com aprovação para escritas. |
-| `seiva-mcp-server` | As tuas fachadas como ferramentas MCP, com as permissões de quem chama. |
+| `seiva::llm` | A porta do modelo: mensagens, ferramentas, streaming, rotas e alternativas. |
+| `seiva::llm::client` | O transporte HTTP do `seiva::llm` (feature `llm-client`). |
+| `seiva::ai_gateway` | Identidade, orçamento, máscara, guardrails e auditoria à volta de cada chamada ao modelo (feature `ai-gateway`; os seus endpoints são a `ai-gateway-server`). |
+| `seiva::agent` | Um ciclo de agente com limites, com aprovação para escritas. |
+| `seiva::mcp_server` | As tuas fachadas como ferramentas MCP, com as permissões de quem chama. |
 | `seiva-mcp` | O servidor MCP do DORM sobre HTTP. *Não publicado.* |
-| `seiva-rag` | Recuperação que filtra por tenant e permissão, com fontes citadas. |
+| `seiva::rag` | Recuperação que filtra por tenant e permissão, com fontes citadas. |
 | `seiva-rag-pgvector` | O índice vectorial sobre Postgres. *Não publicado.* |
 | `seiva-rag-worker` | Indexação de modelos do DORM. *Não publicado.* |
 

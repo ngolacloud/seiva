@@ -3655,6 +3655,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "futures-core",
+ "futures-util",
  "http",
  "http-body",
  "http-body-util",
@@ -3674,12 +3675,14 @@ dependencies = [
  "sync_wrapper",
  "tokio",
  "tokio-rustls",
+ "tokio-util",
  "tower",
  "tower-http",
  "tower-service",
  "url",
  "wasm-bindgen",
  "wasm-bindgen-futures",
+ "wasm-streams",
  "web-sys",
  "webpki-roots",
 ]
@@ -4014,6 +4017,7 @@ dependencies = [
  "dashmap",
  "data-encoding",
  "ed25519-dalek",
+ "futures-core",
  "futures-util",
  "getrandom 0.3.4",
  "hex",
@@ -4040,6 +4044,7 @@ dependencies = [
  "rand 0.8.8",
  "rcgen",
  "redis",
+ "regex",
  "reqwest",
  "ring",
  "rpassword",
@@ -4067,47 +4072,6 @@ dependencies = [
  "url",
  "x509-parser",
  "zeroize",
-]
-
-[[package]]
-name = "seiva-agent"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "axum",
- "futures-util",
- "seiva",
- "seiva-ai-gateway",
- "seiva-core",
- "seiva-llm",
- "seiva-mcp-server",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "thiserror 2.0.21",
- "tokio",
- "tower",
- "tracing",
-]
-
-[[package]]
-name = "seiva-ai-gateway"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "axum",
- "futures-core",
- "futures-util",
- "regex",
- "seiva",
- "seiva-core",
- "seiva-llm",
- "serde_json",
- "sha2 0.10.9",
- "thiserror 2.0.21",
- "tokio",
- "tower",
- "tracing",
 ]
 
 [[package]]
@@ -4172,60 +4136,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-llm"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "futures-core",
- "futures-util",
- "seiva",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
-]
-
-[[package]]
 name = "seiva-macros"
 version = "0.5.1"
 dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.9",
-]
-
-[[package]]
-name = "seiva-mcp-server"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "axum",
- "seiva",
- "seiva-core",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tokio",
- "tower",
- "tracing",
-]
-
-[[package]]
-name = "seiva-rag"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "regex",
- "seiva",
- "seiva-agent",
- "seiva-ai-gateway",
- "seiva-core",
- "seiva-llm",
- "serde_json",
- "sha2 0.10.9",
- "thiserror 2.0.21",
- "tokio",
 ]
 
 [[package]]
@@ -5668,6 +5584,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b1f9c3798725016c6ee5f2f57869ec0831e8bbc0ab0310a86e787e97f41389e"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "wasm-streams"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "15053d8d85c7eccdbefef60f06769760a563c7f0a9d6902a13d35c7800b0ad65"
+dependencies = [
+ "futures-util",
+ "js-sys",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
 ]
 
 [[package]]

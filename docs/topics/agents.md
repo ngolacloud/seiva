@@ -1,10 +1,10 @@
 # Agents
 
 > **Status: phase G5 of [ADR 0048](../adr/0048-ai-gateway-and-llm-harness.md)**, in
-> `seiva-agent`.
+> `seiva::agent` (feature `agent`).
 
 An agent is a loop: the model answers or asks for a tool; the tool runs; its result goes
-back; repeat. `seiva-agent` gives you that loop with the guardrails already in place, and
+back; repeat. `seiva::agent` gives you that loop with the guardrails already in place, and
 leaves the parts that are yours — tools, approvals, hooks, memory — as traits.
 
 ## Build one

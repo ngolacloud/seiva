@@ -1,7 +1,7 @@
 # Retrieval (RAG)
 
 > **Status: phases G6 and G7 of [ADR 0048](../adr/0048-ai-gateway-and-llm-harness.md)**,
-> in `seiva-rag` and `seiva-rag-pgvector`.
+> in `seiva::rag` (feature `rag`) and `seiva-rag-pgvector`.
 
 Retrieval-augmented generation answers from the organisation's own documents. Two things
 make it safe to put in front of people: a search that only ever finds what the reader may
@@ -25,7 +25,7 @@ poisoned chunk can be traced and removed (OWASP LLM04). Ingesting the same id ag
 replaces the document; `remove` deletes it.
 
 The embedding model sees the text. Embed through the [gateway](language-models.md#embeddings-through-the-gateway)
-— `gateway.embedder(caller)` in-process, or `seiva-llm`'s OpenAI-compatible embedder
+— `gateway.embedder(caller)` in-process, or `seiva::llm`'s OpenAI-compatible embedder
 pointed at the gateway server — and the texts are masked, budgeted and audited like any
 model call. Masking changes what is embedded (`‹TAX_ID_1›`, not the number), so a search
 for the exact value of a masked identifier will not find it; where that matters, embed on
@@ -84,7 +84,7 @@ The chunks are numbered and wrapped as untrusted data, the model is told to cite
 
 ## For agents
 
-`SearchTool` is a `search_documents` tool for [`seiva-agent`](agents.md): it searches as
+`SearchTool` is a `search_documents` tool for [`seiva::agent`](agents.md): it searches as
 the person the agent acts for and returns numbered excerpts with their sources.
 
 ## Related

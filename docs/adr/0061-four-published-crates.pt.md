@@ -254,6 +254,11 @@ D5 serve a CLI, por isso é uma feature do `seiva-cli`. O resto da ADR 0056 mant
   desligados por omissão e nenhuma compilação predefinida os inclui, mas o `--all-features`
   inclui, e o lockfile leva o `rsa` 0.9 com a RUSTSEC-2023-0071. O `deny.toml` aceita-a para o
   DKIM, como antes, e diz porquê.
+- **Fatia 4, o grupo da IA.** Seis crates são os módulos `llm`, `ai_gateway`, `mcp_server`,
+  `agent` e `rag`, atrás das features `llm`, `ai-gateway`, `mcp-server`, `agent` e `rag`: o
+  `seiva-llm-reqwest` é o `llm::client`, atrás da `llm-client`, e os endpoints do gateway são a
+  `ai-gateway-server`. Os codecs dos fornecedores não têm dependências próprias, por isso a
+  `llm` traz todos. A árvore tem 19 crates e a lista de nomes a retirar tem 6.
 - **A CI verifica cada feature sozinha,** e compila com `-p` um módulo gerado e o seu serviço.
 - **Tempo de compilação, antes e depois,** na `apps/shop-api`, 18 núcleos, debug, mediana de três
   compilações a frio e de cinco edições, com as duas árvores alternadas a 2026-12-24:
@@ -270,8 +275,8 @@ D5 serve a CLI, por isso é uma feature do `seiva-cli`. O resto da ADR 0056 mant
 
 ### Não construído
 
-- Os outros grupos da fatia 4: IA, os restantes e dados, por esta ordem, que é a que
-  as dependências permitem.
+- Os outros grupos da fatia 4: os restantes e dados, por esta ordem, que é a que as
+  dependências permitem. O `seiva-rag-pgvector` vai com os dados.
 - Fatia 5.
 - O `seiva upgrade` não reescreve os nomes antigos num projecto. O CHANGELOG dá as
   substituições; o comando tem de o fazer antes da `0.6.0`.

@@ -165,8 +165,8 @@ Each is opt-in, and [the crates](reference/crates/index.md) lists them all:
   `seiva::webhooks::delivery`.
 - **Operations** — `seiva::config`, `seiva::observability`, `seiva::resilience`,
   `seiva-ratelimit-redis`, `seiva::kms`.
-- **Artificial intelligence** — `seiva-llm`, `seiva-ai-gateway`, `seiva-agent`,
-  `seiva-mcp-server`, `seiva-rag`.
+- **Artificial intelligence** — `seiva::llm`, `seiva::ai_gateway`, `seiva::agent`,
+  `seiva::mcp_server`, `seiva::rag`.
 
 ## Fitness functions (`seiva lint`)
 

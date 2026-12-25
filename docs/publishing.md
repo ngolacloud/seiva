@@ -31,9 +31,9 @@ builds it.
 
 ## Not on crates.io
 
-Eleven of the 25 crates in the tree are not on crates.io (measured 2026-12-25), and
+Ten of the 19 crates in the tree are not on crates.io (measured 2026-12-25), and
 [ADR 0061](adr/0061-four-published-crates.md) keeps it that way: Seiva publishes four
-crates, and no new name is added. Ten carry `publish = false`, so cargo refuses to
+crates, and no new name is added. Nine carry `publish = false`, so cargo refuses to
 upload them:
 
 | Crate | Why |
@@ -41,14 +41,15 @@ upload them:
 | `seiva-mcp`, `seiva-rag-worker` | They depend on DORM by **git revision**, which crates.io refuses outright |
 | `seiva-data-dorm`, `seiva-outbox-relay` | `publish = false`: the DORM boundary, kept out of the published surface ([ADR 0004](adr/0004-dorm-data-layer-gateway.md)) |
 | `seiva-data-seaorm` | `publish = false`, unlike its sqlx sibling. `--data seaorm` records the layer and the project builds, but the reference adapter cannot be installed from the registry |
-| `seiva-auth-webauthn`, `seiva-duckdb`, `seiva-jobs-sqlx`, `seiva-llm-reqwest`, `seiva-rag-pgvector` | `publish = false`: never published. All but `seiva-duckdb` and `seiva-auth-webauthn` become part of one of the four |
+| `seiva-auth-webauthn`, `seiva-duckdb`, `seiva-jobs-sqlx`, `seiva-rag-pgvector` | `publish = false`: never published. All but `seiva-duckdb` and `seiva-auth-webauthn` become part of one of the four |
 
 `seiva-core` is one of the four and waits for `0.6.0`. It replaces `seiva-ports`,
 `seiva-contract`, `seiva-testing` and `seiva-cqrs`; `seiva` replaces `seiva-http`,
 `seiva-openapi`, `seiva-server`, `seiva-config`, `seiva-worker`, `seiva-observability`,
 `seiva-client`, `seiva-resilience`, `seiva-identity`, `seiva-auth`, `seiva-kms`,
-`seiva-events`, `seiva-messaging`, `seiva-webhooks`, `seiva-webhook-delivery` and
-`seiva-realtime`. The old names stay on the registry at `0.4.0`. The `published_names`
+`seiva-events`, `seiva-messaging`, `seiva-webhooks`, `seiva-webhook-delivery`,
+`seiva-realtime`, `seiva-llm`, `seiva-ai-gateway`, `seiva-mcp-server`, `seiva-agent` and
+`seiva-rag`. The old names stay on the registry at `0.4.0`. The `published_names`
 gate fails when any new name can be published.
 
 ## The order to publish in
@@ -68,12 +69,12 @@ cycle.
 
 A bump is not only the `version` field:
 
-- **The eighteen lockfiles outside the root.** Every workspace-excluded crate and
+- **The seventeen lockfiles outside the root.** Every workspace-excluded crate and
   app keeps its own `Cargo.lock`, and the CI jobs that build them run `--locked`:
   `apps/ai-gateway`, `apps/admin-data-e2e`, `apps/dorm-e2e`, `apps/webhook-delivery-service`,
   `apps/webhook-delivery-e2e`, `benchmarks/hot-path`, `crates/seiva-auth-webauthn`,
   `crates/seiva-data-dorm`, `crates/seiva-data-seaorm`, `crates/seiva-data-sqlx`,
-  `crates/seiva-duckdb`, `crates/seiva-jobs-sqlx`, `crates/seiva-llm-reqwest`,
+  `crates/seiva-duckdb`, `crates/seiva-jobs-sqlx`,
   `crates/seiva-mcp`, `crates/seiva-outbox-relay`, `crates/seiva-rag-pgvector`,
   `crates/seiva-rag-worker` and `benchmarks/rust-frameworks/seiva`. Let cargo reconcile each one
   (`cargo metadata --manifest-path <dir>/Cargo.toml`) — never edit a lockfile by

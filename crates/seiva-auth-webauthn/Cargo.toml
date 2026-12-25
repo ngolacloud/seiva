@@ -3,7 +3,7 @@
 # The ceremonies are `webauthn-rs`'s: no CBOR, COSE or attestation parsing is
 # written here. `webauthn-rs` is MPL-2.0 (file-level copyleft: only changes to its
 # own files would have to be published) and asks Rust 1.89, above the workspace
-# MSRV, so — like `seiva-llm-reqwest` — this crate is EXCLUDED from the default
+# MSRV, so — like `seiva-duckdb` — this crate is EXCLUDED from the default
 # workspace (root `exclude`) and built by its own CI job via `--manifest-path`.
 # `deny.toml` allows MPL-2.0 for the webauthn-rs crates only.
 [package]

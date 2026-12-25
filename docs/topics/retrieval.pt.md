@@ -1,7 +1,7 @@
 # Recuperação (RAG)
 
 > **Estado: fases G6 e G7 do [ADR 0048](../adr/0048-ai-gateway-and-llm-harness.md)**, no
-> `seiva-rag` e no `seiva-rag-pgvector`.
+> `seiva::rag` (feature `rag`) e no `seiva-rag-pgvector`.
 
 A geração aumentada por recuperação responde a partir dos documentos da própria
 organização. Duas coisas a tornam segura para pôr à frente de pessoas: uma pesquisa que só
@@ -26,7 +26,7 @@ id substitui o documento; o `remove` apaga-o.
 
 O modelo de embeddings vê o texto. Faz os embeddings pelo
 [gateway](language-models.md#embeddings-pelo-gateway) — `gateway.embedder(caller)`
-in-process, ou o embedder compatível com OpenAI do `seiva-llm` apontado para o servidor do
+in-process, ou o embedder compatível com OpenAI do `seiva::llm` apontado para o servidor do
 gateway — e os textos são mascarados, contados no orçamento e auditados como qualquer
 chamada a um modelo. O mascaramento muda o que é transformado em vector (`‹TAX_ID_1›`, não
 o número), por isso uma pesquisa pelo valor exacto de um identificador mascarado não o
@@ -88,7 +88,7 @@ nenhum modelo é chamado.
 
 ## Para agentes
 
-O `SearchTool` é uma ferramenta `search_documents` para o [`seiva-agent`](agents.md):
+O `SearchTool` é uma ferramenta `search_documents` para o [`seiva::agent`](agents.md):
 pesquisa como a pessoa em nome de quem o agente age e devolve excertos numerados com as
 fontes.
 

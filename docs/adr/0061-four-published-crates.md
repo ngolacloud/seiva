@@ -254,6 +254,11 @@ library adapter serves the CLI, so it is a feature of `seiva-cli`. The rest of A
   are off by default and no default build compiles them, but `--all-features` does, and the
   lockfile carries `rsa` 0.9 with RUSTSEC-2023-0071. `deny.toml` accepts it for DKIM, as
   before, and says why.
+- **Slice 4, the AI group.** Six crates are the modules `llm`, `ai_gateway`, `mcp_server`,
+  `agent` and `rag`, behind the features `llm`, `ai-gateway`, `mcp-server`, `agent` and `rag`:
+  `seiva-llm-reqwest` is `llm::client`, behind `llm-client`, and the gateway's endpoints are
+  `ai-gateway-server`. The provider codecs have no dependency of their own, so `llm` brings
+  them all. The tree has 19 crates and the retiring list 6.
 - **CI checks each feature alone,** and builds a generated module and its service with `-p`.
 - **Build time, before and after,** on `apps/shop-api`, 18 cores, debug, median of three cold
   builds and of five edits, the two trees alternated on 2026-12-24:
@@ -270,8 +275,8 @@ library adapter serves the CLI, so it is a feature of `seiva-cli`. The rest of A
 
 ### Not built
 
-- The other groups of slice 4: AI, the rest and data, in that order, which is the one
-  their dependencies allow.
+- The other groups of slice 4: the rest and data, in that order, which is the one their
+  dependencies allow. `seiva-rag-pgvector` goes with data.
 - Slice 5.
 - `seiva upgrade` does not rewrite a project's old crate names. The CHANGELOG gives the
   replacements; the command has to do it before `0.6.0`.

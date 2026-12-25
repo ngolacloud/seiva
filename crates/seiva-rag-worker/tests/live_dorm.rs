@@ -1,11 +1,11 @@
 //! G8 end to end against a real Postgres + pgvector (ADR 0048): a DORM
 //! `#[derive(Model, Rag)]` model is indexed by DORM's `run_once` with embeddings
 //! that go through a real in-process AI gateway (budget, masking, audit) via
-//! [`LlmEmbedder`], then searched through [`DormRagIndex`] by `seiva-rag`'s
+//! [`LlmEmbedder`], then searched through [`DormRagIndex`] by `seiva::rag`'s
 //! `Retriever` as different readers.
 //!
 //! Reads `SEIVA_RAG_WORKER_TEST_DSN` (a DORM/tokio-postgres DSN, e.g.
-//! `host=localhost port=5432 user=postgres password=postgres dbname=seiva_rag`) and
+//! `host=localhost port=5432 user=postgres password=postgres dbname=seiva::rag`) and
 //! skips without it. One test function: DORM's pool is process-global and bound to
 //! the runtime that opened it, and the outbox is shared by every RAG model.
 
@@ -20,12 +20,12 @@ use dorm_derive::Model;
 use dorm_migrations::ddl::{self, Backend};
 use dorm_rag::worker::{run_once, WorkerConfig};
 use dorm_rag::Rag;
+use seiva::ai_gateway::{BudgetScope, Caller, Gateway, InMemoryBudget};
 use seiva::identity::Principal;
-use seiva_ai_gateway::{BudgetScope, Caller, Gateway, InMemoryBudget};
+use seiva::llm::testing::HashEmbedder;
+use seiva::llm::{Embedder, Embeddings, LlmError, Residency, Route, RouteKind, Router};
+use seiva::rag::{cosine, Hit, RagError, Retriever, VectorIndex};
 use seiva_core::testing::{FixedClock, RecordingAuditSink};
-use seiva_llm::testing::HashEmbedder;
-use seiva_llm::{Embedder, Embeddings, LlmError, Residency, Route, RouteKind, Router};
-use seiva_rag::{cosine, Hit, RagError, Retriever, VectorIndex};
 use seiva_rag_worker::{DormIndexConfig, DormRagIndex, LlmEmbedder};
 
 const DSN_ENV: &str = "SEIVA_RAG_WORKER_TEST_DSN";
@@ -338,7 +338,7 @@ async fn a_dorm_model_indexed_through_the_gateway_is_searched_with_the_readers_f
         assert!(c.source.writer == "ana" || c.source.writer == "rh-bot");
         assert_eq!(c.id, format!("{}#{}", c.document, c.ordinal));
         assert!(c.title.is_some());
-        // The score is seiva_rag::cosine of the stored vector …
+        // The score is seiva::rag::cosine of the stored vector …
         assert_eq!(h.score, cosine(&qv, &c.vector));
         if i > 0 {
             assert!(hits[i - 1].score >= h.score, "best first");

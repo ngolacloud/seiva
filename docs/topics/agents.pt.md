@@ -1,10 +1,10 @@
 # Agentes
 
 > **Estado: fase G5 do [ADR 0048](../adr/0048-ai-gateway-and-llm-harness.md)**, no
-> `seiva-agent`.
+> `seiva::agent` (feature `agent`).
 
 Um agente é um ciclo: o modelo responde ou pede uma ferramenta; a ferramenta corre; o
-resultado volta; repete. O `seiva-agent` dá-te esse ciclo com as protecções já postas, e
+resultado volta; repete. O `seiva::agent` dá-te esse ciclo com as protecções já postas, e
 deixa como traits as partes que são tuas — ferramentas, aprovações, hooks, memória.
 
 ## Construir um

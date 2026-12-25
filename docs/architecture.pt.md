@@ -172,8 +172,8 @@ Todos são por adesão, e [os crates](reference/crates/index.md) lista-os todos:
   `seiva::webhooks::delivery`.
 - **Operação** — `seiva::config`, `seiva::observability`, `seiva::resilience`,
   `seiva-ratelimit-redis`, `seiva::kms`.
-- **Inteligência artificial** — `seiva-llm`, `seiva-ai-gateway`, `seiva-agent`,
-  `seiva-mcp-server`, `seiva-rag`.
+- **Inteligência artificial** — `seiva::llm`, `seiva::ai_gateway`, `seiva::agent`,
+  `seiva::mcp_server`, `seiva::rag`.
 
 ## Fitness functions (`seiva lint`)
 

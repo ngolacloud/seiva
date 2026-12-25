@@ -1,10 +1,10 @@
-//! The bridge from `seiva-llm`'s [`Embedder`](seiva_llm::Embedder) to DORM's
+//! The bridge from `seiva::llm`'s [`Embedder`](seiva::llm::Embedder) to DORM's
 //! [`Embedder`](dorm_rag::Embedder) (ADR 0048, G8).
 //!
 //! DORM's worker embeds through its own trait — a fixed model id and dimension
-//! known before the call, `embed(texts)` without a model name. `seiva-llm`'s trait
+//! known before the call, `embed(texts)` without a model name. `seiva::llm`'s trait
 //! takes the model (in practice a **route**) per call and is what the gateway
-//! offers: [`Gateway::embedder(caller)`] in-process, or `seiva-llm`'s
+//! offers: [`Gateway::embedder(caller)`] in-process, or `seiva::llm`'s
 //! OpenAI-compatible embedder pointed at the gateway's `POST /v1/embeddings`.
 //! [`LlmEmbedder`] is DORM's trait over one route of either, so a `#[derive(Rag)]`
 //! model is indexed with embeddings that pass the gateway's stages — masking,
@@ -13,9 +13,9 @@
 //! - **The route is the embedder's identity.** DORM records `model_id()` in the
 //!   shadow table's `embedder` column (and the dimension in `embedder_version`)
 //!   and re-embeds a chunk whose content hash *or* embedder changed. The bridge's
-//!   `model_id()` is the route name — the same name `seiva-rag`'s `Ingestor` and
-//!   `Retriever` put in [`Chunk::model`](seiva_rag::Chunk) and
-//!   [`SearchQuery::model`](seiva_rag::SearchQuery) — so [`DormRagIndex`](crate::DormRagIndex)
+//!   `model_id()` is the route name — the same name `seiva::rag`'s `Ingestor` and
+//!   `Retriever` put in [`Chunk::model`](seiva::rag::Chunk) and
+//!   [`SearchQuery::model`](seiva::rag::SearchQuery) — so [`DormRagIndex`](crate::DormRagIndex)
 //!   compares a query only with chunks of the same route, and pointing the worker
 //!   at another route re-embeds every chunk on its next change.
 //! - **What comes back is checked before DORM sees it.** One vector per input,
@@ -25,29 +25,29 @@
 //!   so a short answer or a wrong width would otherwise surface as a panic or a
 //!   database error far from its cause.
 //!
-//! [`Gateway::embedder(caller)`]: https://docs.rs/seiva-ai-gateway
+//! [`Gateway::embedder(caller)`]: seiva::ai_gateway::Gateway::embedder
 
 use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
 
 use dorm_core::error::{Error, Result};
-use seiva_llm::LlmError;
+use seiva::llm::LlmError;
 
 /// pgvector's widest `vector` column, the ceiling for a declared dimension.
 pub const MAX_DIMENSIONS: u32 = 16_000;
 
-/// DORM's [`Embedder`](dorm_rag::Embedder) over one route of a `seiva-llm`
-/// [`Embedder`](seiva_llm::Embedder) — the gateway's, so the worker's texts are
+/// DORM's [`Embedder`](dorm_rag::Embedder) over one route of a `seiva::llm`
+/// [`Embedder`](seiva::llm::Embedder) — the gateway's, so the worker's texts are
 /// masked, budgeted and audited. Cheap to clone.
 ///
 /// ```no_run
 /// # use std::sync::Arc;
-/// # fn demo(gateway_embedder: Arc<dyn seiva_llm::Embedder>) -> Result<(), dorm_core::error::Error> {
+/// # fn demo(gateway_embedder: Arc<dyn seiva::llm::Embedder>) -> Result<(), dorm_core::error::Error> {
 /// use seiva_rag_worker::LlmEmbedder;
 ///
 /// // `gateway_embedder` is `Arc::new(gateway.embedder(Caller::new(indexer)))`, or
-/// // seiva-llm's OpenAI-compatible embedder pointed at the gateway's server.
+/// // `seiva::llm`'s OpenAI-compatible embedder pointed at the gateway's server.
 /// let embedder = LlmEmbedder::new(gateway_embedder, "docs-embed", 1024)?
 ///     .pin_upstream("openai/text-embedding-3-large");
 /// // `embedder` is a `dorm_rag::Embedder`: hand it to `run_rag_worker`.
@@ -55,7 +55,7 @@ pub const MAX_DIMENSIONS: u32 = 16_000;
 /// ```
 #[derive(Clone)]
 pub struct LlmEmbedder {
-    inner: Arc<dyn seiva_llm::Embedder>,
+    inner: Arc<dyn seiva::llm::Embedder>,
     route: String,
     dimension: u32,
     upstream: Option<String>,
@@ -75,7 +75,7 @@ impl LlmEmbedder {
     /// Embed through `route` of `embedder`, whose vectors have `dimension`
     /// components — the dimension of the RAG migration's `vector(dim)` column.
     pub fn new(
-        embedder: Arc<dyn seiva_llm::Embedder>,
+        embedder: Arc<dyn seiva::llm::Embedder>,
         route: impl Into<String>,
         dimension: u32,
     ) -> Result<Self> {
@@ -102,7 +102,7 @@ impl LlmEmbedder {
     /// through the gateway, budgeted and audited like any other), then build the
     /// embedder. Prefer [`new`](Self::new) with the dimension the migration used.
     pub async fn probe(
-        embedder: Arc<dyn seiva_llm::Embedder>,
+        embedder: Arc<dyn seiva::llm::Embedder>,
         route: impl Into<String>,
     ) -> Result<Self> {
         let route = route.into();
@@ -124,7 +124,7 @@ impl LlmEmbedder {
 
     /// Refuse vectors that another upstream produced: `upstream` is the
     /// `provider/model` the router stamps on its answer
-    /// ([`Embeddings::upstream`](seiva_llm::Embeddings)). A route that falls back
+    /// ([`Embeddings::upstream`](seiva::llm::Embeddings)). A route that falls back
     /// to a different model would otherwise mix two vector spaces under one
     /// embedder id; pinned, the fallback's answer is an error and the worker
     /// retries the record later. An answer with no upstream stamp is refused too.
@@ -214,12 +214,12 @@ impl dorm_rag::Embedder for LlmEmbedder {
     }
 }
 
-/// A `seiva-llm` error as DORM's, the way DORM's own HTTP embedders report:
+/// A `seiva::llm` error as DORM's, the way DORM's own HTTP embedders report:
 /// what no retry can fix — the configuration, an unknown route, a route of the
 /// wrong kind — is [`Error::Config`]; everything else (transport, timeout, a
 /// provider or gateway refusal by HTTP status, an unreadable answer, every
 /// upstream failed) is [`Error::Db`], the variant DORM's backends use for a failed
-/// embedding call. The message names the route and keeps `seiva-llm`'s text, which
+/// embedding call. The message names the route and keeps `seiva::llm`'s text, which
 /// already cuts a provider's message and never carries a credential. DORM stores
 /// it in the outbox's `last_error` and retries the record either way.
 pub fn map_llm_error(route: &str, e: LlmError) -> Error {
@@ -237,8 +237,8 @@ mod tests {
     use super::*;
     use async_trait::async_trait;
     use dorm_rag::Embedder as _;
-    use seiva_llm::testing::HashEmbedder;
-    use seiva_llm::{Embeddings, RouteKind, Usage};
+    use seiva::llm::testing::HashEmbedder;
+    use seiva::llm::{Embeddings, RouteKind, Usage};
     use std::sync::Mutex;
 
     /// Answers with a scripted result and records each call's model and texts.
@@ -257,7 +257,7 @@ mod tests {
     }
 
     #[async_trait]
-    impl seiva_llm::Embedder for Scripted {
+    impl seiva::llm::Embedder for Scripted {
         async fn embed(
             &self,
             model: &str,
@@ -287,7 +287,7 @@ mod tests {
         let out = e.embed(&texts(3)).await.unwrap();
         assert_eq!(out.len(), 3);
         // The same vectors seiva-llm's embedder gives, in order.
-        let direct = seiva_llm::Embedder::embed(&HashEmbedder::new(8), "docs-embed", &texts(3))
+        let direct = seiva::llm::Embedder::embed(&HashEmbedder::new(8), "docs-embed", &texts(3))
             .await
             .unwrap();
         assert_eq!(out, direct.vectors);
@@ -394,7 +394,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_configuration_is_checked_and_a_probe_learns_the_dimension() {
-        let h: Arc<dyn seiva_llm::Embedder> = Arc::new(HashEmbedder::new(8));
+        let h: Arc<dyn seiva::llm::Embedder> = Arc::new(HashEmbedder::new(8));
         assert!(LlmEmbedder::new(h.clone(), "", 8).is_err());
         assert!(LlmEmbedder::new(h.clone(), "r", 0).is_err());
         assert!(LlmEmbedder::new(h.clone(), "r", MAX_DIMENSIONS + 1).is_err());

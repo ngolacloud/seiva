@@ -2,7 +2,7 @@
 
 > **Estado: fase G4 do [ADR 0048](../adr/0048-ai-gateway-and-llm-harness.md).** Os métodos
 > de uma facade passam a ferramentas com `#[tool]` e `#[seiva::tools]`; o
-> `seiva-mcp-server` serve-as por MCP.
+> `seiva::mcp_server` (feature `mcp-server`) serve-as por MCP.
 
 A facade de um módulo já gera as rotas HTTP, o serviço gRPC e o documento OpenAPI. O mesmo
 contrato gera agora as suas **ferramentas para agentes**: um assistente — um IDE, um chat

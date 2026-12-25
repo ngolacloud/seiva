@@ -16,16 +16,16 @@
 //!
 //! # Through the gateway, and searchable with permissions (ADR 0048, G8)
 //!
-//! - [`LlmEmbedder`] is DORM's [`Embedder`] over one route of a `seiva-llm`
+//! - [`LlmEmbedder`] is DORM's [`Embedder`] over one route of a `seiva::llm`
 //!   embedder — the AI gateway's (`Gateway::embedder(caller)` in-process, or the
 //!   OpenAI-compatible embedder pointed at its `POST /v1/embeddings`) — so the
 //!   worker's texts are masked, budgeted and audited like any embedding call. The
 //!   route is the embedder id DORM records per chunk; counts and dimensions are
 //!   checked before DORM sees the vectors.
-//! - [`DormRagIndex`] is a [`seiva_rag::VectorIndex`] over a model's shadow table,
-//!   so `seiva-rag`'s `Retriever`, `answer` and `SearchTool` search DORM-indexed
+//! - [`DormRagIndex`] is a [`seiva::rag::VectorIndex`] over a model's shadow table,
+//!   so `seiva::rag`'s `Retriever`, `answer` and `SearchTool` search DORM-indexed
 //!   models with the reader's tenant and permissions in the SQL `WHERE`.
-//!   [`replace_document`](seiva_rag::VectorIndex::replace_document) is refused: the
+//!   [`replace_document`](seiva::rag::VectorIndex::replace_document) is refused: the
 //!   worker owns the writes.
 //!
 //! DORM is a pinned git dependency; like `seiva-outbox-relay` this crate is

@@ -11,10 +11,10 @@ use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::Json;
-use seiva_ai_gateway::server::hash_key;
+use seiva::ai_gateway::server::hash_key;
+use seiva::llm::client::ReqwestTransport;
+use seiva::llm::StaticCredentials;
 use seiva_core::testing::RecordingAuditSink;
-use seiva_llm::StaticCredentials;
-use seiva_llm_reqwest::ReqwestTransport;
 use serde_json::{json, Value};
 
 const PROVIDER_KEY: &str = "sk-ant-provider-0000000000000000";
@@ -285,8 +285,8 @@ async fn a_wrong_key_never_reaches_a_provider_and_health_is_served() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn seiva_llms_embedder_reaches_an_embedding_route_over_real_http() {
-    use seiva_llm::providers::openai::OpenAiCompatible;
-    use seiva_llm::{Embedder, Endpoint};
+    use seiva::llm::providers::openai::OpenAiCompatible;
+    use seiva::llm::{Embedder, Endpoint};
     let g = start().await;
     // The product's embedder: base URL = the gateway, key = a gateway key, model =
     // the route.
