@@ -6,5 +6,5 @@ edition = "2021"
 [dependencies]
 # The contract: `#[facade]`, `WireSchema`, `Validate` and the RFC 9457 `Problem` the
 # error maps to. No framework and no transport (ADR 0061, decision 5).
-seiva-core = "0.5"
+seiva-core = "0.6"
 serde = { version = "1", features = ["derive"] }

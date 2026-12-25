@@ -9,7 +9,7 @@ notes-facade = { path = "../facade" }
 # The trait-only cross-cutting ports. The application codes against these,
 # NEVER against `seiva`, `seiva::http` or DORM — that is what keeps
 # it transport- and data-layer-independent.
-seiva-core = "0.5"
+seiva-core = "0.6"
 # The domain event is a JSON envelope the use case serialises inside the
 # transaction (the DORM outbox parses it as JSON), from a typed payload.
 serde = { version = "1", features = ["derive"] }
@@ -22,4 +22,4 @@ tracing = "0.1"
 tokio = { version = "1", features = ["rt", "macros"] }
 # The in-memory UnitOfWork/EventPublisher/IdGenerator doubles the use-case
 # test asserts against (commit outcomes + emitted topics), no DB or broker.
-seiva-core = { version = "0.5", features = ["testing"] }
+seiva-core = { version = "0.6", features = ["testing"] }

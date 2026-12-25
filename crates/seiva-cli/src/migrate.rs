@@ -452,12 +452,10 @@ mod tests {
         assert_eq!(replaced, ["seiva-http", "seiva-server", "seiva-storage"]);
         assert_eq!(
             new,
-            format!(
-                "[dependencies]\n\
-                 seiva = {{ version = \"{FRAMEWORK_VERSION}\", features = [\"storage\", \"storage-s3\", \"tracing-otlp\"] }}\n\
-                 # the runtime\n\
-                 axum = \"0.8\"\n"
-            ),
+            "[dependencies]\n\
+             seiva = { version = \"0.5\", features = [\"storage\", \"storage-s3\", \"tracing-otlp\"] }\n\
+             # the runtime\n\
+             axum = \"0.8\"\n",
             "the server is in the default features, so it is not asked for again"
         );
         assert_eq!(manifest(&new, Uses::default()), (new, vec![]));

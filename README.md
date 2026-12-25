@@ -97,8 +97,8 @@ cargo add seiva-core                             # the contract and the ports, f
 cargo add --dev seiva-core --features testing    # the in-memory doubles, for tests
 ```
 
-This is the shape from 0.6. The release on crates.io today, 0.4.0, still has a crate per
-part; `seiva upgrade` moves a project from one to the other.
+This is the shape from 0.6. Up to 0.5 each part was a crate; `seiva upgrade` moves a project
+from one to the other.
 
 The **`seiva` CLI** (scaffolds projects/modules, runs the dev loop, lints the
 architecture) is on crates.io too:
@@ -210,9 +210,9 @@ MIT/Apache licence. This is an early release: the API may still change before
 1.0, and the ecosystem is nascent — feedback and contributions are welcome (see
 [CONTRIBUTING.md](CONTRIBUTING.md)).
 
-This README follows `main`. What the [CHANGELOG](CHANGELOG.md) lists under
-`[Unreleased]` — the four crates, the lite shape and `seiva service add` among it — is not in 0.4.0:
-until the next release, install the CLI from a checkout with
+This README follows `main`. What the [CHANGELOG](CHANGELOG.md) lists after
+0.4.0 — the four crates, the lite shape and `seiva service add` among it — is not on
+crates.io yet: until it is, install the CLI from a checkout with
 `cargo install --path crates/seiva-cli`.
 
 Before you bet on it, read what the version number does and does not promise:

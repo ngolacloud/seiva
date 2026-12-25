@@ -2785,7 +2785,7 @@ fn module_toml(module: &str) -> String {
 /// framework by version, so a project compiles standalone once the crates are
 /// published; it is not tied to a local framework checkout. Public so the CLI's
 /// `--version` card can say what a scaffold emits.
-pub const FRAMEWORK_VERSION: &str = "0.5";
+pub const FRAMEWORK_VERSION: &str = "0.6";
 
 /// The framework crates a generated project names as dependencies
 /// (`seiva = "0.3"`, …). Every other framework crate they pull in is
@@ -2840,7 +2840,7 @@ pub fn workspace_patch_section(framework_root: &str) -> String {
 /// revision `rev` of [`FRAMEWORK_REPOSITORY`].
 ///
 /// It is for a CLI installed with `cargo install --git`. The version it writes
-/// (`seiva = "0.5"`) may not be on crates.io, and the checkout it was built from
+/// (`seiva = "0.6"`) may not be on crates.io, and the checkout it was built from
 /// is cargo's own cache, under the home directory of whoever ran the install: a
 /// path there works on that machine and fails everywhere else. A git revision
 /// resolves on every machine. Pure; append it like [`workspace_patch_section`].

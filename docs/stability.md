@@ -46,7 +46,7 @@ promised here by implication: until this page says otherwise, plan around the
 | Raising the MSRV | minor | minor (see below) |
 
 The crates version and release **together** on one line. A fix in one crate
-bumps them all, so `seiva = "0.5"` and `seiva-core = "0.5"` are always a
+bumps them all, so `seiva = "0.6"` and `seiva-core = "0.6"` are always a
 matched set and never resolve to a pair that was not tested together.
 
 ## The surface that is held stable on purpose

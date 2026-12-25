@@ -8,6 +8,12 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-25
+
+One framework, four crates: `seiva`, `seiva-core`, `seiva-macros` and `seiva-cli` (ADR 0061).
+The other `seiva-*` crates are modules of `seiva` behind a feature, and `seiva upgrade` moves a
+project to them. Coming from 0.4.0, read the 0.5.0 section too: 0.5 was never on crates.io.
+
 ### Upgrading
 
 - **Run `seiva upgrade`, then `cargo update` and `seiva check`.** It replaces the crates that
@@ -1255,7 +1261,9 @@ dual MIT/Apache licence.
   store, in-process event choreography.
 - Two reference five-layer modules (`notes`, `accounts`) and a shop tutorial.
 
-[Unreleased]: https://github.com/ngolacloud/seiva/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/ngolacloud/seiva/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/ngolacloud/seiva/compare/v0.5.1...v0.6.0
+[0.5.1]: https://github.com/ngolacloud/seiva/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/ngolacloud/seiva/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/ngolacloud/seiva/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/ngolacloud/seiva/compare/v0.2.6...v0.3.0
