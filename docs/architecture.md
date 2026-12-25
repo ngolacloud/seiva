@@ -89,10 +89,10 @@ One contract, three transports — none hand-maintained:
   version and the required permission are read from the descriptor (never
   hard-coded); the guard rejects a caller without the permission with an RFC 9457
   `application/problem+json`. Request bodies are validated (`Valid<T>`).
-- **gRPC** (`seiva-grpc`): `proto_document(&FacadeDescriptor) -> String` renders
+- **gRPC** (`seiva::grpc`): `proto_document(&FacadeDescriptor) -> String` renders
   a proto3 service via a documented, auditable Rust-type → proto-type map;
   framework context parameters are not wire fields; `Result<T, E>` is unwrapped
-  to `T`. The optional `tonic` feature maps a facade error to `tonic::Status` by
+  to `T`. The optional `grpc-tonic` feature maps a facade error to `tonic::Status` by
   its typed variant: `status_from_error` takes any `E: Into<Problem>` (the same
   conversion HTTP uses), and the problem's status picks the gRPC code, so a
   variant renders the same over both transports. An untyped `String` error falls
@@ -161,10 +161,10 @@ Each is opt-in, and [the crates](reference/crates/index.md) lists them all:
 - **Identity** — `seiva::identity`, `seiva::auth` (Argon2id), `seiva::mfa`,
   `seiva-auth-webauthn`, `seiva::oauth`, `seiva::scim`.
 - **Reaching people** — `seiva::mail`, `seiva::notifications`, `seiva::realtime`.
-- **Files and outbound calls** — `seiva-storage`, `seiva::egress`, `seiva::webhooks`,
+- **Files and outbound calls** — `seiva::storage`, `seiva::egress`, `seiva::webhooks`,
   `seiva::webhooks::delivery`.
 - **Operations** — `seiva::config`, `seiva::observability`, `seiva::resilience`,
-  `seiva-ratelimit-redis`, `seiva::kms`.
+  `seiva::ratelimit`, `seiva::kms`.
 - **Artificial intelligence** — `seiva::llm`, `seiva::ai_gateway`, `seiva::agent`,
   `seiva::mcp_server`, `seiva::rag`.
 

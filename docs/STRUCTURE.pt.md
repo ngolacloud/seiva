@@ -34,7 +34,7 @@ diferentes ou estão fora de âmbito por agora).
 | Documentos de API | [Documentos de API](topics/api-documents.md) | **distintivo:** o Seiva é API-first → OpenAPI/UI de docs/proto em vez de templates HTML |
 | Validação | [Validação e DTOs](topics/validation.md) | `Valid<T>` + `Validate`, erros RFC 9457 |
 | O processo de desenvolvimento | [Testes](topics/testing.md), [Configuração](topics/configuration.md), [Empacotamento](topics/performance.md) | |
-| Admin | [Uma consola admin](getting-started/shop/part-10-admin-console.md) | uma extensão por adesão, `seiva-console-admin`; a base não serve `/admin` |
+| Admin | [Uma consola admin](getting-started/shop/part-10-admin-console.md) | uma extensão por adesão, `seiva::console_admin`; a base não serve `/admin` |
 | Segurança | [Segurança](topics/security.md), [Autorização](topics/authorization.md) | negação por omissão, BOLA por construção |
 | Internacionalização | — | fora de âmbito por agora |
 | Desempenho e optimização | [Desempenho e cloud-native](topics/performance.md) | binário único, distroless |

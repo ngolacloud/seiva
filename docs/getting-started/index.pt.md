@@ -30,7 +30,7 @@ não por chamadas.
 7. [Docs de API & Swagger](shop/part-7-api-docs-and-swagger.md) — cada fluxo documentado, sem spec escrita à mão
 8. [Testar a loja](shop/part-8-testing.md) — fakes, o fluxo de eventos, funções de fitness
 9. [Do monólito aos microserviços](shop/part-9-monolith-to-microservices.md) — dar a `payments` + `notifications` os seus próprios serviços, o mesmo código
-10. [Uma consola admin](shop/part-10-admin-console.md) — `seiva-console-admin` como extensão, sem frontend escrito
+10. [Uma consola admin](shop/part-10-admin-console.md) — `seiva::console_admin` como extensão, sem frontend escrito
 11. [Um frontend dxjs separado, com CORS](shop/part-11-a-separate-dxjs-frontend.md) — uma montra desacoplada na sua própria origem
 
 ## Para onde a seguir

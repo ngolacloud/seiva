@@ -2,16 +2,18 @@
 //! retried to success, a permanent error short-circuits, and a hung call times
 //! out — reusing `seiva::resilience`, not reinventing it.
 
+#![cfg(feature = "storage")]
+
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use seiva::resilience::RetryPolicy;
-use seiva_core::ports::Scope;
-use seiva_storage::{
+use seiva::storage::{
     ByteReader, MultipartUpload, ObjectMeta, ObjectRef, ObjectStore, PartTag, PresignVerb,
     PresignedUrl, ResilientStore, StorageError, StorageResult,
 };
+use seiva_core::ports::Scope;
 
 /// A store whose `head` fails `fail_times` with a (retryable) backend error, or
 /// — if `permanent` — always fails with a fail-closed `MissingScope` instead.

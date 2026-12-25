@@ -1,5 +1,5 @@
 //! Per-module admin registration — the descriptor a module declares so the
-//! optional console (`seiva-console-admin`, ADR 0008/0009) may surface it.
+//! optional console (`seiva::console_admin`, ADR 0008/0009) may surface it.
 //!
 //! This lives in the framework crate, **not** in the console extension, on
 //! purpose: a module's interface layer already depends on `seiva` (for

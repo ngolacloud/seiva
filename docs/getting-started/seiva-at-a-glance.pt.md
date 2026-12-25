@@ -69,7 +69,7 @@ Um módulo pequeno pode manter as cinco camadas num **só** crate (`seiva module
 - **Trabalho fora do pedido** — eventos, workers, jobs duráveis, mail, notificações.
 - **Ficheiros e actualizações ao vivo** — armazenamento de objectos (local ou S3), WebSocket e SSE.
 - **Build cloud-native** — distroless, não-root, `/health/live` e `/health/ready`.
-- **Consola de admin** — uma extensão por adesão, `seiva ext add seiva-console-admin`.
+- **Consola de admin** — uma extensão por adesão, `seiva ext add console-admin`.
 
 A aposta do Seiva: **uma experiência de desenvolvimento ergonómica e com baterias
 incluídas, sem GC, implantada como um único binário distroless.** Para um boletim

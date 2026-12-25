@@ -259,6 +259,14 @@ library adapter serves the CLI, so it is a feature of `seiva-cli`. The rest of A
   `seiva-llm-reqwest` is `llm::client`, behind `llm-client`, and the gateway's endpoints are
   `ai-gateway-server`. The provider codecs have no dependency of their own, so `llm` brings
   them all. The tree has 19 crates and the retiring list 6.
+- **Slice 4, the other four crates.** They are the modules `grpc`, `storage`, `console_admin`
+  and `ratelimit`. The proto documents of `grpc` need no feature, and the gRPC `Status` is
+  `grpc-tonic`. The rest are `storage`, `storage-http`, `storage-s3`, `console-admin` and
+  `ratelimit-redis`. The tree has 15 crates and the retiring list 2.
+- **An extension of Seiva is a feature** (2026-12-25, an amendment to ADR 0010). `seiva ext
+  add console-admin` turns on the feature of `seiva` and inserts the mount; before, it added a
+  crate. The console no longer ships a `seiva-extension.toml`, because it is no longer a
+  crate that a tool could add. An extension by somebody else still ships one.
 - **CI checks each feature alone,** and builds a generated module and its service with `-p`.
 - **Build time, before and after,** on `apps/shop-api`, 18 cores, debug, median of three cold
   builds and of five edits, the two trees alternated on 2026-12-24:
@@ -275,8 +283,7 @@ library adapter serves the CLI, so it is a feature of `seiva-cli`. The rest of A
 
 ### Not built
 
-- The other groups of slice 4: the rest and data, in that order, which is the one their
-  dependencies allow. `seiva-rag-pgvector` goes with data.
+- The last group of slice 4, data. `seiva-rag-pgvector` goes with it.
 - Slice 5.
 - `seiva upgrade` does not rewrite a project's old crate names. The CHANGELOG gives the
   replacements; the command has to do it before `0.6.0`.

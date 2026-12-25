@@ -43,7 +43,7 @@ de compilação até ao binário, implantação de binário único. Vê
 
 ### Existe uma consola de admin embutida?
 
-Sim, como extensão por adesão: o `seiva ext add seiva-console-admin` monta-a em
+Sim, como extensão por adesão: o `seiva ext add console-admin` monta-a em
 `/admin`, e o `seiva module new <name> --admin` inscreve um módulo nela. A base não
 serve `/admin`. Vê [o tutorial](../getting-started/shop/part-10-admin-console.md).
 

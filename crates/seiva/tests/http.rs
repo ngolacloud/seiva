@@ -227,7 +227,7 @@ async fn docs_page_is_served() {
 }
 
 /// The base framework serves **no** admin console: `/admin` is a `404`. The
-/// console is an optional extension (`seiva-console-admin`, ADR 0008) a
+/// console is an optional extension (`seiva::console_admin`, ADR 0008) a
 /// composition root mounts explicitly; a plain backend carries none of it.
 #[tokio::test]
 async fn admin_is_not_part_of_the_base() {

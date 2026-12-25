@@ -94,7 +94,7 @@ fn the_crates_whose_pages_were_missing_really_do_gate_them() {
         ("seiva", "kms-azure"),
         ("seiva", "scim"),
         ("seiva", "messaging-kafka"),
-        ("seiva-grpc", "tonic"),
+        ("seiva", "grpc-tonic"),
     ] {
         let manifest = std::fs::read_to_string(root.join("crates").join(krate).join("Cargo.toml"))
             .unwrap_or_else(|_| panic!("{krate}'s manifest"));

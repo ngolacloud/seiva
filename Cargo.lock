@@ -65,7 +65,6 @@ dependencies = [
  "accounts-infrastructure",
  "accounts-interface",
  "seiva",
- "seiva-console-admin",
  "tokio",
 ]
 
@@ -4008,6 +4007,7 @@ dependencies = [
  "async-trait",
  "aws-config",
  "aws-sdk-kms",
+ "aws-sdk-s3",
  "aws-smithy-http-client",
  "axum",
  "base64 0.23.1",
@@ -4062,6 +4062,8 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-rustls",
+ "tokio-util",
+ "tonic 0.12.3",
  "tower",
  "tower-http",
  "tower-layer",
@@ -4091,24 +4093,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-console-admin"
-version = "0.5.1"
-dependencies = [
- "axum",
- "base64 0.22.1",
- "http-body-util",
- "seiva",
- "seiva-cli",
- "seiva-core",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tokio",
- "tower",
- "tracing",
-]
-
-[[package]]
 name = "seiva-core"
 version = "0.5.1"
 dependencies = [
@@ -4124,34 +4108,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-grpc"
-version = "0.5.1"
-dependencies = [
- "http",
- "notes-facade",
- "seiva",
- "seiva-core",
- "tonic 0.12.3",
- "tracing",
-]
-
-[[package]]
 name = "seiva-macros"
 version = "0.5.1"
 dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.9",
-]
-
-[[package]]
-name = "seiva-ratelimit-redis"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "redis",
- "seiva-core",
- "tokio",
 ]
 
 [[package]]
@@ -4169,24 +4131,6 @@ version = "0.5.1"
 dependencies = [
  "seiva-core",
  "tokio",
-]
-
-[[package]]
-name = "seiva-storage"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "aws-config",
- "aws-sdk-s3",
- "aws-smithy-http-client",
- "axum",
- "getrandom 0.3.4",
- "seiva",
- "seiva-core",
- "sha2 0.10.9",
- "tokio",
- "tokio-util",
- "tracing",
 ]
 
 [[package]]
@@ -4372,7 +4316,6 @@ dependencies = [
  "async-trait",
  "axum",
  "seiva",
- "seiva-console-admin",
  "seiva-core",
  "serde_json",
  "shop-catalog-infrastructure",

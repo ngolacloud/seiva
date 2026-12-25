@@ -135,7 +135,7 @@ fn emit_contract(kind: &str) -> ExitCode {
         }
         "proto" => {
             for facade in &facades {
-                println!("{}", seiva_grpc::proto_document(facade));
+                println!("{}", seiva::grpc::proto_document(facade));
             }
             ExitCode::SUCCESS
         }

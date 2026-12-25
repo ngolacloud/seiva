@@ -1,10 +1,12 @@
 //! `serve_object`: what a video player sees over HTTP.
 
+#![cfg(feature = "storage-http")]
+
 use std::io::Cursor;
 
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
+use seiva::storage::{byte_reader, serve_object, LocalFsObjectStore, ObjectMeta, ObjectStore};
 use seiva_core::ports::Scope;
-use seiva_storage::{byte_reader, serve_object, LocalFsObjectStore, ObjectMeta, ObjectStore};
 
 async fn ask(method: Method, headers: &[(&'static str, &str)]) -> (StatusCode, HeaderMap, String) {
     let root = std::env::temp_dir().join(format!(

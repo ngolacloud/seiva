@@ -2,7 +2,7 @@
 
 A real-browser end-to-end for the admin console: it drives a **headless system
 Chrome** against a running Seiva service (the `admin-e2e` composition root — the
-`accounts` module + `seiva-console-admin` + a token authenticator) and asserts
+`accounts` module + `seiva::console_admin` + a token authenticator) and asserts
 the core admin flow:
 
 1. the console page loads;

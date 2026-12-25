@@ -259,6 +259,14 @@ D5 serve a CLI, por isso é uma feature do `seiva-cli`. O resto da ADR 0056 mant
   `seiva-llm-reqwest` é o `llm::client`, atrás da `llm-client`, e os endpoints do gateway são a
   `ai-gateway-server`. Os codecs dos fornecedores não têm dependências próprias, por isso a
   `llm` traz todos. A árvore tem 19 crates e a lista de nomes a retirar tem 6.
+- **Fatia 4, os outros quatro crates.** São os módulos `grpc`, `storage`, `console_admin` e
+  `ratelimit`. Os documentos proto do `grpc` não precisam de feature, e o `Status` gRPC é a
+  `grpc-tonic`. As restantes são `storage`, `storage-http`, `storage-s3`, `console-admin` e
+  `ratelimit-redis`. A árvore tem 15 crates e a lista de nomes a retirar tem 2.
+- **Uma extensão do Seiva é uma feature** (2026-12-25, uma emenda à ADR 0010). O `seiva ext
+  add console-admin` liga a feature do `seiva` e insere a montagem; antes, acrescentava um
+  crate. A consola já não leva um `seiva-extension.toml`, porque já não é um crate que uma
+  ferramenta possa acrescentar. Uma extensão de terceiros continua a levar o seu.
 - **A CI verifica cada feature sozinha,** e compila com `-p` um módulo gerado e o seu serviço.
 - **Tempo de compilação, antes e depois,** na `apps/shop-api`, 18 núcleos, debug, mediana de três
   compilações a frio e de cinco edições, com as duas árvores alternadas a 2026-12-24:
@@ -275,8 +283,7 @@ D5 serve a CLI, por isso é uma feature do `seiva-cli`. O resto da ADR 0056 mant
 
 ### Não construído
 
-- Os outros grupos da fatia 4: os restantes e dados, por esta ordem, que é a que as
-  dependências permitem. O `seiva-rag-pgvector` vai com os dados.
+- O último grupo da fatia 4, os dados. O `seiva-rag-pgvector` vai com ele.
 - Fatia 5.
 - O `seiva upgrade` não reescreve os nomes antigos num projecto. O CHANGELOG dá as
   substituições; o comando tem de o fazer antes da `0.6.0`.

@@ -10,7 +10,7 @@
 # ---- build stage ------------------------------------------------------------
 FROM rust:1.83-slim-bookworm AS build
 WORKDIR /src
-# System deps the workspace needs to compile (TLS, protobuf for seiva-grpc).
+# System deps the workspace needs to compile (TLS, protobuf).
 RUN apt-get update \
     && apt-get install -y --no-install-recommends pkg-config libssl-dev protobuf-compiler \
     && rm -rf /var/lib/apt/lists/*

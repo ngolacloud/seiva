@@ -104,6 +104,20 @@ While the project is pre-1.0, the public API may change in a minor release.
 
   A crate that uses `#[seiva::tools]` turns on `mcp-server`. The features `anthropic`,
   `openai-compatible` and `gemini` are gone.
+- **gRPC, storage, the admin console and the Redis rate limit are modules of `seiva`**
+  (ADR 0061). Replace each crate with its feature, on the same `seiva` line:
+
+  | before | after | feature of `seiva` |
+  | --- | --- | --- |
+  | `seiva_grpc::X` | `seiva::grpc::X` | none; `grpc::status` needs `grpc-tonic` |
+  | `seiva_storage::X` | `seiva::storage::X` | `storage`; `s3` is `storage-s3` and `http` is `storage-http` |
+  | `seiva_console_admin::X` | `seiva::console_admin::X` | `console-admin` |
+  | `seiva_ratelimit_redis::X` | `seiva::ratelimit::X` | `ratelimit-redis` |
+
+  Every project made by `seiva project new` names `seiva-grpc`: remove that line, and write
+  `seiva::grpc::proto_document` in `main.rs`.
+- **`seiva ext add console-admin` turns on a feature of `seiva`** instead of adding a crate. It
+  still takes the old name, `seiva-console-admin`.
 - **The default features of `seiva` changed** from `dorm` and `worker` to `server`. Code
   behind `cfg(feature = "dorm")` of `seiva` has to ask for `dorm`.
 - **`seiva lint` refuses a `facade` that depends on `seiva`.** Everything it needs is in

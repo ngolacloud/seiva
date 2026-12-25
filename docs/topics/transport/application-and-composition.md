@@ -43,8 +43,8 @@ graceful drain on `SIGTERM` (readiness turns `503`, the listener keeps serving f
 drain delay, then in-flight requests finish). The framework surface — `/health/live`,
 `/health/ready`, `/openapi.json`, `/docs` — is
 assembled by `router_with_modules`. The admin console (`/admin`) is **not** part
-of this surface: it is an optional extension (`seiva-console-admin`, ADR 0008) a
-composition root mounts explicitly with `seiva_console_admin::mount(modules)`, before
+of this surface: it is an optional extension (`seiva::console_admin`, ADR 0008) a
+composition root mounts explicitly with `seiva::console_admin::mount(modules)`, before
 the framework layers.
 
 ## Merging modules (auto-wired)

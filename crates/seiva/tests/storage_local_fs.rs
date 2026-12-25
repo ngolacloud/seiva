@@ -2,16 +2,18 @@
 //! tenant isolation, fail-closed scope, size/validation, listing, multipart,
 //! presigned URLs and symlink-escape confinement.
 
+#![cfg(feature = "storage")]
+
 use std::io::Cursor;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use seiva_core::ports::{Clock, Scope};
-use seiva_storage::{
+use seiva::storage::{
     byte_reader, ByteRange, LocalFsObjectStore, ObjectMeta, ObjectStore, PresignVerb, StorageError,
     StoreLimits,
 };
+use seiva_core::ports::{Clock, Scope};
 use tokio::io::AsyncReadExt;
 
 static SEQ: AtomicU32 = AtomicU32::new(0);
@@ -26,11 +28,11 @@ fn tenant(id: &str) -> Scope {
     Scope::tenant(id).expect("non-empty tenant")
 }
 
-fn reader(bytes: &[u8]) -> seiva_storage::ByteReader {
+fn reader(bytes: &[u8]) -> seiva::storage::ByteReader {
     byte_reader(Cursor::new(bytes.to_vec()))
 }
 
-async fn read_all(mut r: seiva_storage::ByteReader) -> Vec<u8> {
+async fn read_all(mut r: seiva::storage::ByteReader) -> Vec<u8> {
     let mut buf = Vec::new();
     r.read_to_end(&mut buf).await.expect("read body");
     buf

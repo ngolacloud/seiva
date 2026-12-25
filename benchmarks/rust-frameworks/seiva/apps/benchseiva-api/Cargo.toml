@@ -8,12 +8,10 @@ edition = "2021"
 seiva = "0.5"
 # The composition root holds the merged module routes as an `axum::Router`.
 axum = "0.8"
-# Emitting THIS project's proto (`seiva proto`, via SEIVA_EMIT).
-seiva-grpc = "0.5"
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 tracing = "0.1"
-# Optional extensions `seiva ext add` wires in (e.g. seiva-console-admin):
+# The crates of extensions. `seiva ext add` turns on a feature of `seiva` instead:
 # seiva:extension-deps (managed by the seiva CLI)
 # Module crates `seiva module new` wires into the composition root:
 notes-interface = { path = "../../modules/notes/interface" }

@@ -35,7 +35,7 @@ impl ProtoFile {
 ///
 /// # Errors
 ///
-/// A document without a `package` or a `service` line: not something `seiva-grpc`
+/// A document without a `package` or a `service` line: not something `seiva::grpc`
 /// renders, so nothing is guessed about it.
 pub fn split(stream: &str) -> Result<Vec<ProtoFile>, String> {
     let mut texts: Vec<String> = Vec::new();

@@ -306,9 +306,9 @@ pub fn router_with_modules_distributed(
 /// with no annotations from the developer (see [`docs`]).
 ///
 /// There is deliberately **no** `/admin` here: the admin console is an optional
-/// extension (`seiva-console-admin`, ADR 0008), not part of the base. A backend
+/// extension (`seiva::console_admin`, ADR 0008), not part of the base. A backend
 /// built without that crate answers `404` for `/admin`; a composition root that
-/// wants it calls `seiva_console_admin::mount(router)` before serving.
+/// wants it calls `seiva::console_admin::mount(router)` before serving.
 fn framework_routes(health: Health, expose_docs: bool) -> Router {
     let mut router = Router::new().merge(health_router(health));
     // The contract-discovery surface is opt-out: on by default (FastAPI parity),

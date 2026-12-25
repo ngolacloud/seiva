@@ -569,7 +569,7 @@ enum ModuleAction {
         data: Option<String>,
         /// Register the module with the admin console (ADR 0009): the generated
         /// interface declares an `AdminResource`, so the optional
-        /// `seiva-console-admin` extension surfaces it (gated by the module's
+        /// `console-admin` extension surfaces it (gated by the module's
         /// permissions). Without this flag the module stays private to the console.
         #[arg(long)]
         admin: bool,
@@ -1288,7 +1288,7 @@ fn module_new(new: &NewModule<'_>, dry_run: bool) -> ExitCode {
             .chain(project.map(|p| format!("apps/{p}-api/src/main.rs"))),
     );
     let admin_note = if admin {
-        " Registered an admin resource (mount `seiva-console-admin` to surface it)."
+        " Registered an admin resource (`seiva ext add console-admin` surfaces it)."
     } else {
         ""
     };
@@ -2323,7 +2323,7 @@ fn ext_add(name: &str) -> ExitCode {
         Some(ext) => ext,
         None => {
             eprintln!(
-                "seiva: unknown extension `{name}`. Known: seiva-console-admin.\n       \
+                "seiva: unknown extension `{name}`. Known: console-admin.\n       \
                  A third-party extension ships a `seiva-extension.toml`; wire it with the\n       \
                  independent `dx` tool, or add the dependency and its mount by hand."
             );
@@ -2387,15 +2387,14 @@ fn ext_add(name: &str) -> ExitCode {
 fn ext_add_manual(ext: &scaffold::ExtensionManifest, why: &str) -> ExitCode {
     eprintln!(
         "seiva: {why}; integration is PENDING.\n\n\
-         Apply this by hand (the Cargo equivalent of `dx add`):\n\n\
-         1. In the composition root's Cargo.toml `[dependencies]`:\n\
-         \x20      {crate} = \"{ver}\"\n\n\
-         2. In its `main.rs`, after `let app = router_with_modules(...);`:\n\
+         Apply this by hand:\n\n\
+         1. In the composition root's Cargo.toml, add this to the features of `seiva`:\n\
+         \x20      \"{feature}\"\n\n\
+         2. In its `main.rs`, before `let app = router_with_modules(...);`:\n\
          \x20      {mount}\n\n\
-         3. Recompile (`cargo build`). A declared dependency alone does not mount\n\
+         3. Recompile (`cargo build`). The feature alone does not mount\n\
          \x20   routes — the mount statement is what wires it, explicitly.",
-        crate = ext.crate_name,
-        ver = ext.version_req,
+        feature = ext.feature,
         mount = ext.mount_stmt,
     );
     ExitCode::from(65)
@@ -4557,7 +4556,7 @@ fn db_migrate() -> ExitCode {
 /// `seiva proto`: prints or writes the proto3 service documents. Inside a project it
 /// documents THAT project's facades by building and running the composition root
 /// with `SEIVA_EMIT=proto` (from the modules linked into the binary). Outside a
-/// project there is nothing to document: the proto renderer (`seiva-grpc`) is not
+/// project there is nothing to document: the proto renderer (`seiva::grpc`) is not
 /// linked into the standalone CLI, so it points the user at a project. Mirrors
 /// [`openapi`].
 fn proto(out: Option<&Path>, facade: Option<&str>) -> ExitCode {

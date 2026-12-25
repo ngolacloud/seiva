@@ -212,10 +212,7 @@ fn is_data_layer_dep(dep: &str) -> bool {
 /// Whether a dependency is a transport: a Seiva transport crate or the server
 /// stack under one. A `facade` may name none of them.
 fn is_transport_dep(dep: &str) -> bool {
-    matches!(
-        dep,
-        "seiva-grpc" | "axum" | "axum-core" | "hyper" | "tonic" | "tower"
-    )
+    matches!(dep, "axum" | "axum-core" | "hyper" | "tonic" | "tower")
 }
 
 /// The modules of `seiva` that are the data layer: `infrastructure` binds them, and no
@@ -1935,10 +1932,7 @@ mod tests {
     fn a_facade_naming_a_transport_is_flagged_and_the_contract_crate_is_not() {
         let m = layers(
             "notes",
-            &[(
-                "facade",
-                &["seiva", "seiva-core", "seiva-grpc", "axum", "http"],
-            )],
+            &[("facade", &["seiva", "seiva-core", "tonic", "axum", "http"])],
         );
         let violations = check_layers(&[m]);
         let flagged: Vec<&str> = violations
@@ -1950,7 +1944,7 @@ mod tests {
                     .expect("the message names the dependency")
             })
             .collect();
-        assert_eq!(flagged, ["seiva", "seiva-grpc", "axum"], "{violations:?}");
+        assert_eq!(flagged, ["seiva", "tonic", "axum"], "{violations:?}");
         assert!(violations.iter().all(|v| v.message.contains("seiva-core")));
     }
 

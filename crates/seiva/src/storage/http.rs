@@ -14,9 +14,9 @@ use axum::http::{HeaderMap, Method, Response, StatusCode};
 use seiva_core::ports::Scope;
 use tokio_util::io::ReaderStream;
 
-use crate::error::{StorageError, StorageResult};
-use crate::range::ByteRange;
-use crate::store::ObjectStore;
+use crate::storage::error::{StorageError, StorageResult};
+use crate::storage::range::ByteRange;
+use crate::storage::store::ObjectStore;
 
 /// The bytes read from the store per body frame.
 const FRAME: usize = 64 * 1024;

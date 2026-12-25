@@ -43,8 +43,8 @@ e um esvaziamento gracioso em `SIGTERM` (a prontidão passa a `503`, o listener
 continua a servir durante o atraso de drenagem, e depois os pedidos em curso terminam). A
 superfície do framework — `/health/live`, `/health/ready`, `/openapi.json`, `/docs` — é montada por `router_with_modules`. A consola de
 administração (`/admin`) **não** faz parte desta superfície: é uma extensão
-opcional (`seiva-console-admin`, ADR 0008) que uma raiz de composição monta
-explicitamente com `seiva_console_admin::mount(modules)`, antes das camadas do framework.
+opcional (`seiva::console_admin`, ADR 0008) que uma raiz de composição monta
+explicitamente com `seiva::console_admin::mount(modules)`, antes das camadas do framework.
 
 ## Fundir módulos (ligado automaticamente)
 

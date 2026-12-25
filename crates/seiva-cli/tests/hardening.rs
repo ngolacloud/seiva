@@ -158,7 +158,7 @@ fn any_valid_spelling_of_the_project_name_works() {
         let root = project(&format!("spelling-{i}"), "sqlx");
         edit(&root.join("seiva.toml"), "name = \"shop\"", spelling);
         ok(&root, &["module", "new", "orders"]);
-        ok(&root, &["ext", "add", "seiva-console-admin"]);
+        ok(&root, &["ext", "add", "console-admin"]);
     }
 }
 

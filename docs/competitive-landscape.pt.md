@@ -32,7 +32,7 @@ Legenda para a coluna Seiva: um ⬆︎ marca uma célula que se moveu na campanh
 | Auth embutida (JWT/OIDC verificado) | 🟡 primitivos | ✅ sessões | ✅ negação por omissão, verificado | — |
 | Autorização ao nível do objecto (BOLA) | ✖ | 🟡 | ✅ `Scoped<T>` em tempo de compilação | — |
 | Segurança por omissão | 🟡 | ✅ | ✅ headers/authn/rate-limit/OWASP | — |
-| GUI de admin | ✖ | ✅ **ex-líbris** | 🟡 consola de operações `/admin` (opt-in `seiva-console-admin`) + `seiva db studio` | 🟡 Studio (GUI de dados) |
+| GUI de admin | ✖ | ✅ **ex-líbris** | 🟡 consola de operações `/admin` (opt-in `seiva::console_admin`) + `seiva db studio` | 🟡 Studio (GUI de dados) |
 | DSL de esquema + studio | — | — | ✅ sync de esquema + `db studio` ⬆︎ | ✅ Prisma |
 | Introspecção de BD (brownfield) | ✖ | 🟡 inspectdb | ✅ `seiva db pull` ⬆︎ | ✅ `db pull` |
 | Multi-base-de-dados | via SQLAlchemy | ✅ | ✅ PostgreSQL + CockroachDB + MySQL ao vivo (`--backend`) ⬆︎ | ✅ incl. Mongo |
@@ -58,7 +58,7 @@ integra.
 | Camada de dados | gateway DORM sobre deps de crate publicado; round-trip de módulo | `Accounts::create_user` ao vivo → persist+outbox+relay vs PG | `dbdd93a`, `06dd60b` |
 | Introspecção brownfield | `seiva db pull` (delega `dorm db pull`) | ao vivo → `model CatalogItem` fiel a partir de uma tabela PG | `f203cba` |
 | Migrações | `seiva db init/dev/migrate`; esquema de módulo → migração | ao vivo → `public.records` a partir do modelo `notes` | `006b9a8`, `82a7418` |
-| GUI de admin | consola de operações `/admin` (a partir do contrato), opt-in `seiva-console-admin` (ADR 0008; a base dá 404) + `seiva db studio` (dados) | consola montada → `/admin` 200 (CSP por hash); base → `/admin` 404; `db studio` serviu linhas | `2da7c64`, `c5fe05f` (+ DORM `552eaaf`), ADR 0008 |
+| GUI de admin | consola de operações `/admin` (a partir do contrato), opt-in `seiva::console_admin` (ADR 0008; a base dá 404) + `seiva db studio` (dados) | consola montada → `/admin` 200 (CSP por hash); base → `/admin` 404; `db studio` serviu linhas | `2da7c64`, `c5fe05f` (+ DORM `552eaaf`), ADR 0008 |
 | Proto ciente do projecto | `seiva proto` documenta o projecto (SEIVA_EMIT=proto) | fitness: o binário gerado emite `service Widgets` | `09c3772` |
 | Multi-base-de-dados | `seiva db init --backend mysql\|sqlite\|postgres` (costura `Driver` do DORM) | ao vivo: `records` criadas em **MySQL 8** e **CockroachDB** v26.3, mesmo modelo | `ef32082` |
 

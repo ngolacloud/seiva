@@ -15,15 +15,15 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::resilience::{BreakerError, CircuitBreaker, RetryPolicy};
 use async_trait::async_trait;
-use seiva::resilience::{BreakerError, CircuitBreaker, RetryPolicy};
 use seiva_core::ports::Scope;
 
-use crate::error::{StorageError, StorageResult};
-use crate::key::PresignVerb;
-use crate::meta::{ObjectMeta, ObjectRef, PresignedUrl};
-use crate::range::{ByteRange, ResolvedRange};
-use crate::store::{ByteReader, MultipartUpload, ObjectStore, PartTag};
+use crate::storage::error::{StorageError, StorageResult};
+use crate::storage::key::PresignVerb;
+use crate::storage::meta::{ObjectMeta, ObjectRef, PresignedUrl};
+use crate::storage::range::{ByteRange, ResolvedRange};
+use crate::storage::store::{ByteReader, MultipartUpload, ObjectStore, PartTag};
 
 /// A resilience-wrapping [`ObjectStore`] decorator: retry + timeout (+ an optional
 /// breaker) over an inner store.
@@ -73,7 +73,7 @@ impl<S> ResilientStore<S> {
         Fut: std::future::Future<Output = StorageResult<T>>,
     {
         let timed = async {
-            match seiva::resilience::timeout(self.timeout, fut).await {
+            match crate::resilience::timeout(self.timeout, fut).await {
                 Ok(inner) => inner,
                 Err(t) => Err(StorageError::Backend(Box::new(t))),
             }

@@ -5,7 +5,7 @@ página diz o que cada um detém. A API ao nível dos tipos está na
 [referência da API](https://ngolacloud.github.io/seiva/api/), e o `cargo doc --no-deps`
 gera-a para a tua versão.
 
-Um projecto novo começa com `seiva`, `seiva-core` e `seiva-grpc`. Tudo o resto se
+Um projecto novo começa com `seiva` e `seiva-core`. Tudo o resto se
 acrescenta quando um módulo precisa: uma feature do `seiva`, ou um dos crates abaixo.
 
 ## O contrato
@@ -15,7 +15,7 @@ acrescenta quando um módulo precisa: uma feature do `seiva`, ou um dos crates a
 | `seiva` | O ponto de entrada de que os teus módulos dependem: as macros `facade`, `controller` e `WireSchema`, os dados de seed, o documento OpenAPI 3.1 (`seiva::openapi`), e os módulos listados em [Servir](#servir). |
 | `seiva-core` | Aquilo contra que se escrevem uma fachada e um caso de uso, sem transporte: as portas (`UnitOfWork`, `EventPublisher`, `Clock`, `IdGenerator`), os tipos do contrato (`Problem`, `Validate`, `Ctx`), as macros do contrato, o mediador de comandos e consultas (`cqrs`), o git como porta, e os doubles em memória na feature `testing`. |
 | `seiva-macros` | As macros procedurais, reexportadas pelo `seiva`. |
-| `seiva-grpc` | Os documentos proto3, a partir das fachadas; conversão de erros para um `Status` gRPC (feature `tonic`). |
+| `seiva::grpc` | Os documentos proto3, a partir das fachadas; conversão de erros para um `Status` gRPC (feature `grpc-tonic`). |
 
 ## Servir
 
@@ -36,8 +36,8 @@ E estes são crates:
 
 | Crate | Detém |
 | --- | --- |
-| `seiva-ratelimit-redis` | Um limite de taxa partilhado por todas as réplicas, em Redis. |
-| `seiva-console-admin` | A consola de administração opcional em `/admin`. Um serviço sem ela responde `404` aí. |
+| `seiva::ratelimit` | Um limite de taxa partilhado por todas as réplicas, em Redis (feature `ratelimit-redis`). |
+| `seiva::console_admin` | A consola de administração opcional em `/admin` (feature `console-admin`). Um serviço sem ela responde `404` aí. |
 
 ## Dados
 
@@ -68,7 +68,7 @@ O sqlx é o predefinido. Os adaptadores marcados *não publicado* só se compila
 
 | Crate | Detém |
 | --- | --- |
-| `seiva-storage` | Armazenamento de objectos por tenant, em disco local ou S3 (feature `s3`), com URLs pré-assinados e intervalos de bytes. |
+| `seiva::storage` | Armazenamento de objectos por tenant (feature `storage`), em disco local ou S3 (`storage-s3`), com URLs pré-assinados e intervalos de bytes (`storage-http`). |
 | `seiva::realtime` | O hub de WebSocket e SSE (feature `realtime-ws`), e a ponte entre réplicas (feature `realtime-redis`). |
 | `seiva::notifications` | Uma caixa de notificações, preferências por canal, e distribuição por email (feature `mail`) e tempo real (feature `realtime`). |
 | `seiva::mail` | A mensagem de email, a porta `Mailer`, e o envio através da fila de jobs. |

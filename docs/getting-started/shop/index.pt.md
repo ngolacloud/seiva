@@ -38,7 +38,7 @@ módulo possui os seus dados e o seu contrato; o fluxo é ligação, não acopla
 7. [Documentação de API auto-gerada & Swagger](part-7-api-docs-and-swagger.md) — cada fluxo documentado, sem escrever especificação.
 8. [Testar a loja](part-8-testing.md) — testes unitários, o fluxo de eventos, funções de fitness.
 9. [Do monólito aos microserviços](part-9-monolith-to-microservices.md) — dar a `payments` e `notifications` os seus próprios serviços.
-10. [Uma consola admin](part-10-admin-console.md) — `seiva-console-admin` como extensão, sem escrever frontend.
+10. [Uma consola admin](part-10-admin-console.md) — `seiva::console_admin` como extensão, sem escrever frontend.
 11. [Um frontend dxjs separado, sobre CORS](part-11-a-separate-dxjs-frontend.md) — uma montra desacoplada na sua própria origem.
 
 Cada parte é complementar: diz **onde vive o código**, os **comandos para

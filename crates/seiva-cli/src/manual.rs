@@ -326,7 +326,7 @@ pub static ENTRIES: &[Entry] = &[
         group: "Project",
         examples: &[(
             "mount the admin console at /admin, behind the framework's auth layers",
-            "seiva ext add seiva-console-admin",
+            "seiva ext add console-admin",
         )],
         see_also: &["module new", "start"],
     },
@@ -335,7 +335,7 @@ pub static ENTRIES: &[Entry] = &[
         group: "Integration",
         examples: &[(
             "mount the admin console at /admin, behind the framework's auth layers",
-            "seiva ext add seiva-console-admin",
+            "seiva ext add console-admin",
         )],
         see_also: &["module new", "start"],
     },

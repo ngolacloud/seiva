@@ -31,7 +31,7 @@ um projecto, afirma que o manifesto não traz secção de patch, e compila-o.
 
 ## Fora do crates.io
 
-Dez dos 19 crates da árvore não estão no crates.io (medido a 2026-12-25), e a
+Dez dos 15 crates da árvore não estão no crates.io (medido a 2026-12-25), e a
 [ADR 0061](adr/0061-four-published-crates.md) mantém-nos assim: o Seiva publica quatro
 crates, e não se acrescenta nenhum nome. Nove levam `publish = false`, por isso o cargo
 recusa enviá-los:
@@ -49,8 +49,9 @@ O `seiva-core` é um dos quatro e espera pela `0.6.0`. Substitui o `seiva-ports`
 `seiva-observability`, o `seiva-client`, o `seiva-resilience`, o
 `seiva-identity`, o `seiva-auth`, o `seiva-kms`, o `seiva-events`, o `seiva-messaging`, o
 `seiva-webhooks`, o `seiva-webhook-delivery`, o `seiva-realtime`, o `seiva-llm`, o
-`seiva-ai-gateway`, o `seiva-mcp-server`, o `seiva-agent` e o `seiva-rag`. Os nomes antigos ficam no
-registo na `0.4.0`. O portão `published_names` falha quando um nome novo pode ser publicado.
+`seiva-ai-gateway`, o `seiva-mcp-server`, o `seiva-agent`, o `seiva-rag`, o
+`seiva-grpc`, o `seiva-storage`, o `seiva-ratelimit-redis` e o `seiva-console-admin`. Os
+nomes antigos ficam no registo na `0.4.0`. O portão `published_names` falha quando um nome novo pode ser publicado.
 
 ## A ordem de publicação
 
@@ -86,10 +87,7 @@ Um bump não é só o campo `version`:
   requisito para trás faz o patch deixar de casar, e o cargo vai buscar a versão
   antiga ao crates.io sem dizer nada.
 - **O `FRAMEWORK_VERSION`** em `crates/seiva-cli/src/scaffold.rs`, o requisito que o
-  scaffold emite, e o manifesto da extensão da consola
-  (`crates/seiva-console-admin/seiva-extension.toml`). Os testes do scaffold
-  derivam do `FRAMEWORK_VERSION`, por isso um bump que se esqueça de um destes
-  rebenta a suite.
+  scaffold emite.
 
 Depois do bump, e antes de publicar, prova-se o empacotamento: o
 `cargo package -p <crate>` resolve as dependências internas por versão, por isso

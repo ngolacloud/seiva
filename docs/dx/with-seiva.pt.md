@@ -161,7 +161,7 @@ Quando a composição é gerida pelo dx, `dx add` consegue ligar uma extensão p
 âncoras — idempotentemente e reversivelmente:
 
 ```console
-$ dx add seiva-console-admin
+$ dx add <extension>
 ```
 
 O `dx` adiciona a dependência através da barreira e, se a composição for gerida,
@@ -170,7 +170,7 @@ hooks da crate, não exigindo permissões de administração, e não definindo
 palavras-passe. Depois recompilas com `dx build` para a activar.
 
 !!! note "A composição não gerida produz um estado parcial — honestamente"
-    Se a composição **não** for gerida pelo dx, `dx add seiva-console-admin` ainda
+    Se a composição **não** for gerida pelo dx, `dx add` ainda
     adiciona a dependência mas deixa um **patch pendente** e reporta um estado
     parcial (saída `6`) em vez de reclamar uma integração que não realizou. Depois
     ligas a extensão tu próprio.

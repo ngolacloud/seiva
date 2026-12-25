@@ -7,7 +7,7 @@
 //! namespace and delivers each arriving frame into its **local** hub with
 //! [`Hub::deliver_local`](crate::realtime::Hub::deliver_local) — never back through
 //! [`publish`](crate::realtime::Hub::publish), so a frame is not echoed around the cluster.
-//! Same `redis` client as `seiva-ratelimit-redis` (proven in this workspace).
+//! Same `redis` client as `seiva::ratelimit` (proven in this workspace).
 //!
 //! # The publisher hears itself, and must not pass it on
 //!

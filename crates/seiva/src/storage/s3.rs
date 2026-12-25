@@ -25,11 +25,11 @@ use aws_sdk_s3::Client;
 use seiva_core::ports::Scope;
 use tokio::io::AsyncReadExt;
 
-use crate::error::{StorageError, StorageResult};
-use crate::key::{resolve_key, scope_prefix, PresignVerb};
-use crate::meta::{ObjectMeta, ObjectRef, PresignedUrl, StoreLimits};
-use crate::range::{ByteRange, ResolvedRange};
-use crate::store::{ByteReader, MultipartUpload, ObjectStore, PartTag};
+use crate::storage::error::{StorageError, StorageResult};
+use crate::storage::key::{resolve_key, scope_prefix, PresignVerb};
+use crate::storage::meta::{ObjectMeta, ObjectRef, PresignedUrl, StoreLimits};
+use crate::storage::range::{ByteRange, ResolvedRange};
+use crate::storage::store::{ByteReader, MultipartUpload, ObjectStore, PartTag};
 
 /// S3 refuses a part (other than the last) below 5 MiB.
 const MIN_PART: usize = 5 * 1024 * 1024;

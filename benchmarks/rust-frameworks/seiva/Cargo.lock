@@ -123,7 +123,6 @@ dependencies = [
  "notes-infrastructure",
  "notes-interface",
  "seiva",
- "seiva-grpc",
  "serde_json",
  "tokio",
  "tracing",
@@ -837,13 +836,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
-]
-
-[[package]]
-name = "seiva-grpc"
-version = "0.5.1"
-dependencies = [
- "seiva",
 ]
 
 [[package]]

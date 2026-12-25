@@ -34,10 +34,13 @@ pub mod auth;
 #[cfg(feature = "client")]
 pub mod client;
 pub mod config;
+#[cfg(feature = "console-admin")]
+pub mod console_admin;
 #[cfg(feature = "egress")]
 pub mod egress;
 #[cfg(feature = "events")]
 pub mod events;
+pub mod grpc;
 #[cfg(feature = "http")]
 pub mod http;
 #[cfg(feature = "identity")]
@@ -64,6 +67,8 @@ pub mod observability;
 pub mod openapi;
 #[cfg(feature = "rag")]
 pub mod rag;
+#[cfg(feature = "ratelimit-redis")]
+pub mod ratelimit;
 #[cfg(feature = "realtime")]
 pub mod realtime;
 #[cfg(feature = "resilience")]
@@ -73,6 +78,8 @@ pub mod scim;
 pub mod seed;
 #[cfg(feature = "server")]
 pub mod server;
+#[cfg(feature = "storage")]
+pub mod storage;
 #[cfg(feature = "webhooks")]
 pub mod webhooks;
 #[cfg(feature = "worker")]

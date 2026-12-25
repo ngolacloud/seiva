@@ -88,27 +88,16 @@ jobs:
       # The AI group (ADR 0061, slice 4). Every model is a double or a local server.
       - name: Test (AI features)
         run: cargo test -p seiva --features llm-client,ai-gateway-server,mcp-server,agent,rag,testing
-      # Every other workspace member whose manifest declares a feature that is
-      # NOT on by default. `cargo test --workspace` builds each of them with
-      # default features only, so a test behind such a feature is compiled out
-      # and the green suite never ran it. Measured on this list before it was
-      # written: `seiva-messaging` goes from 2 tests to 10, `seiva-cli` from 55
-      # to 60 and `seiva-grpc` from 8 to 10 — fifteen tests that existed, passed,
-      # and that nothing in CI ran. The other crates here add none today, and are
-      # in the list precisely so that the day one of them does, it is run instead
-      # of being compiled out in silence.
-      #
-      # ONE step, so the PR check count does not move. `seiva-cli`'s
-      # `optional-feature-never-tested` gate keeps this list in step with the
-      # manifests: a new non-default feature fails the gate until it is here.
-      - name: Test (every non-default feature of a workspace member)
-        run: |
-          set -euo pipefail
-          for crate in seiva-cli seiva-grpc seiva-storage; do
-            echo "::group::$crate --all-features"
-            cargo test -p "$crate" --all-features
-            echo "::endgroup::"
-          done
+      # The remaining modules (ADR 0061, slice 4). The S3 proofs skip here and run in the
+      # `storage-s3` job; the shared rate limit runs in `ratelimit-redis`.
+      - name: Test (storage, console, rate limit and gRPC features)
+        run: cargo test -p seiva --features grpc-tonic,storage-http,storage-s3,ratelimit-redis,console-admin,http,testing
+      # `cargo test --workspace` builds each member with its default features, so a test
+      # behind another one is compiled out and the green suite never ran it. The features of
+      # `seiva` have the steps above. `seiva-cli`'s `optional-feature-never-tested` gate
+      # fails when a member declares a feature that no step here turns on.
+      - name: Test (every feature of the CLI)
+        run: cargo test -p seiva-cli --all-features
       - name: Smoke-test the CLI
         run: cargo run -q -p seiva-cli --bin seiva -- doctor
 
@@ -172,7 +161,7 @@ jobs:
       - name: Test seiva::kms (all adapters, live Vault)
         run: cargo test -p seiva --features mfa,kms-vault,kms-gcp,kms-azure,kms-aws,testing
 
-  # The S3 adapter of seiva-storage (ADR 0032) against a REAL S3 API: signatures,
+  # The S3 adapter of `seiva::storage` (ADR 0032) against a REAL S3 API: signatures,
   # multipart, ranges and presigned URLs, none of which a mock would check. The
   # server is Versity's S3 gateway over a directory, pinned by digest; MinIO no
   # longer publishes public images. It is started by hand because a `services:`
@@ -204,8 +193,8 @@ jobs:
           done
           docker logs s3
           exit 1
-      - name: Test seiva-storage (every feature, live S3)
-        run: cargo test -p seiva-storage --all-features
+      - name: Test seiva::storage (every feature, live S3)
+        run: cargo test -p seiva --features storage-http,storage-s3 --lib --test storage_local_fs --test storage_resilient --test storage_serve --test storage_s3_live
 
   # The CVE/KEV and supply-chain gate: cargo-deny's `advisories` check IS the
   # RUSTSEC scan (a superset of cargo-audit) and is feature-aware, so it gates on
@@ -745,8 +734,8 @@ jobs:
       - name: cargo-deny — the excluded lockfile
         run: cargo deny --manifest-path "$MANIFEST" check advisories bans licenses sources
 
-  # The distributed rate-limit store (ADR 0015). `seiva-ratelimit-redis` IS a
-  # workspace member, so `check` already formats, lints and audits it — what
+  # The distributed rate-limit store (ADR 0015). `seiva::ratelimit` is
+  # in the workspace, so `check` already formats, lints and audits it — what
   # `check` cannot do is run its live proof, which needs a server, and so that
   # proof skipped on every pull request from the day it was written until
   # 2026-12-18. This job is only that: the live budget, against a real Redis.
@@ -780,7 +769,7 @@ jobs:
         # `set -o pipefail` and not just the pipe: see the note in auth-webauthn.
         run: |
           set -o pipefail
-          cargo test -p seiva-ratelimit-redis --locked -- --nocapture | tee ratelimit-redis.log
+          cargo test -p seiva --no-default-features --features ratelimit-redis --lib --locked ratelimit -- --nocapture | tee ratelimit-redis.log
       - name: The live budget really ran
         run: |
           set -euo pipefail

@@ -29,7 +29,7 @@ The modules cooperate through **events**, not calls.
 7. [Auto-generated API docs & Swagger](shop/part-7-api-docs-and-swagger.md) — every flow documented, no spec written
 8. [Testing the shop](shop/part-8-testing.md) — fakes, the event flow, fitness functions
 9. [Monolith to microservices](shop/part-9-monolith-to-microservices.md) — give `payments` + `notifications` their own services, the same code
-10. [An admin console](shop/part-10-admin-console.md) — `seiva-console-admin` as an extension, no frontend written
+10. [An admin console](shop/part-10-admin-console.md) — `seiva::console_admin` as an extension, no frontend written
 11. [A separate dxjs frontend, over CORS](shop/part-11-a-separate-dxjs-frontend.md) — a decoupled storefront on its own origin
 
 ## Where to next

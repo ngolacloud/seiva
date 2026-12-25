@@ -214,7 +214,7 @@ Created module `polls` (facade v1, 5 layer crates). Registered in the workspace,
 ```
 
 `--admin` regista um recurso de administração (exposto pela extensão opcional
-`seiva-console-admin`); `--data external` deixa a persistência contigo, sem ferramenta
+`console-admin`); `--data external` deixa a persistência contigo, sem ferramenta
 de migrações.
 
 O módulo corre logo sobre adaptadores em memória, seja qual for a camada de dados.
@@ -518,12 +518,12 @@ do tutorial.
 
 ## 8. Adicionar uma extensão opcional — `seiva ext add <name>`
 
-Integra uma extensão opcional na raiz de composição (ADR 0010): adiciona a
-dependência e insere a montagem na âncora gerida — explícita, idempotente, e não
+Integra uma extensão opcional na raiz de composição (ADR 0010): liga a
+sua feature do `seiva` e insere a montagem na âncora gerida — explícita, idempotente, e não
 executa nenhum script de instalação.
 
 ```console
-$ seiva ext add seiva-console-admin   # mount the admin console at /admin
+$ seiva ext add console-admin         # mount the admin console at /admin
 ```
 
 ## 9. Manter a arquitectura honesta — `seiva check` / `seiva lint` / `seiva expand`
