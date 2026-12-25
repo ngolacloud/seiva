@@ -16,14 +16,14 @@
 # the cloud KMS APIs. Extracted from dxstorage also: `kms/{aws,gcp,azure}.rs`.
 [package]
 name = "seiva-kms"
-version.workspace = true
+version = "0.4.1"
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
 rust-version.workspace = true
-description = "Envelope encryption for Delonix Seiva: data keys wrapped by a guardian (local key file, Vault transit, Google Cloud KMS, Azure Key Vault or AWS KMS), a key ring that seals with associated data, rotation and re-sealing."
+description = "Retired: now the module seiva::kms of the seiva crate (feature kms). This is the last release of seiva-kms."
 readme = "README.md"
 keywords = ["kms", "envelope-encryption", "vault", "secrets", "seiva"]
 categories = ["cryptography"]

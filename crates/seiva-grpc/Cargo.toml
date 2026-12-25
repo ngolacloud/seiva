@@ -11,14 +11,15 @@
 # `tonic` feature; the proto-string generation itself needs nothing but std.
 [package]
 name = "seiva-grpc"
-version.workspace = true
+version = "0.4.1"
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
 rust-version.workspace = true
-description = "Delonix Seiva — gRPC artefact generation (proto3 + tonic Status) from a facade descriptor. DORM-free."
+description = "Retired: now the module seiva::grpc of the seiva crate. This is the last release of seiva-grpc."
+readme = "README.md"
 keywords = ["seiva", "grpc", "proto3", "tonic", "codegen"]
 categories = ["development-tools", "network-programming"]
 

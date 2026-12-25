@@ -10,14 +10,14 @@
 # stays http-client-free. DORM-free.
 [package]
 name = "seiva-llm"
-version.workspace = true
+version = "0.4.1"
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
 rust-version.workspace = true
-description = "The provider-neutral language-model port of Delonix Seiva: messages, tools, streaming, routes with data residency and fallback, and Anthropic / OpenAI-compatible codecs over an injected HTTP transport."
+description = "Retired: now the module seiva::llm of the seiva crate (feature llm). This is the last release of seiva-llm."
 readme = "README.md"
 keywords = ["llm", "ai-gateway", "anthropic", "openai", "seiva"]
 categories = ["api-bindings", "asynchronous", "web-programming"]

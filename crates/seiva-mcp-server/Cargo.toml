@@ -8,14 +8,14 @@
 # free — unlike `seiva-mcp`, which serves DORM's database tools and stays excluded.
 [package]
 name = "seiva-mcp-server"
-version.workspace = true
+version = "0.4.1"
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
 rust-version.workspace = true
-description = "Delonix Seiva module facades as MCP tools: Streamable HTTP, the caller's own identity and permissions, human approval for writes, and audit."
+description = "Retired: now the module seiva::mcp_server of the seiva crate (feature mcp-server). This is the last release of seiva-mcp-server."
 readme = "README.md"
 keywords = ["mcp", "agents", "ai", "seiva"]
 categories = ["web-programming::http-server", "asynchronous"]

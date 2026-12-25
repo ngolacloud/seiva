@@ -20,10 +20,15 @@ jobs:
   # part of `cargo-seiva`.
   check:
     runs-on: ubuntu-latest
+    # This branch is the frozen 0.4 line, so its compiler is frozen too: the stable of
+    # 2026-12-15, when 0.4.0 was released. A newer clippy brings lints that would ask for
+    # changes to code that must stay the code of 0.4.0.
+    env:
+      RUSTUP_TOOLCHAIN: "1.100.1"
     steps:
       - uses: actions/checkout@v7
       - name: Install the toolchain
-        run: rustup toolchain install stable --component rustfmt --component clippy
+        run: rustup toolchain install 1.100.1 --component rustfmt --component clippy
       - uses: Swatinem/rust-cache@v2
       - name: Format
         run: cargo fmt --all --check

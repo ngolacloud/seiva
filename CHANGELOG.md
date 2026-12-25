@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 While the project is pre-1.0, the public API may change in a minor release.
 
+## [0.4.1] - Unreleased
+
+The last release of 32 crates. Their code is the code of `0.4.0`; what changes is the
+description and the README, which now say where each one went. `seiva`, `seiva-macros` and
+`seiva-cli` have no `0.4.1`: they go on from `0.6.0`.
+
+- **31 crates are now modules of `seiva` or `seiva-core`,** and `cargo-seiva` is part of
+  `seiva-cli` (ADR 0061). `seiva upgrade`, from `seiva-cli` 0.6, moves a project over.
+
 ## [0.4.0] - 2026-12-15
 
 ### Upgrading

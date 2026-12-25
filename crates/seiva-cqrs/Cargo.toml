@@ -10,12 +10,13 @@
 # async-trait — `impl Future` carries the asynchrony.
 [package]
 name = "seiva-cqrs"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/ngolacloud/seiva"
 homepage = "https://github.com/ngolacloud/seiva"
-description = "Application-layer CQRS dispatch for Delonix Seiva: a statically-wired command/query mediator with typed middleware. DORM-free."
+description = "Retired: now the module seiva_core::cqrs of the seiva-core crate. This is the last release of seiva-cqrs."
+readme = "README.md"
 
 [dependencies]
 # The single dependency: the result/error boundary (`PortResult`, `BoxError`).

@@ -9,14 +9,14 @@
 # `HttpTransport` port).
 [package]
 name = "seiva-agent"
-version.workspace = true
+version = "0.4.1"
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
 rust-version.workspace = true
-description = "The agent harness of Delonix Seiva: a bounded tool loop through the AI gateway, local, facade and MCP tools, pinned MCP tool descriptions, approvals for writes, hooks and memory."
+description = "Retired: now the module seiva::agent of the seiva crate (feature agent). This is the last release of seiva-agent."
 readme = "README.md"
 keywords = ["agent", "llm", "mcp", "tools", "seiva"]
 categories = ["asynchronous"]

@@ -1,5 +1,24 @@
 # seiva-agent
 
+> **This crate is retired.** `0.4.1` is its last release, with the same code as `0.4.0`.
+> It is now the module `seiva::agent` of
+> [`seiva`](https://crates.io/crates/seiva):
+>
+> ```toml
+> seiva = { version = "0.6", features = ["agent"] }
+> ```
+>
+> To move a whole project from `0.4`, run this at its root:
+>
+> ```sh
+> cargo install seiva-cli --locked
+> seiva upgrade --dry-run   # lists the changes and writes nothing
+> seiva upgrade
+> cargo update
+> ```
+>
+> The [release notes](https://github.com/ngolacloud/seiva/releases/tag/v0.6.0) say what changed.
+
 The agent harness of [Delonix Seiva](https://github.com/ngolacloud/seiva) — phase G5 of
 [ADR 0048](https://github.com/ngolacloud/seiva/blob/main/docs/adr/0048-ai-gateway-and-llm-harness.md).
 A small loop a developer extends rather than rewrites: ask the model through the AI

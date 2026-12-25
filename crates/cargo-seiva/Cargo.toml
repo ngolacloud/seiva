@@ -8,14 +8,15 @@
 # `seiva` CLI (`seiva lint`) calls the same library.
 [package]
 name = "cargo-seiva"
-version.workspace = true
+version = "0.4.1"
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
 rust-version.workspace = true
-description = "Delonix Seiva — architecture fitness functions (Clean-Architecture layer rule, zero-trust contracts, data-layer neutrality) as a `cargo seiva` subcommand."
+description = "Retired: now part of the seiva-cli crate, which installs the same `cargo seiva` command. This is the last release of cargo-seiva."
+readme = "README.md"
 keywords = ["cargo-subcommand", "lint", "architecture", "clean-architecture", "ddd"]
 categories = ["development-tools::cargo-plugins"]
 

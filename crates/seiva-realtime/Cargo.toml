@@ -13,14 +13,15 @@
 # pushes nothing opts into neither and pays for neither.
 [package]
 name = "seiva-realtime"
-version.workspace = true
+version = "0.4.1"
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
 rust-version.workspace = true
-description = "Delonix Seiva — a first-class, protocol-neutral WebSocket + SSE hub (ADR 0031): sharded topic fan-out, authenticate-before-upgrade with an Origin allowlist, per-connection backpressure, and a multi-pod broadcast bridge. DORM-free; no runtime linked unless a transport feature is enabled."
+description = "Retired: now the module seiva::realtime of the seiva crate (feature realtime). This is the last release of seiva-realtime."
+readme = "README.md"
 keywords = ["seiva", "websocket", "sse", "realtime", "hub"]
 categories = ["web-programming", "network-programming"]
 

@@ -12,14 +12,14 @@
 # whether the outbox relay retries it or a caller wraps an operation here.
 [package]
 name = "seiva-resilience"
-version.workspace = true
+version = "0.4.1"
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
 rust-version.workspace = true
-description = "Production resilience primitives for Delonix Seiva: a circuit breaker (closed/open/half-open), a retry policy with exponential backoff, and a timeout wrapper. Data-layer-free."
+description = "Retired: now the module seiva::resilience of the seiva crate (feature resilience). This is the last release of seiva-resilience."
 readme = "README.md"
 keywords = ["circuit-breaker", "retry", "resilience", "backoff", "timeout"]
 categories = ["asynchronous", "network-programming"]

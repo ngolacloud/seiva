@@ -12,14 +12,14 @@
 # dependency of this crate. It lives in the default workspace `members`.
 [package]
 name = "seiva-client"
-version.workspace = true
+version = "0.4.1"
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
 rust-version.workspace = true
-description = "Inter-service client for Delonix Seiva: calls another module's service through a circuit breaker, a retry policy and a per-attempt timeout, over an injected transport. Data-layer-free."
+description = "Retired: now the module seiva::client of the seiva crate (feature client). This is the last release of seiva-client."
 readme = "README.md"
 keywords = ["microservices", "resilience", "circuit-breaker", "retry", "client"]
 categories = ["asynchronous", "network-programming"]
