@@ -51,8 +51,8 @@ serve `/admin`. Vê [o tutorial](../getting-started/shop/part-10-admin-console.m
 
 O Seiva é pré-1.0: o que estas páginas descrevem está construído e testado, e a API
 ainda pode mudar numa versão minor ([estabilidade](../stability.md)). Este site
-acompanha o `main`, por isso parte dele espera pela próxima versão; o
-[cheatsheet](../reference/cheatsheet.md) lista o que é mais recente do que a 0.4.0.
+acompanha o `main`; o que ainda não saiu está em **Unreleased**, no
+[CHANGELOG](https://github.com/ngolacloud/seiva/blob/main/CHANGELOG.md).
 O que está decidido mas por construir está nos [ADRs](../internals/adrs.md) e no
 [roadmap](../roadmap.md).
 

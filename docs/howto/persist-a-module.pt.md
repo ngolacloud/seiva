@@ -7,9 +7,9 @@ teu para mudar (ADR 0060). Para um módulo que já tens, vê
 
 A fachada, o domínio e o caso de uso são iguais nos dois casos.
 
-!!! note "Precisa da versão em `main`"
-    O `--persist` não está na 0.4.0 publicada. Até à próxima versão, instala o CLI a partir
-    de um checkout. Os projectos que ele cria usam então os crates desse checkout.
+!!! note "Precisa da 0.6"
+    O `--persist` veio depois da 0.4.0. Se o `seiva -V` mostra uma versão mais antiga, volta a
+    instalar o CLI: `cargo install seiva-cli`.
 
 ## 1. Cria o módulo
 

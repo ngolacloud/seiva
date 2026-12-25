@@ -285,6 +285,9 @@ library adapter serves the CLI, so it is a feature of `seiva-cli`. The rest of A
 - **The adoption canary asks for the two names** (2026-12-25). It adds a module of each shape
   and a service, and fails if a manifest names a crate of the framework other than `seiva` and
   `seiva-core`. It starts with the first CLI from 0.6 on crates.io.
+- **Decision 7: `0.6.0` is on crates.io** (2026-12-25), the four crates and nothing else. The
+  adoption canary installed it, and its new step ran for the first time:
+  [run 51810024241](https://github.com/ngolacloud/seiva/actions/runs/51810024241).
 - **CI checks each feature alone,** and builds a generated module and its service with `-p`.
 - **Build time, before and after,** on `apps/shop-api`, 18 cores, debug, median of three cold
   builds and of five edits, the two trees alternated on 2026-12-24:
@@ -301,7 +304,4 @@ library adapter serves the CLI, so it is a feature of `seiva-cli`. The rest of A
 
 ### Not built
 
-- Decision 7: the tree is at `0.6.0`, and the four crates pass `cargo package`. Uploading them
-  is the owner's step. Until then crates.io has 0.4.0, and the
-  canary's new step says so and skips itself.
-- Decision 8: one last patch of each retired crate, pointing to `seiva`. It comes after `0.6.0`.
+- Decision 8: one last patch of each of the 32 retired crates, pointing to `seiva`.

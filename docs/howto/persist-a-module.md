@@ -7,9 +7,9 @@ yours to change (ADR 0060). For a module you already have, see
 
 The facade, the domain and the use case are the same in both cases.
 
-!!! note "Needs the version on `main`"
-    `--persist` is not in the published 0.4.0. Until the next release, install the CLI from
-    a checkout. The projects it creates then use the crates of that checkout.
+!!! note "Needs 0.6"
+    `--persist` came after 0.4.0. If `seiva -V` prints an older version, install the CLI
+    again: `cargo install seiva-cli`.
 
 ## 1. Create the module
 

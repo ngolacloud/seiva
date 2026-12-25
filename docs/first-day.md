@@ -5,7 +5,7 @@ Django, Rails, Express, Laravel — who wants to get their bearings in Seiva in 
 working day. It maps each familiar habit to its Seiva equivalent, says what works
 today, and is honest about what is still missing.
 
-> **State: measured against 0.4.0 on 2026-12-15**, with the CLI installed from
+> **State: run against 0.6.0 on 2026-12-25**, with the CLI installed from
 > crates.io into a clean `CARGO_HOME` (`cargo install seiva-cli --locked`). Every
 > ✅ below was run and its exit status read; a ⏳ is designed and not wired end to
 > end.
@@ -42,13 +42,13 @@ With the server up, `GET /health/live` and `GET /health/ready` answer `200`,
 `problem+json`: the guard denies by default, and nothing has authenticated yet. Add
 `-H "Authorization: Bearer $(seiva token)"` to the `curl` and it answers `200`: a server
 run by `seiva start` trusts the token of this project
-([ADR 0059](adr/0059-development-token.md)). The published 0.4.0 does not have it yet.
+([ADR 0059](adr/0059-development-token.md)).
 
 `seiva openapi`, `seiva routes` and `seiva proto` build the project and run its
 composition root to read **its own** facades, so the first of them pays for a
 build; after the `cargo build` above, each answers in about a second.
 
-The timings were measured on 2026-12-15, on one machine: read them as an order of
+The timings were measured on 2026-12-15 with 0.4.0, on one machine: read them as an order of
 magnitude, not a benchmark. Most of the first build's 251 s is fetching and
 compiling the dependency tree — a rebuild with the registry already cached takes
 87 s, and **64 of those 87 s are `aws-lc-sys`**, the C crypto library behind the
@@ -72,7 +72,7 @@ A *module* is a **business** module, and only an `api` project hosts one
 - **Per-tenant ownership** (`Principal::require_owns`) for object-level
   authorization (BOLA).
 - **Two shapes for a module**: five crates, or five layers in one crate
-  (`--shape lite`, on `main` and not in 0.4.0).
+  (`--shape lite`).
 - **Security headers** by default (CSP, HSTS, `nosniff`, `X-Frame-Options`) and
   **CORS** by explicit allowlist.
 - **Rate limiting** per client, with `Retry-After`.

@@ -3,6 +3,32 @@
 What changed, when. The running engineering log lives in
 [progress.md](../progress.md); this page records the per-release summaries.
 
+## 0.6.0 — one framework, four crates (2026-12-25)
+
+[crates.io](https://crates.io/crates/seiva) has four Seiva crates at `0.6.0`: `seiva`,
+`seiva-core`, `seiva-macros` and `seiva-cli`. The other `seiva-*` crates are now modules of
+`seiva`, and you turn on what you need with a feature
+([ADR 0061](../adr/0061-four-published-crates.md)).
+
+```toml
+seiva = { version = "0.6", features = ["sqlx", "auth"] }
+```
+
+To move a project from 0.4 or 0.5, run this at its root:
+
+```console
+$ cargo install seiva-cli --locked
+$ seiva upgrade && cargo update && seiva check
+```
+
+`seiva upgrade` replaces the old crates, moves the paths in the code and lists what it did
+not change. The old crates stay on crates.io at `0.4.0`, so a project that does not
+upgrade still builds.
+
+`0.5.0` and `0.5.1` were released on GitHub only, so from 0.4 this release brings their
+changes too. The [cheatsheet](../reference/cheatsheet.md) lists them, and the
+[CHANGELOG](https://github.com/ngolacloud/seiva/blob/main/CHANGELOG.md) has the details.
+
 ## 0.4.0 — the framework installs from the registry (2026-12-15)
 
 Thirty-five crates on [crates.io](https://crates.io/crates/seiva) at `0.4.0`,

@@ -6,17 +6,18 @@ por versão a partir do crates.io. O scaffold emite requisitos por versão
 (`seiva = "0.6"`, `seiva-core = "0.6"`, …; as camadas do próprio projecto ficam
 `path`), por isso o que conta é se o registo os tem.
 
-## Estado, medido a 2026-12-15
+## Estado, medido a 2026-12-25
 
-**35 crates estão no crates.io na `0.4.0`**, sob a licença dupla MIT/Apache.
-Medido contra o próprio registo (`GET /api/v1/crates?q=seiva`), e não contra uma
-lista mantida à mão:
+**Quatro crates estão no crates.io na `0.6.0`**, sob a licença dupla MIT/Apache: `seiva`,
+`seiva-core`, `seiva-macros` e `seiva-cli`. Os 32 que passaram a módulos do `seiva` e do
+`seiva-core`, ou a parte do `seiva-cli`, ficam lá na `0.4.0`, nenhum deles retirado. Medido contra
+o índice do registo, e não contra uma lista mantida à mão:
 
 ```
-cargo-seiva  seiva  seiva-agent  seiva-ai-gateway  seiva-auth  seiva-cli
-seiva-client  seiva-config  seiva-console-admin  seiva-contract  seiva-cqrs
+cargo-seiva  seiva-agent  seiva-ai-gateway  seiva-auth  seiva-client
+seiva-config  seiva-console-admin  seiva-contract  seiva-cqrs
 seiva-data-sqlx  seiva-events  seiva-grpc  seiva-http  seiva-identity
-seiva-kms  seiva-llm  seiva-macros  seiva-mcp-server  seiva-messaging
+seiva-kms  seiva-llm  seiva-mcp-server  seiva-messaging
 seiva-observability  seiva-openapi  seiva-ports  seiva-rag
 seiva-ratelimit-redis  seiva-realtime  seiva-resilience  seiva-server
 seiva-sql-ambient-tx  seiva-storage  seiva-testing  seiva-webhook-delivery
@@ -33,9 +34,9 @@ nomeiam `seiva` e `seiva-core` e nenhum outro crate do framework.
 
 ## Fora do crates.io
 
-Oito dos 11 crates da árvore não estão no crates.io (medido a 2026-12-25), e a
+Sete dos 11 crates da árvore não estão no crates.io (medido a 2026-12-25), e a
 [ADR 0061](adr/0061-four-published-crates.md) mantém-nos assim: o Seiva publica quatro
-crates, e não se acrescenta nenhum nome. Sete levam `publish = false`, por isso o cargo
+crates, e não se acrescenta nenhum nome. Os sete levam `publish = false`, por isso o cargo
 recusa enviá-los:
 
 | Crate | Porquê |
@@ -45,7 +46,7 @@ recusa enviá-los:
 | `seiva-data-seaorm` | `publish = false`, ao contrário do irmão de sqlx. O `--data seaorm` regista a camada e o projecto compila, mas o adaptador de referência não se instala a partir do registo |
 | `seiva-auth-webauthn`, `seiva-duckdb` | `publish = false`: nunca publicados. O primeiro precisa do Rust 1.89 e de uma dependência MPL-2.0, o segundo compila uma biblioteca em C++ |
 
-O `seiva-core` é um dos quatro e espera pela `0.6.0`. Substitui o `seiva-ports`, o
+O `seiva-core` é novo na `0.6.0`. Substitui o `seiva-ports`, o
 `seiva-contract`, o `seiva-testing` e o `seiva-cqrs`; o `seiva` substitui o `seiva-http`, o
 `seiva-openapi`, o `seiva-server`, o `seiva-config`, o `seiva-worker`, o
 `seiva-observability`, o `seiva-client`, o `seiva-resilience`, o
@@ -58,8 +59,8 @@ O portão `published_names` falha quando um nome novo pode ser publicado.
 
 ## A ordem de publicação
 
-**A `0.5.x` não vai para o crates.io.** A próxima release que vai é a `0.6.0`, com os quatro
-crates da ADR 0061: `seiva-macros`, `seiva-core`, `seiva` e `seiva-cli`, cada um depois de
+**A `0.5.x` não foi para o crates.io.** A partir da `0.6.0`, uma release são os quatro crates
+da ADR 0061: `seiva-macros`, `seiva-core`, `seiva` e `seiva-cli`, cada um depois de
 estarem no índice aqueles de que depende:
 
 ```sh
@@ -69,7 +70,7 @@ cargo publish -p seiva --locked
 cargo publish -p seiva-cli --locked
 ```
 
-Depois, lança o canário de adopção e corrige as páginas que dizem que o crates.io tem a `0.4.0`.
+Depois, lança o canário de adopção e acrescenta a release às [notas de lançamento](releases/index.md).
 
 Um patch `0.4.x` publica-se a partir da linha da `v0.4.0`, só para os crates que já estão no
 registo. A ordem deriva-se do grafo e não de uma lista: ordena-os topologicamente pelo array
@@ -136,10 +137,11 @@ secção «Upgrading» do CHANGELOG diz como migrar.
   quem constrói o seu JWKS com a 9 deixa de compilar, enquanto o caminho do tipo na
   assinatura fica igual. Todo o resto da release é correcção; a secção «Upgrading»
   do CHANGELOG diz quem tem de agir.
-- **2026-12-23** — `0.5.0` e `0.5.1`: com tag no GitHub, **não** no crates.io, onde a
-  `0.4.0` continua a ser a última. Instala a CLI com
-  `cargo install --git https://github.com/ngolacloud/seiva --tag v0.5.1 seiva-cli --locked`;
-  os projectos que ela gera vão buscar o framework à mesma revisão de git.
+- **2026-12-23** — `0.5.0` e `0.5.1`: com tag no GitHub, **não** no crates.io.
+  As mudanças delas chegaram lá com a `0.6.0`.
+- **2026-12-25** — `0.6.0`: os quatro crates da ADR 0061, o `seiva-core` pela primeira vez.
+  O [canário de adopção](https://github.com/ngolacloud/seiva/actions/runs/51810024241) passou
+  no mesmo dia.
 
 ## Nota
 

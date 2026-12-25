@@ -19,9 +19,9 @@ não boilerplate.
 > próprio microserviço.
 
 !!! note "Este site acompanha o `main`"
-    Parte do que descreve é mais recente do que a versão no crates.io: a CLI que lá
-    está é a 0.4.0. O [cheatsheet](reference/cheatsheet.md) lista o que mudou desde
-    então; para usar isso hoje, instala a CLI a partir de um checkout
+    Parte do que descreve pode ser mais recente do que a versão no crates.io: está em
+    **Unreleased**, no [CHANGELOG](https://github.com/ngolacloud/seiva/blob/main/CHANGELOG.md).
+    Para usar isso hoje, instala a CLI a partir de um checkout
     ([instalação rápida](getting-started/quick-install.md)).
 
 ## Porquê o Seiva

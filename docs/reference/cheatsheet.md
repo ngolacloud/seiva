@@ -115,7 +115,7 @@ $ seiva check                         # before a pull request
 
 ## What changed since 0.4.0
 
-On `main`, not published yet. The
+In 0.6.0, the first release on crates.io after 0.4.0. The
 [CHANGELOG](https://github.com/ngolacloud/seiva/blob/main/CHANGELOG.md) has the details.
 
 ### New
@@ -163,6 +163,7 @@ On `main`, not published yet. The
 
 | If you have | Do this |
 |---|---|
+| An existing project | Run `seiva upgrade`, `cargo update` and `seiva check`: the old `seiva-*` crates become features of `seiva` |
 | A generated `Delonixfile` | Change `FROM rust:1-slim AS builder` to `FROM rust:1-slim-bookworm AS builder` |
 | Clients or tests that expect `403` with no credential | Expect `401` |
 | A facade whose name ends in `ch`, `sh`, `x` or `z` | Move its clients to the new address, such as `/v1/searches` |

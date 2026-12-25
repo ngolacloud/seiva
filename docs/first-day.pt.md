@@ -5,7 +5,7 @@ Django, Rails, Express, Laravel — e quer orientar-se no Seiva num dia de
 trabalho. Mapeia cada hábito comum para o seu equivalente no Seiva, diz o que já
 funciona hoje, e é honesta sobre o que ainda falta.
 
-> **Estado: medido contra a 0.4.0 a 2026-12-15**, com o CLI instalado do
+> **Estado: corrido contra a 0.6.0 a 2026-12-25**, com o CLI instalado do
 > crates.io para um `CARGO_HOME` limpo (`cargo install seiva-cli --locked`). Cada
 > ✅ abaixo foi corrido e teve o código de saída lido; um ⏳ está desenhado e não
 > está ligado ponta-a-ponta.
@@ -42,14 +42,14 @@ Com o servidor de pé, o `GET /health/live` e o `GET /health/ready` respondem
 responde `401` `problem+json`: a guarda nega por omissão, e ainda ninguém se
 autenticou. Acrescenta `-H "Authorization: Bearer $(seiva token)"` ao `curl` e responde
 `200`: um servidor corrido pelo `seiva start` confia no token deste projecto
-([ADR 0059](adr/0059-development-token.md)). A 0.4.0 publicada ainda não o tem.
+([ADR 0059](adr/0059-development-token.md)).
 
 O `seiva openapi`, o `seiva routes` e o `seiva proto` constroem o projecto e
 correm o composition root dele para ler as **suas próprias** fachadas, por isso o
 primeiro deles paga um build; depois do `cargo build` acima, cada um responde em
 cerca de um segundo.
 
-Os tempos foram medidos a 2026-12-15, numa máquina só: leia-os como ordem de
+Os tempos foram medidos a 2026-12-15 com a 0.4.0, numa máquina só: leia-os como ordem de
 grandeza, não como benchmark. A maior parte dos 251 s do primeiro build é
 descarregar e compilar a árvore de dependências — uma reconstrução com o registo
 já em cache leva 87 s, e **64 desses 87 s são o `aws-lc-sys`**, a biblioteca de
@@ -74,7 +74,7 @@ Um *módulo* é um módulo de **negócio**, e só um projecto `api` aloja um
 - **Posse por tenant** (`Principal::require_owns`) para autorização ao nível do
   objecto (BOLA).
 - **Dois formatos de módulo**: cinco crates, ou cinco camadas num só crate
-  (`--shape lite`, no `main` e não na 0.4.0).
+  (`--shape lite`).
 - **Cabeçalhos de segurança** por omissão (CSP, HSTS, `nosniff`,
   `X-Frame-Options`) e **CORS** por allowlist explícita.
 - **Rate limiting** por cliente, com `Retry-After`.
