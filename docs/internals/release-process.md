@@ -2,14 +2,14 @@
 
 ## Versioning
 
-The crates version together on one line, `0.4` today. `seiva-core` — the
+The crates version together on one line, `0.6` today. `seiva-core` — the
 trait-only boundary the application layer codes against — is kept SemVer-stable by
 policy, so a module's `application` can depend on it without churn; breaking the
 ports is a deliberate, documented major change.
 
 ## Publishing the crates
 
-A generated project depends on the framework by version (`seiva = "0.4"`,
+A generated project depends on the framework by version (`seiva = "0.6"`,
 …) and builds from crates.io alone. A CLI built from a checkout is the exception: it
 writes a `[patch.crates-io]` that points at that checkout, or at its git revision when it
 was installed with `cargo install --git`. Publishing is done by the

@@ -13,7 +13,8 @@ authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
 rust-version.workspace = true
-description = "Delonix Seiva — a Rust backend framework for robust, high-criticality systems. Only backend; DORM as the default data layer."
+description = "Delonix Seiva — a Rust backend framework for robust, high-criticality systems. HTTP, OpenAPI and gRPC from one contract; every capability is a feature."
+readme = "README.md"
 keywords = ["framework", "backend", "web", "microservices", "ddd"]
 categories = ["web-programming::http-server"]
 

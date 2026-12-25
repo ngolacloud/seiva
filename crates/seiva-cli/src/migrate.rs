@@ -454,7 +454,7 @@ mod tests {
             new,
             format!(
                 "[dependencies]\n\
-                 seiva = {{ version = \"{FRAMEWORK_VERSION}\", features = [\"storage\", \"storage-s3\", \"tracing-otlp\"] }}\n\
+                 seiva = {{ version = \"0.5\", features = [\"storage\", \"storage-s3\", \"tracing-otlp\"] }}\n\
                  # the runtime\n\
                  axum = \"0.8\"\n"
             ),

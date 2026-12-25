@@ -138,7 +138,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.5.1"
+version = "0.6.0"
 edition = "2021"
 # Dual-licensed as the Rust ecosystem is by convention, matching the Delonix
 # family (DORM, Delonix Engine), so a downstream crate can pick whichever fits.
@@ -157,13 +157,13 @@ homepage = "https://github.com/ngolacloud/seiva"
 rust-version = "1.88"
 
 [workspace.dependencies]
-seiva-core = { version = "0.5.1", path = "crates/seiva-core" }
+seiva-core = { version = "0.6.0", path = "crates/seiva-core" }
 # default-features off here (not at the member use site): next to `workspace =
 # true` the member-level `default-features` key is ignored, so the DORM toggle
 # must be declared off at the workspace root and re-enabled by `seiva-cli`'s
 # own `dorm` feature.
-seiva = { version = "0.5.1", path = "crates/seiva", default-features = false }
-seiva-macros = { version = "0.5.1", path = "crates/seiva-macros" }
+seiva = { version = "0.6.0", path = "crates/seiva", default-features = false }
+seiva-macros = { version = "0.6.0", path = "crates/seiva-macros" }
 async-trait = "0.1"
 thiserror = "2"
 clap = { version = "4", features = ["derive"] }

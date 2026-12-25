@@ -3,7 +3,7 @@
 Para um projecto gerado pelo `seiva project new` compilar **standalone** — fora da
 árvore do próprio framework — cada crate `seiva-*` que ele nomeia tem de resolver
 por versão a partir do crates.io. O scaffold emite requisitos por versão
-(`seiva = "0.5"`, `seiva-core = "0.5"`, …; as camadas do próprio projecto ficam
+(`seiva = "0.6"`, `seiva-core = "0.6"`, …; as camadas do próprio projecto ficam
 `path`), por isso o que conta é se o registo os tem.
 
 ## Estado, medido a 2026-12-15
@@ -60,7 +60,16 @@ O portão `published_names` falha quando um nome novo pode ser publicado.
 
 **A `0.5.x` não vai para o crates.io.** A próxima release que vai é a `0.6.0`, com os quatro
 crates da ADR 0061: `seiva-macros`, `seiva-core`, `seiva` e `seiva-cli`, cada um depois de
-estarem no índice aqueles de que depende.
+estarem no índice aqueles de que depende:
+
+```sh
+cargo publish -p seiva-macros --locked
+cargo publish -p seiva-core --locked
+cargo publish -p seiva --locked
+cargo publish -p seiva-cli --locked
+```
+
+Depois, lança o canário de adopção e corrige as páginas que dizem que o crates.io tem a `0.4.0`.
 
 Um patch `0.4.x` publica-se a partir da linha da `v0.4.0`, só para os crates que já estão no
 registo. A ordem deriva-se do grafo e não de uma lista: ordena-os topologicamente pelo array

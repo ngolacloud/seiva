@@ -14,8 +14,8 @@ publish = false
 
 [dependencies]
 # `events` is the choreography (ADR 0021); `testing` its in-memory outbox and inbox.
-seiva = { version = "0.5.1", path = "../../crates/seiva", default-features = false, features = ["server", "events", "console-admin", "testing"] }
-seiva-core = { version = "0.5.1", path = "../../crates/seiva-core", features = ["testing"] }
+seiva = { version = "0.6.0", path = "../../crates/seiva", default-features = false, features = ["server", "events", "console-admin", "testing"] }
+seiva-core = { version = "0.6.0", path = "../../crates/seiva-core", features = ["testing"] }
 async-trait = "0.1"
 serde_json = "1"
 

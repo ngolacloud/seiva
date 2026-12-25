@@ -2,7 +2,7 @@
 
 ## Versionamento
 
-Os crates versionam em conjunto numa só linha, a `0.4` por agora. O `seiva-core` — a
+Os crates versionam em conjunto numa só linha, a `0.6` por agora. O `seiva-core` — a
 fronteira só-de-traits contra a qual a camada de aplicação codifica — é mantido
 estável em SemVer por política, para que a `application` de um módulo possa
 depender dele sem churn; quebrar as portas é uma mudança maior deliberada e
@@ -10,7 +10,7 @@ documentada.
 
 ## Publicar os crates
 
-Um projecto gerado depende do framework por versão (`seiva = "0.4"`, …) e
+Um projecto gerado depende do framework por versão (`seiva = "0.6"`, …) e
 compila só a partir do crates.io. A excepção é uma CLI construída a partir de um
 checkout: escreve um `[patch.crates-io]` que aponta para esse checkout, ou para a sua
 revisão de git quando foi instalada com `cargo install --git`. Quem publica é o

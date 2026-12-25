@@ -49,7 +49,7 @@ regras `0.x` acima.
 | Subir a MSRV | minor | minor (ver abaixo) |
 
 Os crates versionam e saem **juntos**, numa só linha. Uma correcção num deles
-sobe todos, por isso `seiva = "0.5"` e `seiva-core = "0.5"` são sempre um
+sobe todos, por isso `seiva = "0.6"` e `seiva-core = "0.6"` são sempre um
 par testado em conjunto e nunca resolvem para uma combinação que ninguém provou.
 
 ## A superfície que se segura de propósito

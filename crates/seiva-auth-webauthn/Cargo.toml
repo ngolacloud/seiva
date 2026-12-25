@@ -8,7 +8,7 @@
 # `deny.toml` allows MPL-2.0 for the webauthn-rs crates only.
 [package]
 name = "seiva-auth-webauthn"
-version = "0.5.1"
+version = "0.6.0"
 # Its name does not go to crates.io (ADR 0061).
 publish = false
 edition = "2021"
@@ -44,7 +44,7 @@ redis = ["dep:redis"]
 postgres = ["dep:sqlx"]
 
 [dependencies]
-seiva-core = { version = "0.5.1", path = "../seiva-core" }
+seiva-core = { version = "0.6.0", path = "../seiva-core" }
 # ADR 0036's step-up and mandatory policy. The dependency can only run this way
 # round: that crate is on the workspace MSRV, this one asks 1.89, so it cannot
 # depend on this. Nothing of `webauthn-rs` crosses over — only `FactorKind`,
