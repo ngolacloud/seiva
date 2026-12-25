@@ -11,8 +11,8 @@ use axum::routing::get;
 use axum::{Extension, Router};
 use rcgen::{
     date_time_ymd, BasicConstraints, Certificate, CertificateParams,
-    CertificateRevocationListParams, DnType, ExtendedKeyUsagePurpose, IsCa, KeyIdMethod, KeyPair,
-    KeyUsagePurpose, RevocationReason, RevokedCertParams, SanType, SerialNumber,
+    CertificateRevocationListParams, DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyIdMethod,
+    KeyPair, KeyUsagePurpose, RevocationReason, RevokedCertParams, SanType, SerialNumber,
 };
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use seiva::http::mtls::{
@@ -30,7 +30,7 @@ use tokio_rustls::TlsConnector;
 
 struct Ca {
     cert: Certificate,
-    key: KeyPair,
+    issuer: Issuer<'static, KeyPair>,
 }
 
 impl Ca {
@@ -45,7 +45,8 @@ impl Ca {
         ];
         let key = KeyPair::generate().unwrap();
         let cert = params.self_signed(&key).unwrap();
-        Self { cert, key }
+        let issuer = Issuer::new(params, key);
+        Self { cert, issuer }
     }
 
     fn issue(&self, cn: &str, sans: Vec<SanType>, serial: u8, client: bool) -> Leaf {
@@ -59,7 +60,7 @@ impl Ca {
             ExtendedKeyUsagePurpose::ServerAuth
         }];
         let key = KeyPair::generate().unwrap();
-        let cert = params.signed_by(&key, &self.cert, &self.key).unwrap();
+        let cert = params.signed_by(&key, &self.issuer).unwrap();
         Leaf { cert, key }
     }
 
@@ -77,7 +78,7 @@ impl Ca {
             }],
             key_identifier_method: KeyIdMethod::Sha256,
         }
-        .signed_by(&self.cert, &self.key)
+        .signed_by(&self.issuer)
         .unwrap()
         .pem()
         .unwrap()

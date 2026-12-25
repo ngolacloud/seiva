@@ -1,7 +1,7 @@
 # Notifications
 
-`seiva-notifications` gives each person an inbox, and sends the same notification by
-other channels when they want it: email, and live to an open page.
+`seiva::notifications` (feature `notifications`) gives each person an inbox, and sends the
+same notification by other channels when they want it: email, and live to an open page.
 
 ## Send one
 
@@ -46,7 +46,7 @@ authenticated caller, never an id from the request.
 
 ## By email
 
-Feature `email`. Register `EmailChannel` as the handler of `DELIVERY_JOB_KIND` in your
+Feature `mail`. Register `EmailChannel` as the handler of `DELIVERY_JOB_KIND` in your
 job worker, with a `MailRenderer` that turns a notification into a
 [mail](sending-email.md).
 

@@ -36,7 +36,7 @@ ignore = [
     # results in its AVX-512 backend only (serial, fiat and AVX2 are fine). It is
     # reached only through two optional paths: the `nats` backend of
     # `seiva::messaging` (async-nats 0.51 -> nkeys 0.4.5 -> ed25519-dalek 2 ->
-    # curve25519-dalek 4.1.3), and the `dkim` feature of seiva-mail-smtp, which
+    # curve25519-dalek 4.1.3), and the `mail-smtp` feature of `seiva`, which
     # signs with ed25519-dalek 2 directly and lands on the same 4.1.3.
     # In 4.x the AVX-512 backend is selected only on a NIGHTLY compiler; Seiva
     # builds on stable (CI and the release images), so it never compiles that
@@ -44,16 +44,16 @@ ignore = [
     # The fix, 5.1.0, is semver-incompatible and ed25519-dalek 2 pins 4.x, so
     # `cargo update` cannot reach it. Reviewed 2026-12-01; remove once
     # async-nats/nkeys move to curve25519-dalek >= 5.1.0.
-    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.3 AVX-512 backend only (nightly-only in 4.x; Seiva builds on stable); only via the optional nats backend and seiva-mail-smtp's dkim feature; fix 5.1.0 not reachable from ed25519-dalek 2" },
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.3 AVX-512 backend only (nightly-only in 4.x; Seiva builds on stable); only via the optional nats backend and the mail-smtp feature; fix 5.1.0 not reachable from ed25519-dalek 2" },
     # RUSTSEC-2023-0071 — rsa 0.9: the Marvin attack, a timing side channel in
     # the private-key operation. The advisory's own remedy is "upgrade to
     # >= 0.10.0", and there is no published `lettre` that does: 0.11.26 declares
     # `rsa = "0.9"`, so no `cargo update` reaches the fix. It is pulled only by
-    # the `dkim` feature of `seiva-mail-smtp` (ADR 0041), which is outside the
-    # workspace and checked by its own CI job — the workspace tree contains no
-    # `rsa` at all, which the lockfile audit proves on every PR.
+    # the `mail-smtp` feature of `seiva` (ADR 0041), which is off by default: a
+    # service that does not send mail over SMTP does not link it. The root lockfile
+    # carries `rsa` since ADR 0061 moved the transport into `seiva`.
     #
-    # Why it is accepted there and not merely tolerated: Marvin recovers a key by
+    # Why it is accepted and not merely tolerated: Marvin recovers a key by
     # measuring how long the private-key operation takes, over many operations
     # the attacker provoked and timed. DKIM signing is not such an operation. The
     # signature is computed over a message the platform itself composed, in a mail
@@ -64,8 +64,8 @@ ignore = [
     # `SigningAlgorithm::Ed25519` is there for whoever wants it; RSA stays the
     # default because it is what receivers verify.
     #
-    # Reviewed 2026-12-18; remove once a published lettre depends on rsa >= 0.10.
-    { id = "RUSTSEC-2023-0071", reason = "rsa 0.9 Marvin timing attack; no published lettre uses rsa 0.10. Only via seiva-mail-smtp's `dkim` feature, outside the workspace. DKIM signs a message the platform composed, in a worker off the request path: no attacker-provoked, attacker-timed private-key operation" },
+    # Reviewed 2026-12-25; remove once a published lettre depends on rsa >= 0.10.
+    { id = "RUSTSEC-2023-0071", reason = "rsa 0.9 Marvin timing attack; no published lettre uses rsa 0.10. Only via the optional mail-smtp feature of seiva. DKIM signs a message the platform composed, in a worker off the request path: no attacker-provoked, attacker-timed private-key operation" },
 ]
 
 [licenses]
@@ -102,8 +102,7 @@ exceptions = [
     # strictly more permissive than what the general allow-list already grants.
     # It is not listed there because nothing should pick a licence by accident:
     # this one crate encodes `Content-Transfer-Encoding: quoted-printable` for
-    # `lettre`, and is pulled only by `seiva-mail-smtp` (ADR 0041), which is
-    # outside the workspace and checked by its own CI job.
+    # `lettre`, and is pulled only by the `mail-smtp` feature of `seiva` (ADR 0041).
     { allow = ["0BSD"], crate = "quoted_printable" },
 ]
 

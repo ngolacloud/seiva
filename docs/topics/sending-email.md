@@ -3,12 +3,12 @@
 A mail is queued during the request and sent by a worker. The request stays fast, and a
 mail server that is down delays the mail instead of losing it.
 
-| Crate | What it does |
-|---|---|
-| `seiva-mail` | The message, the queue and the sending limits |
-| `seiva-mail-smtp` | Delivery over SMTP, always with TLS, and DKIM signatures |
-| `seiva-mail-templates` | Subject, text and HTML from templates |
-| `seiva-mail-dns` | Checks that a recipient's domain can receive mail |
+| Module | Feature of `seiva` | What it does |
+|---|---|---|
+| `seiva::mail` | `mail` | The message, the queue and the sending limits |
+| `seiva::mail::smtp` | `mail-smtp` | Delivery over SMTP, always with TLS, and DKIM signatures |
+| `seiva::mail::templates` | `mail-templates` | Subject, text and HTML from templates |
+| `seiva::mail::dns` | `mail-dns` | Checks that a recipient's domain can receive mail |
 
 ## Queue a mail
 
@@ -70,8 +70,7 @@ default. Without it, one abused form can ruin your domain's reputation.
 - **Sign with DKIM** (`.dkim(..)`), and publish SPF and DMARC records, or the mail lands
   in spam.
 
-In tests, the `testing` feature of `seiva-mail` has a mailer that only remembers what it
-was given.
+In tests, the `testing` feature has a mailer that only remembers what it was given.
 
 ## Related
 

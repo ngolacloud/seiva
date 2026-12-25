@@ -85,7 +85,7 @@ fn the_declared_core_reaches_no_runtime_transport_or_driver() {
     // A guard against reading nothing: this workspace has dozens of members, so
     // a handful means the members list moved and the gate is vacuous.
     assert!(
-        crates.len() >= 30,
+        crates.len() >= 20,
         "expected to read the workspace members, read {} — did the layout move? \
          This gate would otherwise pass over nothing",
         crates.len()

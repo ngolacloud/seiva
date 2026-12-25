@@ -856,7 +856,6 @@ dependencies = [
  "notes-facade",
  "seiva",
  "seiva-core",
- "seiva-notifications",
  "seiva-sql-ambient-tx",
  "serde_json",
  "sha2 0.10.9",
@@ -872,17 +871,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
-]
-
-[[package]]
-name = "seiva-notifications"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "seiva",
- "seiva-core",
- "serde",
- "serde_json",
 ]
 
 [[package]]

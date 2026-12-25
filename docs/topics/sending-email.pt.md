@@ -3,12 +3,12 @@
 Um email é posto na fila durante o pedido e enviado por um worker. O pedido continua
 rápido, e um servidor de email em baixo atrasa a mensagem em vez de a perder.
 
-| Crate | O que faz |
-|---|---|
-| `seiva-mail` | A mensagem, a fila e os limites de envio |
-| `seiva-mail-smtp` | Entrega por SMTP, sempre com TLS, e assinaturas DKIM |
-| `seiva-mail-templates` | Assunto, texto e HTML a partir de modelos |
-| `seiva-mail-dns` | Verifica se o domínio de um destinatário pode receber email |
+| Módulo | Feature do `seiva` | O que faz |
+|---|---|---|
+| `seiva::mail` | `mail` | A mensagem, a fila e os limites de envio |
+| `seiva::mail::smtp` | `mail-smtp` | Entrega por SMTP, sempre com TLS, e assinaturas DKIM |
+| `seiva::mail::templates` | `mail-templates` | Assunto, texto e HTML a partir de modelos |
+| `seiva::mail::dns` | `mail-dns` | Verifica se o domínio de um destinatário pode receber email |
 
 ## Pôr um email na fila
 
@@ -70,8 +70,7 @@ por omissão. Sem ele, um só formulário abusado pode arruinar a reputação do
 - **Assina com DKIM** (`.dkim(..)`), e publica os registos SPF e DMARC, ou o email cai no
   spam.
 
-Nos testes, a feature `testing` do `seiva-mail` tem um mailer que só guarda o que lhe
-deram.
+Nos testes, a feature `testing` tem um mailer que só guarda o que lhe deram.
 
 ## Relacionado
 

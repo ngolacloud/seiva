@@ -14,7 +14,7 @@
 # EXCLUDED from the workspace `members` (D7), with its own `Cargo.lock` and its
 # own CI job built through `--manifest-path`. The default workspace build links
 # no C++, compiles no DuckDB and costs nothing — the same bargain
-# `seiva-mail-smtp`, `seiva-mail-dns` and `seiva-auth-webauthn` already take.
+# `seiva-auth-webauthn` already takes.
 [package]
 name = "seiva-duckdb"
 # Spelled out and not inherited: an EXCLUDED package is not a workspace member,

@@ -193,7 +193,7 @@ D5 serve a CLI, por isso é uma feature do `seiva-cli`. O resto da ADR 0056 mant
 4. dados, eventos, auth, mail, IA e o resto, um grupo por pull request.
 5. O scaffold, os exemplos, a documentação e o canário de adopção; depois a `0.6.0`.
 
-## Estado da implementação (2026-12-24)
+## Estado da implementação (2026-12-25)
 
 **Construído em parte.** Os números do Contexto foram medidos a 2026-12-23, sobre a árvore em
 `7af1ce7`, a API do crates.io e o seu índice.
@@ -244,6 +244,16 @@ D5 serve a CLI, por isso é uma feature do `seiva-cli`. O resto da ADR 0056 mant
   `webhooks::delivery`. Os brokers são `messaging-nats`, `messaging-amqp` e
   `messaging-kafka`; os endpoints do hub e a sua ponte são `realtime-ws` e `realtime-redis`.
   A árvore tem 30 crates e a lista de nomes a retirar tem 13.
+- **Fatia 4, o grupo do correio.** Os quatro crates de correio são `mail`, `mail::smtp`,
+  `mail::dns` e `mail::templates`, atrás das features `mail`, `mail-smtp`, `mail-dns` e
+  `mail-templates`. O `seiva-notifications` é o módulo `notifications`; o seu canal de email
+  vem com a `mail`, e o envio ao vivo com a `realtime`. A árvore tem 25 crates e a lista de
+  nomes a retirar tem 11.
+- **O cliente SMTP e o resolvedor de DNS estão agora no lockfile da raiz** (2026-12-25). Eram
+  crates fora do workspace para não entrarem nele (ADR 0041). Como features do `seiva` estão
+  desligados por omissão e nenhuma compilação predefinida os inclui, mas o `--all-features`
+  inclui, e o lockfile leva o `rsa` 0.9 com a RUSTSEC-2023-0071. O `deny.toml` aceita-a para o
+  DKIM, como antes, e diz porquê.
 - **A CI verifica cada feature sozinha,** e compila com `-p` um módulo gerado e o seu serviço.
 - **Tempo de compilação, antes e depois,** na `apps/shop-api`, 18 núcleos, debug, mediana de três
   compilações a frio e de cinco edições, com as duas árvores alternadas a 2026-12-24:
@@ -260,8 +270,8 @@ D5 serve a CLI, por isso é uma feature do `seiva-cli`. O resto da ADR 0056 mant
 
 ### Não construído
 
-- Os outros grupos da fatia 4: correio, IA, os restantes e dados, por esta ordem, que é a que
-  as dependências permitem. O `seiva-notifications` vai com o correio.
+- Os outros grupos da fatia 4: IA, os restantes e dados, por esta ordem, que é a que
+  as dependências permitem.
 - Fatia 5.
 - O `seiva upgrade` não reescreve os nomes antigos num projecto. O CHANGELOG dá as
   substituições; o comando tem de o fazer antes da `0.6.0`.

@@ -58,8 +58,7 @@ afirma sobre strings — apanha deriva que uma verificação de texto não apanh
 Os adaptadores são a parte que um fake não prova. Testa o teu repositório contra um
 Postgres real, dentro de `SqlxUnitOfWork::transaction` como o caso de uso o corre, com o
 URL da base de dados numa variável que o teste lê. A feature `testing` do
-`seiva`, tal como a do `seiva-notifications`, tem armazéns em memória para tudo o que fica
-acima do adaptador.
+`seiva` tem armazéns em memória para tudo o que fica acima do adaptador.
 
 O `seiva check` corre formatação, clippy, as regras de arquitectura, a deriva do OpenAPI e
 os testes de uma só vez: aquilo que um pull request deve passar.

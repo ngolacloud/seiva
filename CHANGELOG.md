@@ -78,6 +78,18 @@ While the project is pre-1.0, the public API may change in a minor release.
 
   `InMemoryOutbox`, `InMemoryOutboxPublisher` and `InMemorySubscriptions` were on by default.
   They now need `testing`.
+- **The mail and notification crates are modules of `seiva`** (ADR 0061). Replace each one
+  with its feature, on the same `seiva` line:
+
+  | before | after | feature of `seiva` |
+  | --- | --- | --- |
+  | `seiva_mail::X` | `seiva::mail::X` | `mail` |
+  | `seiva_mail_smtp::X` | `seiva::mail::smtp::X` | `mail-smtp` |
+  | `seiva_mail_dns::X` | `seiva::mail::dns::X` | `mail-dns` |
+  | `seiva_mail_templates::X` | `seiva::mail::templates::X` | `mail-templates` |
+  | `seiva_notifications::X` | `seiva::notifications::X` | `notifications`; its `email` is now `mail` |
+
+  Mails and notifications already in the queue are delivered as before.
 - **The default features of `seiva` changed** from `dorm` and `worker` to `server`. Code
   behind `cfg(feature = "dorm")` of `seiva` has to ask for `dorm`.
 - **`seiva lint` refuses a `facade` that depends on `seiva`.** Everything it needs is in

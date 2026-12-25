@@ -167,7 +167,7 @@ Todos são por adesão, e [os crates](reference/crates/index.md) lista-os todos:
   `seiva::worker`, `seiva::jobs`.
 - **Identidade** — `seiva::identity`, `seiva::auth` (Argon2id), `seiva::mfa`,
   `seiva-auth-webauthn`, `seiva::oauth`, `seiva::scim`.
-- **Chegar às pessoas** — `seiva-mail`, `seiva-notifications`, `seiva::realtime`.
+- **Chegar às pessoas** — `seiva::mail`, `seiva::notifications`, `seiva::realtime`.
 - **Ficheiros e chamadas de saída** — `seiva-storage`, `seiva::egress`, `seiva::webhooks`,
   `seiva::webhooks::delivery`.
 - **Operação** — `seiva::config`, `seiva::observability`, `seiva::resilience`,

@@ -1,13 +1,13 @@
-//! The Postgres inbox of `seiva-notifications` (ADR 0042) and the preferences that
+//! The Postgres inbox of `seiva::notifications` (ADR 0042) and the preferences that
 //! decide which channels a notification goes out on.
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
-use seiva_core::ports::{BoxError, Id, PortResult, Scope};
-use seiva_notifications::{
+use seiva::notifications::{
     Channel, InboxQuery, NewNotification, Notification, NotificationPreferences, NotificationStore,
 };
+use seiva_core::ports::{BoxError, Id, PortResult, Scope};
 use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Row};
 
@@ -214,7 +214,7 @@ impl NotificationStore for SqlxNotificationStore {
 
 /// The sqlx-backed [`NotificationPreferences`]. It keeps only what a user changed;
 /// what the absence of a row means stays with
-/// [`resolve_channels`](seiva_notifications::resolve_channels).
+/// [`resolve_channels`](seiva::notifications::resolve_channels).
 #[derive(Clone, Debug)]
 pub struct SqlxNotificationPreferences {
     pool: PgPool,

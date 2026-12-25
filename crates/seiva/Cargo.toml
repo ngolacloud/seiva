@@ -54,6 +54,9 @@ futures-util = { version = "0.3", optional = true }
 # The operating system's CSPRNG and nothing else: no `rand`.
 getrandom = { version = "0.3", optional = true }
 hex = { version = "0.4", optional = true }
+# The deployment's own `/etc/resolv.conf` and `/etc/hosts`, so that the pre-check and the
+# relay get the same answers.
+hickory-resolver = { version = "0.26", default-features = false, features = ["system-config", "tokio"], optional = true }
 hmac = { version = "0.12", optional = true }
 hyper = { version = "1", features = ["server", "http1"], optional = true }
 hyper-util = { version = "0.1", features = ["server-auto", "http1", "service", "tokio"], optional = true }
@@ -64,10 +67,19 @@ hyper-util = { version = "0.1", features = ["server-auto", "http1", "service", "
 # and RUSTSEC-2026-0387 on the RSA path the allowlist uses; hence `aws_lc_rs`.
 jsonwebtoken = { version = "10.4", default-features = false, features = ["aws_lc_rs", "use_pem"], optional = true }
 lapin = { version = "4", optional = true }
+# `dkim` brings `rsa` 0.9, which carries RUSTSEC-2023-0071; `deny.toml` says why it is
+# accepted.
+lettre = { version = "0.11", default-features = false, features = [
+    "builder", "dkim", "hostname", "pool", "ring", "smtp-transport", "tokio1", "tokio1-rustls-tls",
+], optional = true }
 metrics = { version = "0.24", optional = true }
 # `default-features = false` drops the push-gateway and its hyper client: this
 # exporter only renders, on the bind the server opens.
 metrics-exporter-prometheus = { version = "0.17", default-features = false, optional = true }
+minijinja = { version = "3", default-features = false, features = ["builtins", "serde"], optional = true }
+# No code names it. `hickory-resolver` picks an implementation of `once_cell` that nobody
+# links, and `std` puts it back on its own; without this line the link fails.
+once_cell = { version = "1", features = ["std"], optional = true }
 opentelemetry = { version = "0.32", optional = true }
 opentelemetry_sdk = { version = "0.32", optional = true }
 opentelemetry-otlp = { version = "0.32", default-features = false, features = ["grpc-tonic", "trace"], optional = true }
@@ -80,6 +92,8 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 # Signs the Google service-account JWT (RS256); rustls already links it.
 ring = { version = "0.17", optional = true }
 rpassword = { version = "7", optional = true }
+# Only to read how long an RSA DKIM key is; `lettre` signs. The version `lettre` uses.
+rsa = { version = "0.9", default-features = false, features = ["std", "pem"], optional = true }
 # Kafka in Rust: no librdkafka, no C.
 rskafka = { version = "0.6", optional = true }
 # The `ring` provider, as everywhere else in the workspace (ADR 0047).
@@ -198,6 +212,18 @@ realtime = [
 realtime-ws = ["realtime", "dep:axum", "axum/ws", "dep:base64", "dep:futures-util"]
 # One hub across several replicas, over Redis.
 realtime-redis = ["realtime", "dep:futures-util", "dep:redis"]
+# `seiva::mail`: the message, the `Mailer` port and the send through `jobs` (ADR 0041).
+# Alone it links no SMTP client, no resolver and no template engine.
+mail = ["jobs"]
+# The SMTP mailer: TLS always, and DKIM.
+mail-smtp = ["mail", "egress", "dep:lettre", "dep:rsa"]
+# The check that a recipient's domain accepts mail.
+mail-dns = ["mail", "egress", "dep:hickory-resolver", "dep:once_cell"]
+# Subject, text and HTML from templates.
+mail-templates = ["mail", "dep:minijinja"]
+# `seiva::notifications`: the inbox and the fan-out (ADR 0042). Its email channel comes with
+# `mail`, and the push to open pages with `realtime`.
+notifications = ["jobs"]
 # The in-memory doubles, `seiva-core`'s included. For tests: some of them do not protect
 # what they hold.
 testing = ["seiva-core/testing"]
@@ -214,6 +240,8 @@ async-trait = { workspace = true }
 aws-smithy-http-client = { version = "1", default-features = false, features = ["rustls-ring"] }
 axum = "0.8"
 base64 = "0.23"
+# DKIM keys, minted for each run: none is committed.
+ed25519-dalek = { version = "2", features = ["rand_core"] }
 futures-util = { version = "0.3", default-features = false }
 # `reqwest::Response` is `From` an `http::Response`, so the redirect rules are proved
 # without a socket. Keep it on reqwest's own major.
@@ -223,7 +251,8 @@ hyper = { version = "1", features = ["client", "http2"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 opentelemetry = "0.32"
 opentelemetry_sdk = { version = "0.32", features = ["testing"] }
-rcgen = "0.13"
+rand = "0.8"
+rcgen = "0.14"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 ring = "0.17"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }

@@ -42,10 +42,14 @@ pub mod identity;
 pub mod jobs;
 #[cfg(feature = "kms")]
 pub mod kms;
+#[cfg(feature = "mail")]
+pub mod mail;
 #[cfg(feature = "messaging")]
 pub mod messaging;
 #[cfg(feature = "mfa")]
 pub mod mfa;
+#[cfg(feature = "notifications")]
+pub mod notifications;
 #[cfg(feature = "oauth")]
 pub mod oauth;
 pub mod observability;
