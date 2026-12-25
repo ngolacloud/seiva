@@ -301,6 +301,7 @@ library adapter serves the CLI, so it is a feature of `seiva-cli`. The rest of A
 
 ### Not built
 
-- Nothing of the Decision. `0.6.0` is the release that carries it: raising the version and
-  uploading the four crates are the owner's steps. Until then crates.io has 0.4.0, and the
+- Decision 7: raising the version to `0.6.0` and uploading the four crates, which is the
+  owner's step. Until then crates.io has 0.4.0, and the
   canary's new step says so and skips itself.
+- Decision 8: one last patch of each retired crate, pointing to `seiva`. It comes after `0.6.0`.

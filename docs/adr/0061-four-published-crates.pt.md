@@ -301,6 +301,6 @@ D5 serve a CLI, por isso é uma feature do `seiva-cli`. O resto da ADR 0056 mant
 
 ### Não construído
 
-- Nada da Decisão. A `0.6.0` é a versão que a leva: subir a versão e publicar os quatro
-  crates são passos do dono. Até lá o crates.io tem a 0.4.0, e o passo novo do canário di-lo
+- Decisão 7: subir a versão para `0.6.0` e publicar os quatro crates, que é o passo do dono. Até lá o crates.io tem a 0.4.0, e o passo novo do canário di-lo
   e salta-se.
+- Decisão 8: um último patch de cada crate retirado, a apontar para o `seiva`. Vem depois da `0.6.0`.
