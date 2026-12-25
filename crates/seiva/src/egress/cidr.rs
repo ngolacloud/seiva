@@ -10,7 +10,7 @@
 //! [`EgressPolicy::deny_cidr`](crate::egress::EgressPolicy::deny_cidr) takes a `Cidr`
 //! rather than a `&str`, so there is no way to put an unparseable range into a
 //! policy and no reason for the builder to be fallible. The one parser is
-//! [`FromStr`](std::str::FromStr), it is tested on its own, and a malformed
+//! [`FromStr`], it is tested on its own, and a malformed
 //! entry is refused where the configuration string lives:
 //!
 //! ```

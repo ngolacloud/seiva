@@ -800,461 +800,6 @@ fn collect_rust_sources(
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::manifest::{Allow, ModuleSection, Uses};
-
-    fn module(name: &str, facade: &str) -> ModuleManifest {
-        ModuleManifest {
-            module: ModuleSection {
-                name: name.to_owned(),
-                facade: facade.to_owned(),
-                owners: vec![],
-            },
-            uses: vec![],
-            allow: vec![],
-        }
-    }
-
-    fn layers(module: &str, pairs: &[(&str, &[&str])]) -> ModuleLayers {
-        ModuleLayers {
-            module: module.to_owned(),
-            layers: pairs
-                .iter()
-                .map(|(l, deps)| (l.to_string(), deps.iter().map(|d| d.to_string()).collect()))
-                .collect(),
-        }
-    }
-
-    #[test]
-    fn a_well_layered_module_passes() {
-        let m = layers(
-            "notes",
-            &[
-                ("facade", &["seiva-core"]),
-                ("domain", &["kernel"]),
-                (
-                    "application",
-                    &["notes-domain", "notes-facade", "seiva-core"],
-                ),
-                (
-                    "infrastructure",
-                    &[
-                        "notes-application",
-                        "notes-domain",
-                        "dorm-core",
-                        "identity-facade",
-                    ],
-                ),
-                ("interface", &["notes-application", "notes-facade", "seiva"]),
-            ],
-        );
-        assert!(check_layers(&[m]).is_empty());
-    }
-
-    #[test]
-    fn a_facade_naming_a_transport_is_flagged_and_the_contract_crate_is_not() {
-        let m = layers(
-            "notes",
-            &[(
-                "facade",
-                &["seiva", "seiva-core", "seiva-grpc", "axum", "http"],
-            )],
-        );
-        let violations = check_layers(&[m]);
-        let flagged: Vec<&str> = violations
-            .iter()
-            .map(|v| {
-                v.message
-                    .split('`')
-                    .nth(3)
-                    .expect("the message names the dependency")
-            })
-            .collect();
-        assert_eq!(flagged, ["seiva", "seiva-grpc", "axum"], "{violations:?}");
-        assert!(violations.iter().all(|v| v.message.contains("seiva-core")));
-    }
-
-    /// ADR 0061, decision 5: with one framework crate the manifest of an `interface`
-    /// reads the same whether it serves HTTP or opens a database, so the source decides.
-    #[test]
-    fn an_interface_that_names_the_data_layer_is_refused_by_its_source() {
-        let root = std::env::temp_dir().join(format!("seiva-lint-paths-{}", std::process::id()));
-        let write = |path: &str, text: &str| {
-            let path = root.join(path);
-            std::fs::create_dir_all(path.parent().expect("a parent")).expect("mkdir");
-            std::fs::write(path, text).expect("write");
-        };
-        let manifest = |layer: &str| {
-            format!("[package]\nname = \"notes-{layer}\"\n[dependencies]\nseiva = \"0.6\"\n")
-        };
-        let flagged = || -> Vec<(String, String)> {
-            check_layers(&scan_module_layers(&root).expect("scan"))
-                .into_iter()
-                .map(|v| (v.module, v.message))
-                .collect()
-        };
-        write("notes/interface/Cargo.toml", &manifest("interface"));
-        write(
-            "notes/infrastructure/Cargo.toml",
-            &manifest("infrastructure"),
-        );
-        write("notes/interface/src/lib.rs", "use seiva::http::Valid;\n");
-        write(
-            "notes/infrastructure/src/lib.rs",
-            "use seiva::sqlx::Pool;\n",
-        );
-        assert_eq!(
-            flagged(),
-            [],
-            "HTTP in one and data in the other is the rule"
-        );
-
-        write(
-            "notes/interface/src/routes/list.rs",
-            "use seiva::{http::Valid, sqlx::Pool};\n",
-        );
-        let found = flagged();
-        assert_eq!(found.len(), 1, "{found:?}");
-        assert_eq!(found[0].0, "notes::interface");
-        assert!(found[0].1.contains("`seiva::sqlx`"), "{found:?}");
-        std::fs::remove_dir_all(&root).expect("clean up");
-    }
-
-    #[test]
-    fn neutrality_passes_for_a_pure_module() {
-        // A well-layered module names only ports + its own repository port in the
-        // pure layers; the ORM lives in infrastructure. No neutrality violation.
-        let m = layers(
-            "notes",
-            &[
-                ("domain", &["kernel"]),
-                (
-                    "application",
-                    &["notes-domain", "notes-facade", "seiva-core"],
-                ),
-                (
-                    "infrastructure",
-                    &["notes-application", "sqlx", "seiva-data-sqlx"],
-                ),
-            ],
-        );
-        assert!(
-            check_data_layer_neutrality(&[m]).is_empty(),
-            "an ORM in `infrastructure` is allowed"
-        );
-    }
-
-    #[test]
-    fn neutrality_flags_an_orm_or_adapter_in_the_pure_layers() {
-        // The infractor: application names sqlx AND a Seiva adapter; domain names
-        // tokio-postgres. Each is a data-layer crate forbidden in a pure layer.
-        let m = layers(
-            "orders",
-            &[
-                ("domain", &["kernel", "tokio-postgres"]),
-                (
-                    "application",
-                    &[
-                        "orders-domain",
-                        "orders-facade",
-                        "sqlx",
-                        "seiva-data-seaorm",
-                    ],
-                ),
-            ],
-        );
-        let v = check_data_layer_neutrality(&[m]);
-        assert_eq!(v.len(), 3, "{v:?}");
-        assert!(v.iter().all(|x| x.rule == "data-layer-neutrality"));
-        assert!(v.iter().any(|x| x.module == "orders::domain"));
-        assert!(v.iter().any(|x| x.module == "orders::application"));
-    }
-
-    #[test]
-    fn is_orm_crate_matches_families_and_subcrates_only() {
-        assert!(super::is_orm_crate("sqlx"));
-        assert!(super::is_orm_crate("sqlx-postgres"));
-        assert!(super::is_orm_crate("sea-orm"));
-        assert!(super::is_orm_crate("sea-orm-migration"));
-        assert!(super::is_orm_crate("diesel_migrations"));
-        assert!(super::is_data_adapter("seiva-data-dorm"));
-        // Not ORMs: a lookalike name that is not part of a known family.
-        assert!(!super::is_orm_crate("my-sql-builder")); // not the `mysql` family
-        assert!(!super::is_orm_crate("seiva-core"));
-        assert!(!super::is_orm_crate("serde"));
-    }
-
-    #[test]
-    fn domain_may_not_depend_on_the_framework_or_the_data_layer() {
-        let m = layers(
-            "notes",
-            &[("domain", &["seiva", "dorm-core", "notes-application"])],
-        );
-        let v = check_layers(&[m]);
-        assert_eq!(v.len(), 3, "{v:?}");
-        assert!(v
-            .iter()
-            .all(|x| x.rule == "layer-dependency" && x.module == "notes::domain"));
-    }
-
-    #[test]
-    fn application_may_not_reach_a_lower_layer_or_another_modules_internals() {
-        let m = layers(
-            "notes",
-            &[(
-                "application",
-                &[
-                    "notes-infrastructure", // lower layer
-                    "identity-domain",      // another module's domain
-                    "seiva",                // the framework runtime
-                    "notes-domain",         // OK: own domain
-                    "seiva-core",           // OK
-                ],
-            )],
-        );
-        let v = check_layers(&[m]);
-        assert_eq!(v.len(), 3, "{v:?}");
-    }
-
-    #[test]
-    fn interface_may_not_depend_on_infrastructure_or_domain() {
-        let m = layers(
-            "notes",
-            &[(
-                "interface",
-                &[
-                    "notes-infrastructure",
-                    "notes-domain",
-                    "notes-application",
-                    "notes-facade",
-                ],
-            )],
-        );
-        let v = check_layers(&[m]);
-        assert_eq!(
-            v.len(),
-            2,
-            "only the infrastructure and domain deps are refused: {v:?}"
-        );
-    }
-
-    #[test]
-    fn matching_uses_and_allow_pass() {
-        let mut notes = module("notes", "v1");
-        notes.uses.push(Uses {
-            module: "identity".into(),
-            facade: "v1".into(),
-            methods: vec!["user_exists".into()],
-        });
-        let mut identity = module("identity", "v1");
-        identity.allow.push(Allow {
-            caller: "notes".into(),
-            methods: vec!["user_exists".into()],
-        });
-
-        let report = check_contracts(&[notes, identity]);
-        assert!(report.is_clean(), "{:?}", report.violations);
-        assert_eq!(report.modules_checked, 2);
-    }
-
-    #[test]
-    fn uses_without_allow_is_denied_by_default() {
-        let mut notes = module("notes", "v1");
-        notes.uses.push(Uses {
-            module: "identity".into(),
-            facade: "v1".into(),
-            methods: vec!["user_exists".into()],
-        });
-        let identity = module("identity", "v1"); // no [[allow]]
-
-        let report = check_contracts(&[notes, identity]);
-        assert_eq!(report.violations.len(), 1);
-        assert_eq!(report.violations[0].rule, "uses-without-allow");
-        assert_eq!(report.violations[0].module, "notes");
-    }
-
-    #[test]
-    fn calling_an_unallowed_method_fails() {
-        let mut notes = module("notes", "v1");
-        notes.uses.push(Uses {
-            module: "identity".into(),
-            facade: "v1".into(),
-            methods: vec!["user_exists".into(), "delete_user".into()],
-        });
-        let mut identity = module("identity", "v1");
-        identity.allow.push(Allow {
-            caller: "notes".into(),
-            methods: vec!["user_exists".into()], // delete_user NOT allowed
-        });
-
-        let report = check_contracts(&[notes, identity]);
-        assert_eq!(report.violations.len(), 1);
-        assert_eq!(report.violations[0].rule, "method-not-allowed");
-        assert!(report.violations[0].message.contains("delete_user"));
-    }
-
-    #[test]
-    fn using_an_unknown_module_fails() {
-        let mut notes = module("notes", "v1");
-        notes.uses.push(Uses {
-            module: "ghost".into(),
-            facade: "v1".into(),
-            methods: vec![],
-        });
-        let report = check_contracts(&[notes]);
-        assert_eq!(report.violations[0].rule, "uses-unknown-module");
-    }
-
-    #[test]
-    fn facade_version_must_match() {
-        let mut notes = module("notes", "v1");
-        notes.uses.push(Uses {
-            module: "identity".into(),
-            facade: "v2".into(), // identity exposes v1
-            methods: vec![],
-        });
-        let mut identity = module("identity", "v1");
-        identity.allow.push(Allow {
-            caller: "notes".into(),
-            methods: vec![],
-        });
-        let report = check_contracts(&[notes, identity]);
-        assert!(report
-            .violations
-            .iter()
-            .any(|v| v.rule == "facade-version-mismatch"));
-    }
-
-    #[test]
-    fn duplicate_module_names_are_reported() {
-        let report = check_contracts(&[module("notes", "v1"), module("notes", "v1")]);
-        assert!(report
-            .violations
-            .iter()
-            .any(|v| v.rule == "duplicate-module-name"));
-    }
-
-    // --- fitness function 4: the tenant-scope policy (ADR 0029) --------------
-
-    fn scope_source(layer: &str, text: &str) -> ScopeSource {
-        ScopeSource {
-            module: "notes".to_owned(),
-            layer: layer.to_owned(),
-            file: format!("examples/notes/{layer}/src/lib.rs"),
-            text: text.to_owned(),
-        }
-    }
-
-    #[test]
-    fn an_unmarked_scope_global_in_application_is_a_violation() {
-        let src = scope_source(
-            "application",
-            "async fn create(&self) {\n    self.uow.transaction(Scope::Global, || async {}).await\n}\n",
-        );
-        let v = check_scope_policy(&[src]);
-        assert_eq!(v.len(), 1, "{v:?}");
-        assert_eq!(v[0].rule, "scope-policy");
-        assert_eq!(v[0].module, "notes::application");
-        assert!(
-            v[0].message.contains(":2:"),
-            "names the line: {}",
-            v[0].message
-        );
-    }
-
-    #[test]
-    fn a_tenant_scoped_use_case_passes() {
-        // The `accounts` shape: the application takes a `Scope` parameter and names
-        // no `Scope::Global` literal at all.
-        let src = scope_source(
-            "application",
-            "async fn create(&self, scope: Scope) {\n    self.uow.transaction(scope, || async {}).await\n}\n",
-        );
-        assert!(check_scope_policy(&[src]).is_empty());
-    }
-
-    #[test]
-    fn a_marked_scope_global_is_an_audited_exception() {
-        // Marker on the line above, and marker on the same line — both pass.
-        let above = scope_source(
-            "application",
-            "// seiva:allow-global — cross-tenant reporting read, admin only\n    .transaction(Scope::Global, || async {})\n",
-        );
-        let same = scope_source(
-            "application",
-            "    .transaction(Scope::Global, || async {}) // seiva:allow-global — admin seed\n",
-        );
-        assert!(
-            check_scope_policy(&[above]).is_empty(),
-            "marker above passes"
-        );
-        assert!(
-            check_scope_policy(&[same]).is_empty(),
-            "marker same-line passes"
-        );
-    }
-
-    #[test]
-    fn scope_global_in_a_comment_or_docstring_is_ignored() {
-        // A doc reference and a trailing comment are documentation, not a bypass.
-        let doc = scope_source(
-            "application",
-            "/// The rare cross-tenant case is [`Scope::Global`], audited at the gateway.\n    let scope = ctx.scope();\n",
-        );
-        let trailing = scope_source(
-            "application",
-            "    let scope = ctx.scope(); // never a fixed Scope::Global here\n",
-        );
-        assert!(check_scope_policy(&[doc]).is_empty(), "doc mention ignored");
-        assert!(
-            check_scope_policy(&[trailing]).is_empty(),
-            "trailing comment ignored"
-        );
-    }
-
-    #[test]
-    fn interface_is_scanned_so_a_global_fallback_cannot_hide_there() {
-        // Regression (audit BOLA-2): the fail-open the audit found lived in the
-        // `interface` layer, which the rule used to exempt. A hand-written
-        // `Scope::Global` fallback there is now a violation like anywhere else.
-        assert!(
-            SCOPE_SCANNED_LAYERS.contains(&"interface"),
-            "the interface layer must be scanned"
-        );
-        let src = ScopeSource {
-            module: "orders".to_owned(),
-            layer: "interface".to_owned(),
-            file: "examples/shop/orders/interface/src/lib.rs".to_owned(),
-            text: "    let scope = ctx.scope().unwrap_or(Scope::Global);\n".to_owned(),
-        };
-        let v = check_scope_policy(&[src]);
-        assert_eq!(
-            v.len(),
-            1,
-            "a Global fallback in interface is flagged: {v:?}"
-        );
-        assert_eq!(v[0].rule, "scope-policy");
-        assert_eq!(v[0].module, "orders::interface");
-
-        // …and the audited `seiva:allow-global` marker still turns a deliberate
-        // cross-tenant read in interface into a reviewable exception.
-        let marked = ScopeSource {
-            module: "orders".to_owned(),
-            layer: "interface".to_owned(),
-            file: "examples/shop/orders/interface/src/lib.rs".to_owned(),
-            text:
-                "    let scope = Scope::Global; // seiva:allow-global — admin cross-tenant list\n"
-                    .to_owned(),
-        };
-        assert!(
-            check_scope_policy(&[marked]).is_empty(),
-            "the marker exempts interface too"
-        );
-    }
-}
-
 // ---------------------------------------------------------------------------
 // ADR 0056 D3 — the two publication rules, as a gate rather than a habit.
 // ---------------------------------------------------------------------------
@@ -2331,4 +1876,459 @@ pub fn check_core_performs_no_io(
     }
     violations.sort_by(|a, b| (a.rule, &a.module).cmp(&(b.rule, &b.module)));
     violations
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::manifest::{Allow, ModuleSection, Uses};
+
+    fn module(name: &str, facade: &str) -> ModuleManifest {
+        ModuleManifest {
+            module: ModuleSection {
+                name: name.to_owned(),
+                facade: facade.to_owned(),
+                owners: vec![],
+            },
+            uses: vec![],
+            allow: vec![],
+        }
+    }
+
+    fn layers(module: &str, pairs: &[(&str, &[&str])]) -> ModuleLayers {
+        ModuleLayers {
+            module: module.to_owned(),
+            layers: pairs
+                .iter()
+                .map(|(l, deps)| (l.to_string(), deps.iter().map(|d| d.to_string()).collect()))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_well_layered_module_passes() {
+        let m = layers(
+            "notes",
+            &[
+                ("facade", &["seiva-core"]),
+                ("domain", &["kernel"]),
+                (
+                    "application",
+                    &["notes-domain", "notes-facade", "seiva-core"],
+                ),
+                (
+                    "infrastructure",
+                    &[
+                        "notes-application",
+                        "notes-domain",
+                        "dorm-core",
+                        "identity-facade",
+                    ],
+                ),
+                ("interface", &["notes-application", "notes-facade", "seiva"]),
+            ],
+        );
+        assert!(check_layers(&[m]).is_empty());
+    }
+
+    #[test]
+    fn a_facade_naming_a_transport_is_flagged_and_the_contract_crate_is_not() {
+        let m = layers(
+            "notes",
+            &[(
+                "facade",
+                &["seiva", "seiva-core", "seiva-grpc", "axum", "http"],
+            )],
+        );
+        let violations = check_layers(&[m]);
+        let flagged: Vec<&str> = violations
+            .iter()
+            .map(|v| {
+                v.message
+                    .split('`')
+                    .nth(3)
+                    .expect("the message names the dependency")
+            })
+            .collect();
+        assert_eq!(flagged, ["seiva", "seiva-grpc", "axum"], "{violations:?}");
+        assert!(violations.iter().all(|v| v.message.contains("seiva-core")));
+    }
+
+    /// ADR 0061, decision 5: with one framework crate the manifest of an `interface`
+    /// reads the same whether it serves HTTP or opens a database, so the source decides.
+    #[test]
+    fn an_interface_that_names_the_data_layer_is_refused_by_its_source() {
+        let root = std::env::temp_dir().join(format!("seiva-lint-paths-{}", std::process::id()));
+        let write = |path: &str, text: &str| {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().expect("a parent")).expect("mkdir");
+            std::fs::write(path, text).expect("write");
+        };
+        let manifest = |layer: &str| {
+            format!("[package]\nname = \"notes-{layer}\"\n[dependencies]\nseiva = \"0.6\"\n")
+        };
+        let flagged = || -> Vec<(String, String)> {
+            check_layers(&scan_module_layers(&root).expect("scan"))
+                .into_iter()
+                .map(|v| (v.module, v.message))
+                .collect()
+        };
+        write("notes/interface/Cargo.toml", &manifest("interface"));
+        write(
+            "notes/infrastructure/Cargo.toml",
+            &manifest("infrastructure"),
+        );
+        write("notes/interface/src/lib.rs", "use seiva::http::Valid;\n");
+        write(
+            "notes/infrastructure/src/lib.rs",
+            "use seiva::sqlx::Pool;\n",
+        );
+        assert_eq!(
+            flagged(),
+            [],
+            "HTTP in one and data in the other is the rule"
+        );
+
+        write(
+            "notes/interface/src/routes/list.rs",
+            "use seiva::{http::Valid, sqlx::Pool};\n",
+        );
+        let found = flagged();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].0, "notes::interface");
+        assert!(found[0].1.contains("`seiva::sqlx`"), "{found:?}");
+        std::fs::remove_dir_all(&root).expect("clean up");
+    }
+
+    #[test]
+    fn neutrality_passes_for_a_pure_module() {
+        // A well-layered module names only ports + its own repository port in the
+        // pure layers; the ORM lives in infrastructure. No neutrality violation.
+        let m = layers(
+            "notes",
+            &[
+                ("domain", &["kernel"]),
+                (
+                    "application",
+                    &["notes-domain", "notes-facade", "seiva-core"],
+                ),
+                (
+                    "infrastructure",
+                    &["notes-application", "sqlx", "seiva-data-sqlx"],
+                ),
+            ],
+        );
+        assert!(
+            check_data_layer_neutrality(&[m]).is_empty(),
+            "an ORM in `infrastructure` is allowed"
+        );
+    }
+
+    #[test]
+    fn neutrality_flags_an_orm_or_adapter_in_the_pure_layers() {
+        // The infractor: application names sqlx AND a Seiva adapter; domain names
+        // tokio-postgres. Each is a data-layer crate forbidden in a pure layer.
+        let m = layers(
+            "orders",
+            &[
+                ("domain", &["kernel", "tokio-postgres"]),
+                (
+                    "application",
+                    &[
+                        "orders-domain",
+                        "orders-facade",
+                        "sqlx",
+                        "seiva-data-seaorm",
+                    ],
+                ),
+            ],
+        );
+        let v = check_data_layer_neutrality(&[m]);
+        assert_eq!(v.len(), 3, "{v:?}");
+        assert!(v.iter().all(|x| x.rule == "data-layer-neutrality"));
+        assert!(v.iter().any(|x| x.module == "orders::domain"));
+        assert!(v.iter().any(|x| x.module == "orders::application"));
+    }
+
+    #[test]
+    fn is_orm_crate_matches_families_and_subcrates_only() {
+        assert!(super::is_orm_crate("sqlx"));
+        assert!(super::is_orm_crate("sqlx-postgres"));
+        assert!(super::is_orm_crate("sea-orm"));
+        assert!(super::is_orm_crate("sea-orm-migration"));
+        assert!(super::is_orm_crate("diesel_migrations"));
+        assert!(super::is_data_adapter("seiva-data-dorm"));
+        // Not ORMs: a lookalike name that is not part of a known family.
+        assert!(!super::is_orm_crate("my-sql-builder")); // not the `mysql` family
+        assert!(!super::is_orm_crate("seiva-core"));
+        assert!(!super::is_orm_crate("serde"));
+    }
+
+    #[test]
+    fn domain_may_not_depend_on_the_framework_or_the_data_layer() {
+        let m = layers(
+            "notes",
+            &[("domain", &["seiva", "dorm-core", "notes-application"])],
+        );
+        let v = check_layers(&[m]);
+        assert_eq!(v.len(), 3, "{v:?}");
+        assert!(v
+            .iter()
+            .all(|x| x.rule == "layer-dependency" && x.module == "notes::domain"));
+    }
+
+    #[test]
+    fn application_may_not_reach_a_lower_layer_or_another_modules_internals() {
+        let m = layers(
+            "notes",
+            &[(
+                "application",
+                &[
+                    "notes-infrastructure", // lower layer
+                    "identity-domain",      // another module's domain
+                    "seiva",                // the framework runtime
+                    "notes-domain",         // OK: own domain
+                    "seiva-core",           // OK
+                ],
+            )],
+        );
+        let v = check_layers(&[m]);
+        assert_eq!(v.len(), 3, "{v:?}");
+    }
+
+    #[test]
+    fn interface_may_not_depend_on_infrastructure_or_domain() {
+        let m = layers(
+            "notes",
+            &[(
+                "interface",
+                &[
+                    "notes-infrastructure",
+                    "notes-domain",
+                    "notes-application",
+                    "notes-facade",
+                ],
+            )],
+        );
+        let v = check_layers(&[m]);
+        assert_eq!(
+            v.len(),
+            2,
+            "only the infrastructure and domain deps are refused: {v:?}"
+        );
+    }
+
+    #[test]
+    fn matching_uses_and_allow_pass() {
+        let mut notes = module("notes", "v1");
+        notes.uses.push(Uses {
+            module: "identity".into(),
+            facade: "v1".into(),
+            methods: vec!["user_exists".into()],
+        });
+        let mut identity = module("identity", "v1");
+        identity.allow.push(Allow {
+            caller: "notes".into(),
+            methods: vec!["user_exists".into()],
+        });
+
+        let report = check_contracts(&[notes, identity]);
+        assert!(report.is_clean(), "{:?}", report.violations);
+        assert_eq!(report.modules_checked, 2);
+    }
+
+    #[test]
+    fn uses_without_allow_is_denied_by_default() {
+        let mut notes = module("notes", "v1");
+        notes.uses.push(Uses {
+            module: "identity".into(),
+            facade: "v1".into(),
+            methods: vec!["user_exists".into()],
+        });
+        let identity = module("identity", "v1"); // no [[allow]]
+
+        let report = check_contracts(&[notes, identity]);
+        assert_eq!(report.violations.len(), 1);
+        assert_eq!(report.violations[0].rule, "uses-without-allow");
+        assert_eq!(report.violations[0].module, "notes");
+    }
+
+    #[test]
+    fn calling_an_unallowed_method_fails() {
+        let mut notes = module("notes", "v1");
+        notes.uses.push(Uses {
+            module: "identity".into(),
+            facade: "v1".into(),
+            methods: vec!["user_exists".into(), "delete_user".into()],
+        });
+        let mut identity = module("identity", "v1");
+        identity.allow.push(Allow {
+            caller: "notes".into(),
+            methods: vec!["user_exists".into()], // delete_user NOT allowed
+        });
+
+        let report = check_contracts(&[notes, identity]);
+        assert_eq!(report.violations.len(), 1);
+        assert_eq!(report.violations[0].rule, "method-not-allowed");
+        assert!(report.violations[0].message.contains("delete_user"));
+    }
+
+    #[test]
+    fn using_an_unknown_module_fails() {
+        let mut notes = module("notes", "v1");
+        notes.uses.push(Uses {
+            module: "ghost".into(),
+            facade: "v1".into(),
+            methods: vec![],
+        });
+        let report = check_contracts(&[notes]);
+        assert_eq!(report.violations[0].rule, "uses-unknown-module");
+    }
+
+    #[test]
+    fn facade_version_must_match() {
+        let mut notes = module("notes", "v1");
+        notes.uses.push(Uses {
+            module: "identity".into(),
+            facade: "v2".into(), // identity exposes v1
+            methods: vec![],
+        });
+        let mut identity = module("identity", "v1");
+        identity.allow.push(Allow {
+            caller: "notes".into(),
+            methods: vec![],
+        });
+        let report = check_contracts(&[notes, identity]);
+        assert!(report
+            .violations
+            .iter()
+            .any(|v| v.rule == "facade-version-mismatch"));
+    }
+
+    #[test]
+    fn duplicate_module_names_are_reported() {
+        let report = check_contracts(&[module("notes", "v1"), module("notes", "v1")]);
+        assert!(report
+            .violations
+            .iter()
+            .any(|v| v.rule == "duplicate-module-name"));
+    }
+
+    // --- fitness function 4: the tenant-scope policy (ADR 0029) --------------
+
+    fn scope_source(layer: &str, text: &str) -> ScopeSource {
+        ScopeSource {
+            module: "notes".to_owned(),
+            layer: layer.to_owned(),
+            file: format!("examples/notes/{layer}/src/lib.rs"),
+            text: text.to_owned(),
+        }
+    }
+
+    #[test]
+    fn an_unmarked_scope_global_in_application_is_a_violation() {
+        let src = scope_source(
+            "application",
+            "async fn create(&self) {\n    self.uow.transaction(Scope::Global, || async {}).await\n}\n",
+        );
+        let v = check_scope_policy(&[src]);
+        assert_eq!(v.len(), 1, "{v:?}");
+        assert_eq!(v[0].rule, "scope-policy");
+        assert_eq!(v[0].module, "notes::application");
+        assert!(
+            v[0].message.contains(":2:"),
+            "names the line: {}",
+            v[0].message
+        );
+    }
+
+    #[test]
+    fn a_tenant_scoped_use_case_passes() {
+        // The `accounts` shape: the application takes a `Scope` parameter and names
+        // no `Scope::Global` literal at all.
+        let src = scope_source(
+            "application",
+            "async fn create(&self, scope: Scope) {\n    self.uow.transaction(scope, || async {}).await\n}\n",
+        );
+        assert!(check_scope_policy(&[src]).is_empty());
+    }
+
+    #[test]
+    fn a_marked_scope_global_is_an_audited_exception() {
+        // Marker on the line above, and marker on the same line — both pass.
+        let above = scope_source(
+            "application",
+            "// seiva:allow-global — cross-tenant reporting read, admin only\n    .transaction(Scope::Global, || async {})\n",
+        );
+        let same = scope_source(
+            "application",
+            "    .transaction(Scope::Global, || async {}) // seiva:allow-global — admin seed\n",
+        );
+        assert!(
+            check_scope_policy(&[above]).is_empty(),
+            "marker above passes"
+        );
+        assert!(
+            check_scope_policy(&[same]).is_empty(),
+            "marker same-line passes"
+        );
+    }
+
+    #[test]
+    fn scope_global_in_a_comment_or_docstring_is_ignored() {
+        // A doc reference and a trailing comment are documentation, not a bypass.
+        let doc = scope_source(
+            "application",
+            "/// The rare cross-tenant case is [`Scope::Global`], audited at the gateway.\n    let scope = ctx.scope();\n",
+        );
+        let trailing = scope_source(
+            "application",
+            "    let scope = ctx.scope(); // never a fixed Scope::Global here\n",
+        );
+        assert!(check_scope_policy(&[doc]).is_empty(), "doc mention ignored");
+        assert!(
+            check_scope_policy(&[trailing]).is_empty(),
+            "trailing comment ignored"
+        );
+    }
+
+    #[test]
+    fn interface_is_scanned_so_a_global_fallback_cannot_hide_there() {
+        // Regression (audit BOLA-2): the fail-open the audit found lived in the
+        // `interface` layer, which the rule used to exempt. A hand-written
+        // `Scope::Global` fallback there is now a violation like anywhere else.
+        assert!(
+            SCOPE_SCANNED_LAYERS.contains(&"interface"),
+            "the interface layer must be scanned"
+        );
+        let src = ScopeSource {
+            module: "orders".to_owned(),
+            layer: "interface".to_owned(),
+            file: "examples/shop/orders/interface/src/lib.rs".to_owned(),
+            text: "    let scope = ctx.scope().unwrap_or(Scope::Global);\n".to_owned(),
+        };
+        let v = check_scope_policy(&[src]);
+        assert_eq!(
+            v.len(),
+            1,
+            "a Global fallback in interface is flagged: {v:?}"
+        );
+        assert_eq!(v[0].rule, "scope-policy");
+        assert_eq!(v[0].module, "orders::interface");
+
+        // …and the audited `seiva:allow-global` marker still turns a deliberate
+        // cross-tenant read in interface into a reviewable exception.
+        let marked = ScopeSource {
+            module: "orders".to_owned(),
+            layer: "interface".to_owned(),
+            file: "examples/shop/orders/interface/src/lib.rs".to_owned(),
+            text:
+                "    let scope = Scope::Global; // seiva:allow-global — admin cross-tenant list\n"
+                    .to_owned(),
+        };
+        assert!(
+            check_scope_policy(&[marked]).is_empty(),
+            "the marker exempts interface too"
+        );
+    }
 }

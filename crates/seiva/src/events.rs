@@ -1115,7 +1115,7 @@ mod tests {
             // Drive the dispatch to the point it parks inside `finish` (the store's
             // `finish` never completes), then DROP it — modelling a cancellation in
             // the window where the claim is in-flight.
-            let mut fut = Box::pin(dispatch(&ev, &registry, &store));
+            let mut fut = std::pin::pin!(dispatch(&ev, &registry, &store));
             let waker = std::task::Waker::noop();
             let mut cx = std::task::Context::from_waker(waker);
             assert!(
