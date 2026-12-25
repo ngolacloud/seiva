@@ -1,0 +1,35 @@
+// Project schema: the project's databases and its module namespaces, for
+// every data layer (ADR 0055). `datasource db` is the monolith's database;
+// `seiva module split <m>` adds `datasource <m>`, that module's own. One
+// `namespace` block per module, added by `seiva module new`; generated
+// blocks are edited by their module owners only.
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+datasource tags {
+  // The `tags` module's own database, since `seiva module split tags`.
+  provider = "postgresql"
+  url      = env("TAGS_DATABASE_URL")
+}
+
+namespace bills {
+  // Models owned by the `bills` module. Only identifiers cross module
+  // boundaries: no relation to another namespace's models.
+  model Record {
+    id      Uuid   @id
+    title   String
+    version Int    @version
+  }
+}
+
+namespace tags {
+  // Models owned by the `tags` module. Only identifiers cross module
+  // boundaries: no relation to another namespace's models.
+  model Record {
+    id      Uuid   @id
+    title   String
+    version Int    @version
+  }
+}

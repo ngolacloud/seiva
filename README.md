@@ -86,17 +86,19 @@ role.
 
 ## Install
 
-The library crates are on **crates.io** (dual MIT/Apache, MSRV 1.88, proven in
-CI; the `kms-aws` feature needs 1.94.1 and `sqlx` 1.94). Add the
-pieces a service needs — the framework core, the HTTP transport and the runtime:
+Seiva is one crate, **`seiva`**, on **crates.io** (dual MIT/Apache, MSRV 1.88, proven in
+CI; the `kms-aws` feature needs 1.94.1 and `sqlx` 1.94). Its default features are the HTTP
+server and the worker; everything else is a feature you turn on:
 
 ```sh
-cargo add seiva seiva-http seiva-server
-# the trait-only data boundary + in-memory doubles for tests
-cargo add seiva-ports --dev seiva-testing
-# from 0.6 these are two crates: `seiva`, with the server in its default features,
-# and `seiva-core`
+cargo add seiva                                  # the server
+cargo add seiva --features sqlx,auth,jobs        # and what the service needs
+cargo add seiva-core                             # the contract and the ports, for the inner layers
+cargo add --dev seiva-core --features testing    # the in-memory doubles, for tests
 ```
+
+This is the shape from 0.6. The release on crates.io today, 0.4.0, still has a crate per
+part; `seiva upgrade` moves a project from one to the other.
 
 The **`seiva` CLI** (scaffolds projects/modules, runs the dev loop, lints the
 architecture) is on crates.io too:
@@ -107,7 +109,7 @@ seiva project new shop && cd shop   # scaffold a project
 echo 'source <(seiva completion bash)' >> ~/.bashrc   # TAB completion (zsh/fish: seiva completion --help)
 ```
 
-Generated projects depend only on the published library crates, never on the
+Generated projects depend only on `seiva` and `seiva-core`, never on the
 CLI. See [docs/publishing.md](docs/publishing.md) for the per-crate publish status.
 
 ## Bring your own data layer — sqlx by default, never a requirement
@@ -203,13 +205,13 @@ the `seiva::server` runtime, the scaffolder, and the reference modules in
 excluded DORM-coupled crates and `apps/dorm-e2e`; wiring it into the framework's
 `dorm` feature is still to come.
 
-The library crates are **published on crates.io** (v0.4.0) under a dual
+The framework is **published on crates.io** (v0.4.0) under a dual
 MIT/Apache licence. This is an early release: the API may still change before
 1.0, and the ecosystem is nascent — feedback and contributions are welcome (see
 [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 This README follows `main`. What the [CHANGELOG](CHANGELOG.md) lists under
-`[Unreleased]` — the lite shape and `seiva service add` among it — is not in 0.4.0:
+`[Unreleased]` — the four crates, the lite shape and `seiva service add` among it — is not in 0.4.0:
 until the next release, install the CLI from a checkout with
 `cargo install --path crates/seiva-cli`.
 

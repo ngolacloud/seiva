@@ -1,0 +1,4 @@
+# Reference data for the `record` resource — loaded on every boot (idempotent).
+# `id` is a stable textual key; same key => same row (upsert, no duplicates).
+id,title
+welcome,Welcome record

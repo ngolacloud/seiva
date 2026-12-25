@@ -27,7 +27,9 @@ Um projecto gerado compila, portanto, só a partir do crates.io — sem
 `[patch.crates-io]`, sem git. O workflow
 [`adoption-canary`](https://github.com/ngolacloud/seiva/blob/main/.github/workflows/adoption-canary.yml)
 prova-o todas as semanas de fora da árvore: instala o `seiva-cli` do registo, gera
-um projecto, afirma que o manifesto não traz secção de patch, e compila-o.
+um projecto, afirma que o manifesto não traz secção de patch, e compila-o. A partir da
+0.6 acrescenta também um módulo de cada formato e um serviço, e afirma que os manifestos
+nomeiam `seiva` e `seiva-core` e nenhum outro crate do framework.
 
 ## Fora do crates.io
 

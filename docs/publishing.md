@@ -27,7 +27,8 @@ A generated project therefore builds from crates.io alone — no `[patch.crates-
 no git. The [`adoption-canary`](https://github.com/ngolacloud/seiva/blob/main/.github/workflows/adoption-canary.yml)
 workflow proves it weekly from outside the tree: it installs `seiva-cli` from the
 registry, generates a project, asserts the manifest carries no patch section, and
-builds it.
+builds it. From 0.6 it also adds a module of each shape and a service, and asserts that the
+manifests name `seiva` and `seiva-core` and no other crate of the framework.
 
 ## Not on crates.io
 

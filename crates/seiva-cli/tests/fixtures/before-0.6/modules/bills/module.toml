@@ -1,0 +1,19 @@
+[module]
+name = "bills"
+facade = "v1"
+owners = []
+# Deployment mode: "library" (runs inside the monolith) or "service"
+# (also runs standalone as apps/bills-service). Toggled by
+# `seiva module split bills` / `seiva module merge bills`.
+mode = "library"
+
+# Facades this module calls. Each needs a matching [[allow]] on the provider.
+# [[uses]]
+# module = "identity"
+# facade = "v1"
+# methods = ["user_exists"]
+
+# Callers this module permits. Anything not listed is denied.
+# [[allow]]
+# caller = "notes"
+# methods = ["..."]

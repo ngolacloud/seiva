@@ -277,6 +277,14 @@ library adapter serves the CLI, so it is a feature of `seiva-cli`. The rest of A
   `sqlx` needs Rust 1.94, and `cargo check --workspace` still passes on 1.88.
 - **`infrastructure` names `seiva::sqlx`,** so the lint of decision 5 now guards a module that
   exists. `ambient_tx` joined its list of data modules.
+- **Slice 5: `seiva upgrade` moves a project over** (2026-12-25). It replaces the old
+  crates by features, in each section of each manifest, and moves the paths in the sources. The table is
+  `scaffold::FORMER_CRATES`, and a test looks up every module and feature of it in the
+  framework. What it cannot place, it leaves and lists. The proof is a project of the 0.5.1
+  CLI kept in the tests, which must build, lint and pass its tests after the upgrade.
+- **The adoption canary asks for the two names** (2026-12-25). It adds a module of each shape
+  and a service, and fails if a manifest names a crate of the framework other than `seiva` and
+  `seiva-core`. It starts with the first CLI from 0.6 on crates.io.
 - **CI checks each feature alone,** and builds a generated module and its service with `-p`.
 - **Build time, before and after,** on `apps/shop-api`, 18 cores, debug, median of three cold
   builds and of five edits, the two trees alternated on 2026-12-24:
@@ -293,6 +301,6 @@ library adapter serves the CLI, so it is a feature of `seiva-cli`. The rest of A
 
 ### Not built
 
-- Slice 5.
-- `seiva upgrade` does not rewrite a project's old crate names. The CHANGELOG gives the
-  replacements; the command has to do it before `0.6.0`.
+- Nothing of the Decision. `0.6.0` is the release that carries it: raising the version and
+  uploading the four crates are the owner's steps. Until then crates.io has 0.4.0, and the
+  canary's new step says so and skips itself.

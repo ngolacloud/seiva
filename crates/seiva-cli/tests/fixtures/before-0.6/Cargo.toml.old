@@ -1,0 +1,36 @@
+# Workspace managed by the seiva CLI. Module crates are added below the
+# managed anchor by `seiva module new`.
+[workspace]
+resolver = "2"
+members = [
+    "apps/shop-api",
+    "shared/kernel",
+    "modules/bills/facade",
+    "modules/bills/domain",
+    "modules/bills/application",
+    "modules/bills/infrastructure",
+    "modules/bills/interface",
+    "modules/tags",
+    "apps/tags-service",
+    # seiva:module-members (managed by the seiva CLI)
+]
+
+# Local framework checkout. The manifests above depend on the framework by
+# version, which resolves from crates.io; this section redirects
+# those versions to a checkout, so a change to the framework is built here
+# without publishing. Delete it to build against the published crates, or
+# point it elsewhere with `SEIVA_FRAMEWORK_DIR=/path/to/seiva`.
+[patch.crates-io]
+seiva = { path = "@FRAMEWORK@/crates/seiva" }
+seiva-contract = { path = "@FRAMEWORK@/crates/seiva-contract" }
+seiva-http = { path = "@FRAMEWORK@/crates/seiva-http" }
+seiva-ports = { path = "@FRAMEWORK@/crates/seiva-ports" }
+seiva-openapi = { path = "@FRAMEWORK@/crates/seiva-openapi" }
+seiva-grpc = { path = "@FRAMEWORK@/crates/seiva-grpc" }
+seiva-server = { path = "@FRAMEWORK@/crates/seiva-server" }
+seiva-testing = { path = "@FRAMEWORK@/crates/seiva-testing" }
+seiva-config = { path = "@FRAMEWORK@/crates/seiva-config" }
+seiva-events = { path = "@FRAMEWORK@/crates/seiva-events" }
+seiva-messaging = { path = "@FRAMEWORK@/crates/seiva-messaging" }
+seiva-data-sqlx = { path = "@FRAMEWORK@/crates/seiva-data-sqlx" }
+seiva-console-admin = { path = "@FRAMEWORK@/crates/seiva-console-admin" }

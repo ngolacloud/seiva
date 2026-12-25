@@ -1,0 +1,24 @@
+[module]
+# The port this module's split service listens on.
+port = 8081
+name = "tags"
+facade = "v1"
+# Layout (ADR 0058): "lite" = one crate, the five layers as modules,
+# the dependency rule checked by `seiva lint`; "layered" = five crates.
+shape = "lite"
+owners = []
+# Deployment mode: "library" (runs inside the monolith) or "service"
+# (also runs standalone as apps/tags-service). Toggled by
+# `seiva module split tags` / `seiva module merge tags`.
+mode = "service"
+
+# Facades this module calls. Each needs a matching [[allow]] on the provider.
+# [[uses]]
+# module = "identity"
+# facade = "v1"
+# methods = ["user_exists"]
+
+# Callers this module permits. Anything not listed is denied.
+# [[allow]]
+# caller = "notes"
+# methods = ["..."]
