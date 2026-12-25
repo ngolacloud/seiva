@@ -1,7 +1,7 @@
 //! `seiva module new <name> --persist` (ADR 0060): the module keeps its records in
 //! PostgreSQL through sqlx from the first run.
 //!
-//! What a project otherwise writes by hand over `seiva_data_sqlx::with_current_tx`: the
+//! What a project otherwise writes by hand over `seiva::sqlx::with_current_tx`: the
 //! migration, the repository, an id generator that survives a restart, and the pool,
 //! unit of work and outbox relay in the composition root. The module is generated as
 //! usual and these functions edit it, so the facade, domain, application and interface
@@ -9,13 +9,9 @@
 
 use super::fields::{self, Field, Kind};
 use super::{
-    for_shape, parse_fields, GeneratedFile, ModuleShape, ScaffoldError, FRAMEWORK_VERSION,
+    for_shape, parse_fields, turn_on_seiva_feature, GeneratedFile, ModuleShape, ScaffoldError,
+    FRAMEWORK_VERSION,
 };
-
-/// A framework crate, at the version the rest of the project asks for.
-fn framework(name: &str) -> String {
-    format!("{name} = \"{FRAMEWORK_VERSION}\"\n")
-}
 
 /// Columns every PostgreSQL table already has.
 const SYSTEM_COLUMNS: [&str; 6] = ["tableoid", "xmin", "cmin", "xmax", "cmax", "ctid"];
@@ -97,7 +93,7 @@ pub fn persistence_migrations(
     out
 }
 
-/// The tables of `seiva_data_sqlx::outbox_migrations` and `idempotency_migrations`; a
+/// The tables of `seiva::sqlx::outbox_migrations` and `idempotency_migrations`; a
 /// test of the CLI compares them.
 pub const FRAMEWORK_TABLES: &str = "\
 -- The events use cases leave to be delivered (see `SqlxOutboxRelay`).
@@ -210,7 +206,7 @@ fn record_from(row: &sqlx::postgres::PgRow) -> PortResult<Record> {
 impl RecordRepository for SqlxRecordRepository {
     async fn save(&self, record: &Record) -> Result<(), RepositoryError> {
         let record = record.clone();
-        seiva_data_sqlx::with_current_tx(move |tx| {
+        seiva::sqlx::with_current_tx(move |tx| {
             Box::pin(async move {
                 sqlx::query(
                     r#"INSERT INTO @module@_records (id, @columns@)
@@ -290,16 +286,20 @@ pub fn persist_module(
     ];
     for file in &mut files {
         if manifests.contains(&file.path) {
+            file.contents = turn_on_seiva_feature(&file.contents, "sqlx", &file.path)?;
+            // Only the infrastructure manifest of a layered module says it.
+            file.contents = file.contents.replacen(
+                "The data layer stays off here.",
+                "The feature `sqlx` is the data layer.",
+                1,
+            );
             replace(
                 file,
                 "async-trait = \"0.1\"\n",
-                &format!(
-                    "async-trait = \"0.1\"\n# PostgreSQL: `SqlxRecordRepository` (ADR 0060).\n{}\
-                     sqlx = {{ version = \"0.9\", default-features = false, features = \
-                     [\"runtime-tokio\", \"postgres\", \"uuid\"] }}\n\
-                     uuid = {{ version = \"1\", features = [\"v7\"] }}\n",
-                    framework("seiva-data-sqlx")
-                ),
+                "async-trait = \"0.1\"\n# PostgreSQL: `SqlxRecordRepository` (ADR 0060).\n\
+                 sqlx = { version = \"0.9\", default-features = false, features = \
+                 [\"runtime-tokio\", \"postgres\", \"uuid\"] }\n\
+                 uuid = { version = \"1\", features = [\"v7\"] }\n",
             )?;
         } else if file.path.ends_with("/facade/src/lib.rs") || file.path.ends_with("/src/facade.rs")
         {
@@ -368,49 +368,19 @@ fn replaced(text: &str, from: &str, to: &str, what: &str) -> Result<String, Scaf
 ///
 /// [`ScaffoldError::MissingAnchor`] when it does not depend on `seiva` as generated.
 pub fn persist_in_app_manifest(cargo: &str) -> Result<String, ScaffoldError> {
-    let mut out = cargo.to_owned();
     let what = "the composition root's Cargo.toml";
-    let line = out
-        .lines()
-        .find(|line| line.starts_with("seiva = "))
-        .ok_or_else(|| ScaffoldError::MissingAnchor {
-            anchor: "seiva = ".to_owned(),
-            what: what.to_owned(),
-        })?
-        .to_owned();
-    // The relay names `seiva::events`, which is not a default feature. It turns on the
-    // worker loop, for a root that dropped the defaults.
-    if !line.contains("\"events\"") {
-        let with_events = if line.contains("features = [") {
-            line.replacen("features = [", "features = [\"events\", ", 1)
-        } else if line.contains(" }") {
-            line.replacen(" }", ", features = [\"events\"] }", 1)
-        } else if let Some(version) = line
-            .strip_prefix("seiva = \"")
-            .and_then(|rest| rest.strip_suffix('"'))
-        {
-            format!("seiva = {{ version = \"{version}\", features = [\"events\"] }}")
-        } else {
-            return Err(ScaffoldError::MissingAnchor {
-                anchor: "seiva = { version = .. }".to_owned(),
-                what: what.to_owned(),
-            });
-        };
-        out = replaced(&out, &line, &with_events, what)?;
-    }
-    for name in ["seiva-core", "seiva-data-sqlx"] {
-        let present = |line: &str| {
-            line.strip_prefix(name)
-                .is_some_and(|rest| rest.starts_with([' ', '=', '.']))
-        };
-        if !out.lines().any(present) {
-            out = replaced(
-                &out,
-                "serde_json = ",
-                &format!("{}serde_json = ", framework(name)),
-                what,
-            )?;
-        }
+    let mut out = turn_on_seiva_feature(cargo, "sqlx", what)?;
+    let core = |line: &str| {
+        line.strip_prefix("seiva-core")
+            .is_some_and(|rest| rest.starts_with([' ', '=', '.']))
+    };
+    if !out.lines().any(core) {
+        out = replaced(
+            &out,
+            "serde_json = ",
+            &format!("seiva-core = \"{FRAMEWORK_VERSION}\"\nserde_json = "),
+            what,
+        )?;
     }
     Ok(out)
 }
@@ -422,8 +392,8 @@ const POOL: &str = r##"    // The database of the modules that persist (ADR 0060
         return ExitCode::FAILURE;
     };
     tracing::info!("connecting to the database");
-    let database = seiva_data_sqlx::SqlxConfig { dsn, pool_max: 10 };
-    let pool = match seiva_data_sqlx::connect(&database).await {
+    let database = seiva::sqlx::SqlxConfig { dsn, pool_max: 10 };
+    let pool = match seiva::sqlx::connect(&database).await {
         Ok(pool) => pool,
         Err(error) => {
             tracing::error!(%error, "cannot reach the database");
@@ -433,7 +403,7 @@ const POOL: &str = r##"    // The database of the modules that persist (ADR 0060
     // Delivers the events the use cases leave in the outbox. Register here what reacts
     // to one; an event nobody reacts to is marked as delivered.
     let subscribers = seiva::events::SubscriberRegistry::new();
-    let relay = seiva_data_sqlx::SqlxOutboxRelay::new(
+    let relay = seiva::sqlx::SqlxOutboxRelay::new(
         pool.clone(),
         env!("CARGO_PKG_NAME"),
         subscribers,
@@ -453,7 +423,7 @@ const POOL: &str = r##"    // The database of the modules that persist (ADR 0060
 
 const SEEDED: &str = r##"    let @module@_repo = @module@_infrastructure::SqlxRecordRepository::new(pool.clone());
     let @module@_seeded = seiva_core::ports::UnitOfWork::transaction(
-        &seiva_data_sqlx::SqlxUnitOfWork::new(pool.clone()),
+        &seiva::sqlx::SqlxUnitOfWork::new(pool.clone()),
         // seiva:allow-global — reference data, the same for every tenant
         seiva_core::ports::Scope::Global,
         || async { Ok(@module@_infrastructure::load_seed(&@module@_repo).await?) },
@@ -483,7 +453,7 @@ pub fn persist_in_main(
     let what = "the composition root's main.rs";
     let own = |text: &str| for_shape(&text.replace("@module@", module), module, shape);
     let mut seeded = own(SEEDED);
-    if !main_rs.contains("seiva_data_sqlx::connect(") {
+    if !main_rs.contains("seiva::sqlx::connect(") {
         seeded = format!("{}{seeded}", POOL.replace("@env@", env));
     }
     let mut out = main_rs.to_owned();
@@ -494,7 +464,7 @@ pub fn persist_in_main(
         ),
         (
             "        @module@_infrastructure::CounterIdGenerator::default(),\n        @module@_infrastructure::DirectUnitOfWork,\n        @module@_infrastructure::LoggingEventPublisher,\n",
-            &own("        @module@_infrastructure::UuidGenerator,\n        seiva_data_sqlx::SqlxUnitOfWork::new(pool.clone()),\n        seiva_data_sqlx::SqlxOutboxPublisher,\n"),
+            &own("        @module@_infrastructure::UuidGenerator,\n        seiva::sqlx::SqlxUnitOfWork::new(pool.clone()),\n        seiva::sqlx::SqlxOutboxPublisher,\n"),
         ),
         // The demo goes through the use case, which gives it new ids: once is enough.
         (
@@ -553,32 +523,29 @@ pub fn persisted_service_note(module: &str) -> String {
 mod tests {
     use super::*;
 
-    /// The relay the composition root gets names `seiva::events`, so its manifest has to
-    /// turn that feature on, however the line was written.
+    /// The composition root names `seiva::sqlx` and `seiva::events`, so its manifest has
+    /// to turn on `sqlx`, which brings the other, however the line was written.
     #[test]
-    fn the_root_manifest_turns_on_the_events_feature() {
+    fn the_root_manifest_turns_on_the_sqlx_feature() {
         for (before, after) in [
             (
                 "seiva = \"0.5\"",
-                "seiva = { version = \"0.5\", features = [\"events\"] }",
-            ),
-            (
-                "seiva = { version = \"0.5\" }",
-                "seiva = { version = \"0.5\", features = [\"events\"] }",
+                "seiva = { version = \"0.5\", features = [\"sqlx\"] }",
             ),
             (
                 "seiva = { version = \"0.5\", default-features = false, features = [\"server\"] }",
-                "seiva = { version = \"0.5\", default-features = false, features = [\"events\", \"server\"] }",
+                "seiva = { version = \"0.5\", default-features = false, features = [\"server\", \"sqlx\"] }",
             ),
         ] {
             let manifest = format!("[dependencies]\n{before}\nserde_json = \"1\"\n");
             let once = persist_in_app_manifest(&manifest).expect("a generated manifest");
             assert!(once.contains(&format!("\n{after}\n")), "{once}");
+            assert!(once.contains("\nseiva-core = "), "{once}");
             let twice = persist_in_app_manifest(&once).expect("twice");
             assert_eq!(once, twice, "applying it twice changes nothing");
         }
         // Not a line it can edit safely: say so, and do not write a broken manifest.
-        for odd in ["seiva = {", "seiva = \"0.5\" # pinned"] {
+        for odd in ["seiva = {", "seiva.workspace = true"] {
             let manifest = format!("[dependencies]\n{odd}\nserde_json = \"1\"\n");
             assert!(persist_in_app_manifest(&manifest).is_err(), "{odd}");
         }

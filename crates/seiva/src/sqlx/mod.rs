@@ -1,6 +1,10 @@
-//! The sqlx reference data-layer adapter (ADR 0030, Fatia 2).
+//! The PostgreSQL data layer over sqlx (ADR 0030), behind the feature `sqlx`.
 //!
-//! This crate implements the `seiva-core` service ports over a **bare query
+//! It needs Rust 1.94, which is what sqlx asks for. Three parts come with another feature:
+//! the job queue in `jobs` with the feature `jobs`, the vector index in `pgvector` with
+//! `rag`, and the notification inbox with `notifications`.
+//!
+//! This module implements the `seiva-core` service ports over a **bare query
 //! layer** — `sqlx::Transaction<'_, Postgres>` — with no ORM in between. It is the
 //! living proof that the Seiva data-layer boundary is agnostic even of an ORM:
 //! everything the framework needs (a transaction, an outbox, idempotency, audit)
@@ -14,7 +18,7 @@
 //! **scope-based, not handle-based**: the body runs
 //! inside the transaction and receives **no** handle (ADR 0030). So the module's
 //! repositories cannot be passed a `&mut Transaction`; they find the current one
-//! through a task-local this crate owns. [`SqlxUnitOfWork`]'s `transaction` opens a
+//! through a task-local this module owns. [`SqlxUnitOfWork`]'s `transaction` opens a
 //! `pool.begin()` transaction, stashes it in the `CURRENT` task-local for the
 //! duration of the body, commits on `Ok` and rolls back on `Err`. A repository (or
 //! the outbox / idempotency port) reaches the live transaction with
@@ -37,39 +41,34 @@
 //! without one, and [`RlsUnitOfWork::bypass`] is the one audited way across
 //! tenants. A query that forgets its tenant predicate then returns nothing.
 
-#![forbid(unsafe_code)]
-
-#[cfg(feature = "sqlx")]
 mod adapter;
-#[cfg(feature = "sqlx")]
 mod audit_chain;
+#[cfg(feature = "jobs")]
+pub mod jobs;
 #[cfg(feature = "notifications")]
 mod notifications;
-#[cfg(feature = "sqlx")]
 mod outbox;
-#[cfg(feature = "sqlx")]
+#[cfg(feature = "rag")]
+pub mod pgvector;
 mod refresh_tokens;
-#[cfg(feature = "sqlx")]
 pub mod rls;
 
-#[cfg(feature = "sqlx")]
 pub use adapter::{
     audit_migrations, connect, current_scope, idempotency_migrations, outbox_migrations,
     with_current_tx, SqlxAuditLog, SqlxAuditSink, SqlxConfig, SqlxIdempotencyStore,
     SqlxOutboxPublisher, SqlxUnitOfWork,
 };
-#[cfg(feature = "sqlx")]
 pub use audit_chain::{chained_audit_migrations, SqlxAuditChain, SqlxChainedAuditSink};
 #[cfg(feature = "notifications")]
 pub use notifications::{
     notification_migrations, SqlxNotificationPreferences, SqlxNotificationStore,
 };
-#[cfg(feature = "sqlx")]
 pub use outbox::{DeadEvent, SqlxOutboxRelay};
-#[cfg(feature = "sqlx")]
 pub use refresh_tokens::{refresh_token_migrations, SqlxRefreshTokenStore};
-#[cfg(feature = "sqlx")]
 pub use rls::{
     ensure_role, refuse_rls_bypassing_login, tenant_policy_sql, unprotected_tables, verify_tables,
     BypassAccess, RlsConfig, RlsError, RlsGap, RlsProblem, RlsUnitOfWork,
 };
+
+/// The pool every type here takes, from the `sqlx` that `seiva` is built on.
+pub use ::sqlx::PgPool;

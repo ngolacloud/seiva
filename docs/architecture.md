@@ -38,7 +38,7 @@ direction of dependencies — you cannot violate the architecture and still buil
   `seiva-core`). Transport-free and data-layer-free — it names no `axum`, no SQL,
   no DORM.
 - **`infrastructure`** — concrete adapters for those ports (the repository). A new
-  module starts in memory; with sqlx, `seiva-data-sqlx` gives the unit of work, the
+  module starts in memory; with sqlx, `seiva::sqlx` gives the unit of work, the
   outbox and the transaction your repository joins.
 - **`interface`** — transport wiring (the `#[seiva::controller]` lives here).
   Depends on `application` and the `facade` — never on `infrastructure` or
@@ -116,7 +116,7 @@ with no server, broker or database (`seiva_core::testing` provides in-memory dou
 - `Scope` — the tenant a transaction runs for, or `Scope::Global`, which `seiva lint`
   refuses without a reviewed marker.
 - `UnitOfWork` — **scope-based**: `transaction(scope, || async { ... })` runs the
-  body in one transaction. With `seiva-data-sqlx`, `EventPublisher` writes to the
+  body in one transaction. With `seiva::sqlx`, `EventPublisher` writes to the
   **transactional outbox** in the *same* transaction, so the business change and the
   event commit together; `SqlxOutboxRelay` delivers it to the subscribers afterwards.
 

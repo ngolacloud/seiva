@@ -46,7 +46,7 @@ let note: Note = Scoped::new(row.tenant_id, row.note).owned_by(ctx.principal())?
   `// seiva:allow-global` comment.
 - **Your queries filter by tenant.** The sqlx layer adds no filter for you. Write the
   `WHERE tenant_id = $1`, and use Postgres row-level security as the second line:
-  `seiva_data_sqlx::rls` binds the scope to the transaction, so a query that forgets
+  `seiva::sqlx::rls` binds the scope to the transaction, so a query that forgets
   the filter returns no rows (ADR 0044).
 
 `Scoped<T>` protects a single value once it is loaded; the filter and row-level

@@ -26,12 +26,12 @@ e os comandos `seiva db` conduzem a ferramenta própria dessa camada.
 
 | Camada | O que é | Adaptador | `seiva db` conduz |
 |---|---|---|---|
-| `sqlx` (por omissão) | SQL escrito por ti, em PostgreSQL | `seiva-data-sqlx` | `sqlx` |
+| `sqlx` (por omissão) | SQL escrito por ti, em PostgreSQL | `seiva::sqlx` | `sqlx` |
 | `seaorm` | Um ORM; adaptador de referência, não publicado e sem relay da outbox | `seiva-data-seaorm` | `sea-orm-cli` |
 | `dorm` | O ORM do Delonix; experimental | `seiva-data-dorm` | `dorm` |
 | `external` | A persistência é contigo | o teu | nada |
 
-## O que o `seiva-data-sqlx` te dá
+## O que o `seiva::sqlx` te dá
 
 | Peça | O que faz |
 |---|---|
@@ -44,7 +44,8 @@ e os comandos `seiva db` conduzem a ferramenta própria dessa camada.
 | `SqlxRefreshTokenStore` | Guarda as sessões de login |
 | `rls` | Segurança ao nível da linha, como segunda barreira entre inquilinos |
 
-Destina-se ao PostgreSQL e precisa do Rust 1.94 ou posterior.
+Liga-se com a feature `sqlx` do `seiva`. Destina-se ao PostgreSQL e precisa do Rust 1.94
+ou posterior.
 
 !!! warning "O filtro por inquilino é contigo"
     O adaptador não acrescenta uma condição de inquilino às tuas consultas. Filtra por

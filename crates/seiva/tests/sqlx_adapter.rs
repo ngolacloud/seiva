@@ -5,14 +5,14 @@
 
 #![cfg(feature = "sqlx")]
 
-use seiva_core::ports::{
-    AuditEntry, AuditLog, AuditQuery, AuditSink, BoxError, EventPublisher, IdempotencyOutcome,
-    IdempotencyStore, Scope, UnitOfWork,
-};
-use seiva_data_sqlx::{
+use seiva::sqlx::{
     audit_migrations, connect, current_scope, idempotency_migrations, outbox_migrations,
     with_current_tx, SqlxAuditLog, SqlxAuditSink, SqlxConfig, SqlxIdempotencyStore,
     SqlxOutboxPublisher, SqlxUnitOfWork,
+};
+use seiva_core::ports::{
+    AuditEntry, AuditLog, AuditQuery, AuditSink, BoxError, EventPublisher, IdempotencyOutcome,
+    IdempotencyStore, Scope, UnitOfWork,
 };
 use sqlx::Row;
 use std::sync::Arc;

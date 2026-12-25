@@ -1,7 +1,7 @@
 //! Live proofs of the Postgres notification inbox (ADR 0042). Gated on
 //! `SEIVA_SQLX_TEST_DSN`, like the other live tests of this crate.
 
-#![cfg(feature = "notifications")]
+#![cfg(all(feature = "sqlx", feature = "notifications"))]
 
 use std::hash::{BuildHasher, RandomState};
 use std::time::{Duration, SystemTime};
@@ -10,11 +10,11 @@ use seiva::notifications::{
     resolve_channels, Channel, ChannelDefaults, InboxQuery, NewNotification, Notification,
     NotificationPreferences, NotificationStore,
 };
-use seiva_core::ports::{Id, Scope};
-use seiva_data_sqlx::{
+use seiva::sqlx::{
     connect, notification_migrations, SqlxConfig, SqlxNotificationPreferences,
     SqlxNotificationStore,
 };
+use seiva_core::ports::{Id, Scope};
 use sqlx::PgPool;
 
 async fn pool() -> Option<PgPool> {

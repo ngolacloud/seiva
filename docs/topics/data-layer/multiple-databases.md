@@ -39,7 +39,7 @@ through [events](../messaging-and-events.md), never through a shared transaction
 
 | Layer | Engines |
 |---|---|
-| sqlx (`seiva-data-sqlx`) | PostgreSQL |
+| sqlx (`seiva::sqlx`) | PostgreSQL |
 | DORM | PostgreSQL, MySQL and SQLite (`seiva db init --backend …`) |
 | `external` | Whatever your adapter speaks |
 

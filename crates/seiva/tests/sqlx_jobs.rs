@@ -1,6 +1,6 @@
 //! The Postgres queue against a real Postgres.
 //!
-//! These are the only tests that can prove anything about this crate. A mock of
+//! These are the only tests that can prove anything about this queue. A mock of
 //! `SKIP LOCKED` proves that the mock skips locked rows; a lease that lapses in a
 //! fake clock proves nothing about the row Postgres hands back. So the file needs
 //! a server, and **skips with a message** when `SEIVA_JOBS_TEST_DSN` is unset
@@ -12,20 +12,22 @@
 //!     -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=seiva_jobs \
 //!     -p 127.0.0.1:55460:5432 postgres:16
 //! $ SEIVA_JOBS_TEST_DSN=postgres://postgres:postgres@127.0.0.1:55460/seiva_jobs \
-//!     cargo test --manifest-path crates/seiva-jobs-sqlx/Cargo.toml
+//!     cargo test -p seiva --features sqlx,jobs,testing --test sqlx_jobs
 //! ```
 //!
 //! Every test owns its own table, named after itself, so the file runs in parallel
 //! against one database and a failure names the table left behind.
+
+#![cfg(all(feature = "sqlx", feature = "jobs", feature = "testing"))]
 
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use seiva::jobs::{DeadLetterQueue, DEFAULT_DEAD_PAGE};
 use seiva::jobs::{Enqueued, JobError, JobQueue, NewJob, LEASE_LAPSED_WITH_NO_ATTEMPTS_LEFT};
+use seiva::sqlx::jobs::{PgJobQueue, PgJobsConfig};
 use seiva_core::ports::Scope;
-use seiva_jobs_sqlx::sqlx::PgPool;
-use seiva_jobs_sqlx::{PgJobQueue, PgJobsConfig};
+use sqlx::PgPool;
 
 /// A lease short enough to let a test watch one lapse, long enough that a loaded
 /// machine does not lapse it mid-assertion.
@@ -47,12 +49,10 @@ async fn queue(table: &str) -> Option<PgJobQueue> {
         .expect("the test's own table name is a bare identifier");
     // Dropped from a previous failing run, so a rerun starts from an empty table
     // rather than inheriting rows whose provenance nobody can reconstruct.
-    seiva_jobs_sqlx::sqlx::query(seiva_jobs_sqlx::sqlx::AssertSqlSafe(format!(
-        "DROP TABLE IF EXISTS {table}"
-    )))
-    .execute(&pool)
-    .await
-    .expect("dropping the test's own table must succeed");
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP TABLE IF EXISTS {table}")))
+        .execute(&pool)
+        .await
+        .expect("dropping the test's own table must succeed");
     let queue = PgJobQueue::new(pool, config);
     queue.migrate().await.expect("migrate must succeed");
     Some(queue)
@@ -161,7 +161,7 @@ async fn a_row_another_transaction_holds_is_skipped_and_never_waited_for() {
 
     // Hold a real row lock, the way a long transaction in another service does.
     let mut tx = queue.pool().begin().await.expect("begin");
-    seiva_jobs_sqlx::sqlx::query(seiva_jobs_sqlx::sqlx::AssertSqlSafe(format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT id FROM {table} WHERE id = $1 FOR UPDATE"
     )))
     .bind(locked.0.as_slice())

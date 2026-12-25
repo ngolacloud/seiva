@@ -267,6 +267,16 @@ library adapter serves the CLI, so it is a feature of `seiva-cli`. The rest of A
   add console-admin` turns on the feature of `seiva` and inserts the mount; before, it added a
   crate. The console no longer ships a `seiva-extension.toml`, because it is no longer a
   crate that a tool could add. An extension by somebody else still ships one.
+- **Slice 4, the data group.** `seiva-data-sqlx` is the module `sqlx`, behind the feature of
+  that name. The queue is `sqlx::jobs`, with `jobs`; the vector index is `sqlx::pgvector`,
+  with `rag`. `seiva-sql-ambient-tx` is `ambient_tx`, behind `ambient-tx`, because the SeaORM
+  adapter uses it and must not link sqlx. The tree has 11 crates, the four and the seven of
+  decision 4. The retiring list is empty and gone from the gate, which now also fails when
+  one of the four cannot be published.
+- **sqlx is now in the root lockfile** (2026-12-25), off by default like the SMTP client.
+  `sqlx` needs Rust 1.94, and `cargo check --workspace` still passes on 1.88.
+- **`infrastructure` names `seiva::sqlx`,** so the lint of decision 5 now guards a module that
+  exists. `ambient_tx` joined its list of data modules.
 - **CI checks each feature alone,** and builds a generated module and its service with `-p`.
 - **Build time, before and after,** on `apps/shop-api`, 18 cores, debug, median of three cold
   builds and of five edits, the two trees alternated on 2026-12-24:
@@ -283,7 +293,6 @@ library adapter serves the CLI, so it is a feature of `seiva-cli`. The rest of A
 
 ### Not built
 
-- The last group of slice 4, data. `seiva-rag-pgvector` goes with it.
 - Slice 5.
 - `seiva upgrade` does not rewrite a project's old crate names. The CHANGELOG gives the
   replacements; the command has to do it before `0.6.0`.

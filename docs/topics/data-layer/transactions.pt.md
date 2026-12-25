@@ -48,7 +48,7 @@ Um `WHERE tenant_id` esquecido mostra as linhas de um inquilino a outro. O Postg
 pode recusá-lo por si:
 
 ```rust
-use seiva_data_sqlx::rls::{tenant_policy_sql, BypassAccess, RlsConfig, RlsUnitOfWork};
+use seiva::sqlx::rls::{tenant_policy_sql, BypassAccess, RlsConfig, RlsUnitOfWork};
 
 let config = RlsConfig::new();
 // paste these statements into a migration

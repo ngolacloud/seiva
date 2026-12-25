@@ -25,7 +25,7 @@ caso de uso. Fora de uma `UnitOfWork::transaction` devolve um erro em vez de esc
 ```rust
 async fn save(&self, record: &Record) -> Result<(), RepositoryError> {
     let (id, title) = (record.id.to_string(), record.title.clone());
-    seiva_data_sqlx::with_current_tx(move |tx| {
+    seiva::sqlx::with_current_tx(move |tx| {
         Box::pin(async move {
             sqlx::query("INSERT INTO notes_records (id, title) VALUES ($1, $2)")
                 .bind(id)

@@ -284,10 +284,10 @@ jobs:
       - name: Build the documentation site, warnings fatal
         run: mkdocs build --strict
 
-  # The three reference data-layer adapters (ADR 0030): DORM (the default), sqlx
-  # and SeaORM. Each implements the `seiva-core` service ports over the ambient
+  # The DORM and SeaORM data-layer adapters (ADR 0030); the default one, sqlx, is the
+  # job after this. Each implements the `seiva-core` service ports over the ambient
   # scope-based transaction; each is EXCLUDED from the workspace (so the gate above
-  # stays ORM-free) and built here in a matrix. All three are DORM-free to resolve
+  # stays ORM-free) and built here in a matrix. Both resolve without a secret
   # — the DORM gateway depends on the PUBLISHED `dorm-core`/`dorm-outbox` from
   # crates.io (`dorm-gateway` below builds the git-pinned relay/RAG/MCP
   # companions, also against public DORM). A Postgres service backs the
@@ -309,14 +309,12 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
-    # The three DSNs point at the one Postgres service; each adapter's live tests
-    # read only their own var (the others are inert for that leg), so setting all
-    # three for every leg is harmless and keeps the env keys literal (GitHub Actions
+    # Both DSNs point at the one Postgres service; each adapter's live tests read
+    # only their own var, so setting both for every leg is harmless and keeps the env keys literal (GitHub Actions
     # does not allow an expression in an env KEY). DORM takes a libpq-style DSN
-    # (tokio-postgres); sqlx and SeaORM take a URL.
+    # (tokio-postgres); SeaORM takes a URL.
     env:
       SEIVA_DORM_TEST_DSN: "host=localhost port=5432 user=postgres password=postgres dbname=seiva_adapters sslmode=disable"
-      SEIVA_SQLX_TEST_DSN: "postgres://postgres:postgres@localhost:5432/seiva_adapters"
       SEIVA_SEAORM_TEST_DSN: "postgres://postgres:postgres@localhost:5432/seiva_adapters"
     strategy:
       fail-fast: false
@@ -327,9 +325,6 @@ jobs:
             # DORM's tree IS the debt tracked in `deny.excluded.toml`; the strict
             # workspace policy would fail on advisories whose fix is DORM's.
             deny_config: deny.excluded.toml
-          - adapter: sqlx
-            manifest: crates/seiva-data-sqlx/Cargo.toml
-            deny_config: deny.toml
           - adapter: seaorm
             manifest: crates/seiva-data-seaorm/Cargo.toml
             deny_config: deny.toml
@@ -352,12 +347,57 @@ jobs:
         with:
           tool: cargo-deny
       # Each adapter is EXCLUDED from the workspace, so `cargo deny check` in the
-      # `audit` job never sees its dependency tree. `seiva-data-sqlx` is
-      # PUBLISHED, and until 2026-12-15 its tree had no advisory gate anywhere.
+      # `audit` job never sees its dependency tree.
       # The gate belongs to the job that owns the adapter: leaning on another job
-      # to cover one of the three is how the blind spot opened.
+      # to cover one of them is how a blind spot opened once.
       - name: cargo-deny — advisories for this adapter's own lockfile
         run: cargo deny --manifest-path "${{ matrix.manifest }}" --config "${{ matrix.deny_config }}" check advisories
+
+  # The default data layer, `seiva::sqlx` (ADR 0030), against a real Postgres: the unit of
+  # work, the outbox and its relay, idempotency, audit, sessions, row-level security and
+  # notifications; the job queue (ADR 0034); and the vector index (ADR 0048, G7), which is
+  # why the image is the one with pgvector. `check` formats, lints and audits the code, and
+  # there every test of this job skips. `main` requires a check of this name.
+  adapter-sqlx:
+    name: adapter (sqlx)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: seiva_sqlx
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      SEIVA_SQLX_TEST_DSN: "postgres://postgres:postgres@localhost:5432/seiva_sqlx"
+      SEIVA_JOBS_TEST_DSN: "postgres://postgres:postgres@localhost:5432/seiva_sqlx"
+      SEIVA_PGVECTOR_TEST_DSN: "postgres://postgres:postgres@localhost:5432/seiva_sqlx"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the toolchain
+        run: rustup toolchain install stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Test (live, against Postgres)
+        # One thread: some of these tests create and drop the same tables. `pipefail`,
+        # because `tee` would hide a failure of the tests.
+        run: |
+          set -o pipefail
+          cargo test -p seiva --no-default-features --features sqlx,jobs,notifications,rag,testing --lib --test 'sqlx_*' --locked -- --test-threads=1 --nocapture | tee sqlx.log
+      # Every live test passes without a database too: it prints `skipping` and returns.
+      - name: The live tests really ran
+        run: |
+          set -euo pipefail
+          if grep 'skipping: set SEIVA_' sqlx.log; then
+            echo "::error::live tests skipped; their DSN did not reach them"
+            exit 1
+          fi
+          grep -q 'a_job_outlives_the_process_that_enqueued_it \.\.\. ' sqlx.log
 
   # The ADR 0033 delivery end-to-end proof: the REAL reqwest/TLS `HttpSender`
   # adapter + an e2e that enqueues via the subscriber and delivers over a LOCAL
@@ -616,117 +656,6 @@ jobs:
         run: cargo clippy --manifest-path "$MANIFEST" --all-targets --all-features -- -D warnings
       - name: Test (the app over real HTTP, both client shapes)
         run: cargo test --manifest-path "$MANIFEST" --all-features
-      - name: Install cargo-deny
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-deny
-      - name: cargo-deny — the excluded lockfile
-        run: cargo deny --manifest-path "$MANIFEST" check advisories bans licenses sources
-
-  # The Postgres + pgvector `VectorIndex` of `seiva::rag` (ADR 0048, G7): the reader's
-  # tenant and permissions in the SQL WHERE before the nearest-neighbour ORDER BY,
-  # transactional document replacement, the HNSW iterative scan under a selective
-  # filter, and the same scores as the in-memory index — proven against a real
-  # `pgvector/pgvector:pg16` service. DORM-free, but it links sqlx and a Postgres
-  # client, so it is EXCLUDED from the workspace like `seiva-data-sqlx`; the live
-  # tests read `SEIVA_PGVECTOR_TEST_DSN` (they skip without it, so the offline
-  # fmt/clippy still pass). Its lockfile is audited here.
-  rag-pgvector:
-    name: rag-pgvector
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: pgvector/pgvector:pg16
-        env:
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: seiva_rag
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-    env:
-      MANIFEST: crates/seiva-rag-pgvector/Cargo.toml
-      SEIVA_PGVECTOR_TEST_DSN: "postgres://postgres:postgres@localhost:5432/seiva_rag"
-    steps:
-      - uses: actions/checkout@v7
-      - name: Install the toolchain
-        run: rustup toolchain install stable --component rustfmt --component clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: crates/seiva-rag-pgvector
-      - name: Format
-        run: cargo fmt --manifest-path "$MANIFEST" --all --check
-      - name: Lint
-        run: cargo clippy --manifest-path "$MANIFEST" --all-targets --all-features -- -D warnings
-      - name: Test (live searches against pgvector)
-        # Each live test owns its table, so they run in parallel on one database.
-        run: cargo test --manifest-path "$MANIFEST" --all-features
-      - name: Install cargo-deny
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-deny
-      - name: cargo-deny — the excluded lockfile
-        run: cargo deny --manifest-path "$MANIFEST" check advisories bans licenses sources
-
-  # The Postgres durable job queue (ADR 0034). Excluded from the workspace like
-  # `rag-pgvector` — it links sqlx and a Postgres client — so it gets a job of its
-  # own, with a plain `postgres:16` (no extension needed).
-  jobs-sqlx:
-    name: jobs-sqlx
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: seiva_jobs
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-    env:
-      MANIFEST: crates/seiva-jobs-sqlx/Cargo.toml
-      SEIVA_JOBS_TEST_DSN: "postgres://postgres:postgres@localhost:5432/seiva_jobs"
-    steps:
-      - uses: actions/checkout@v7
-      - name: Install the toolchain
-        run: rustup toolchain install stable --component rustfmt --component clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: crates/seiva-jobs-sqlx
-      - name: Format
-        run: cargo fmt --manifest-path "$MANIFEST" --all --check
-      - name: Lint
-        run: cargo clippy --manifest-path "$MANIFEST" --all-targets --all-features --locked -- -D warnings
-      - name: Test (live claims against Postgres)
-        # Each live test owns its table, so they run in parallel on one database.
-        # `tee` + the next step because the suite is green WITHOUT a database too:
-        # every test skips, loudly, when the DSN is unset. A green run here must
-        # mean the queue was exercised, not that the service name drifted.
-        # `set -o pipefail` and not just the pipe: see the note in auth-webauthn.
-        # The guard below names one test of twenty-eight, so the exit code is what
-        # covers the other twenty-seven.
-        run: |
-          set -o pipefail
-          cargo test --manifest-path "$MANIFEST" --all-features --locked -- --nocapture | tee jobs-sqlx.log
-      - name: The live tests really ran
-        run: |
-          set -euo pipefail
-          if grep -q 'skipping: set SEIVA_JOBS_TEST_DSN' jobs-sqlx.log; then
-            echo "::error::the live queue tests skipped; SEIVA_JOBS_TEST_DSN did not reach them"
-            exit 1
-          fi
-          grep -q 'a_job_outlives_the_process_that_enqueued_it \.\.\. ok' jobs-sqlx.log
-      - name: Docs
-        env:
-          RUSTDOCFLAGS: -D warnings
-        run: cargo doc --manifest-path "$MANIFEST" --no-deps --all-features --locked
       - name: Install cargo-deny
         uses: taiki-e/install-action@v2
         with:

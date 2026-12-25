@@ -1,6 +1,6 @@
 //! The Postgres [`JobQueue`] and [`DeadLetterQueue`] of ADR 0034.
 //!
-//! Until this crate existed the only implementation was the in-memory double, so
+//! Until this queue existed the only implementation was the in-memory double, so
 //! **nothing a product enqueued survived a restart**. The port, the pass and the
 //! worker loop were all built; the word "durable" was not yet true.
 //!
@@ -28,6 +28,16 @@
 //!   the database: the loser gets a unique violation and reads back the winner's
 //!   id (ADR 0011).
 //!
+//! ## The table
+//!
+//! `migrate()` creates one table and three indexes. `(status, run_at)` is the one `claim`
+//! reads. `(status, lease_expires_at)` finds the rows of a crashed worker without scanning
+//! every job the table ever held. The partial unique index on `(scope, idempotency_key)`
+//! makes a duplicate `enqueue` a no-op under concurrency.
+//!
+//! The claim token is a `BIGINT`, reinterpreted from `u64` and back. The cast is lossless,
+//! and wrapping is harmless: the token is a fence and never an ordering.
+//!
 //! ## What it is not
 //!
 //! No `LISTEN/NOTIFY` wake, no recurring jobs, and no transactional
@@ -36,22 +46,17 @@
 //! `JobQueue`'s own documentation says. ADR 0034's implementation status records
 //! each of those, and the `UnitOfWork` the third needs is still absent (ADR 0002).
 
-#![forbid(unsafe_code)]
-#![warn(missing_docs, clippy::pedantic)]
-
 use std::time::{Duration, SystemTime};
 
-use async_trait::async_trait;
-use chrono::{DateTime, Utc};
-use seiva::jobs::{
+use crate::jobs::{
     backend, check_claim_arguments, check_new_job, dead_page_size, idempotency_scope, ClaimToken,
     DeadJob, DeadLetterQueue, Enqueued, JobQueue, JobResult, JobStatus, LeasedJob, NewJob,
     LEASE_LAPSED_WITH_NO_ATTEMPTS_LEFT,
 };
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use seiva_core::ports::{Id, Scope};
 use sqlx::AssertSqlSafe;
-
-pub use sqlx;
 
 /// The table a queue reads and writes, with the identifier checked once.
 ///
@@ -220,7 +225,7 @@ impl PgJobQueue {
     /// # Errors
     ///
     /// [`JobError::Backend`](seiva::jobs::JobError::Backend) if the read fails.
-    pub async fn counts(&self, scope: &Scope) -> JobResult<seiva::jobs::StatusCounts> {
+    pub async fn counts(&self, scope: &Scope) -> JobResult<crate::jobs::StatusCounts> {
         let sql = format!(
             "SELECT status, COUNT(*)::BIGINT AS n FROM {} WHERE scope = $1 GROUP BY status",
             self.table()
@@ -230,7 +235,7 @@ impl PgJobQueue {
             .fetch_all(&self.pool)
             .await
             .map_err(backend)?;
-        let mut counts = seiva::jobs::StatusCounts::new();
+        let mut counts = crate::jobs::StatusCounts::new();
         for (status, n) in rows {
             if let Some(known) = status_from_str(&status) {
                 counts.insert(known.as_str(), usize::try_from(n).unwrap_or(usize::MAX));

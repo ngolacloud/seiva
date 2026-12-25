@@ -267,6 +267,16 @@ D5 serve a CLI, por isso é uma feature do `seiva-cli`. O resto da ADR 0056 mant
   add console-admin` liga a feature do `seiva` e insere a montagem; antes, acrescentava um
   crate. A consola já não leva um `seiva-extension.toml`, porque já não é um crate que uma
   ferramenta possa acrescentar. Uma extensão de terceiros continua a levar o seu.
+- **Fatia 4, o grupo dos dados.** O `seiva-data-sqlx` é o módulo `sqlx`, atrás da feature com
+  esse nome. A fila é o `sqlx::jobs`, com a `jobs`; o índice vectorial é o `sqlx::pgvector`,
+  com a `rag`. O `seiva-sql-ambient-tx` é o `ambient_tx`, atrás da `ambient-tx`, porque o
+  adaptador SeaORM o usa e não pode ligar o sqlx. A árvore tem 11 crates, os quatro e os sete
+  da decisão 4. A lista de nomes a retirar está vazia e saiu do portão, que agora também falha
+  quando um dos quatro não pode ser publicado.
+- **O sqlx está agora no lockfile da raiz** (2026-12-25), desligado por omissão como o cliente
+  SMTP. A `sqlx` precisa do Rust 1.94, e o `cargo check --workspace` continua a passar no 1.88.
+- **A `infrastructure` nomeia o `seiva::sqlx`,** por isso o lint da decisão 5 guarda agora um
+  módulo que existe. O `ambient_tx` entrou na sua lista de módulos de dados.
 - **A CI verifica cada feature sozinha,** e compila com `-p` um módulo gerado e o seu serviço.
 - **Tempo de compilação, antes e depois,** na `apps/shop-api`, 18 núcleos, debug, mediana de três
   compilações a frio e de cinco edições, com as duas árvores alternadas a 2026-12-24:
@@ -283,7 +293,6 @@ D5 serve a CLI, por isso é uma feature do `seiva-cli`. O resto da ADR 0056 mant
 
 ### Não construído
 
-- O último grupo da fatia 4, os dados. O `seiva-rag-pgvector` vai com ele.
 - Fatia 5.
 - O `seiva upgrade` não reescreve os nomes antigos num projecto. O CHANGELOG dá as
   substituições; o comando tem de o fazer antes da `0.6.0`.

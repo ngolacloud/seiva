@@ -118,6 +118,20 @@ While the project is pre-1.0, the public API may change in a minor release.
   `seiva::grpc::proto_document` in `main.rs`.
 - **`seiva ext add console-admin` turns on a feature of `seiva`** instead of adding a crate. It
   still takes the old name, `seiva-console-admin`.
+- **The PostgreSQL data layer is a module of `seiva`** (ADR 0061). Replace each crate with its
+  feature, on the same `seiva` line:
+
+  | before | after | feature of `seiva` |
+  | --- | --- | --- |
+  | `seiva_data_sqlx::X` | `seiva::sqlx::X` | `sqlx`; the inbox also needs `notifications` |
+  | `seiva_jobs_sqlx::X` | `seiva::sqlx::jobs::X` | `sqlx` and `jobs` |
+  | `seiva_rag_pgvector::X` | `seiva::sqlx::pgvector::X` | `sqlx` and `rag` |
+  | `seiva_sql_ambient_tx::X` | `seiva::ambient_tx::X` | `ambient-tx`, on with `sqlx` |
+
+  `sqlx` turns on `events`. The tables, the rows and the locks are the same, so an older
+  replica and a new one can run side by side. `seiva_jobs_sqlx::sqlx` and
+  `seiva_rag_pgvector::sqlx` are gone: the pool is `seiva::sqlx::PgPool`, and for the rest
+  depend on `sqlx` 0.9.
 - **The default features of `seiva` changed** from `dorm` and `worker` to `server`. Code
   behind `cfg(feature = "dorm")` of `seiva` has to ask for `dorm`.
 - **`seiva lint` refuses a `facade` that depends on `seiva`.** Everything it needs is in

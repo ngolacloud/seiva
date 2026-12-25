@@ -172,7 +172,7 @@ fn is_dorm(dep: &str) -> bool {
 }
 
 /// Whether a dependency is a Seiva data-adapter crate (`seiva-data-dorm`,
-/// `seiva-data-sqlx`, `seiva-data-seaorm`, …). These bind the ports to a concrete
+/// `seiva-data-seaorm`, …; the sqlx one was `seiva-data-sqlx`). These bind the ports to a concrete
 /// backend and belong in `infrastructure`, never in `application`/`domain`.
 fn is_data_adapter(dep: &str) -> bool {
     dep.starts_with("seiva-data-")
@@ -218,7 +218,7 @@ fn is_transport_dep(dep: &str) -> bool {
 /// The modules of `seiva` that are the data layer: `infrastructure` binds them, and no
 /// other layer names one (ADR 0061, decision 5). `seiva_modules_are_classified` fails
 /// when `seiva` gains a module nobody has placed on one side or the other.
-pub const DATA_MODULES: [&str; 2] = ["sqlx", "orm"];
+pub const DATA_MODULES: [&str; 3] = ["sqlx", "ambient_tx", "orm"];
 
 /// The layers that depend on `seiva`, so that only their source says which part of it
 /// they use.

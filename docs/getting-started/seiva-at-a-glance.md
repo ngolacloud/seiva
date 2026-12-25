@@ -48,7 +48,7 @@ interface ─▶ application ─▶ domain
 - **domain** — entities and rules; depends on nothing but the shared kernel.
 - **application** — the use case over trait-only *ports*; transport- and
   data-layer-free, so it unit-tests with no server or database.
-- **infrastructure** — adapters (a new module starts in memory; `seiva-data-sqlx` for Postgres).
+- **infrastructure** — adapters (a new module starts in memory; `seiva::sqlx` for Postgres).
 - **interface** — the `#[seiva::controller]` and the OpenAPI generation.
 
 A small module can keep the five layers in **one** crate (`seiva module new <name>

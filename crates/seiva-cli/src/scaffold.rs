@@ -1623,11 +1623,17 @@ pub fn add_extension_to_app_manifest(
     cargo: &str,
     ext: &ExtensionManifest,
 ) -> Result<String, ScaffoldError> {
+    turn_on_seiva_feature(cargo, ext.feature, "apps/<name>-api/Cargo.toml")
+}
+
+/// Turns on `feature` in the `seiva` dependency of the manifest `what`: see
+/// [`add_extension_to_app_manifest`], which is this for the app crate. Pure.
+fn turn_on_seiva_feature(cargo: &str, feature: &str, what: &str) -> Result<String, ScaffoldError> {
     let missing = || ScaffoldError::MissingAnchor {
         anchor: "seiva = \"..\"".to_owned(),
-        what: "apps/<name>-api/Cargo.toml".to_owned(),
+        what: what.to_owned(),
     };
-    let feature = format!("\"{}\"", ext.feature);
+    let feature = format!("\"{feature}\"");
     let line = cargo
         .lines()
         .find(|line| {
@@ -2785,12 +2791,7 @@ pub const FRAMEWORK_VERSION: &str = "0.5";
 /// dependencies, so redirecting just these to a local checkout resolves the
 /// whole graph (see [`workspace_patch_section`]). A crate
 /// missing here is resolved from crates.io instead, beside the local one.
-pub const FRAMEWORK_CRATES: [&str; 3] = [
-    "seiva",
-    "seiva-core",
-    // `seiva module new --persist`.
-    "seiva-data-sqlx",
-];
+pub const FRAMEWORK_CRATES: [&str; 2] = ["seiva", "seiva-core"];
 
 /// The framework's repository, as [`workspace_git_patch_section`] writes it.
 pub const FRAMEWORK_REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
@@ -4859,7 +4860,7 @@ mod tests {
 
     #[test]
     fn upgrade_rewrites_framework_requirements_only() {
-        let cargo = "[dependencies]\nseiva = \"0.1\"\nseiva-data-sqlx = { version = \"0.1\", default-features = false }\nseiva-cqrs-extra = \"0.1\"\nserde = \"1\"\nseiva-core = { path = \"../x\" }\n";
+        let cargo = "[dependencies]\nseiva = \"0.1\"\nseiva-core = { version = \"0.1\", default-features = false }\nseiva-cqrs-extra = \"0.1\"\nserde = \"1\"\nseiva-core = { path = \"../x\" }\n";
         let (out, n) = upgrade_framework_requirements(cargo);
         assert_eq!(n, 2, "{out}");
         assert!(
@@ -4868,7 +4869,7 @@ mod tests {
         );
         assert!(
             out.contains(&format!(
-                "seiva-data-sqlx = {{ version = \"{FRAMEWORK_VERSION}\", default-features = false }}"
+                "seiva-core = {{ version = \"{FRAMEWORK_VERSION}\", default-features = false }}"
             )),
             "{out}"
         );

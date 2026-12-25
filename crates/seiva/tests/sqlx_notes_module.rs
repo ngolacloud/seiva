@@ -11,9 +11,9 @@
 use notes_application::{NotesService, RepositoryError};
 use notes_domain::{Note, NoteRepository};
 use notes_facade::CreateNote;
+use seiva::sqlx::{connect, with_current_tx, SqlxConfig, SqlxOutboxPublisher, SqlxUnitOfWork};
 use seiva_core::ports::{BoxError, Scope};
 use seiva_core::testing::SequenceIdGenerator;
-use seiva_data_sqlx::{connect, with_current_tx, SqlxConfig, SqlxOutboxPublisher, SqlxUnitOfWork};
 use sqlx::Row;
 use std::future::Future;
 
@@ -61,7 +61,7 @@ async fn notes_create_persists_and_reads_back_through_the_sqlx_adapter() {
         .execute(&pool)
         .await
         .expect("notes table");
-    for stmt in seiva_data_sqlx::outbox_migrations() {
+    for stmt in seiva::sqlx::outbox_migrations() {
         sqlx::query(sqlx::AssertSqlSafe(stmt))
             .execute(&pool)
             .await

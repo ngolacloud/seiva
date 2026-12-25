@@ -1,4 +1,4 @@
-//! `seiva-rag-pgvector` — the Postgres + pgvector [`VectorIndex`] of `seiva::rag`
+//! The Postgres + pgvector [`VectorIndex`] of `seiva::rag`
 //! (ADR 0048, phase G7).
 //!
 //! ```text
@@ -33,7 +33,7 @@
 //!
 //! ```no_run
 //! # async fn demo() -> Result<(), Box<dyn std::error::Error>> {
-//! use seiva_rag_pgvector::{sqlx::PgPool, PgVectorConfig, PgVectorIndex};
+//! use seiva::sqlx::{pgvector::{PgVectorConfig, PgVectorIndex}, PgPool};
 //!
 //! let pool = PgPool::connect("postgres://rag@db/rag").await?;
 //! let index = PgVectorIndex::new(pool, PgVectorConfig::new(1024)?);
@@ -41,18 +41,14 @@
 //! // `Arc::new(index)` is a `seiva::rag::VectorIndex` for the `Ingestor` and the `Retriever`.
 //! # Ok(()) }
 //! ```
+//!
+//! `CREATE EXTENSION vector` needs a role allowed to create it. Where the application's role
+//! is not, a DBA runs that statement once; [`PgVectorConfig::migrations`] returns the DDL.
 
-#![forbid(unsafe_code)]
-#![deny(missing_docs)]
-
+use crate::rag::{cosine, Access, Chunk, Hit, Provenance, RagError, SearchQuery, VectorIndex};
 use async_trait::async_trait;
-use seiva::rag::{cosine, Access, Chunk, Hit, Provenance, RagError, SearchQuery, VectorIndex};
 use sqlx::postgres::PgRow;
 use sqlx::{AssertSqlSafe, PgPool, Postgres, Row, Transaction};
-
-/// The sqlx this crate is built on, so a composition root builds the pool with
-/// the same version.
-pub use sqlx;
 
 /// The default table.
 pub const DEFAULT_TABLE: &str = "seiva_rag_chunks";
@@ -247,6 +243,8 @@ impl PgVectorIndex {
         // database-wide, and two migrations of different tables racing on it fail
         // with a duplicate key in `pg_extension`.
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            // The crate this was. The name is the lock: changing it would let an older
+            // replica and this one migrate at the same time.
             .bind("seiva-rag-pgvector:migrate")
             .execute(&mut *tx)
             .await
@@ -369,6 +367,7 @@ impl PgVectorIndex {
     ) -> Result<(), RagError> {
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
             .bind(format!(
+                // As in `migrate`: a replica of an older version takes this same lock.
                 "seiva-rag-pgvector:{}:{document}",
                 self.config.table
             ))

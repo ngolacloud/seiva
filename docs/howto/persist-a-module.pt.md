@@ -72,7 +72,7 @@ Preenche os dois ficheiros e acrescenta o campo aos DTOs, ao `Record`, e ao `INS
 `SELECT` e à função `record_from` do repositório. Aplica-a com `seiva db migrate`.
 
 Mantém duas regras quando escreveres as tuas consultas. As escritas passam por
-`seiva_data_sqlx::with_current_tx`, que entra na transacção do caso de uso e recusa correr
+`seiva::sqlx::with_current_tx`, que entra na transacção do caso de uso e recusa correr
 fora de uma. As leituras usam a pool.
 
 ## Um módulo que já existe
@@ -92,10 +92,9 @@ Depois traz para o teu projecto:
 
 1. **As migrações,** todos os ficheiros de `migrations/`. Se o teu projecto já tiver um
    `seiva_outbox`, deixa de fora o par que o cria.
-2. **As dependências:** as linhas de `seiva-data-sqlx`, `sqlx` e `uuid` no manifesto do
-   módulo; em `apps/shop-api/Cargo.toml`, `seiva-data-sqlx`, `seiva-core`
-   e a feature `events` do `seiva`. Se o `Cargo.toml` do teu workspace tiver uma tabela
-   `[patch.crates-io]`, também a sua linha `seiva-data-sqlx`.
+2. **As dependências:** as linhas de `sqlx` e `uuid` no manifesto do módulo, e a feature
+   `sqlx` na sua linha do `seiva`; em `apps/shop-api/Cargo.toml`, o `seiva-core` e a
+   feature `sqlx` do `seiva`.
 3. **O adaptador:** na camada de infra-estrutura, o `load_seed` e tudo desde
    `SqlxRecordRepository` até ao fim do ficheiro.
 4. **A ligação:** em `apps/shop-api/src/main.rs`, as linhas desde a abertura da pool até ao

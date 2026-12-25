@@ -17,7 +17,7 @@
 //! feature does — only more so: [`StoredCredential`] carries `webauthn_rs`'s
 //! `Passkey`, so a separate crate would have to depend on this one and link
 //! `webauthn-rs` (MPL-2.0, Rust 1.89) anyway. ADR 0034's Decision names a DORM
-//! store; this is `sqlx`, as `seiva-jobs-sqlx` and `seiva-rag-pgvector` are, and
+//! store; this is `sqlx`, as `seiva::sqlx::jobs` and `seiva::sqlx::pgvector` are, and
 //! ADR 0037's implementation status says why.
 //!
 //! # The counter cannot be walked backwards

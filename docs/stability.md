@@ -91,7 +91,7 @@ them will be published under its own:
 One consequence is worth spelling out. `seiva project new --data seaorm` works
 and the project builds, because the scaffold only records the layer in
 `seiva.toml` — but the reference SeaORM adapter, `seiva-data-seaorm`, cannot be
-installed from crates.io, while its sqlx sibling `seiva-data-sqlx` can. Until
+installed from crates.io, while its sqlx sibling is part of `seiva`. Until
 that changes, "first-class" in [ADR 0030](adr/0030-pluggable-data-layer.md) means
 *in the tree and under CI*, not *on crates.io*.
 
@@ -110,8 +110,8 @@ request, so the declared number cannot drift from the real one.
   moves in a **minor** release, with the reason in the changelog.
 - Raising it is never a patch release, and never silent.
 - Known exceptions above the floor, because of their own dependencies:
-  the `kms-aws` feature of `seiva` and its tests (1.94.1), `seiva-data-sqlx`,
-  `seiva-jobs-sqlx` and `seiva-rag-pgvector` (1.94), `seiva-auth-webauthn` (1.89).
+  the `kms-aws` feature of `seiva` and its tests (1.94.1), its `sqlx`
+  feature (1.94), and `seiva-auth-webauthn` (1.89).
 
 Seiva tracks stable Rust. There is no commitment to a fixed number of releases
 behind the current stable, because the floor follows the ecosystem rather than a

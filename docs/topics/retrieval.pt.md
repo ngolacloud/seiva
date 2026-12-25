@@ -1,7 +1,8 @@
 # Recuperação (RAG)
 
 > **Estado: fases G6 e G7 do [ADR 0048](../adr/0048-ai-gateway-and-llm-harness.md)**, no
-> `seiva::rag` (feature `rag`) e no `seiva-rag-pgvector`.
+> `seiva::rag` (feature `rag`) e no `seiva::sqlx::pgvector`
+> (também com a feature `sqlx`).
 
 A geração aumentada por recuperação responde a partir dos documentos da própria
 organização. Duas coisas a tornam segura para pôr à frente de pessoas: uma pesquisa que só
@@ -50,7 +51,7 @@ os documentos partilhados.
 ## Em Postgres: pgvector
 
 ```rust
-use seiva_rag_pgvector::{sqlx::PgPool, AnnIndex, PgVectorConfig, PgVectorIndex};
+use seiva::sqlx::{pgvector::{AnnIndex, PgVectorConfig, PgVectorIndex}, PgPool};
 
 let pool = PgPool::connect(&database_url).await?;
 let index = PgVectorIndex::new(pool, PgVectorConfig::new(1024)?);   // HNSW, cosseno
@@ -58,7 +59,7 @@ index.migrate().await?;   // CREATE EXTENSION IF NOT EXISTS vector, a tabela, os
 let index: Arc<dyn VectorIndex> = Arc::new(index);
 ```
 
-O `seiva-rag-pgvector` guarda os pedaços numa tabela (colunas de proveniência `NOT NULL`, a
+O `seiva::sqlx::pgvector` guarda os pedaços numa tabela (colunas de proveniência `NOT NULL`, a
 dimensão da coluna verificada em cada escrita e consulta) e põe o filtro do leitor no
 `WHERE` do SQL, antes do `ORDER BY embedding <=> $query LIMIT k`. Com um índice aproximado
 liga as pesquisas iterativas de índice do pgvector (pgvector 0.8 ou mais recente), para que
@@ -68,8 +69,8 @@ menos linhas; o `AnnIndex::Exact` dispensa o índice aproximado para resultados 
 `InMemoryIndex`, e o `replace_document` é uma só transacção, por isso um leitor vê uma
 versão do documento ou a outra. O `migrate` recusa uma tabela de outra dimensão em vez de a
 alterar; o DDL também está disponível (`PgVectorConfig::migrations`) para uma instalação
-que corre as suas próprias migrações. O crate liga o sqlx, por isso fica fora da build por
-omissão do Seiva.
+que corre as suas próprias migrações. A feature `sqlx` está desligada por
+omissão.
 
 ## Respostas com citações
 

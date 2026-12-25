@@ -106,6 +106,9 @@ serde_ignored = { version = "0.1", optional = true }
 # TOTP's default hash (RFC 6238), inside an HMAC: what authenticator apps compute.
 sha1 = { version = "0.10", optional = true }
 sha2 = { version = "0.10", optional = true }
+# The runtime query API only, no compile-time macros: a build needs no DATABASE_URL. It
+# asks for Rust 1.94, newer than the workspace.
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "json", "chrono"], optional = true }
 subtle = { version = "2", optional = true }
 thiserror = { workspace = true, optional = true }
 tokio = { version = "1", default-features = false, optional = true }
@@ -230,6 +233,13 @@ mail-templates = ["mail", "dep:minijinja"]
 # `seiva::notifications`: the inbox and the fan-out (ADR 0042). Its email channel comes with
 # `mail`, and the push to open pages with `realtime`.
 notifications = ["jobs"]
+# `seiva::sqlx`: the PostgreSQL data layer (ADR 0030): unit of work, outbox and relay,
+# idempotency, audit, sessions and row-level security. With `jobs` it has the queue, with
+# `notifications` the inbox, and with `rag` the pgvector index. It needs Rust 1.94.
+sqlx = ["ambient-tx", "events", "dep:chrono", "dep:getrandom", "dep:sqlx"]
+# `seiva::ambient_tx`: the transaction a repository joins without being handed it. For
+# writing an adapter over another SQL library.
+ambient-tx = ["dep:tokio", "tokio/rt", "tokio/sync"]
 # `seiva::llm`: the model port, the routes and the provider codecs (ADR 0048). It links no
 # HTTP client; `llm-client` brings one.
 llm = ["resilience", "dep:async-trait", "dep:futures-core", "dep:futures-util", "dep:thiserror", "dep:tokio", "dep:tracing"]
@@ -274,6 +284,8 @@ dorm = []
 seiva-core = { workspace = true, features = ["testing"] }
 accounts-interface = { path = "../../examples/accounts/interface" }
 accounts-infrastructure = { path = "../../examples/accounts/infrastructure" }
+notes-application = { path = "../../examples/notes/application" }
+notes-domain = { path = "../../examples/notes/domain" }
 notes-facade = { path = "../../examples/notes/facade" }
 async-trait = { workspace = true }
 aws-smithy-http-client = { version = "1", default-features = false, features = ["rustls-ring"] }

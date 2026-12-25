@@ -1,7 +1,8 @@
 # Retrieval (RAG)
 
 > **Status: phases G6 and G7 of [ADR 0048](../adr/0048-ai-gateway-and-llm-harness.md)**,
-> in `seiva::rag` (feature `rag`) and `seiva-rag-pgvector`.
+> in `seiva::rag` (feature `rag`) and `seiva::sqlx::pgvector` (feature
+> `sqlx` too).
 
 Retrieval-augmented generation answers from the organisation's own documents. Two things
 make it safe to put in front of people: a search that only ever finds what the reader may
@@ -48,7 +49,7 @@ shared documents.
 ## On Postgres: pgvector
 
 ```rust
-use seiva_rag_pgvector::{sqlx::PgPool, AnnIndex, PgVectorConfig, PgVectorIndex};
+use seiva::sqlx::{pgvector::{AnnIndex, PgVectorConfig, PgVectorIndex}, PgPool};
 
 let pool = PgPool::connect(&database_url).await?;
 let index = PgVectorIndex::new(pool, PgVectorConfig::new(1024)?);   // HNSW, cosine
@@ -56,7 +57,7 @@ index.migrate().await?;   // CREATE EXTENSION IF NOT EXISTS vector, the table, t
 let index: Arc<dyn VectorIndex> = Arc::new(index);
 ```
 
-`seiva-rag-pgvector` keeps the chunks in one table (provenance columns `NOT NULL`, the
+`seiva::sqlx::pgvector` keeps the chunks in one table (provenance columns `NOT NULL`, the
 column's dimension checked on every write and query) and puts the reader's filter in the
 SQL `WHERE`, before `ORDER BY embedding <=> $query LIMIT k`. With an approximate index it
 turns on pgvector's iterative index scans (pgvector 0.8 or later), so a selective filter —
@@ -66,7 +67,7 @@ IVFFlat instead of HNSW. Scores are the same cosine as `InMemoryIndex`'s, and
 `replace_document` is one transaction, so a reader sees one version of a document or the
 other. `migrate` refuses a table of another dimension rather than altering it; the DDL is
 also available (`PgVectorConfig::migrations`) for a deployment that runs its own
-migrations. The crate links sqlx, so it stays out of Seiva's default build.
+migrations. The feature `sqlx` is off by default.
 
 ## Answers that cite
 
