@@ -50,6 +50,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock"], opti
 chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"], optional = true }
 dashmap = { version = "6", optional = true }
 data-encoding = { version = "2", optional = true }
+futures-core = { version = "0.3", default-features = false, optional = true }
 futures-util = { version = "0.3", optional = true }
 # The operating system's CSPRNG and nothing else: no `rand`.
 getrandom = { version = "0.3", optional = true }
@@ -87,6 +88,7 @@ opentelemetry-otlp = { version = "0.32", default-features = false, features = ["
 password-hash = { version = "0.5", features = ["getrandom"], optional = true }
 pin-project-lite = { version = "0.2", optional = true }
 redis = { version = "0.27", default-features = false, features = ["tokio-comp", "connection-manager", "aio"], optional = true }
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-perl", "unicode-case"], optional = true }
 # rustls and no default features: one TLS stack, no OpenSSL.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"], optional = true }
 # Signs the Google service-account JWT (RS256); rustls already links it.
@@ -224,6 +226,21 @@ mail-templates = ["mail", "dep:minijinja"]
 # `seiva::notifications`: the inbox and the fan-out (ADR 0042). Its email channel comes with
 # `mail`, and the push to open pages with `realtime`.
 notifications = ["jobs"]
+# `seiva::llm`: the model port, the routes and the provider codecs (ADR 0048). It links no
+# HTTP client; `llm-client` brings one.
+llm = ["resilience", "dep:async-trait", "dep:futures-core", "dep:futures-util", "dep:thiserror", "dep:tokio", "dep:tracing"]
+llm-client = ["llm", "dep:reqwest", "reqwest/stream"]
+# `seiva::ai_gateway`: identity, budget, masking, guardrails and audit around each model call.
+ai-gateway = ["llm", "identity", "dep:regex", "tokio/rt"]
+# Its endpoints, compatible with OpenAI and Anthropic.
+ai-gateway-server = ["ai-gateway", "dep:axum", "dep:sha2"]
+# `seiva::mcp_server`: facades as MCP tools, under the caller's own permissions.
+mcp-server = ["http", "dep:tracing", "tokio/time"]
+# `seiva::agent`: the bounded agent loop. Facades as tools come with `mcp-server`.
+agent = ["ai-gateway", "dep:sha2", "tokio/macros", "tokio/sync", "tokio/time"]
+# `seiva::rag`: retrieval that filters by tenant and permission. Its tool for an agent comes
+# with `agent`.
+rag = ["ai-gateway"]
 # The in-memory doubles, `seiva-core`'s included. For tests: some of them do not protect
 # what they hold.
 testing = ["seiva-core/testing"]

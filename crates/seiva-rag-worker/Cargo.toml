@@ -4,7 +4,7 @@
 # the loop the framework assigns to itself — interval, graceful shutdown and
 # metrics via the Seiva worker runtime — plus (ADR 0048, G8) the bridge that lets
 # the worker embed through the AI gateway (`LlmEmbedder`) and the
-# `seiva_rag::VectorIndex` that searches DORM's shadow tables with the reader's
+# `seiva::rag::VectorIndex` that searches DORM's shadow tables with the reader's
 # access filter in the SQL (`DormRagIndex`). Like seiva-outbox-relay this crate is
 # standalone, excluded from the parent Seiva workspace until the `dorm` feature +
 # a CI token are wired (the owner's call). Build with
@@ -18,8 +18,10 @@ publish = false
 
 [dependencies]
 # The framework's worker runtime (the loop/shutdown/metrics) and the boundary
-# error type. `seiva` is data-layer-free, so no DORM feature is pulled.
-seiva = { path = "../seiva", default-features = false, features = ["worker"] }
+# error type. `seiva` is data-layer-free, so no DORM feature is pulled. `rag` is G8 (ADR
+# 0048): the bridge from the `Embedder` of `seiva::llm` (the gateway's, in-process or over
+# HTTP) to DORM's, and the `seiva::rag::VectorIndex` over DORM's shadow tables.
+seiva = { path = "../seiva", default-features = false, features = ["worker", "rag"] }
 seiva-core = { path = "../seiva-core" }
 # DORM's RAG indexing library — the one-pass `run_once` and the `Embedder` trait.
 # Pinned to the same git revision as seiva-mcp's dorm-mcp (one DORM revision in
@@ -28,21 +30,14 @@ dorm-rag = { git = "https://github.com/ngolacloud/dorm", rev = "eb7fcfbd646b6b57
 # DORM's error type (what DORM's `Embedder` returns), the model registry and the
 # `db` session the index adapter queries through — the same revision as dorm-rag.
 dorm-core = { git = "https://github.com/ngolacloud/dorm", rev = "eb7fcfbd646b6b579b71864a5edc5d46599097f8" }
-# G8 (ADR 0048): the bridge from seiva-llm's `Embedder` (the gateway's, in-process
-# or over HTTP) to DORM's, and the `seiva_rag::VectorIndex` over DORM's shadow
-# tables. Without `agent`: an index needs no agent tool.
-seiva-llm = { path = "../seiva-llm", default-features = false }
-seiva-rag = { path = "../seiva-rag", default-features = false }
 async-trait = "0.1"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros"] }
 # The live end-to-end: a `#[derive(Model, Rag)]` model, its table DDL, a real
-# in-process gateway (budget, masking, audit) over seiva-core's HashEmbedder,
+# in-process gateway (budget, masking, audit) over the HashEmbedder of `seiva::llm`,
 # and the reader's principal.
 dorm-derive = { git = "https://github.com/ngolacloud/dorm", rev = "eb7fcfbd646b6b579b71864a5edc5d46599097f8" }
 dorm-migrations = { git = "https://github.com/ngolacloud/dorm", rev = "eb7fcfbd646b6b579b71864a5edc5d46599097f8" }
-seiva-ai-gateway = { path = "../seiva-ai-gateway" }
-seiva = { path = "../seiva", default-features = false, features = ["identity"] }
+seiva = { path = "../seiva", default-features = false, features = ["testing"] }
 seiva-core = { path = "../seiva-core", features = ["testing"] }
-seiva-llm = { path = "../seiva-llm", features = ["testing"] }

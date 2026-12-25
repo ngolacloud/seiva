@@ -1,7 +1,7 @@
 # seiva-rag-worker
 
 The RAG indexing worker of Delonix Seiva over DORM (DORM ADR 0019), the AI gateway's
-embeddings (ADR 0048, phase G8), and DORM's index behind `seiva-rag`'s `VectorIndex`.
+embeddings (ADR 0048, phase G8), and DORM's index behind `seiva::rag`'s `VectorIndex`.
 
 A model marked `#[derive(Rag)]` is kept indexed in pgvector: a trigger enqueues each
 change into `dorm_rag_outbox`, and DORM's `run_once` embeds what changed and refreshes
@@ -10,17 +10,17 @@ the model's shadow table (`dorm_rag_<table>`). This crate supplies three pieces:
 | Piece | What it is |
 |---|---|
 | `run_rag_worker` | The loop: `seiva::worker::run_worker` drives DORM's `run_once` one pass at a time, with an interval, graceful shutdown and metrics. |
-| `LlmEmbedder` | DORM's `Embedder` over one **route** of a `seiva-llm` embedder — `Gateway::embedder(caller)` in-process, or `seiva-llm`'s OpenAI-compatible embedder pointed at the gateway's `POST /v1/embeddings` — so the worker's texts are masked, budgeted and audited like any embedding call. |
-| `DormRagIndex` | A `seiva_rag::VectorIndex` over a model's shadow table, so `Retriever`, `answer` and `SearchTool` search DORM-indexed models with the reader's tenant and permissions in the SQL. |
+| `LlmEmbedder` | DORM's `Embedder` over one **route** of a `seiva::llm` embedder — `Gateway::embedder(caller)` in-process, or `seiva::llm`'s OpenAI-compatible embedder pointed at the gateway's `POST /v1/embeddings` — so the worker's texts are masked, budgeted and audited like any embedding call. |
+| `DormRagIndex` | A `seiva::rag::VectorIndex` over a model's shadow table, so `Retriever`, `answer` and `SearchTool` search DORM-indexed models with the reader's tenant and permissions in the SQL. |
 
 ```rust,ignore
 use std::sync::Arc;
-use seiva_ai_gateway::Caller;
-use seiva_rag::Retriever;
+use seiva::ai_gateway::Caller;
+use seiva::rag::Retriever;
 use seiva_rag_worker::{run_rag_worker, DormIndexConfig, DormRagIndex, LlmEmbedder};
 
 // Index: DORM's worker, embedding through the gateway as the indexer.
-let embedder: Arc<dyn seiva_llm::Embedder> = Arc::new(gateway.embedder(Caller::new(indexer)));
+let embedder: Arc<dyn seiva::llm::Embedder> = Arc::new(gateway.embedder(Caller::new(indexer)));
 let bridge = LlmEmbedder::new(embedder.clone(), "docs-embed", 1024)?
     .pin_upstream("openai/text-embedding-3-large");
 tokio::spawn(run_rag_worker(worker_cfg, shutdown, bridge, Default::default()));
@@ -41,14 +41,14 @@ let hits = retriever.search(&caller, "email recusa a palavra-passe", 5).await?;
 
 - **The route is the embedder's identity.** DORM records `model_id()` (and the
   dimension) on each chunk and re-embeds a chunk whose content hash *or* embedder
-  changed. `LlmEmbedder::model_id()` is the route name — the name `seiva-rag` keeps in
+  changed. `LlmEmbedder::model_id()` is the route name — the name `seiva::rag` keeps in
   `Chunk::model` and searches by — so moving the worker to another route re-embeds each
   record on its next change, and each route only finds its own chunks.
 - **Checked before DORM sees it:** one vector per text, the declared dimension, finite,
   not all zero. `pin_upstream("provider/model")` refuses an answer from any other upstream
   (a route whose fallback is a different model would otherwise mix vector spaces under
   one id). `LlmEmbedder::probe` learns the dimension with one call when it is not known.
-- **Errors**: a `seiva-llm` error that no retry can fix (configuration, unknown route,
+- **Errors**: a `seiva::llm` error that no retry can fix (configuration, unknown route,
   wrong route kind) becomes DORM's `Error::Config`; the rest (transport, timeout, a
   provider or gateway refusal, an unreadable answer) `Error::Db`, as DORM's own HTTP
   embedders report. DORM stores the message in the outbox's `last_error` and retries.
@@ -75,7 +75,7 @@ let hits = retriever.search(&caller, "email recusa a palavra-passe", 5).await?;
   it is in DORM. The permission is none, `requires("perm")` for the whole model, or
   `permission_field("field")` per row. Document `<Model>/<pk>`, chunk id
   `<Model>/<pk>#<chunk_index>`, source `dorm://<Model>/<pk>`, writer fixed (`dorm:<Model>`
-  by default) or `writer_field("field")`. A score is `seiva_rag::cosine` of the stored
+  by default) or `writer_field("field")`. A score is `seiva::rag::cosine` of the stored
   vector (read back exactly). A model whose RAG distance is not cosine still ranks by
   cosine, as an exact scan.
 - **`replace_document` is refused** (`RagError::Index`): the shadow table is derived

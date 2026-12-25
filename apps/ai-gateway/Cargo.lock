@@ -19,10 +19,7 @@ dependencies = [
  "axum",
  "reqwest",
  "seiva",
- "seiva-ai-gateway",
  "seiva-core",
- "seiva-llm",
- "seiva-llm-reqwest",
  "serde",
  "serde_json",
  "tokio",
@@ -1170,7 +1167,10 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 name = "seiva"
 version = "0.5.1"
 dependencies = [
+ "async-trait",
  "axum",
+ "futures-core",
+ "futures-util",
  "getrandom 0.3.4",
  "hyper",
  "hyper-util",
@@ -1178,6 +1178,8 @@ dependencies = [
  "jsonwebtoken",
  "metrics",
  "pin-project-lite",
+ "regex",
+ "reqwest",
  "seiva-core",
  "seiva-macros",
  "serde",
@@ -1195,25 +1197,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-ai-gateway"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "axum",
- "futures-core",
- "futures-util",
- "regex",
- "seiva",
- "seiva-core",
- "seiva-llm",
- "serde_json",
- "sha2",
- "thiserror",
- "tokio",
- "tracing",
-]
-
-[[package]]
 name = "seiva-core"
 version = "0.5.1"
 dependencies = [
@@ -1224,30 +1207,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
-]
-
-[[package]]
-name = "seiva-llm"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "futures-core",
- "futures-util",
- "seiva",
- "serde",
- "serde_json",
- "thiserror",
- "tracing",
-]
-
-[[package]]
-name = "seiva-llm-reqwest"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "futures-util",
- "reqwest",
- "seiva-llm",
 ]
 
 [[package]]

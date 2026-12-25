@@ -1,4 +1,4 @@
-# seiva-rag-pgvector — the Postgres + pgvector `VectorIndex` of `seiva-rag`
+# seiva-rag-pgvector — the Postgres + pgvector `VectorIndex` of `seiva::rag`
 # (ADR 0048, G7).
 #
 # The reader's `AccessFilter` (tenant and permissions) is in the SQL `WHERE`,
@@ -23,14 +23,14 @@ authors = ["NgolaCloud <angolar.devops@gmail.com>"]
 repository = "https://github.com/ngolacloud/seiva"
 homepage = "https://github.com/ngolacloud/seiva"
 rust-version = "1.94"
-description = "The Postgres + pgvector VectorIndex for seiva-rag: the reader's tenant and permissions in the SQL WHERE before the nearest-neighbour ORDER BY, transactional document replacement, provenance kept."
+description = "The Postgres + pgvector VectorIndex for Delonix Seiva: the reader's tenant and permissions in the SQL WHERE before the nearest-neighbour ORDER BY, transactional document replacement, provenance kept."
 readme = "README.md"
 keywords = ["rag", "pgvector", "postgres", "seiva"]
 categories = ["database"]
 
 [dependencies]
 # The port this crate implements. Without `agent`: an index needs no agent tool.
-seiva-rag = { version = "0.5.1", path = "../seiva-rag", default-features = false }
+seiva = { version = "0.5.1", path = "../seiva", default-features = false, features = ["rag"] }
 async-trait = "0.1"
 # The same query layer as `seiva-data-sqlx` (ADR 0030): the runtime query API
 # only, no compile-time macros, so no DATABASE_URL at build time. Vectors travel
@@ -41,7 +41,6 @@ sqlx = { version = "0.9", default-features = false, features = [
 ] }
 
 [dev-dependencies]
-seiva = { path = "../seiva", default-features = false, features = ["identity"] }
+seiva = { path = "../seiva", default-features = false, features = ["testing"] }
 seiva-core = { path = "../seiva-core", features = ["testing"] }
-seiva-llm = { path = "../seiva-llm", features = ["testing"], default-features = false }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }

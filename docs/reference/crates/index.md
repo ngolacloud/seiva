@@ -92,13 +92,13 @@ sqlx is the default. The adapters marked *not published* are built from this rep
 
 | Crate | Owns |
 | --- | --- |
-| `seiva-llm` | The model port: messages, tools, streaming, routes and fallback. |
-| `seiva-llm-reqwest` | The HTTP transport for `seiva-llm`. *Not published.* |
-| `seiva-ai-gateway` | Identity, budget, masking, guardrails and audit around each model call. |
-| `seiva-agent` | A bounded agent loop, with approval for writes. |
-| `seiva-mcp-server` | Your facades as MCP tools, under the caller's own permissions. |
+| `seiva::llm` | The model port: messages, tools, streaming, routes and fallback. |
+| `seiva::llm::client` | The HTTP transport for `seiva::llm` (feature `llm-client`). |
+| `seiva::ai_gateway` | Identity, budget, masking, guardrails and audit around each model call (feature `ai-gateway`; its endpoints are `ai-gateway-server`). |
+| `seiva::agent` | A bounded agent loop, with approval for writes. |
+| `seiva::mcp_server` | Your facades as MCP tools, under the caller's own permissions. |
 | `seiva-mcp` | DORM's MCP server over HTTP. *Not published.* |
-| `seiva-rag` | Retrieval that filters by tenant and permission, with cited sources. |
+| `seiva::rag` | Retrieval that filters by tenant and permission, with cited sources. |
 | `seiva-rag-pgvector` | The vector index on Postgres. *Not published.* |
 | `seiva-rag-worker` | Indexing of DORM models. *Not published.* |
 

@@ -1,9 +1,9 @@
 # Language models
 
 > **Status: phases G1–G3 and G7 of [ADR 0048](../adr/0048-ai-gateway-and-llm-harness.md).**
-> The model port, routes and provider codecs ship in `seiva-llm`; the gateway stages
-> (identity, budget, masking, guardrails, audit) in `seiva-ai-gateway`, in-process or
-> behind OpenAI- and Anthropic-compatible endpoints (the `apps/ai-gateway` binary), for
+> The model port, routes and provider codecs ship in `seiva::llm` (feature `llm`); the
+> gateway stages (identity, budget, masking, guardrails, audit) in `seiva::ai_gateway`
+> (feature `ai-gateway`), in-process or behind OpenAI- and Anthropic-compatible endpoints (the `apps/ai-gateway` binary), for
 > chat and for embeddings.
 
 A use case that needs a model depends on a **route**, never on a provider. The route
@@ -12,7 +12,7 @@ says which upstreams may serve it, in fallback order, and where the data may go.
 ## Routes and residency
 
 ```rust
-use seiva_llm::{Residency, Route, Router};
+use seiva::llm::{Residency, Route, Router};
 
 let router = Router::builder()
     .provider(anthropic, Residency::Abroad)   // processes data outside the country
@@ -40,7 +40,7 @@ A route serves one kind of call: chat by default, or embeddings. A chat route ne
 answers an embedding call, nor the other way round, unless it was declared for both.
 
 ```rust
-use seiva_llm::{Residency, Route, RouteKind, Router};
+use seiva::llm::{Residency, Route, RouteKind, Router};
 
 let router = Router::builder()
     .provider(openai.clone(), Residency::Abroad)
@@ -65,7 +65,7 @@ on behalf of people, embed through the gateway instead (below).
 ## Calling a model
 
 ```rust
-use seiva_llm::{ChatModel, ChatRequest};
+use seiva::llm::{ChatModel, ChatRequest};
 
 let chat = router.route("support-chat")?;          // a ChatModel
 let answer = chat.complete(&ChatRequest::new(512).system("Be brief.").user("Olá")).await?;
@@ -104,13 +104,13 @@ prints `***`, the key travels on one header marked sensitive, and an error never
 it — even when a provider echoes the request back.
 
 The codecs link no HTTP client: they send through the `HttpTransport` port. In production
-use `seiva-llm-reqwest`, which never follows a redirect (it would carry the key to another
+use `seiva::llm::client` (feature `llm-client`), which never follows a redirect (it would carry the key to another
 host). That port is also where the guarded outbound client of
 [ADR 0045](../adr/0045-egress-ssrf-guard.md) plugs in.
 
 ## The gateway: every call through the same stages
 
-A product that calls a model **on behalf of people** goes through `seiva-ai-gateway`, not
+A product that calls a model **on behalf of people** goes through `seiva::ai_gateway`, not
 straight to the router. The stages run in a fixed order and each one fails closed; every
 outcome, refusals included, is audited.
 
@@ -120,7 +120,7 @@ Identify → Authorize → Budget.reserve → Mask → Guard.input
 ```
 
 ```rust
-use seiva_ai_gateway::{BudgetScope, Caller, Gateway, InMemoryBudget};
+use seiva::ai_gateway::{BudgetScope, Caller, Gateway, InMemoryBudget};
 
 let gateway = Gateway::builder(router)
     .budget(Arc::new(InMemoryBudget::new(clock, Duration::from_secs(86_400)).per(BudgetScope::Principal, 200_000)))
@@ -181,7 +181,7 @@ dropped caller cannot cut it short.
 
 ```rust
 let gated = gateway.embed(&caller, "docs-embed", texts).await?;
-let embedder = gateway.embedder(caller);   // an `Embedder` for seiva-rag, in-process
+let embedder = gateway.embedder(caller);   // an `Embedder` for seiva::rag, in-process
 ```
 
 An embedding call goes through the same stages, minus the two that have nothing to work
@@ -206,8 +206,8 @@ input, one dimension, finite numbers).
 
 ## The gateway as a server
 
-The same gateway serves OpenAI- and Anthropic-compatible endpoints (`seiva-ai-gateway`,
-feature `server`), so a corporate chat, a RAG front end or a coding agent points its base
+The same gateway serves OpenAI- and Anthropic-compatible endpoints (feature
+`ai-gateway-server`), so a corporate chat, a RAG front end or a coding agent points its base
 URL at it and inherits every stage. The runnable binary is `apps/ai-gateway`: one TOML
 file declares providers, routes, the gateway keys (only their SHA-256) and the budget.
 
@@ -225,7 +225,7 @@ IDE) offers the tools it runs itself: give its key the gateway's `any_tool` perm
 
 In the TOML file a route says `kind = "embedding"` (or `"chat+embedding"`); OpenAI,
 Gemini and OpenAI-compatible providers serve both kinds, Anthropic only chat. Any OpenAI
-embeddings client works against `/v1/embeddings` — `seiva-llm`'s own
+embeddings client works against `/v1/embeddings` — `seiva::llm`'s own
 `OpenAiCompatible` embedder included: base URL the gateway, credential a gateway key,
 model a route. Token arrays as `input` are refused (the gateway masks text), and so is
 `dimensions` (the route decides the model).
@@ -233,7 +233,7 @@ model a route. Token arrays as `input` are refused (the gateway masks text), and
 ## Testing
 
 ```rust
-use seiva_llm::testing::ScriptedModel;   // feature "testing"
+use seiva::llm::testing::ScriptedModel;   // feature "testing"
 
 let model = Arc::new(ScriptedModel::new("fake").reply_text("Olá!"));
 // … build the router over `model`, run the use case …

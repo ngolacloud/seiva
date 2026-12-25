@@ -19,7 +19,7 @@ While the project is pre-1.0, the public API may change in a minor release.
   | `seiva_ports::X` | `seiva_core::ports::X` |
   | `seiva_contract::X` | `seiva_core::wire::X` |
   | `seiva_testing::X` | `seiva_core::testing::X` |
-  | `seiva_testing::llm::X` (feature `llm`) | `seiva_llm::testing::X` (feature `testing` of `seiva-llm`) |
+  | `seiva_testing::llm::X` (feature `llm`) | `seiva::llm::testing::X` (features `llm` and `testing` of `seiva`) |
   | `seiva_git::X` | `seiva_core::git::X` |
 
   `seiva upgrade` does not do this yet.
@@ -90,6 +90,20 @@ While the project is pre-1.0, the public API may change in a minor release.
   | `seiva_notifications::X` | `seiva::notifications::X` | `notifications`; its `email` is now `mail` |
 
   Mails and notifications already in the queue are delivered as before.
+- **The AI crates are modules of `seiva`** (ADR 0061). Replace each one with its feature, on
+  the same `seiva` line:
+
+  | before | after | feature of `seiva` |
+  | --- | --- | --- |
+  | `seiva_llm::X` | `seiva::llm::X` | `llm`, which has every provider codec |
+  | `seiva_llm_reqwest::X` | `seiva::llm::client::X` | `llm-client` |
+  | `seiva_ai_gateway::X` | `seiva::ai_gateway::X` | `ai-gateway`; its `server` is now `ai-gateway-server` |
+  | `seiva_mcp_server::X` | `seiva::mcp_server::X` | `mcp-server` |
+  | `seiva_agent::X` | `seiva::agent::X` | `agent`; `agent::facades` needs `mcp-server` too |
+  | `seiva_rag::X` | `seiva::rag::X` | `rag`; `SearchTool` needs `agent` too |
+
+  A crate that uses `#[seiva::tools]` turns on `mcp-server`. The features `anthropic`,
+  `openai-compatible` and `gemini` are gone.
 - **The default features of `seiva` changed** from `dorm` and `worker` to `server`. Code
   behind `cfg(feature = "dorm")` of `seiva` has to ask for `dorm`.
 - **`seiva lint` refuses a `facade` that depends on `seiva`.** Everything it needs is in

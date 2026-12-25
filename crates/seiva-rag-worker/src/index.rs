@@ -1,10 +1,10 @@
-//! `seiva_rag::VectorIndex` over DORM's RAG shadow tables (ADR 0048, G8).
+//! `seiva::rag::VectorIndex` over DORM's RAG shadow tables (ADR 0048, G8).
 //!
 //! DORM keeps one shadow table per `#[derive(Rag)]` model (`dorm_rag_<table>`):
 //! the record key, the chunk index, the text, the vector, a content hash, the
 //! embedder id and dimension, and copies of the tenant and of the
 //! `#[rag(metadata = [...])]` columns. [`DormRagIndex`] searches one of them for
-//! `seiva-rag`'s `Retriever` / `answer` / `SearchTool`:
+//! `seiva::rag`'s `Retriever` / `answer` / `SearchTool`:
 //!
 //! ```text
 //! search(query, AccessFilter::of(caller))
@@ -17,7 +17,7 @@
 //!    LIMIT $k
 //! ```
 //!
-//! **How the reader's [`AccessFilter`](seiva_rag::AccessFilter) maps onto DORM.**
+//! **How the reader's [`AccessFilter`](seiva::rag::AccessFilter) maps onto DORM.**
 //! DORM stores no ACL of its own, and its shadow table's copies of the tenant and
 //! metadata are refreshed only when a chunk is re-embedded (a change to a
 //! metadata column alone enqueues the row, but the worker rewrites only chunks
@@ -51,7 +51,7 @@
 //! is excluded in the `WHERE`, never returned without provenance.
 //!
 //! **Scores.** Rows are ordered by pgvector's cosine distance; a hit's score is
-//! [`seiva_rag::cosine`] of the stored vector (read back exactly), the function of
+//! [`seiva::rag::cosine`] of the stored vector (read back exactly), the function of
 //! the in-memory and pgvector indexes. A model whose `#[rag(distance = …)]` is not
 //! cosine still ranks by cosine — the port's contract — but DORM's index is built
 //! for its own metric, so those searches are exact scans of the visible chunks.
@@ -60,7 +60,7 @@
 //! a trigger enqueues every change and the worker re-embeds what changed. A chunk
 //! written here would be overwritten on the row's next change and would carry
 //! columns (hash, metadata copies) that no longer match the row, so
-//! [`replace_document`](seiva_rag::VectorIndex::replace_document) is refused with
+//! [`replace_document`](seiva::rag::VectorIndex::replace_document) is refused with
 //! [`RagError::Index`]: write the row, and the worker indexes it.
 
 use async_trait::async_trait;
@@ -74,7 +74,7 @@ use dorm_core::scope;
 use dorm_core::value::Value;
 use dorm_rag::migrations::shadow_table;
 use dorm_rag::DistanceMetric;
-use seiva_rag::{
+use seiva::rag::{
     cosine, Access, AccessFilter, Chunk, Hit, Provenance, RagError, SearchQuery, VectorIndex,
 };
 
@@ -107,7 +107,7 @@ pub enum Writer {
     Field(String),
 }
 
-/// Which DORM model to search, and how its rows map to `seiva-rag`'s access and
+/// Which DORM model to search, and how its rows map to `seiva::rag`'s access and
 /// provenance.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DormIndexConfig {

@@ -16,9 +16,9 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use ai_gateway::{build, Config, JsonLinesAudit, SystemClock};
-use seiva_ai_gateway::server::hash_key;
-use seiva_llm::EnvCredentials;
-use seiva_llm_reqwest::ReqwestTransport;
+use seiva::ai_gateway::server::hash_key;
+use seiva::llm::client::ReqwestTransport;
+use seiva::llm::EnvCredentials;
 use tokio::io::AsyncReadExt;
 
 const USAGE: &str = "usage: seiva-ai-gateway serve <config.toml> | check <config.toml> | hash-key";

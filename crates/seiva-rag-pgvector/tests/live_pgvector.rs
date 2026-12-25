@@ -8,8 +8,8 @@
 use std::sync::Arc;
 
 use seiva::identity::Principal;
-use seiva_llm::testing::HashEmbedder;
-use seiva_rag::{
+use seiva::llm::testing::HashEmbedder;
+use seiva::rag::{
     Access, AccessFilter, Chunk, Document, InMemoryIndex, Ingestor, Provenance, RagError,
     SearchQuery, VectorIndex,
 };
@@ -83,7 +83,7 @@ fn at(angle: f32) -> Vec<f32> {
     v
 }
 
-fn ids(hits: &[seiva_rag::Hit]) -> Vec<String> {
+fn ids(hits: &[seiva::rag::Hit]) -> Vec<String> {
     hits.iter().map(|h| h.chunk.id.clone()).collect()
 }
 
@@ -92,7 +92,7 @@ async fn search(
     who: &Principal,
     vector: &[f32],
     k: usize,
-) -> Vec<seiva_rag::Hit> {
+) -> Vec<seiva::rag::Hit> {
     let filter = AccessFilter::of(who);
     index
         .search(&SearchQuery {
@@ -323,7 +323,7 @@ async fn scores_and_order_match_the_in_memory_index() {
         }
     }
     let ana = Principal::in_tenant("ana", "acme", ["docs.finance"]);
-    let q = seiva_llm::Embedder::embed(&*embedder, MODEL, &["pedir férias ao gestor".into()])
+    let q = seiva::llm::Embedder::embed(&*embedder, MODEL, &["pedir férias ao gestor".into()])
         .await
         .unwrap()
         .vectors

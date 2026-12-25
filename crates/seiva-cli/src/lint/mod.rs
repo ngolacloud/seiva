@@ -214,7 +214,7 @@ fn is_data_layer_dep(dep: &str) -> bool {
 fn is_transport_dep(dep: &str) -> bool {
     matches!(
         dep,
-        "seiva-grpc" | "seiva-mcp-server" | "axum" | "axum-core" | "hyper" | "tonic" | "tower"
+        "seiva-grpc" | "axum" | "axum-core" | "hyper" | "tonic" | "tower"
     )
 }
 

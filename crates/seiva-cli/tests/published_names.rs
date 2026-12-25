@@ -18,15 +18,10 @@ const PUBLISHED: [&str; 4] = ["seiva", "seiva-core", "seiva-macros", "seiva-cli"
 /// Publishable today, and to become modules of the four. **This list only shrinks**:
 /// an entry leaves when its crate is folded in or marked `publish = false`, and
 /// `every_retiring_name_is_still_publishable` fails until it does.
-const RETIRING: [&str; 11] = [
-    "seiva-agent",
-    "seiva-ai-gateway",
+const RETIRING: [&str; 6] = [
     "seiva-console-admin",
     "seiva-data-sqlx",
     "seiva-grpc",
-    "seiva-llm",
-    "seiva-mcp-server",
-    "seiva-rag",
     "seiva-ratelimit-redis",
     "seiva-sql-ambient-tx",
     "seiva-storage",

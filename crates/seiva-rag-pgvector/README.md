@@ -1,6 +1,6 @@
 # seiva-rag-pgvector
 
-The Postgres + pgvector `VectorIndex` of [`seiva-rag`](../seiva-rag) — phase G7 of
+The Postgres + pgvector `VectorIndex` of `seiva::rag` — phase G7 of
 [ADR 0048](https://github.com/ngolacloud/seiva/blob/main/docs/adr/0048-ai-gateway-and-llm-harness.md).
 DORM-free; built on sqlx (the query layer of `seiva-data-sqlx`), so it is kept out of
 Seiva's default build.
@@ -23,7 +23,7 @@ let retriever = Retriever::new(gateway.embedder(reader), "docs-embed", Arc::new(
 |---|---|
 | The reader's filter is in the query (OWASP LLM08) | `WHERE model = $m AND (tenant IS NULL OR tenant = $t) AND (requires IS NULL OR requires = ANY($perms))` before `ORDER BY embedding <=> $q LIMIT k`: `k` counts visible chunks, an invisible chunk never leaves the database |
 | A selective filter still fills `k` | with HNSW or IVFFlat the search runs with pgvector's iterative index scans (`hnsw.iterative_scan = strict_order`, `ivfflat.iterative_scan = relaxed_order`; pgvector ≥ 0.8, checked by `migrate`) |
-| The same scores as `InMemoryIndex` | rows ordered by cosine distance; each score is `seiva_rag::cosine` of the stored vector |
+| The same scores as `InMemoryIndex` | rows ordered by cosine distance; each score is `seiva::rag::cosine` of the stored vector |
 | One version of a document at a time | `replace_document` deletes and inserts in one transaction, under an advisory lock on the document |
 | Provenance kept (OWASP LLM04) | `source_uri`, `source_writer` are `NOT NULL` and non-empty, checked before the write and by the schema |
 | The dimension holds | every chunk and query vector must have the column's dimension, finite and not all zero; `migrate` refuses an existing table of another dimension |

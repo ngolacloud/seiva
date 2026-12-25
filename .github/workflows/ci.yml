@@ -42,6 +42,7 @@ jobs:
                          messaging messaging-nats messaging-amqp messaging-kafka events \
                          jobs webhooks webhook-delivery realtime realtime-ws realtime-redis \
                          mail mail-smtp mail-dns mail-templates notifications \
+                         llm llm-client ai-gateway ai-gateway-server mcp-server agent rag \
                          testing; do
             echo "::group::seiva --features '$feature'"
             cargo clippy -p seiva --no-default-features --features "$feature" -- -D warnings
@@ -70,12 +71,6 @@ jobs:
           "$seiva" service add notes
           cargo check -p notes-interface
           cargo check -p notes-service
-      # The model doubles (ADR 0048) sit behind seiva-llm's `testing` feature.
-      - name: Test (seiva-llm feature testing)
-        run: cargo test -p seiva-llm --features testing
-      # The gateway's server shape (ADR 0048 G3) sits behind its `server` feature.
-      - name: Test (seiva-ai-gateway feature server)
-        run: cargo test -p seiva-ai-gateway --features server
       # The auth group (ADR 0061, slice 4). `testing` holds the doubles its tests drive;
       # without it the redirect loop and the resolve-and-pin tests of `egress` are compiled
       # out. The remote guardians of `kms` run in the `kms-vault` job.
@@ -90,6 +85,9 @@ jobs:
       # the network.
       - name: Test (mail features)
         run: cargo test -p seiva --features mail-smtp,mail-dns,mail-templates,notifications,realtime,worker,testing
+      # The AI group (ADR 0061, slice 4). Every model is a double or a local server.
+      - name: Test (AI features)
+        run: cargo test -p seiva --features llm-client,ai-gateway-server,mcp-server,agent,rag,testing
       # Every other workspace member whose manifest declares a feature that is
       # NOT on by default. `cargo test --workspace` builds each of them with
       # default features only, so a test behind such a feature is compiled out
@@ -427,36 +425,21 @@ jobs:
       - name: Build (its lockfile must still match the framework)
         run: cargo check --manifest-path "$MANIFEST" --workspace --locked
 
-  # The real reqwest/rustls `HttpTransport` for `seiva-llm` (ADR 0048, G1) and its
-  # end-to-end proof: the codecs and the router over real HTTP against a local
-  # axum server (whole and streamed answers, a 401, a redirect that is not
-  # followed, a fallback from an overloaded upstream). DORM-free, but EXCLUDED
-  # from the workspace because reqwest + rustls are heavy — the `check` gate above
-  # stays http-client-free. Its own lockfile is audited here.
+  # `seiva::llm::client` (ADR 0048, G1) over real HTTP: the codecs and the router
+  # against a local axum server (whole and streamed answers, a 401, a redirect that is
+  # not followed, a fallback from an overloaded upstream), with only the features a
+  # service that calls a model turns on. The job keeps the name of the crate it came
+  # from because `main` requires a check of that name.
   llm-reqwest:
     name: llm-reqwest
     runs-on: ubuntu-latest
-    env:
-      MANIFEST: crates/seiva-llm-reqwest/Cargo.toml
     steps:
       - uses: actions/checkout@v7
       - name: Install the toolchain
-        run: rustup toolchain install stable --component rustfmt --component clippy
+        run: rustup toolchain install stable
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: crates/seiva-llm-reqwest
-      - name: Format
-        run: cargo fmt --manifest-path "$MANIFEST" --all --check
-      - name: Lint
-        run: cargo clippy --manifest-path "$MANIFEST" --all-targets --all-features -- -D warnings
       - name: Test (real HTTP round trips against a local server)
-        run: cargo test --manifest-path "$MANIFEST" --all-features
-      - name: Install cargo-deny
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-deny
-      - name: cargo-deny — the excluded lockfile
-        run: cargo deny --manifest-path "$MANIFEST" check advisories bans licenses sources
+        run: cargo test -p seiva --no-default-features --features llm-client --test llm_client_e2e --locked
 
   # Native DuckDB (ADR 0057): the bulk data engine, over real Parquet and CSV
   # files in a temporary directory. Excluded from the workspace because
@@ -651,7 +634,7 @@ jobs:
       - name: cargo-deny — the excluded lockfile
         run: cargo deny --manifest-path "$MANIFEST" check advisories bans licenses sources
 
-  # The Postgres + pgvector `VectorIndex` of seiva-rag (ADR 0048, G7): the reader's
+  # The Postgres + pgvector `VectorIndex` of `seiva::rag` (ADR 0048, G7): the reader's
   # tenant and permissions in the SQL WHERE before the nearest-neighbour ORDER BY,
   # transactional document replacement, the HNSW iterative scan under a selective
   # filter, and the same scores as the in-memory index — proven against a real
@@ -907,7 +890,7 @@ jobs:
 
   # The DORM RAG worker (ADR 0048, G8): DORM's `run_once` embedding through a real
   # in-process AI gateway (`LlmEmbedder`), and DORM's shadow tables searched through
-  # `seiva_rag::VectorIndex` (`DormRagIndex`) with the reader's tenant and permission in
+  # `seiva::rag::VectorIndex` (`DormRagIndex`) with the reader's tenant and permission in
   # the SQL WHERE — proven against a real `pgvector/pgvector:pg16` service. Like
   # `dorm-gateway` it needs no secret (DORM is public). The live test reads
   # `SEIVA_RAG_WORKER_TEST_DSN` and skips without it.

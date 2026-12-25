@@ -1,4 +1,4 @@
-//! `seiva-rag-pgvector` — the Postgres + pgvector [`VectorIndex`] of `seiva-rag`
+//! `seiva-rag-pgvector` — the Postgres + pgvector [`VectorIndex`] of `seiva::rag`
 //! (ADR 0048, phase G7).
 //!
 //! ```text
@@ -18,9 +18,9 @@
 //!   the search turns on pgvector's *iterative index scans* for its transaction,
 //!   so a selective filter keeps the scan going instead of returning fewer than
 //!   `k` rows; [`AnnIndex::Exact`] gives exact results at the cost of a scan.
-//! - **The same scores as [`InMemoryIndex`](seiva_rag::InMemoryIndex).** Rows are
+//! - **The same scores as [`InMemoryIndex`](seiva::rag::InMemoryIndex).** Rows are
 //!   ordered by pgvector's cosine distance; each hit's score is
-//!   [`seiva_rag::cosine`] of the stored vector, the function the in-memory index
+//!   [`seiva::rag::cosine`] of the stored vector, the function the in-memory index
 //!   uses, so moving from one to the other changes no score.
 //! - **Provenance kept, dimension checked.** `source_uri` and `source_writer` are
 //!   `NOT NULL` and non-empty in the schema too; every vector must have the
@@ -38,7 +38,7 @@
 //! let pool = PgPool::connect("postgres://rag@db/rag").await?;
 //! let index = PgVectorIndex::new(pool, PgVectorConfig::new(1024)?);
 //! index.migrate().await?;   // CREATE EXTENSION IF NOT EXISTS vector, the table, HNSW
-//! // `Arc::new(index)` is a `seiva_rag::VectorIndex` for the `Ingestor` and the `Retriever`.
+//! // `Arc::new(index)` is a `seiva::rag::VectorIndex` for the `Ingestor` and the `Retriever`.
 //! # Ok(()) }
 //! ```
 
@@ -46,7 +46,7 @@
 #![deny(missing_docs)]
 
 use async_trait::async_trait;
-use seiva_rag::{cosine, Access, Chunk, Hit, Provenance, RagError, SearchQuery, VectorIndex};
+use seiva::rag::{cosine, Access, Chunk, Hit, Provenance, RagError, SearchQuery, VectorIndex};
 use sqlx::postgres::PgRow;
 use sqlx::{AssertSqlSafe, PgPool, Postgres, Row, Transaction};
 

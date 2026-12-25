@@ -25,6 +25,10 @@ pub mod ports {
 }
 
 pub mod admin;
+#[cfg(feature = "agent")]
+pub mod agent;
+#[cfg(feature = "ai-gateway")]
+pub mod ai_gateway;
 #[cfg(feature = "auth")]
 pub mod auth;
 #[cfg(feature = "client")]
@@ -42,8 +46,12 @@ pub mod identity;
 pub mod jobs;
 #[cfg(feature = "kms")]
 pub mod kms;
+#[cfg(feature = "llm")]
+pub mod llm;
 #[cfg(feature = "mail")]
 pub mod mail;
+#[cfg(feature = "mcp-server")]
+pub mod mcp_server;
 #[cfg(feature = "messaging")]
 pub mod messaging;
 #[cfg(feature = "mfa")]
@@ -54,6 +62,8 @@ pub mod notifications;
 pub mod oauth;
 pub mod observability;
 pub mod openapi;
+#[cfg(feature = "rag")]
+pub mod rag;
 #[cfg(feature = "realtime")]
 pub mod realtime;
 #[cfg(feature = "resilience")]
@@ -107,7 +117,7 @@ pub use seiva_macros::controller;
 /// Generates the agent tools of a facade from an `impl <Facade> for <Service>`
 /// block: the methods the facade marked `#[tool(effect = ..)]`, dispatched to the
 /// service with the caller's context (ADR 0048 §3). Applied as
-/// `#[seiva::tools]`; served by `seiva-mcp-server`.
+/// `#[seiva::tools]`; served by `seiva::mcp_server` (feature `mcp-server`).
 pub use seiva_macros::tools;
 
 /// The framework version, surfaced to the CLI and to `health` endpoints.
