@@ -1,6 +1,6 @@
 # ADR 0061 — Four published crates: `seiva` is the framework, its capabilities are features, and the crate split stops being public
 
-- Status: Accepted (2026-12-23; built in part — see "Implementation status")
+- Status: Accepted (2026-12-23; built — see "Implementation status")
 - Date: 2026-12-23
 - Deciders: NgolaCloud
 - Amends: ADR 0056 (D1's `seiva-orm*` family and D5's git adapter become modules and features, not published crates)
@@ -195,7 +195,7 @@ library adapter serves the CLI, so it is a feature of `seiva-cli`. The rest of A
 
 ## Implementation status (2026-12-25)
 
-**Built in part.** The figures in Context were measured on 2026-12-23, over the tree at
+**Built.** The figures in Context were measured on 2026-12-23, over the tree at
 `7af1ce7`, the crates.io API and its index.
 
 ### Built
@@ -288,6 +288,10 @@ library adapter serves the CLI, so it is a feature of `seiva-cli`. The rest of A
 - **Decision 7: `0.6.0` is on crates.io** (2026-12-25), the four crates and nothing else. The
   adoption canary installed it, and its new step ran for the first time:
   [run 51810024241](https://github.com/ngolacloud/seiva/actions/runs/51810024241).
+- **Decision 8: the 32 retired crates have their last patch** (2026-12-25), `0.4.1`, from the
+  branch `0.4.x` ([#264](https://github.com/ngolacloud/seiva/pull/264)). The code is the code of `0.4.0`: the description and the README
+  now name the module each one became, and how to move a project. A project of the `0.4.0` CLI
+  builds on them, and still builds after `seiva upgrade` takes it to `0.6.0`.
 - **CI checks each feature alone,** and builds a generated module and its service with `-p`.
 - **Build time, before and after,** on `apps/shop-api`, 18 cores, debug, median of three cold
   builds and of five edits, the two trees alternated on 2026-12-24:
@@ -301,7 +305,3 @@ library adapter serves the CLI, so it is a feature of `seiva-cli`. The rest of A
 
     Cold builds varied by up to 4 s, so that difference is noise. The cost is a quarter of a
     second when the framework's own HTTP code changes, and nothing when a project's does.
-
-### Not built
-
-- Decision 8: one last patch of each of the 32 retired crates, pointing to `seiva`.

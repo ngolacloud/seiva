@@ -130,7 +130,7 @@ segura — o registo de alterações di-lo, e diz porquê.
 ## Versões suportadas
 
 As correcções de segurança vão **só para a linha minor mais recente**; hoje, a
-**0.4.x**. Não há retroportes para linhas anteriores, nem estão planeados antes do
+**0.6.x**. Não há retroportes para linhas anteriores, nem estão planeados antes do
 1.0. Para comunicar uma vulnerabilidade:
 [SECURITY.md](https://github.com/ngolacloud/seiva/blob/main/SECURITY.md).
 

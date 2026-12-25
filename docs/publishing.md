@@ -10,7 +10,7 @@ is whether the registry has them.
 
 **Four crates are on crates.io at `0.6.0`**, under the dual MIT/Apache licence: `seiva`,
 `seiva-core`, `seiva-macros` and `seiva-cli`. The 32 that became modules of `seiva` and
-`seiva-core`, or part of `seiva-cli`, stay there at `0.4.0`, none of them yanked. Measured against
+`seiva-core`, or part of `seiva-cli`, stay there at `0.4.1`, their last release, none of them yanked. Measured against
 the registry's index, not against a list kept by hand:
 
 ```
@@ -53,7 +53,7 @@ upload them:
 `seiva-realtime`, `seiva-llm`, `seiva-ai-gateway`, `seiva-mcp-server`, `seiva-agent`,
 `seiva-rag`, `seiva-grpc`, `seiva-storage`, `seiva-ratelimit-redis`,
 `seiva-console-admin`, `seiva-data-sqlx` and `seiva-sql-ambient-tx`. The old names stay on
-the registry at `0.4.0`. The `published_names` gate fails when any new name can be published.
+the registry at `0.4.1`, whose README says where each one went. The `published_names` gate fails when any new name can be published.
 
 ## The order to publish in
 
@@ -70,8 +70,8 @@ cargo publish -p seiva-cli --locked
 
 Then dispatch the adoption canary, and add the release to the [release notes](releases/index.md).
 
-A `0.4.x` patch is published from the `v0.4.0` line, only for the crates that are already
-on the registry. Derive its order from the graph and not from a list: sort them
+A `0.4.x` patch is published from the branch `0.4.x`, only for the crates that are already
+on the registry. `0.4.1` was the last one planned. Derive the order of another from the graph and not from a list: sort them
 topologically over the `dependencies` array of `cargo metadata --format-version 1`, which
 includes the dependencies declared for tests, and drop a crate's edge to itself. A crate
 that switches on its own `testing` feature has such an edge, and the sort reports it as a
@@ -139,6 +139,9 @@ job runs `cargo-semver-checks` on every pull request against its own base, and t
 - **2026-12-25** — `0.6.0`: the four crates of ADR 0061, `seiva-core` for the first time.
   The [adoption canary](https://github.com/ngolacloud/seiva/actions/runs/51810024241) passed
   the same day.
+- **2026-12-25** — `0.4.1`: the last patch of the 32 retired crates
+  ([#264](https://github.com/ngolacloud/seiva/pull/264)). Same code as `0.4.0`; the description and the README point to `seiva`,
+  `seiva-core` or `seiva-cli`.
 
 ## Note
 

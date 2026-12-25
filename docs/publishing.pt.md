@@ -10,7 +10,7 @@ por versão a partir do crates.io. O scaffold emite requisitos por versão
 
 **Quatro crates estão no crates.io na `0.6.0`**, sob a licença dupla MIT/Apache: `seiva`,
 `seiva-core`, `seiva-macros` e `seiva-cli`. Os 32 que passaram a módulos do `seiva` e do
-`seiva-core`, ou a parte do `seiva-cli`, ficam lá na `0.4.0`, nenhum deles retirado. Medido contra
+`seiva-core`, ou a parte do `seiva-cli`, ficam lá na `0.4.1`, a última versão deles, nenhum com `yank`. Medido contra
 o índice do registo, e não contra uma lista mantida à mão:
 
 ```
@@ -54,7 +54,8 @@ O `seiva-core` é novo na `0.6.0`. Substitui o `seiva-ports`, o
 `seiva-webhooks`, o `seiva-webhook-delivery`, o `seiva-realtime`, o `seiva-llm`, o
 `seiva-ai-gateway`, o `seiva-mcp-server`, o `seiva-agent`, o `seiva-rag`, o
 `seiva-grpc`, o `seiva-storage`, o `seiva-ratelimit-redis`, o `seiva-console-admin`, o
-`seiva-data-sqlx` e o `seiva-sql-ambient-tx`. Os nomes antigos ficam no registo na `0.4.0`.
+`seiva-data-sqlx` e o `seiva-sql-ambient-tx`. Os nomes antigos ficam no registo na `0.4.1`,
+cujo README diz para onde foi cada um.
 O portão `published_names` falha quando um nome novo pode ser publicado.
 
 ## A ordem de publicação
@@ -72,8 +73,8 @@ cargo publish -p seiva-cli --locked
 
 Depois, lança o canário de adopção e acrescenta a release às [notas de lançamento](releases/index.md).
 
-Um patch `0.4.x` publica-se a partir da linha da `v0.4.0`, só para os crates que já estão no
-registo. A ordem deriva-se do grafo e não de uma lista: ordena-os topologicamente pelo array
+Um patch `0.4.x` publica-se a partir do ramo `0.4.x`, só para os crates que já estão no
+registo. A `0.4.1` foi o último previsto. A ordem de outro deriva-se do grafo e não de uma lista: ordena-os topologicamente pelo array
 `dependencies` do `cargo metadata --format-version 1`, que inclui as dependências declaradas
 para os testes, e deita fora a aresta de um crate para si próprio. Um crate que liga a sua
 própria feature `testing` tem uma, e a ordenação reporta-a como ciclo.
@@ -142,6 +143,9 @@ secção «Upgrading» do CHANGELOG diz como migrar.
 - **2026-12-25** — `0.6.0`: os quatro crates da ADR 0061, o `seiva-core` pela primeira vez.
   O [canário de adopção](https://github.com/ngolacloud/seiva/actions/runs/51810024241) passou
   no mesmo dia.
+- **2026-12-25** — `0.4.1`: o último patch dos 32 crates retirados
+  ([#264](https://github.com/ngolacloud/seiva/pull/264)). O mesmo código da `0.4.0`; a descrição e o README apontam para o `seiva`, o
+  `seiva-core` ou o `seiva-cli`.
 
 ## Nota
 

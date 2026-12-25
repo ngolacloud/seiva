@@ -67,7 +67,7 @@ on; and findings from a scanner with no demonstrated impact.
 
 ## Supported versions
 
-Pre-1.0, security fixes go to the latest minor line only. Today that is **0.4.x**;
+Pre-1.0, security fixes go to the latest minor line only. Today that is **0.6.x**;
 earlier lines get no backports. [Stability and compatibility](docs/stability.md)
 explains what the version number promises.
 

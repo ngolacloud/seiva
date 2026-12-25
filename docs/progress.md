@@ -15,8 +15,8 @@ publicados. Construída a fatia 2: o `seiva-core`, a partir de quatro crates, e 
 fatia 3: o grupo HTTP e servidor é o `seiva` com features, e o lint lê o caminho do módulo.
 Construída a fatia 4: todas as capacidades são módulos. Construída a fatia 5 (2026-12-25): o
 `seiva upgrade` muda um projecto antigo para os nomes novos. A árvore tem 11 crates. A 0.6.0
-está no crates.io (2026-12-25) e o canário passou. Falta a decisão 8: o último patch de cada um dos
-32 crates antigos.
+está no crates.io (2026-12-25) e o canário passou. Construída a decisão 8 (2026-12-25): os 32
+crates antigos têm a 0.4.1, o último patch, que aponta para os novos. A ADR está toda construída.
 
 ## Estado (2026-12-23) — o primeiro dia: token, campos e persistência (ADR 0059, ADR 0060)
 
