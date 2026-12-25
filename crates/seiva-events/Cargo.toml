@@ -15,14 +15,15 @@
 # workspace `members`.
 [package]
 name = "seiva-events"
-version.workspace = true
+version = "0.4.1"
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
 rust-version.workspace = true
-description = "In-process event bus for Delonix Seiva: a subscriber registry and an inbox-deduplicating dispatcher, the in-process twin of the broker drain (ADR 0021). DORM-free."
+description = "Retired: now the module seiva::events of the seiva crate (feature events). This is the last release of seiva-events."
+readme = "README.md"
 
 [features]
 # `testing` exposes the in-memory reference double `InMemoryOutbox` (an

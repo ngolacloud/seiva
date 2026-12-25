@@ -1442,7 +1442,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-contract"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "http",
  "seiva-ports",
@@ -1452,7 +1452,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-cqrs"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "seiva-ports",
 ]
@@ -1475,7 +1475,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-http"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "axum",
  "metrics",
@@ -1499,7 +1499,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-identity"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "jsonwebtoken",
  "serde",
@@ -1518,7 +1518,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-openapi"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "seiva",
  "serde",
@@ -1527,14 +1527,14 @@ dependencies = [
 
 [[package]]
 name = "seiva-ports"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
 ]
 
 [[package]]
 name = "seiva-sql-ambient-tx"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "seiva-ports",
  "tokio",
@@ -1542,7 +1542,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-testing"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
  "seiva-ports",
@@ -1550,7 +1550,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-worker"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "metrics",
  "seiva-ports",

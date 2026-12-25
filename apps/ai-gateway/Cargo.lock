@@ -1140,7 +1140,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-ai-gateway"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
  "axum",
@@ -1159,11 +1159,11 @@ dependencies = [
 
 [[package]]
 name = "seiva-config"
-version = "0.4.0"
+version = "0.4.1"
 
 [[package]]
 name = "seiva-contract"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "http",
  "seiva-ports",
@@ -1173,14 +1173,14 @@ dependencies = [
 
 [[package]]
 name = "seiva-cqrs"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "seiva-ports",
 ]
 
 [[package]]
 name = "seiva-http"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "axum",
  "metrics",
@@ -1204,7 +1204,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-identity"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "jsonwebtoken",
  "serde",
@@ -1214,7 +1214,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-llm"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
  "futures-core",
@@ -1247,7 +1247,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-openapi"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "seiva",
  "serde",
@@ -1256,14 +1256,14 @@ dependencies = [
 
 [[package]]
 name = "seiva-ports"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
 ]
 
 [[package]]
 name = "seiva-resilience"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "thiserror",
  "tokio",
@@ -1272,7 +1272,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-server"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "axum",
  "seiva",
@@ -1285,7 +1285,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-testing"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
  "seiva-ports",
@@ -1293,7 +1293,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-worker"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "metrics",
  "seiva-ports",

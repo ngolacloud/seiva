@@ -12,14 +12,15 @@
 
 [package]
 name = "seiva-http"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 authors = ["NgolaCloud <angolar.devops@gmail.com>"]
 repository = "https://github.com/ngolacloud/seiva"
 homepage = "https://github.com/ngolacloud/seiva"
 rust-version.workspace = true
-description = "Delonix Seiva — HTTP transport (axum/tower): RFC 9457 problems, typed/validated bodies, descriptor-driven permission guard, health endpoints. DORM-free."
+description = "Retired: now the module seiva::http of the seiva crate (feature http). This is the last release of seiva-http."
+readme = "README.md"
 keywords = ["http", "axum", "web", "openapi", "framework"]
 categories = ["web-programming::http-server"]
 

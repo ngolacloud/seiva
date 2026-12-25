@@ -8,8 +8,9 @@
 # transport type (`axum::Router`); nothing in the base depends on it.
 [package]
 name = "seiva-console-admin"
-description = "The optional Delonix Seiva admin console — a self-contained, CDN-free operations UI generated from a service's live OpenAPI contract, mounted explicitly by a composition root. An extension of the Seiva base; the base never depends on it."
-version.workspace = true
+description = "Retired: now the module seiva::console_admin of the seiva crate (feature console-admin). This is the last release of seiva-console-admin."
+readme = "README.md"
+version = "0.4.1"
 edition.workspace = true
 license.workspace = true
 authors.workspace = true

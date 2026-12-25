@@ -1704,7 +1704,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-events"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
  "seiva",
@@ -1751,7 +1751,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-messaging"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "serde_json",
  "tracing",
@@ -1759,18 +1759,18 @@ dependencies = [
 
 [[package]]
 name = "seiva-observability"
-version = "0.4.0"
+version = "0.4.1"
 
 [[package]]
 name = "seiva-ports"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
 ]
 
 [[package]]
 name = "seiva-resilience"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "thiserror",
  "tokio",
@@ -1779,7 +1779,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-webhook-delivery"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
  "seiva",
@@ -1793,7 +1793,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-webhooks"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1809,7 +1809,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-worker"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "metrics",
  "seiva-ports",

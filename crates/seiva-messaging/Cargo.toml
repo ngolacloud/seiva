@@ -4,14 +4,14 @@
 # carries bytes to a broker and never touches a database.
 [package]
 name = "seiva-messaging"
-version.workspace = true
+version = "0.4.1"
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
 rust-version.workspace = true
-description = "Messaging for Delonix Seiva: a CloudEvents 1.0 envelope, a Publisher trait, and broker backends (NATS, AMQP, Kafka) behind features. Data-layer-free."
+description = "Retired: now the module seiva::messaging of the seiva crate (feature messaging). This is the last release of seiva-messaging."
 readme = "README.md"
 keywords = ["messaging", "cloudevents", "nats", "kafka", "amqp"]
 categories = ["asynchronous"]

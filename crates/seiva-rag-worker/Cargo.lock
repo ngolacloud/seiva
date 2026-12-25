@@ -1194,7 +1194,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-ai-gateway"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
  "futures-core",
@@ -1211,7 +1211,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-identity"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "jsonwebtoken",
  "serde",
@@ -1221,7 +1221,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-llm"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
  "futures-core",
@@ -1244,14 +1244,14 @@ dependencies = [
 
 [[package]]
 name = "seiva-ports"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
 ]
 
 [[package]]
 name = "seiva-rag"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
  "regex",
@@ -1285,7 +1285,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-resilience"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "thiserror",
  "tokio",
@@ -1294,7 +1294,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-testing"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
  "seiva-llm",
@@ -1304,7 +1304,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-worker"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "metrics",
  "seiva-ports",

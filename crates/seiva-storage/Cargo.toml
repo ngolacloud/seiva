@@ -14,13 +14,14 @@
 # links no executor — a service that stores nothing pays nothing.
 [package]
 name = "seiva-storage"
-version.workspace = true
+version = "0.4.1"
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "Delonix Seiva — a pluggable, tenant-aware ObjectStore port (ADR 0032): streaming put/get, per-tenant fail-closed key resolution, a path-confined local-fs adapter, multipart and presigned URLs, with a seiva-resilience decorator. DORM-free; no runtime linked unless a transport feature is enabled."
+description = "Retired: now the module seiva::storage of the seiva crate (feature storage). This is the last release of seiva-storage."
+readme = "README.md"
 keywords = ["seiva", "object-store", "s3", "storage", "blob"]
 categories = ["web-programming", "filesystem"]
 

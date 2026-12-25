@@ -1,5 +1,24 @@
 # seiva-messaging
 
+> **This crate is retired.** `0.4.1` is its last release, with the same code as `0.4.0`.
+> It is now the module `seiva::messaging` of
+> [`seiva`](https://crates.io/crates/seiva):
+>
+> ```toml
+> seiva = { version = "0.6", features = ["messaging"] }
+> ```
+>
+> To move a whole project from `0.4`, run this at its root:
+>
+> ```sh
+> cargo install seiva-cli --locked
+> seiva upgrade --dry-run   # lists the changes and writes nothing
+> seiva upgrade
+> cargo update
+> ```
+>
+> The [release notes](https://github.com/ngolacloud/seiva/releases/tag/v0.6.0) say what changed.
+
 Messaging for [Delonix Seiva](../../README.md): a **CloudEvents 1.0** envelope, a
 `Publisher` trait, and broker backends. Moved out of DORM with its git history
 (the ORM/framework boundary — DORM ADR 0054): broker clients are cross-service

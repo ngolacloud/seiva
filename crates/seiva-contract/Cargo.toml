@@ -13,14 +13,15 @@
 # Kept SemVer-stable by policy: every facade and every transport codes against it.
 [package]
 name = "seiva-contract"
-version.workspace = true
+version = "0.4.1"
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
 rust-version.workspace = true
-description = "Transport-neutral wire-contract types (Validate, ValidationError, RFC 9457 Problem) for the Delonix Seiva framework."
+description = "Retired: now the module seiva_core::wire of the seiva-core crate. This is the last release of seiva-contract."
+readme = "README.md"
 
 [dependencies]
 # The trait-only ports: an opaque `BoxError` maps into a 500 `Problem`.

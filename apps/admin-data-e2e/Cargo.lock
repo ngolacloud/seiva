@@ -1645,11 +1645,11 @@ dependencies = [
 
 [[package]]
 name = "seiva-config"
-version = "0.4.0"
+version = "0.4.1"
 
 [[package]]
 name = "seiva-console-admin"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "axum",
  "base64",
@@ -1664,7 +1664,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-contract"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "http",
  "seiva-ports",
@@ -1674,7 +1674,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-cqrs"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "seiva-ports",
 ]
@@ -1697,7 +1697,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-http"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "axum",
  "metrics",
@@ -1721,7 +1721,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-identity"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "jsonwebtoken",
  "serde",
@@ -1740,7 +1740,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-messaging"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "serde_json",
  "tracing",
@@ -1748,11 +1748,11 @@ dependencies = [
 
 [[package]]
 name = "seiva-observability"
-version = "0.4.0"
+version = "0.4.1"
 
 [[package]]
 name = "seiva-openapi"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "seiva",
  "serde",
@@ -1761,14 +1761,14 @@ dependencies = [
 
 [[package]]
 name = "seiva-ports"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
 ]
 
 [[package]]
 name = "seiva-ratelimit-redis"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
  "redis",
@@ -1777,7 +1777,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-resilience"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "thiserror",
  "tokio",
@@ -1786,7 +1786,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-server"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "axum",
  "seiva",
@@ -1799,7 +1799,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-webhooks"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
  "base64",
@@ -1815,7 +1815,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-worker"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "metrics",
  "seiva-ports",

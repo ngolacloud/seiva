@@ -17,14 +17,15 @@
 # crates. This crate stays a default workspace member, DORM-free and offline.
 [package]
 name = "seiva-webhook-delivery"
-version.workspace = true
+version = "0.4.1"
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
 rust-version.workspace = true
-description = "Wire the ADR 0033 webhook delivery engine into the runtime: a seiva-events subscriber that enqueues one delivery per subscription, and the DeliveryEngine::tick job on the shared worker loop. DORM-free, http-client-free."
+description = "Retired: now the module seiva::webhooks::delivery of the seiva crate (feature webhook-delivery). This is the last release of seiva-webhook-delivery."
+readme = "README.md"
 
 [features]
 # `testing` exposes the in-memory `InMemorySubscriptions` double so the enqueue

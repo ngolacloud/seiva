@@ -6,8 +6,9 @@
 # limiter is in-process); this is opt-in, like the DORM adapters.
 [package]
 name = "seiva-ratelimit-redis"
-description = "A Redis-backed distributed rate-limit store for Delonix Seiva (seiva_ports::RateLimitStore). Atomic fixed-window via a Lua script. Optional; the base framework's default limiter is in-process."
-version.workspace = true
+description = "Retired: now the module seiva::ratelimit of the seiva crate (feature ratelimit-redis). This is the last release of seiva-ratelimit-redis."
+readme = "README.md"
+version = "0.4.1"
 edition.workspace = true
 license.workspace = true
 authors.workspace = true

@@ -8,14 +8,14 @@
 # http-client-free, so a default member.
 [package]
 name = "seiva-ai-gateway"
-version.workspace = true
+version = "0.4.1"
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
 rust-version.workspace = true
-description = "The AI gateway of Delonix Seiva: identity, authorization, budget, masking of personal data, guardrails and audit around every model call, failing closed."
+description = "Retired: now the module seiva::ai_gateway of the seiva crate (feature ai-gateway). This is the last release of seiva-ai-gateway."
 readme = "README.md"
 keywords = ["llm", "ai-gateway", "owasp", "guardrails", "seiva"]
 categories = ["asynchronous", "web-programming"]
