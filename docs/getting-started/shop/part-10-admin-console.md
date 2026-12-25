@@ -1,7 +1,7 @@
 # Part 10: An admin console, with no frontend written
 
 A back office needs an admin UI, and you should not have to build one by hand.
-Seiva's **admin console** (`seiva-console-admin`) is an **extension** of the base
+Seiva's **admin console** (`seiva::console_admin`) is an **extension** of the base
 (ADR 0008): mount it and every module that registers an admin resource appears,
 auto-CRUD, guarded by the same permissions as its API. You write no frontend.
 
@@ -43,7 +43,7 @@ let modules = catalog_interface::catalog_router(/* … */)
     // … the other three modules …
     ;
 
-let modules = seiva_console_admin::mount(modules);     // ← the extension
+let modules = seiva::console_admin::mount(modules);     // ← the extension
 
 let app = router_with_modules(health, &HttpSecurity::default(), Some(auth), modules);
 ```
@@ -65,7 +65,7 @@ Policy (no inline scripts, every value escaped).
 
 ```text
 modules/<module>/interface/src/lib.rs   # register_admin! { … }
-apps/shop-api/src/main.rs               # seiva_console_admin::mount(modules)
+apps/shop-api/src/main.rs               # seiva::console_admin::mount(modules)
 ```
 
 ## Build and test

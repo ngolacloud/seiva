@@ -40,7 +40,7 @@ See [the data layer](../topics/data-layer/index.md).
 
 ### Is there a built-in admin console?
 
-Yes, as an opt-in extension: `seiva ext add seiva-console-admin` mounts it at
+Yes, as an opt-in extension: `seiva ext add console-admin` mounts it at
 `/admin`, and `seiva module new <name> --admin` lists a module in it. The base serves
 no `/admin`. See [the tutorial](../getting-started/shop/part-10-admin-console.md).
 

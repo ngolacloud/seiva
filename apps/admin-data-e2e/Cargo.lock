@@ -10,10 +10,8 @@ dependencies = [
  "axum",
  "dorm-core",
  "seiva",
- "seiva-console-admin",
  "seiva-core",
  "seiva-data-dorm",
- "seiva-ratelimit-redis",
  "serde",
  "serde_json",
  "tokio",
@@ -1674,6 +1672,7 @@ dependencies = [
  "jsonwebtoken",
  "metrics",
  "pin-project-lite",
+ "redis",
  "seiva-core",
  "seiva-macros",
  "serde",
@@ -1689,20 +1688,6 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
-]
-
-[[package]]
-name = "seiva-console-admin"
-version = "0.5.1"
-dependencies = [
- "axum",
- "base64 0.22.1",
- "seiva",
- "seiva-core",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tracing",
 ]
 
 [[package]]
@@ -1739,15 +1724,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.9",
-]
-
-[[package]]
-name = "seiva-ratelimit-redis"
-version = "0.5.1"
-dependencies = [
- "async-trait",
- "redis",
- "seiva-core",
 ]
 
 [[package]]

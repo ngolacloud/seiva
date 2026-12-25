@@ -85,7 +85,7 @@ const MODULE_MERGES_ANCHOR: &str = "// seiva:module-merges (managed by the seiva
 const APP_MODULE_DEPS_ANCHOR: &str = "# seiva:module-deps (managed by the seiva CLI)";
 
 /// The marker line in the app crate's `Cargo.toml` `[dependencies]` before which
-/// `seiva ext add` inserts an optional extension's dependency (ADR 0010).
+/// the crate of a third-party extension goes (ADR 0010).
 const APP_EXTENSION_DEPS_ANCHOR: &str = "# seiva:extension-deps (managed by the seiva CLI)";
 
 /// The marker line in the composition root's `main.rs` — the managed composition
@@ -1376,8 +1376,6 @@ fn service_cargo_toml(module: &str) -> String {
          # and the shutdown signal — shared with the monolith composition root.\n\
          seiva = \"{FRAMEWORK_VERSION}\"\n\
          axum = \"0.8\"\n\
-         # Emitting THIS service's proto (`seiva proto`, via SEIVA_EMIT).\n\
-         seiva-grpc = \"{FRAMEWORK_VERSION}\"\n\
          serde_json = \"1\"\n\
          tokio = {{ version = \"1\", features = [\"rt-multi-thread\", \"macros\"] }}\n\
          tracing = \"0.1\"\n\
@@ -1496,7 +1494,7 @@ fn service_main_rs(module: &str) -> String {
          \x20       }}\n\
          \x20       \"proto\" => {{\n\
          \x20           for facade in &facades {{\n\
-         \x20               println!(\"{{}}\", seiva_grpc::proto_document(facade));\n\
+         \x20               println!(\"{{}}\", seiva::grpc::proto_document(facade));\n\
          \x20           }}\n\
          \x20           ExitCode::SUCCESS\n\
          \x20       }}\n\
@@ -1575,16 +1573,16 @@ pub fn set_module_mode(module_toml: &str, mode: &str) -> Result<String, Scaffold
 
 /// The declarative integration contract for an optional Seiva extension (ADR
 /// 0010): pure data describing how a composition root wires the extension in — a
-/// dependency to add and a mount statement to insert at the managed composition
-/// point. A tool (`seiva ext add`, or the independent DX) reads this and applies
-/// the edits; it is **never** a `build.rs` or an install script, and declaring
-/// the dependency alone never mounts routes — the mount is explicit and recompiled.
+/// feature of `seiva` to turn on (ADR 0061) and a mount statement to insert at the
+/// managed composition point. `seiva ext add` reads this and applies the edits; it is
+/// **never** a `build.rs` or an install script, and the feature alone never mounts
+/// routes — the mount is explicit and recompiled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExtensionManifest {
-    /// The extension's crate name (the `dx add` / `cargo add` argument).
-    pub crate_name: &'static str,
-    /// The version requirement added to the composition root's `[dependencies]`.
-    pub version_req: &'static str,
+    /// The argument of `seiva ext add`, which is also the feature of `seiva`.
+    pub feature: &'static str,
+    /// The crate it was before ADR 0061; `seiva ext add` still takes that name.
+    pub former_crate: &'static str,
     /// The statement inserted at the managed composition point, shadowing `app`.
     pub mount_stmt: &'static str,
     /// A one-line human description for the CLI.
@@ -1593,57 +1591,75 @@ pub struct ExtensionManifest {
 
 /// The first-party admin console's integration contract.
 pub const CONSOLE_ADMIN_EXTENSION: ExtensionManifest = ExtensionManifest {
-    crate_name: "seiva-console-admin",
-    // The framework's own requirement, never a second copy of the number: a bump
-    // that updated `FRAMEWORK_VERSION` and left a literal here wrote
-    // `seiva-console-admin = "0.3"` into a 0.4 project (caught by
-    // `ext_add_is_explicit_and_idempotent`, which compares against the constant).
-    version_req: FRAMEWORK_VERSION,
+    feature: "console-admin",
+    former_crate: "seiva-console-admin",
     // Mounts into `modules` BEFORE `router_with_modules` layers them, so /admin is
     // covered by authn/security-headers/rate-limit (see the composition point).
-    mount_stmt: "let modules = seiva_console_admin::mount(modules);",
+    mount_stmt: "let modules = seiva::console_admin::mount(modules);",
     summary: "The optional admin console at /admin (ADR 0008/0009).",
 };
 
-/// The first-party extensions `seiva ext add` knows how to wire, by crate name.
+/// The first-party extensions `seiva ext add` knows how to wire, by name.
 /// Kept tiny and first-party on purpose: `seiva` fetches and executes **nothing**
 /// to discover how to install an extension. A third-party extension ships the
 /// same shape as a `seiva-extension.toml`, which the independent DX reads.
 #[must_use]
 pub fn extension_manifest(name: &str) -> Option<ExtensionManifest> {
-    EXTENSIONS.iter().copied().find(|e| e.crate_name == name)
+    EXTENSIONS
+        .iter()
+        .copied()
+        .find(|e| e.feature == name || e.former_crate == name)
 }
 
 /// Every first-party extension [`extension_manifest`] resolves — the list the
 /// CLI completes `seiva ext add <TAB>` from.
 pub const EXTENSIONS: &[ExtensionManifest] = &[CONSOLE_ADMIN_EXTENSION];
 
-/// Adds `ext`'s dependency to the app crate's `[dependencies]` at the managed
-/// extension anchor. **Idempotent**: if the crate is already a dependency the
-/// text is returned unchanged. Returns [`ScaffoldError::MissingAnchor`] when the
-/// manifest is not a recognised Seiva composition root (so the caller can emit a
-/// manual patch instead). Pure.
+/// Turns on `ext`'s feature in the app crate's `seiva` dependency, on the line `seiva
+/// project new` wrote or one of the same shape. **Idempotent**: with the feature already
+/// on, the text is returned unchanged. Returns [`ScaffoldError::MissingAnchor`] when
+/// there is no such line (so the caller can print the edit for the user instead). Pure.
 pub fn add_extension_to_app_manifest(
     cargo: &str,
     ext: &ExtensionManifest,
 ) -> Result<String, ScaffoldError> {
-    let dep_key = format!("{} =", ext.crate_name);
-    if cargo.lines().any(|l| l.trim_start().starts_with(&dep_key)) {
-        return Ok(cargo.to_owned()); // already declared — idempotent no-op
-    }
-    let anchor_line = cargo
+    let missing = || ScaffoldError::MissingAnchor {
+        anchor: "seiva = \"..\"".to_owned(),
+        what: "apps/<name>-api/Cargo.toml".to_owned(),
+    };
+    let feature = format!("\"{}\"", ext.feature);
+    let line = cargo
         .lines()
-        .find(|line| line.trim() == APP_EXTENSION_DEPS_ANCHOR)
-        .ok_or_else(|| ScaffoldError::MissingAnchor {
-            anchor: APP_EXTENSION_DEPS_ANCHOR.to_owned(),
-            what: "apps/<name>-api/Cargo.toml".to_owned(),
-        })?;
-    let indent: String = anchor_line
-        .chars()
-        .take_while(|c| c.is_whitespace())
-        .collect();
-    let addition = format!("{indent}{} = \"{}\"\n", ext.crate_name, ext.version_req);
-    Ok(cargo.replacen(anchor_line, &format!("{addition}{anchor_line}"), 1))
+        .find(|line| {
+            line.strip_prefix("seiva")
+                .is_some_and(|rest| rest.trim_start().starts_with('='))
+        })
+        .ok_or_else(missing)?;
+    if line.contains(&feature) {
+        return Ok(cargo.to_owned());
+    }
+    let value = line.split_once('=').map_or("", |(_, value)| value.trim());
+    let edited = if let Some(rest) = value.strip_prefix('"') {
+        let (version, tail) = rest.split_once('"').ok_or_else(missing)?;
+        format!("seiva = {{ version = \"{version}\", features = [{feature}] }}{tail}")
+    } else if let Some(at) = line.find("features = [") {
+        let open = at + "features = [".len();
+        let close = open + line[open..].find(']').ok_or_else(missing)?;
+        let sep = if line[open..close].trim().is_empty() {
+            ""
+        } else {
+            ", "
+        };
+        format!("{}{sep}{feature}{}", &line[..close], &line[close..])
+    } else {
+        let close = line.rfind('}').ok_or_else(missing)?;
+        format!(
+            "{}, features = [{feature}] }}{}",
+            line[..close].trim_end(),
+            &line[close + 1..]
+        )
+    };
+    Ok(cargo.replacen(&format!("\n{line}\n"), &format!("\n{edited}\n"), 1))
 }
 
 /// Inserts `ext`'s mount statement at the managed composition point in `main.rs`.
@@ -2271,13 +2287,10 @@ fn bin_cargo_toml(app: &str, kind: ProjectKind) -> String {
              seiva = \"{FRAMEWORK_VERSION}\"\n\
              # The composition root holds the merged module routes as an `axum::Router`.\n\
              axum = \"0.8\"\n\
-             # Emitting THIS project's proto (`seiva proto`, via SEIVA_EMIT), driven by\n\
-             # the linked modules.\n\
-             seiva-grpc = \"{FRAMEWORK_VERSION}\"\n\
              serde_json = \"1\"\n\
              tokio = {{ version = \"1\", features = [\"rt-multi-thread\", \"macros\"] }}\n\
              tracing = \"0.1\"\n\
-             # Optional extensions `seiva ext add` wires in (e.g. seiva-console-admin):\n\
+             # The crates of extensions. `seiva ext add` turns on a feature of `seiva` instead:\n\
              {APP_EXTENSION_DEPS_ANCHOR}\n\
              # Module crates `seiva module new` wires into the composition root:\n\
              {APP_MODULE_DEPS_ANCHOR}\n"
@@ -2443,7 +2456,7 @@ fn app_main_rs(name: &str) -> String {
          \x20       }}\n\
          \x20       \"proto\" => {{\n\
          \x20           for facade in &facades {{\n\
-         \x20               println!(\"{{}}\", seiva_grpc::proto_document(facade));\n\
+         \x20               println!(\"{{}}\", seiva::grpc::proto_document(facade));\n\
          \x20           }}\n\
          \x20           ExitCode::SUCCESS\n\
          \x20       }}\n\
@@ -2772,14 +2785,11 @@ pub const FRAMEWORK_VERSION: &str = "0.5";
 /// dependencies, so redirecting just these to a local checkout resolves the
 /// whole graph (see [`workspace_patch_section`]). A crate
 /// missing here is resolved from crates.io instead, beside the local one.
-pub const FRAMEWORK_CRATES: [&str; 5] = [
+pub const FRAMEWORK_CRATES: [&str; 3] = [
     "seiva",
     "seiva-core",
-    "seiva-grpc",
     // `seiva module new --persist`.
     "seiva-data-sqlx",
-    // `seiva ext add seiva-console-admin`.
-    "seiva-console-admin",
 ];
 
 /// The framework's repository, as [`workspace_git_patch_section`] writes it.
@@ -4548,7 +4558,7 @@ mod tests {
         // per-module (it would pull the gRPC generator into every module crate);
         // it is available from the same descriptor via the `seiva proto` CLI.
         assert!(interface.contains("seiva::openapi::openapi_document("));
-        assert!(!interface.contains("seiva_grpc"));
+        assert!(!interface.contains("grpc::"));
         assert!(interface.contains("NotesFacade::DESCRIPTOR"));
         // The generated interface must NOT silence `result_large_err`: `Problem`
         // is small enough (see `seiva::http`) that handlers returning it by value
@@ -4568,7 +4578,7 @@ mod tests {
         // contract — not to the admin UI crate.
         assert!(interface.contains("use seiva::register_admin;"));
         assert!(interface.contains("register_admin!(AdminResource {"));
-        assert!(!interface.contains("seiva_console_admin"));
+        assert!(!interface.contains("console_admin"));
         // The resource id matches the module's route segment, the permissions the
         // facade's `#[requires(..)]`.
         assert!(interface.contains("namespace: \"notes\""));
@@ -4603,12 +4613,17 @@ mod tests {
             !main0.contains(ext.mount_stmt),
             "the template must not pre-contain the mount statement"
         );
-        assert!(!cargo0.contains("seiva-console-admin ="));
+        assert!(!cargo0.contains("console-admin"));
 
-        // First application wires both the dependency and the mount.
+        // First application turns on the feature and inserts the mount.
         let cargo1 = add_extension_to_app_manifest(cargo0, &ext).unwrap();
         let main1 = mount_extension_in_main(main0, &ext).unwrap();
-        assert!(cargo1.contains(&format!("seiva-console-admin = \"{FRAMEWORK_VERSION}\"")));
+        assert!(
+            cargo1.contains(&format!(
+                "seiva = {{ version = \"{FRAMEWORK_VERSION}\", features = [\"console-admin\"] }}"
+            )),
+            "{cargo1}"
+        );
         assert_eq!(
             main1.matches(ext.mount_stmt).count(),
             1,
@@ -4618,9 +4633,9 @@ mod tests {
         // Second application is a no-op: nothing duplicated.
         let cargo2 = add_extension_to_app_manifest(&cargo1, &ext).unwrap();
         let main2 = mount_extension_in_main(&main1, &ext).unwrap();
-        assert_eq!(cargo1, cargo2, "the dependency must not be added twice");
+        assert_eq!(cargo1, cargo2, "the feature must not be added twice");
         assert_eq!(main1, main2, "the mount must not be inserted twice");
-        assert_eq!(main2.matches("seiva_console_admin::mount").count(), 1);
+        assert_eq!(main2.matches("seiva::console_admin::mount").count(), 1);
     }
 
     #[test]
@@ -4628,7 +4643,7 @@ mod tests {
         let ext = CONSOLE_ADMIN_EXTENSION;
         // A hand-written manifest/main with no managed anchors.
         let err = add_extension_to_app_manifest("[dependencies]\naxum = \"0.8\"\n", &ext)
-            .expect_err("no extension anchor");
+            .expect_err("no `seiva` dependency");
         assert!(matches!(err, ScaffoldError::MissingAnchor { .. }));
         let err = mount_extension_in_main("fn main() {}\n", &ext).expect_err("no mount anchor");
         assert!(matches!(err, ScaffoldError::MissingAnchor { .. }));
@@ -4636,7 +4651,15 @@ mod tests {
 
     #[test]
     fn extension_manifest_resolves_only_known_extensions() {
-        assert!(extension_manifest("seiva-console-admin").is_some());
+        assert_eq!(
+            extension_manifest("console-admin"),
+            Some(CONSOLE_ADMIN_EXTENSION)
+        );
+        assert_eq!(
+            extension_manifest("seiva-console-admin"),
+            Some(CONSOLE_ADMIN_EXTENSION),
+            "the name it had before ADR 0061"
+        );
         assert!(extension_manifest("not-an-extension").is_none());
     }
 
@@ -4693,8 +4716,6 @@ mod tests {
         assert!(interface.contains(&format!(
             "seiva = {{ version = \"{FRAMEWORK_VERSION}\", default-features = false, features = [\"http\"] }}"
         )));
-        // No seiva-grpc: proto generation is not per-module (it is a CLI tool).
-        assert!(!interface.contains("seiva-grpc"));
         assert!(interface.contains("axum = \"0.8\""));
         assert!(interface.contains("serde_json = \"1\""));
     }
@@ -4838,7 +4859,7 @@ mod tests {
 
     #[test]
     fn upgrade_rewrites_framework_requirements_only() {
-        let cargo = "[dependencies]\nseiva = \"0.1\"\nseiva-grpc = { version = \"0.1\", default-features = false }\nseiva-cqrs-extra = \"0.1\"\nserde = \"1\"\nseiva-core = { path = \"../x\" }\n";
+        let cargo = "[dependencies]\nseiva = \"0.1\"\nseiva-data-sqlx = { version = \"0.1\", default-features = false }\nseiva-cqrs-extra = \"0.1\"\nserde = \"1\"\nseiva-core = { path = \"../x\" }\n";
         let (out, n) = upgrade_framework_requirements(cargo);
         assert_eq!(n, 2, "{out}");
         assert!(
@@ -4847,7 +4868,7 @@ mod tests {
         );
         assert!(
             out.contains(&format!(
-                "seiva-grpc = {{ version = \"{FRAMEWORK_VERSION}\", default-features = false }}"
+                "seiva-data-sqlx = {{ version = \"{FRAMEWORK_VERSION}\", default-features = false }}"
             )),
             "{out}"
         );
@@ -5573,11 +5594,66 @@ mod tests {
         );
     }
 
-    /// Every framework crate the scaffold can write into a manifest is redirected
-    /// by the patch. One left out resolves from crates.io while its siblings do
-    /// not, and the project stops building.
+    /// The feature an extension names is one `seiva` has, and its mount is a function of
+    /// that module: a rename in the framework would leave `seiva ext add` writing a
+    /// project that does not build.
     #[test]
-    fn the_patch_covers_every_extension() {
-        assert!(FRAMEWORK_CRATES.contains(&CONSOLE_ADMIN_EXTENSION.crate_name));
+    fn every_extension_is_a_feature_of_the_framework() {
+        let seiva = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../seiva");
+        let manifest: toml::Value =
+            toml::from_str(&std::fs::read_to_string(seiva.join("Cargo.toml")).unwrap()).unwrap();
+        for ext in EXTENSIONS {
+            assert!(manifest["features"].get(ext.feature).is_some(), "{ext:?}");
+            let module = ext.feature.replace('-', "_");
+            assert!(ext.mount_stmt.contains(&format!("seiva::{module}::mount(")));
+            let source = std::fs::read_to_string(seiva.join("src").join(&module).join("mod.rs"));
+            assert!(source.unwrap().contains("pub fn mount("), "{ext:?}");
+        }
+    }
+
+    #[test]
+    fn a_feature_is_added_to_whatever_shape_the_dependency_has() {
+        let add = |dep: &str| {
+            let cargo = format!("[dependencies]\nseiva-core = \"0.5\"\n{dep}\naxum = \"0.8\"\n");
+            add_extension_to_app_manifest(&cargo, &CONSOLE_ADMIN_EXTENSION)
+        };
+        for (before, after) in [
+            (
+                "seiva = \"0.5\"",
+                "seiva = { version = \"0.5\", features = [\"console-admin\"] }",
+            ),
+            (
+                "seiva = \"0.5\" # the framework",
+                "seiva = { version = \"0.5\", features = [\"console-admin\"] } # the framework",
+            ),
+            (
+                "seiva = { version = \"0.5\" }",
+                "seiva = { version = \"0.5\", features = [\"console-admin\"] }",
+            ),
+            (
+                "seiva = { version = \"0.5\", features = [\"events\"], optional = false }",
+                "seiva = { version = \"0.5\", features = [\"events\", \"console-admin\"], optional = false }",
+            ),
+            (
+                "seiva = { version = \"0.5\", features = [] }",
+                "seiva = { version = \"0.5\", features = [\"console-admin\"] }",
+            ),
+        ] {
+            let out = add(before).unwrap();
+            assert!(out.contains(&format!("\n{after}\naxum")), "{out}");
+            toml::from_str::<toml::Value>(&out).expect("valid TOML");
+            assert_eq!(
+                add_extension_to_app_manifest(&out, &CONSOLE_ADMIN_EXTENSION).unwrap(),
+                out
+            );
+        }
+        // A list over several lines, a table of its own: the caller prints the patch.
+        for unknown in [
+            "seiva = { version = \"0.5\", features = [\n  \"events\",\n] }",
+            "[dependencies.seiva]\nversion = \"0.5\"",
+            "seiva.workspace = true",
+        ] {
+            assert!(add(unknown).is_err(), "{unknown}");
+        }
     }
 }

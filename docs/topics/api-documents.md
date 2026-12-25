@@ -60,18 +60,18 @@ off (`404`) and leaves your routes alone.
 
 The admin console is **not** part of the base framework (ADR 0008). A plain
 Seiva backend answers `404` for `/admin` and carries none of its assets. The
-console ships as a separate crate, `seiva-console-admin`, that a composition root
+console is a module of `seiva` behind a feature, `console-admin`, that a composition root
 opts into explicitly:
 
 ```rust
 // in your apps/<name>-api composition root, merge into `modules` BEFORE the
 // framework layers wrap them (so /admin gets authn, headers and the rate limit):
-let modules = seiva_console_admin::mount(modules);
+let modules = seiva::console_admin::mount(modules);
 let app = seiva::http::router_with_modules(health, &security, auth, modules);
 ```
 
-`seiva ext add seiva-console-admin` inserts that line at the managed anchor for
-you (ADR 0010).
+`seiva ext add console-admin` turns on the feature and inserts that line at the
+managed anchor for you (ADR 0010).
 
 Once mounted, `GET /admin` is a self-contained console (no CDN, strict
 hash-based CSP) that renders each **registered, authorized** resource with its
@@ -118,7 +118,7 @@ services (`SEIVA_EMIT=proto`). A `.proto` file holds one package and each facade
 has its own, so `seiva proto` with no option prints only when the project has a
 single facade; with several it exits 64 and names them. Seiva
 generates the document, not a gRPC server: build one with `tonic` from the `.proto`,
-and map your errors with `seiva_grpc::status` (feature `tonic`).
+and map your errors with `seiva::grpc::status` (feature `grpc-tonic`).
 
 ## Why it never drifts
 

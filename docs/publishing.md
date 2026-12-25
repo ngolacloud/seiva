@@ -31,7 +31,7 @@ builds it.
 
 ## Not on crates.io
 
-Ten of the 19 crates in the tree are not on crates.io (measured 2026-12-25), and
+Ten of the 15 crates in the tree are not on crates.io (measured 2026-12-25), and
 [ADR 0061](adr/0061-four-published-crates.md) keeps it that way: Seiva publishes four
 crates, and no new name is added. Nine carry `publish = false`, so cargo refuses to
 upload them:
@@ -48,8 +48,9 @@ upload them:
 `seiva-openapi`, `seiva-server`, `seiva-config`, `seiva-worker`, `seiva-observability`,
 `seiva-client`, `seiva-resilience`, `seiva-identity`, `seiva-auth`, `seiva-kms`,
 `seiva-events`, `seiva-messaging`, `seiva-webhooks`, `seiva-webhook-delivery`,
-`seiva-realtime`, `seiva-llm`, `seiva-ai-gateway`, `seiva-mcp-server`, `seiva-agent` and
-`seiva-rag`. The old names stay on the registry at `0.4.0`. The `published_names`
+`seiva-realtime`, `seiva-llm`, `seiva-ai-gateway`, `seiva-mcp-server`, `seiva-agent`,
+`seiva-rag`, `seiva-grpc`, `seiva-storage`, `seiva-ratelimit-redis` and
+`seiva-console-admin`. The old names stay on the registry at `0.4.0`. The `published_names`
 gate fails when any new name can be published.
 
 ## The order to publish in
@@ -86,9 +87,7 @@ A bump is not only the `version` field:
   leaves the requirement behind makes the patch stop matching, and cargo silently
   resolves the old version from crates.io.
 - **`FRAMEWORK_VERSION`** in `crates/seiva-cli/src/scaffold.rs`, the requirement the
-  scaffold emits, and the console extension manifest
-  (`crates/seiva-console-admin/seiva-extension.toml`). The scaffold tests derive
-  from `FRAMEWORK_VERSION`, so a bump that forgets one of these fails the suite.
+  scaffold emits.
 
 After the bump, and before publishing, prove the packaging:
 `cargo package -p <crate>` resolves intra-workspace dependencies by version, so

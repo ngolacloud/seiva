@@ -5,7 +5,7 @@ page says what each one owns. The type-level API is in the
 [API reference](https://ngolacloud.github.io/seiva/api/), and `cargo doc --no-deps` builds
 it for your version.
 
-A new project starts with `seiva`, `seiva-core` and `seiva-grpc`. Everything else is
+A new project starts with `seiva` and `seiva-core`. Everything else is
 added when a module needs it: a feature of `seiva`, or one of the crates below.
 
 ## The contract
@@ -15,7 +15,7 @@ added when a module needs it: a feature of `seiva`, or one of the crates below.
 | `seiva` | The entrypoint your modules depend on: the `facade`, `controller` and `WireSchema` macros, seed data, the OpenAPI 3.1 document (`seiva::openapi`), and the modules listed under [Serving](#serving). |
 | `seiva-core` | What a facade and a use case are written against, with no transport: the ports (`UnitOfWork`, `EventPublisher`, `Clock`, `IdGenerator`), the wire types (`Problem`, `Validate`, `Ctx`), the contract macros, the command/query mediator (`cqrs`), git as a port, and in-memory doubles behind the feature `testing`. |
 | `seiva-macros` | The procedural macros, re-exported by `seiva`. |
-| `seiva-grpc` | The proto3 documents, from the facades; error mapping to a gRPC `Status` (feature `tonic`). |
+| `seiva::grpc` | The proto3 documents, from the facades; error mapping to a gRPC `Status` (feature `grpc-tonic`). |
 
 ## Serving
 
@@ -36,8 +36,8 @@ And these are crates:
 
 | Crate | Owns |
 | --- | --- |
-| `seiva-ratelimit-redis` | One rate limit shared by every replica, in Redis. |
-| `seiva-console-admin` | The optional admin console at `/admin`. A service without it answers `404` there. |
+| `seiva::ratelimit` | One rate limit shared by every replica, in Redis (feature `ratelimit-redis`). |
+| `seiva::console_admin` | The optional admin console at `/admin` (feature `console-admin`). A service without it answers `404` there. |
 
 ## Data
 
@@ -68,7 +68,7 @@ sqlx is the default. The adapters marked *not published* are built from this rep
 
 | Crate | Owns |
 | --- | --- |
-| `seiva-storage` | Object storage per tenant, on local disk or S3 (feature `s3`), with presigned URLs and byte ranges. |
+| `seiva::storage` | Object storage per tenant (feature `storage`), on local disk or S3 (`storage-s3`), with presigned URLs and byte ranges (`storage-http`). |
 | `seiva::realtime` | The WebSocket and SSE hub (feature `realtime-ws`), and the bridge between replicas (feature `realtime-redis`). |
 | `seiva::notifications` | A notification inbox, preferences per channel, and fan-out to email (feature `mail`) and real time (feature `realtime`). |
 | `seiva::mail` | The mail message, the `Mailer` port, and sending through the job queue. |

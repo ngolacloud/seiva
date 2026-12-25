@@ -1,7 +1,7 @@
 # Armazenamento de objectos
 
 Os ficheiros pertencem a um armazenamento de objectos, não à base de dados nem ao disco do
-contentor. O `seiva-storage` põe-lhe uma porta à frente, o `ObjectStore`: ficheiros locais
+contentor. O `seiva::storage` (feature `storage`) põe-lhe uma porta à frente, o `ObjectStore`: ficheiros locais
 enquanto desenvolves, S3 em produção, e o mesmo código para ambos.
 
 ## Guardar um ficheiro
@@ -24,13 +24,13 @@ separados, e um âmbito em falta é um erro.
 let store = S3ObjectStore::connect(S3Config::new("my-bucket").with_region("eu-west-1")).await;
 ```
 
-Está atrás da feature `s3`, e funciona com a AWS e com serviços que falam a sua API (MinIO,
+Está atrás da feature `storage-s3`, e funciona com a AWS e com serviços que falam a sua API (MinIO,
 Ceph), por `with_endpoint`. As credenciais vêm dos sítios habituais da AWS: variáveis de
 ambiente, perfil, ou o papel da máquina.
 
 ## Servi-lo
 
-Um leitor de vídeo pede partes de um ficheiro. O `serve_object` (feature `http`) responde
+Um leitor de vídeo pede partes de um ficheiro. O `serve_object` (feature `storage-http`) responde
 com o intervalo pedido:
 
 ```rust

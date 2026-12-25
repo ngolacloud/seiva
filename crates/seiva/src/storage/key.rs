@@ -8,7 +8,7 @@
 
 use seiva_core::ports::Scope;
 
-use crate::error::{StorageError, StorageResult};
+use crate::storage::error::{StorageError, StorageResult};
 
 /// The reserved sidecar suffix the local adapter uses to persist metadata next
 /// to an object. A caller key ending in it is rejected so a product can never

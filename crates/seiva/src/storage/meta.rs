@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::error::{StorageError, StorageResult};
+use crate::storage::error::{StorageError, StorageResult};
 
 /// Content-type, length and an optional product-set metadata map for one object.
 ///
@@ -42,7 +42,7 @@ impl ObjectMeta {
     }
 }
 
-/// One entry returned by [`list`](crate::ObjectStore::list): the caller-visible
+/// One entry returned by [`list`](crate::storage::ObjectStore::list): the caller-visible
 /// key (the tenant prefix stripped back off) and its size.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ObjectRef {

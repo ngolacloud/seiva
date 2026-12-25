@@ -124,7 +124,7 @@ espera na maior parte pela P0-1. A P2 corre continuamente.
      omissão.
 - **Estado (2026-11-05):** uma consola de **operações** (um formulário por operação
   de contrato, token bearer) está extraída para a extensão opcional
-  `seiva-console-admin` (ADR 0008) — a base dá `404` em `/admin`, a consola monta-se
+  `seiva::console_admin` (ADR 0008) — a base dá `404` em `/admin`, a consola monta-se
   explicitamente, CSP por hash (sem `unsafe-inline`). O **registo por módulo** também
   aterrou (ADR 0009): `seiva::register_admin!` declara um recurso; a consola
   mostra apenas recursos que estão registados *e* que o chamador está autorizado a

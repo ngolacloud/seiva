@@ -109,7 +109,7 @@ waits on P0-1. P2 runs continuously.
      `WireSchema` of each DTO.
   3. Register-and-forget: `seiva module new` makes a module admin-visible by default.
 - **Status (2026-11-05):** an **operations** console (a form per contract
-  operation, bearer token) is extracted to the optional `seiva-console-admin`
+  operation, bearer token) is extracted to the optional `seiva::console_admin`
   extension (ADR 0008) — base `404`s `/admin`, the console mounts explicitly,
   hash-based CSP (no `unsafe-inline`). **Per-module registration** landed too
   (ADR 0009): `seiva::register_admin!` declares a resource; the console

@@ -81,7 +81,7 @@ Uma réplica, medida a partir do `VmRSS` de `/proc/<pid>/status`:
   entre hosts.
 - **Rate limit em-processo aqui, não o distribuído.** Este binário usa o limitador
   de janela fixa por-processo. O limitador Redis distribuído
-  (`seiva-ratelimit-redis`, ADR 0014) é o que faz o orçamento por-IP aguentar
+  (`seiva::ratelimit`, ADR 0014) é o que faz o orçamento por-IP aguentar
   *entre* réplicas; está provado pelo seu próprio teste ao vivo, não exercitado
   nesta corrida.
 - **A idempotência não está no caminho quente deste serviço.** O armazenamento

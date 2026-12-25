@@ -110,7 +110,7 @@ fn the_rule_is_not_vacuous_and_the_three_measured_crates_are_in_the_list() {
 
     for (name, expected) in [
         ("seiva", "messaging-kafka"),
-        ("seiva-grpc", "tonic"),
+        ("seiva", "grpc-tonic"),
         ("seiva-cli", "demo"),
     ] {
         let (_, manifest) = members

@@ -67,7 +67,7 @@ A small module can keep the five layers in **one** crate (`seiva module new <nam
 - **Work outside the request** — events, workers, durable jobs, mail, notifications.
 - **Files and live updates** — object storage (local or S3), WebSocket and SSE.
 - **Cloud-native build** — distroless, non-root, `/health/live` and `/health/ready`.
-- **Admin console** — an opt-in extension, `seiva ext add seiva-console-admin`.
+- **Admin console** — an opt-in extension, `seiva ext add console-admin`.
 
 Seiva's bet: **an ergonomic, batteries-included developer experience, without a
 GC, deployed as one distroless binary.** For an honest, measured scorecard

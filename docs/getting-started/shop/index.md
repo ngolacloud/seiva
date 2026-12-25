@@ -38,7 +38,7 @@ contract; the flow is wiring, not coupling.
 7. [Auto-generated API docs & Swagger](part-7-api-docs-and-swagger.md) — every flow documented, no spec written.
 8. [Testing the shop](part-8-testing.md) — unit tests, the event flow, fitness functions.
 9. [Monolith to microservices](part-9-monolith-to-microservices.md) — give `payments` and `notifications` their own services.
-10. [An admin console](part-10-admin-console.md) — `seiva-console-admin` as an extension, no frontend written.
+10. [An admin console](part-10-admin-console.md) — `seiva::console_admin` as an extension, no frontend written.
 11. [A separate dxjs frontend, over CORS](part-11-a-separate-dxjs-frontend.md) — a decoupled storefront on its own origin.
 
 Each part is complementary: it says **where the code lives**, the **commands to

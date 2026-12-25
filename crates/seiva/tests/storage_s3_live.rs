@@ -5,17 +5,19 @@
 //! docker run -d -p 127.0.0.1:7070:7070 -e ROOT_ACCESS_KEY=test -e ROOT_SECRET_KEY=testsecret \
 //!   --tmpfs /data versity/versitygw --port :7070 posix /data
 //! AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=testsecret \
-//!   SEIVA_S3_TEST_ENDPOINT=http://127.0.0.1:7070 cargo test -p seiva-storage --features s3
+//!   SEIVA_S3_TEST_ENDPOINT=http://127.0.0.1:7070 cargo test -p seiva --features storage-s3 --test storage_s3_live
 //! ```
+
+#![cfg(feature = "storage-s3")]
 
 use std::io::Cursor;
 use std::time::Duration;
 
-use seiva_core::ports::Scope;
-use seiva_storage::{
+use seiva::storage::{
     byte_reader, ByteRange, ByteReader, ObjectMeta, ObjectStore, PresignVerb, S3Config,
     S3ObjectStore, StorageError, StoreLimits,
 };
+use seiva_core::ports::Scope;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const MIB: usize = 1024 * 1024;
@@ -107,7 +109,7 @@ async fn objects_round_trip_whole_and_by_range_and_stay_in_their_tenant() {
         Err(StorageError::RangeNotSatisfiable { size: 10 })
     ));
 
-    let keys = |refs: Vec<seiva_storage::ObjectRef>| -> Vec<String> {
+    let keys = |refs: Vec<seiva::storage::ObjectRef>| -> Vec<String> {
         refs.into_iter().map(|r| r.key).collect()
     };
     let listed = store.list(Some(&acme), "v/").await.unwrap();

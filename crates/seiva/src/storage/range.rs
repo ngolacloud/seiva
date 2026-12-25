@@ -1,6 +1,6 @@
 //! Byte ranges: reading part of an object, which is what seeking in a video is.
 
-use crate::error::{StorageError, StorageResult};
+use crate::storage::error::{StorageError, StorageResult};
 
 /// The part of an object a caller asks for, before its size is known.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

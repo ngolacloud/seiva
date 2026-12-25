@@ -18,14 +18,7 @@ const PUBLISHED: [&str; 4] = ["seiva", "seiva-core", "seiva-macros", "seiva-cli"
 /// Publishable today, and to become modules of the four. **This list only shrinks**:
 /// an entry leaves when its crate is folded in or marked `publish = false`, and
 /// `every_retiring_name_is_still_publishable` fails until it does.
-const RETIRING: [&str; 6] = [
-    "seiva-console-admin",
-    "seiva-data-sqlx",
-    "seiva-grpc",
-    "seiva-ratelimit-redis",
-    "seiva-sql-ambient-tx",
-    "seiva-storage",
-];
+const RETIRING: [&str; 2] = ["seiva-data-sqlx", "seiva-sql-ambient-tx"];
 
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -105,6 +98,6 @@ fn every_retiring_name_is_still_publishable() {
 /// The gate names an offender, and only the offender.
 #[test]
 fn an_undecided_name_is_named() {
-    let names = ["seiva", "seiva-grpc", "seiva-brand-new"].map(String::from);
+    let names = ["seiva", "seiva-data-sqlx", "seiva-brand-new"].map(String::from);
     assert_eq!(undecided(&names), ["seiva-brand-new"]);
 }

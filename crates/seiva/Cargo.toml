@@ -40,6 +40,7 @@ async-trait = { workspace = true, optional = true }
 # own MSRV, newer than the workspace's.
 aws-config = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest"], optional = true }
 aws-sdk-kms = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest"], optional = true }
+aws-sdk-s3 = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest"], optional = true }
 aws-smithy-http-client = { version = "1", default-features = false, features = ["rustls-ring"], optional = true }
 axum = { version = "0.8", optional = true }
 base64 = { version = "0.23", optional = true }
@@ -109,6 +110,9 @@ subtle = { version = "2", optional = true }
 thiserror = { workspace = true, optional = true }
 tokio = { version = "1", default-features = false, optional = true }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "logging"], optional = true }
+tokio-util = { version = "0.7", default-features = false, features = ["io"], optional = true }
+# Only its `Status` and `Code`: no transport, no code generation, no prost.
+tonic = { version = "0.12", default-features = false, optional = true }
 tower = { version = "0.5", features = ["util"], optional = true }
 tower-http = { version = "0.6", features = ["cors", "timeout"], optional = true }
 tower-layer = { version = "0.3", optional = true }
@@ -241,6 +245,24 @@ agent = ["ai-gateway", "dep:sha2", "tokio/macros", "tokio/sync", "tokio/time"]
 # `seiva::rag`: retrieval that filters by tenant and permission. Its tool for an agent comes
 # with `agent`.
 rag = ["ai-gateway"]
+# `seiva::grpc::status`: a facade's error as a gRPC `Status`. The proto documents of
+# `seiva::grpc` need no feature.
+grpc-tonic = ["dep:tonic", "dep:tracing"]
+# `seiva::storage`: objects per tenant, on local disk (ADR 0032). Alone it links no runtime
+# and no AWS SDK.
+storage = [
+    "resilience", "dep:async-trait", "dep:getrandom", "dep:sha2", "dep:tokio", "dep:tracing",
+    "tokio/fs", "tokio/io-util",
+]
+# `serve_object`: a `GET` or `HEAD` answer with byte ranges, for a video player.
+storage-http = ["storage", "dep:axum", "dep:tokio-util"]
+# S3 and what speaks its API: MinIO, Ceph RGW.
+storage-s3 = ["storage", "dep:aws-config", "dep:aws-sdk-s3", "dep:aws-smithy-http-client"]
+# `seiva::ratelimit`: one rate limit shared by every replica, in Redis (ADR 0015).
+ratelimit-redis = ["dep:async-trait", "dep:redis", "redis/script"]
+# `seiva::console_admin`: the admin console (ADR 0008). A service mounts it; the feature
+# alone serves nothing.
+console-admin = ["identity", "dep:axum", "dep:base64", "dep:sha2", "dep:tracing"]
 # The in-memory doubles, `seiva-core`'s included. For tests: some of them do not protect
 # what they hold.
 testing = ["seiva-core/testing"]

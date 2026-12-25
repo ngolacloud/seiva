@@ -7,15 +7,15 @@
 //! first hit of a window, read the remaining TTL — so concurrent replicas cannot
 //! race past the limit. Redis is single-threaded and runs the script atomically.
 //!
-//! This crate is **optional** and not a dependency of the framework base; a
-//! composition root wires it in only when it runs multiple replicas:
+//! The feature `ratelimit-redis` is off by default: a composition root turns it on, and
+//! wires the store in, only when it runs multiple replicas:
 //!
 //! ```no_run
 //! # async fn f() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 //! use std::sync::Arc;
 //! use std::time::Duration;
 //! use seiva_core::ports::RateLimitStore;
-//! use seiva_ratelimit_redis::RedisRateLimitStore;
+//! use seiva::ratelimit::RedisRateLimitStore;
 //!
 //! let store = Arc::new(RedisRateLimitStore::connect("redis://127.0.0.1:6379").await?);
 //! // `store` satisfies `seiva_core::ports::RateLimitStore`; hand it to
@@ -24,8 +24,6 @@
 //! let _ = store.check("client-1.2.3.4", 300, Duration::from_secs(60)).await?;
 //! # Ok(()) }
 //! ```
-
-#![forbid(unsafe_code)]
 
 use std::time::Duration;
 

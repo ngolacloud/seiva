@@ -50,7 +50,7 @@ pub fn backends() -> Vec<CompletionCandidate> {
 pub fn extensions() -> Vec<CompletionCandidate> {
     seiva_cli::scaffold::EXTENSIONS
         .iter()
-        .map(|e| cand(e.crate_name, e.summary))
+        .map(|e| cand(e.feature, e.summary))
         .collect()
 }
 
@@ -193,7 +193,7 @@ mod tests {
             complete("seiva db init --backend "),
             ["postgres", "mysql", "sqlite"]
         );
-        assert_eq!(complete("seiva ext add "), ["seiva-console-admin"]);
+        assert_eq!(complete("seiva ext add "), ["console-admin"]);
         assert_eq!(complete("seiva completion f"), ["fish"]);
     }
 

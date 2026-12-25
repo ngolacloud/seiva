@@ -47,7 +47,7 @@ para qualquer fachada.
   forma real de cada tipo nomeado a partir do [inventário de wire-schema](wire-schema.md)
   quando o DTO deriva `WireSchema`, recorrendo a um placeholder honesto caso
   contrário.
-- `seiva-grpc` transforma-os num serviço proto3.
+- `seiva::grpc` transforma-os num serviço proto3.
 - `#[seiva::controller]` lê o mesmo descritor para montar rotas e impor o
   `requires` de cada método.
 

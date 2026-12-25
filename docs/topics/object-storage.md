@@ -1,7 +1,7 @@
 # Object storage
 
 Files belong in object storage, not in the database or on the container's disk.
-`seiva-storage` puts one port, `ObjectStore`, in front of it: local files while you
+`seiva::storage` (feature `storage`) puts one port, `ObjectStore`, in front of it: local files while you
 develop, S3 in production, and the same code for both.
 
 ## Store a file
@@ -24,13 +24,13 @@ missing scope is an error.
 let store = S3ObjectStore::connect(S3Config::new("my-bucket").with_region("eu-west-1")).await;
 ```
 
-It is behind the `s3` feature, and works with AWS and with services that speak its API
+It is behind the `storage-s3` feature, and works with AWS and with services that speak its API
 (MinIO, Ceph), through `with_endpoint`. The credentials come from the usual AWS places:
 environment variables, profile, or the role of the machine.
 
 ## Serve it
 
-A video player asks for parts of a file. `serve_object` (feature `http`) answers with
+A video player asks for parts of a file. `serve_object` (feature `storage-http`) answers with
 the range asked for:
 
 ```rust

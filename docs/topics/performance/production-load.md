@@ -76,7 +76,7 @@ One replica, measured from `/proc/<pid>/status` `VmRSS`:
   real contention point), but there is no load balancer and no cross-host latency.
 - **In-process rate limit here, not the distributed one.** This binary uses the
   per-process fixed-window limiter. The distributed Redis limiter
-  (`seiva-ratelimit-redis`, ADR 0014) is what makes the per-IP budget hold *across*
+  (`seiva::ratelimit`, ADR 0014) is what makes the per-IP budget hold *across*
   replicas; it is proved by its own live test, not exercised in this run.
 - **Idempotency not on the hot path of this service.** The durable idempotency
   store (ADR 0012) is proved by `seiva-data-dorm`'s multi-process live test; this

@@ -90,24 +90,6 @@ members = [
     "crates/seiva",
     # The bare server, for the reference image in `deploy/seiva-server`.
     "apps/seiva-server",
-    # The OPTIONAL admin console — an extension of the base (ADR 0008), NOT a
-    # dependency of it. A workspace member so CI builds/tests it, but nothing in
-    # the base depends on it: a backend built without it has no `/admin` route.
-    "crates/seiva-console-admin",
-    # The OPTIONAL Redis-backed distributed rate-limit store (ADR 0015). Not a
-    # base dependency; a multi-replica deployment opts in. A member so CI builds
-    # and audits it (the `redis` client is not DORM-git-coupled).
-    "crates/seiva-ratelimit-redis",
-    # The OPTIONAL object store (ADR 0032): a tenant-aware, fail-closed
-    # `ObjectStore` port with a path-confined local-fs adapter (streaming,
-    # multipart, presigned URLs) and a seiva::resilience decorator. DORM-free and
-    # runtime-free by default (no executor linked; the vendor S3 adapter is a
-    # future feature); a member so CI builds/tests it, nothing in the base
-    # depends on it.
-    "crates/seiva-storage",
-    # gRPC artefact generation (proto3 + tonic Status) from a facade descriptor.
-    # Data-layer-free: reads only the contract, so a workspace member.
-    "crates/seiva-grpc",
     # The installable CLI (`cargo install seiva-cli`, binary `seiva`): scaffolds
     # projects and modules, runs the dev loop, lints the architecture.
     "crates/seiva-cli",

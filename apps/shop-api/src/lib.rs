@@ -225,7 +225,7 @@ pub fn build_app() -> BuiltApp {
     )));
 
     // Mount the console INTO modules so it is wrapped by the framework layers.
-    let modules = seiva_console_admin::mount(modules);
+    let modules = seiva::console_admin::mount(modules);
 
     // The subscriber reacts to `orders.placed.v1` over the SAME shared stock. The
     // topic comes from the producer's own contract (ADR 0046), so a version bump

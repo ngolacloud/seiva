@@ -159,7 +159,7 @@ When the composition is dx-managed, `dx add` can wire an extension in by anchors
 — idempotently and reversibly:
 
 ```console
-$ dx add seiva-console-admin
+$ dx add <extension>
 ```
 
 `dx` adds the dependency through the gate and, if the composition is managed,
@@ -168,7 +168,7 @@ the crate's hooks, requiring no admin permissions, and setting no passwords. You
 then recompile with `dx build` to activate it.
 
 !!! note "Unmanaged composition yields a partial state — honestly"
-    If the composition is **not** dx-managed, `dx add seiva-console-admin` still
+    If the composition is **not** dx-managed, `dx add` still
     adds the dependency but leaves a **pending patch** and reports a partial
     state (exit `6`) rather than claiming an integration it did not perform. You
     then wire the extension in yourself.

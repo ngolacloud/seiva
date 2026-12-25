@@ -13,12 +13,12 @@ use seiva::http::{
     router_with_modules, router_with_modules_distributed, Authenticator, DistributedRateLimit,
     Health, HttpSecurity, Principal, RateLimit, TokenAuthenticator,
 };
+use seiva::ratelimit::RedisRateLimitStore;
 use seiva::server::serve_router;
 use seiva_core::ports::{BoxError, Scope, UnitOfWork};
 use seiva_data_dorm::{
     connect, idempotency_migrations, DormConfig, DormIdempotencyStore, DormUnitOfWork,
 };
-use seiva_ratelimit_redis::RedisRateLimitStore;
 
 #[tokio::main]
 async fn main() -> Result<(), BoxError> {
@@ -51,7 +51,7 @@ async fn main() -> Result<(), BoxError> {
     .await?;
 
     let modules = catalog_router(CatalogController::new(uow, Arc::new(DormIdempotencyStore)));
-    let modules = seiva_console_admin::mount(modules);
+    let modules = seiva::console_admin::mount(modules);
 
     let health = Health::starting();
     health.set_ready();

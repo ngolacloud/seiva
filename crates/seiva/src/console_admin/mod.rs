@@ -4,7 +4,7 @@
 //! Django's signature feature is an auto-generated admin over your models. Seiva
 //! has no reflection, but it *does* have the project's full contract at runtime:
 //! `GET /openapi.json` already lists every mounted module's operations and — via
-//! `WireSchema` (ADR 0007) — the real request/response shapes. This crate turns
+//! `WireSchema` (ADR 0007) — the real request/response shapes. This module turns
 //! that into a **self-contained** console: it groups the operations by resource,
 //! renders a form for each write operation from the request DTO's schema, and
 //! lets you exercise the real (auth-guarded) routes with a bearer token. No
@@ -23,14 +23,13 @@
 //! // wraps it — so /admin gets authn (the Principal populated), the security
 //! // headers and the rate limit like any module route.
 //! let modules: Router = module_routers();
-//! let modules = seiva_console_admin::mount(modules); // adds GET /admin (+ registry)
+//! let modules = seiva::console_admin::mount(modules); // adds GET /admin (+ registry)
 //! // let app = seiva::http::router_with_modules(health, &security, auth, modules);
 //! ```
 //!
-//! The dependency is one-way: this crate depends on `axum::Router` (Seiva's
-//! public transport type); nothing in the base depends on it, so a backend built
-//! without this crate has no admin assets and no `/admin` route — provable with
-//! `cargo tree`.
+//! Nothing in the base uses it: without the feature `console-admin` the binary has no
+//! admin assets and no `/admin` route, and with the feature and no `mount` the route is
+//! still a `404`.
 //!
 //! # Scope of this first cut
 //!
@@ -52,11 +51,11 @@
 //! guarded server-side by the module's `#[seiva::controller]`; the bearer token
 //! is sent only in the `Authorization` header, never in a URL.
 
-#![forbid(unsafe_code)]
-
 use std::sync::Arc;
 use std::sync::OnceLock;
 
+use crate::admin::{admin_registry_conflicts, registered_admin_resources, AdminResource};
+use crate::identity::Principal;
 use axum::extract::{FromRequestParts, Query, State};
 use axum::http::header::{CONTENT_SECURITY_POLICY, CONTENT_TYPE};
 use axum::http::request::Parts;
@@ -66,14 +65,12 @@ use axum::routing::get;
 use axum::{Json, Router};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
-use seiva::admin::{admin_registry_conflicts, registered_admin_resources, AdminResource};
-use seiva::identity::Principal;
 use seiva_core::ports::{AuditEntry, AuditLog, AuditQuery};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 /// The path the console is served at when [`mount`]ed. The base framework does
-/// not serve this route; this crate does, only once a composition root opts in.
+/// not serve this route; this module does, only once a composition root opts in.
 pub const ADMIN_PATH: &str = "/admin";
 
 /// The path serving the authorization-filtered registry the console UI reads to
@@ -607,7 +604,7 @@ fn build_registry(
 /// this before serving so a double-registration is a startup error:
 ///
 /// ```no_run
-/// seiva_console_admin::check().expect("admin registry is consistent");
+/// seiva::console_admin::check().expect("admin registry is consistent");
 /// ```
 ///
 /// # Errors
@@ -760,12 +757,12 @@ pub fn mount_audit(router: Router, log: Arc<dyn AuditLog>) -> Router {
 /// dxjs repo (`github.com/ngolacloud/dxjs`) and checked in here. Embedded with
 /// `include_str!` so the bytes served are exactly the committed artifact (ADR
 /// 0016 drift guard). Rebuild + re-vendor when the dxjs console changes.
-const ADMIN_DX_JS: &str = include_str!("../assets/dx.js");
+const ADMIN_DX_JS: &str = include_str!("assets/dx.js");
 
 /// The vendored `@dxjs/ui` stylesheet (the console's design system), served
 /// byte-for-byte at [`ADMIN_DX_CSS_PATH`] and linked by the shell. Embedded with
 /// `include_str!` so the bytes served are exactly the committed artifact.
-const ADMIN_DX_CSS: &str = include_str!("../assets/dx.css");
+const ADMIN_DX_CSS: &str = include_str!("assets/dx.css");
 
 /// The dxjs page shell: an external same-origin module plus an external
 /// same-origin stylesheet, no inline script/style — so the page runs under
@@ -851,7 +848,7 @@ pub fn mount_dx(router: Router) -> Router {
 #[cfg(test)]
 mod registry_tests {
     use super::*;
-    use seiva::admin::AdminPermissions;
+    use crate::admin::AdminPermissions;
 
     fn resource(ns: &'static str, res: &'static str, view: &'static str) -> AdminResource {
         AdminResource {
@@ -944,7 +941,7 @@ mod registry_tests {
     // data and CSS can exfiltrate it through attribute selectors and `url()`.
     #[test]
     fn dx_bundle_matches_its_recorded_sha256() {
-        let recorded = include_str!("../assets/dx.js.sha256").trim();
+        let recorded = include_str!("assets/dx.js.sha256").trim();
         assert_eq!(
             sha256_b64(ADMIN_DX_JS),
             recorded,
@@ -955,7 +952,7 @@ mod registry_tests {
 
     #[test]
     fn dx_stylesheet_matches_its_recorded_sha256() {
-        let recorded = include_str!("../assets/dx.css.sha256").trim();
+        let recorded = include_str!("assets/dx.css.sha256").trim();
         assert_eq!(
             sha256_b64(ADMIN_DX_CSS),
             recorded,

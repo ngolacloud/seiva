@@ -92,10 +92,10 @@ Um contrato, três transportes — nenhum mantido à mão:
   caminho e a permissão exigida são lidas do descritor (nunca fixadas no código); a
   guarda rejeita um chamador sem a permissão com um `application/problem+json`
   RFC 9457. Os corpos de pedido são validados (`Valid<T>`).
-- **gRPC** (`seiva-grpc`): `proto_document(&FacadeDescriptor) -> String` renderiza
+- **gRPC** (`seiva::grpc`): `proto_document(&FacadeDescriptor) -> String` renderiza
   um serviço proto3 via um mapa documentado e auditável de tipo-Rust → tipo-proto;
   os parâmetros de contexto da framework não são campos de fio; `Result<T, E>` é
-  desembrulhado para `T`. A feature opcional `tonic` mapeia um erro de fachada para
+  desembrulhado para `T`. A feature opcional `grpc-tonic` mapeia um erro de fachada para
   `tonic::Status` pela sua variante tipada: `status_from_error` aceita qualquer
   `E: Into<Problem>` (a mesma conversão que o HTTP usa), e o status do problema
   escolhe o código gRPC, de modo que uma variante se apresenta da mesma forma nos
@@ -168,10 +168,10 @@ Todos são por adesão, e [os crates](reference/crates/index.md) lista-os todos:
 - **Identidade** — `seiva::identity`, `seiva::auth` (Argon2id), `seiva::mfa`,
   `seiva-auth-webauthn`, `seiva::oauth`, `seiva::scim`.
 - **Chegar às pessoas** — `seiva::mail`, `seiva::notifications`, `seiva::realtime`.
-- **Ficheiros e chamadas de saída** — `seiva-storage`, `seiva::egress`, `seiva::webhooks`,
+- **Ficheiros e chamadas de saída** — `seiva::storage`, `seiva::egress`, `seiva::webhooks`,
   `seiva::webhooks::delivery`.
 - **Operação** — `seiva::config`, `seiva::observability`, `seiva::resilience`,
-  `seiva-ratelimit-redis`, `seiva::kms`.
+  `seiva::ratelimit`, `seiva::kms`.
 - **Inteligência artificial** — `seiva::llm`, `seiva::ai_gateway`, `seiva::agent`,
   `seiva::mcp_server`, `seiva::rag`.
 

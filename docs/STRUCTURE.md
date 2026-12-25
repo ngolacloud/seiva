@@ -32,7 +32,7 @@ HTML templates, i18n — map to different things or are out of scope for now).
 | API documents | [API documents](topics/api-documents.md) | **distinctive:** Seiva is API-first → OpenAPI/docs UI/proto instead of HTML templates |
 | Validation | [Validation and DTOs](topics/validation.md) | `Valid<T>` + `Validate`, RFC 9457 errors |
 | The development process | [Testing](topics/testing.md), [Configuration](topics/configuration.md), [Packaging](topics/performance.md) | |
-| Admin | [An admin console](getting-started/shop/part-10-admin-console.md) | an opt-in extension, `seiva-console-admin`; the base serves no `/admin` |
+| Admin | [An admin console](getting-started/shop/part-10-admin-console.md) | an opt-in extension, `seiva::console_admin`; the base serves no `/admin` |
 | Security | [Security](topics/security.md), [Authorization](topics/authorization.md) | deny-by-default, BOLA by construction |
 | Internationalization | — | out of scope for now |
 | Performance & optimization | [Performance & cloud-native](topics/performance.md) | single binary, distroless |

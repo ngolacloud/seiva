@@ -4,15 +4,14 @@
 # Chrome can drive /admin end to end. Not a library; no tests of its own.
 [package]
 name = "admin-e2e"
-description = "Composition root for the admin browser E2E: accounts module + seiva-console-admin + a token authenticator."
+description = "Composition root for the admin browser E2E: accounts module + the admin console + a token authenticator."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
 
 [dependencies]
-seiva = { version = "0.5.1", path = "../../crates/seiva", default-features = false, features = ["server"] }
-seiva-console-admin = { version = "0.5.1", path = "../../crates/seiva-console-admin" }
+seiva = { version = "0.5.1", path = "../../crates/seiva", default-features = false, features = ["server", "console-admin"] }
 accounts-interface = { path = "../../examples/accounts/interface" }
 accounts-infrastructure = { path = "../../examples/accounts/infrastructure" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal"] }

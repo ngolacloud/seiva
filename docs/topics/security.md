@@ -60,7 +60,7 @@ proxy's rate-limit budget. The names and defaults are in the
 
 The limiter counts per process. To share one budget between replicas, build
 the router with `router_with_modules_distributed` over the store in
-`seiva-ratelimit-redis`.
+`seiva::ratelimit` (feature `ratelimit-redis`).
 
 ## Beyond the request
 

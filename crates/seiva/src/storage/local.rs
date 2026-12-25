@@ -19,11 +19,11 @@ use sha2::{Digest, Sha256};
 use tokio::fs::{self, File};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
-use crate::error::{StorageError, StorageResult};
-use crate::key::{resolve_key, scope_prefix, PresignVerb, META_SUFFIX};
-use crate::meta::{ObjectMeta, ObjectRef, PresignedUrl, StoreLimits};
-use crate::range::{ByteRange, ResolvedRange};
-use crate::store::{ByteReader, MultipartUpload, ObjectStore, PartTag};
+use crate::storage::error::{StorageError, StorageResult};
+use crate::storage::key::{resolve_key, scope_prefix, PresignVerb, META_SUFFIX};
+use crate::storage::meta::{ObjectMeta, ObjectRef, PresignedUrl, StoreLimits};
+use crate::storage::range::{ByteRange, ResolvedRange};
+use crate::storage::store::{ByteReader, MultipartUpload, ObjectStore, PartTag};
 
 /// The default signing key used for presigned URLs when none is configured — a
 /// visible dev placeholder; a browser-facing deployment MUST call

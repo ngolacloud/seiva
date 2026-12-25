@@ -209,7 +209,7 @@ Created module `polls` (facade v1, 5 layer crates). Registered in the workspace,
 ```
 
 `--admin` registers an admin resource (surfaced by the optional
-`seiva-console-admin` extension); `--data external` leaves persistence to you, with no
+`console-admin` extension); `--data external` leaves persistence to you, with no
 migration tool.
 
 The module runs at once on in-memory adapters, whatever the data layer. On sqlx,
@@ -505,12 +505,12 @@ See the tutorial's
 
 ## 8. Add an optional extension — `seiva ext add <name>`
 
-Integrates an optional extension into the composition root (ADR 0010): adds the
-dependency and inserts the mount at the managed anchor — explicit, idempotent,
+Integrates an optional extension into the composition root (ADR 0010): turns on
+its feature of `seiva` and inserts the mount at the managed anchor — explicit, idempotent,
 and it executes no install script.
 
 ```console
-$ seiva ext add seiva-console-admin   # mount the admin console at /admin
+$ seiva ext add console-admin         # mount the admin console at /admin
 ```
 
 ## 9. Keep the architecture honest — `seiva check` / `seiva lint` / `seiva expand`

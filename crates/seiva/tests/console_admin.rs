@@ -2,12 +2,14 @@
 //! and nothing else. Migrated from the tests that lived in `seiva::http`'s
 //! `admin` module before the extraction (ADR 0008), plus the hardening checks.
 
+#![cfg(all(feature = "console-admin", feature = "http"))]
+
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use tower::ServiceExt;
 
-use seiva_console_admin::{admin_csp, admin_router, mount, ADMIN_PATH};
+use seiva::console_admin::{admin_csp, admin_router, mount, ADMIN_PATH};
 
 async fn get(path: &str) -> axum::http::Response<Body> {
     admin_router()
@@ -191,20 +193,6 @@ async fn registry_is_empty_for_an_anonymous_caller() {
     assert_eq!(body["resources"].as_array().unwrap().len(), 0, "{body}");
 }
 
-// --- The shipped extension manifest matches the first-party contract ----------
-
-#[test]
-fn shipped_extension_manifest_matches_the_builtin_contract() {
-    // The console ships a declarative `seiva-extension.toml` (ADR 0010) that the
-    // independent DX reads; `seiva`'s built-in manifest must agree with it, or a
-    // DX-driven install and a `seiva ext add` would wire the crate differently.
-    let shipped = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/seiva-extension.toml"));
-    let builtin = seiva_cli::scaffold::CONSOLE_ADMIN_EXTENSION;
-    assert!(shipped.contains(&format!("crate = \"{}\"", builtin.crate_name)));
-    assert!(shipped.contains(&format!("version = \"{}\"", builtin.version_req)));
-    assert!(shipped.contains(&format!("mount = \"{}\"", builtin.mount_stmt)));
-}
-
 // --- End-to-end: the console sees the Principal THROUGH the framework layers ---
 //
 // The security fix (ADR 0010): the console must mount into the pre-layer
@@ -275,7 +263,7 @@ async fn registry_sees_the_authenticated_principal_through_the_layers() {
 // --- ADR 0016: the opt-in dxjs console -----------------------------------
 
 async fn get_dx(path: &str) -> axum::http::Response<Body> {
-    seiva_console_admin::admin_dx_router()
+    seiva::console_admin::admin_dx_router()
         .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
         .await
         .unwrap()
@@ -283,7 +271,7 @@ async fn get_dx(path: &str) -> axum::http::Response<Body> {
 
 #[tokio::test]
 async fn dx_page_loads_an_external_same_origin_module() {
-    let res = get_dx(seiva_console_admin::ADMIN_DX_PATH).await;
+    let res = get_dx(seiva::console_admin::ADMIN_DX_PATH).await;
     assert_eq!(res.status(), StatusCode::OK);
     let bytes = res.into_body().collect().await.unwrap().to_bytes();
     let body = String::from_utf8(bytes.to_vec()).unwrap();
@@ -297,7 +285,7 @@ async fn dx_page_loads_an_external_same_origin_module() {
 
 #[tokio::test]
 async fn dx_stylesheet_is_served_as_css_same_origin() {
-    let res = get_dx(seiva_console_admin::ADMIN_DX_CSS_PATH).await;
+    let res = get_dx(seiva::console_admin::ADMIN_DX_CSS_PATH).await;
     assert_eq!(res.status(), StatusCode::OK);
     assert!(res.headers()["content-type"]
         .to_str()
@@ -314,7 +302,7 @@ async fn dx_stylesheet_is_served_as_css_same_origin() {
 
 #[tokio::test]
 async fn dx_csp_is_strict_self_no_unsafe() {
-    let res = get_dx(seiva_console_admin::ADMIN_DX_PATH).await;
+    let res = get_dx(seiva::console_admin::ADMIN_DX_PATH).await;
     let csp = res.headers()["content-security-policy"]
         .to_str()
         .unwrap()
@@ -328,7 +316,7 @@ async fn dx_csp_is_strict_self_no_unsafe() {
 
 #[tokio::test]
 async fn dx_bundle_is_served_as_javascript_and_is_csp_clean() {
-    let res = get_dx(seiva_console_admin::ADMIN_DX_JS_PATH).await;
+    let res = get_dx(seiva::console_admin::ADMIN_DX_JS_PATH).await;
     assert_eq!(res.status(), StatusCode::OK);
     assert!(res.headers()["content-type"]
         .to_str()
@@ -344,7 +332,7 @@ async fn dx_bundle_is_served_as_javascript_and_is_csp_clean() {
 #[tokio::test]
 async fn mount_dx_keeps_the_inline_console_and_adds_the_dx_route() {
     let app = mount(axum::Router::new());
-    let app_dx = seiva_console_admin::mount_dx(axum::Router::new());
+    let app_dx = seiva::console_admin::mount_dx(axum::Router::new());
     // The inline page stays at /admin on both; the dx page exists only with mount_dx.
     let inline = app
         .oneshot(
@@ -359,7 +347,7 @@ async fn mount_dx_keeps_the_inline_console_and_adds_the_dx_route() {
     let dx = app_dx
         .oneshot(
             Request::builder()
-                .uri(seiva_console_admin::ADMIN_DX_PATH)
+                .uri(seiva::console_admin::ADMIN_DX_PATH)
                 .body(Body::empty())
                 .unwrap(),
         )

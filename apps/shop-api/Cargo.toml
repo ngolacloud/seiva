@@ -6,7 +6,7 @@
 # like `apps/admin-e2e`.
 [package]
 name = "shop-api"
-description = "Composition root for the shop tutorial: the five shop modules + seiva-console-admin + a demo token authenticator, served over HTTP."
+description = "Composition root for the shop tutorial: the five shop modules + the admin console + a demo token authenticator, served over HTTP."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -14,8 +14,7 @@ publish = false
 
 [dependencies]
 # `events` is the choreography (ADR 0021); `testing` its in-memory outbox and inbox.
-seiva = { version = "0.5.1", path = "../../crates/seiva", default-features = false, features = ["server", "events", "testing"] }
-seiva-console-admin = { version = "0.5.1", path = "../../crates/seiva-console-admin" }
+seiva = { version = "0.5.1", path = "../../crates/seiva", default-features = false, features = ["server", "events", "console-admin", "testing"] }
 seiva-core = { version = "0.5.1", path = "../../crates/seiva-core", features = ["testing"] }
 async-trait = "0.1"
 serde_json = "1"

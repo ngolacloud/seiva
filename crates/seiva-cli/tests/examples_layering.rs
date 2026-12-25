@@ -54,16 +54,18 @@ fn examples_obey_the_layer_dependency_rule() {
 /// placed here by hand, and a new one fails until it is.
 #[test]
 fn seiva_modules_are_classified() {
-    const NOT_DATA: [&str; 32] = [
+    const NOT_DATA: [&str; 36] = [
         "admin",
         "agent",
         "ai_gateway",
         "auth",
         "client",
         "config",
+        "console_admin",
         "contract",
         "egress",
         "events",
+        "grpc",
         "http",
         "identity",
         "jobs",
@@ -79,11 +81,13 @@ fn seiva_modules_are_classified() {
         "openapi",
         "ports",
         "rag",
+        "ratelimit",
         "realtime",
         "resilience",
         "scim",
         "seed",
         "server",
+        "storage",
         "webhooks",
         "wire",
         "worker",

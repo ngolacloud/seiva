@@ -60,18 +60,18 @@ quatro (`404`) e não mexe nas tuas rotas.
 
 A consola de administração **não** faz parte do framework base (ADR 0008). Um backend
 Seiva simples responde `404` para `/admin` e não carrega nenhum dos seus assets. A
-consola é entregue como uma crate separada, `seiva-console-admin`, à qual uma raiz de
+consola é um módulo do `seiva` atrás de uma feature, `console-admin`, à qual uma raiz de
 composição adere explicitamente:
 
 ```rust
 // in your apps/<name>-api composition root, merge into `modules` BEFORE the
 // framework layers wrap them (so /admin gets authn, headers and the rate limit):
-let modules = seiva_console_admin::mount(modules);
+let modules = seiva::console_admin::mount(modules);
 let app = seiva::http::router_with_modules(health, &security, auth, modules);
 ```
 
-O `seiva ext add seiva-console-admin` insere essa linha na âncora gerida por ti
-(ADR 0010).
+O `seiva ext add console-admin` liga a feature e insere essa linha na âncora gerida por
+ti (ADR 0010).
 
 Uma vez montado, `GET /admin` é uma consola autónoma (sem CDN, CSP estrita baseada em
 hash) que renderiza cada recurso **registado e autorizado** com as suas operações e
@@ -119,7 +119,7 @@ serviços proto (`SEIVA_EMIT=proto`). Um ficheiro `.proto` contém um só packag
 fachada tem o seu, por isso `seiva proto` sem opções só imprime quando o projecto tem
 uma única fachada; com várias, sai com 64 e indica-lhes os nomes. O
 Seiva gera o documento, não um servidor gRPC: constrói-o com o `tonic` a partir do
-`.proto`, e mapeia os teus erros com `seiva_grpc::status` (feature `tonic`).
+`.proto`, e mapeia os teus erros com `seiva::grpc::status` (feature `grpc-tonic`).
 
 ## Porque nunca deriva
 

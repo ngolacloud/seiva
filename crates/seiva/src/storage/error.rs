@@ -2,7 +2,7 @@
 
 use seiva_core::ports::BoxError;
 
-/// Result returned by every [`ObjectStore`](crate::ObjectStore) method.
+/// Result returned by every [`ObjectStore`](crate::storage::ObjectStore) method.
 pub type StorageResult<T> = Result<T, StorageError>;
 
 /// Why an object-store operation was refused or failed.
@@ -55,7 +55,7 @@ pub enum StorageError {
     /// A referenced multipart upload is unknown or already finished (maps to `409`).
     NoSuchUpload,
     /// An adapter/backend error (an I/O error, an S3 error) mapped at the
-    /// boundary. The source is boxed so this crate carries no vendor error type
+    /// boundary. The source is boxed so this module carries no vendor error type
     /// (maps to `502`).
     Backend(BoxError),
 }

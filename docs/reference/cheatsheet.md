@@ -33,7 +33,7 @@ $ seiva check                         # before a pull request
 | `seiva generate operation <module> <name>` | Add an operation, through every layer |
 | `seiva service add <module>` | Also deploy the module as its own microservice |
 | `seiva service remove <module>` | Remove that service; the module stays in the monolith. Uncommitted changes need `--allow-dirty` |
-| `seiva ext add seiva-console-admin` | Mount the admin console |
+| `seiva ext add console-admin` | Mount the admin console |
 | `seiva upgrade` | Bring an older project up to this version's conventions |
 
 `seiva g` is short for `seiva generate`, which also accepts `module`, `service` and

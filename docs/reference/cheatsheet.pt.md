@@ -33,7 +33,7 @@ $ seiva check                         # antes de um pull request
 | `seiva generate operation <módulo> <nome>` | Acrescenta uma operação, em todas as camadas |
 | `seiva service add <módulo>` | Põe o módulo também como microserviço |
 | `seiva service remove <módulo>` | Remove esse serviço; o módulo fica no monólito. Alterações por gravar no git pedem `--allow-dirty` |
-| `seiva ext add seiva-console-admin` | Monta a consola de administração |
+| `seiva ext add console-admin` | Monta a consola de administração |
 | `seiva upgrade` | Traz um projecto antigo para as convenções desta versão |
 
 `seiva g` é o atalho de `seiva generate`, que também aceita `module`, `service` e

@@ -13,10 +13,10 @@ use async_trait::async_trait;
 use seiva_core::ports::Scope;
 use tokio::io::{AsyncRead, AsyncReadExt};
 
-use crate::error::StorageResult;
-use crate::key::PresignVerb;
-use crate::meta::{ObjectMeta, ObjectRef, PresignedUrl};
-use crate::range::{ByteRange, ResolvedRange};
+use crate::storage::error::StorageResult;
+use crate::storage::key::PresignVerb;
+use crate::storage::meta::{ObjectMeta, ObjectRef, PresignedUrl};
+use crate::storage::range::{ByteRange, ResolvedRange};
 
 /// A streaming byte source/sink: boxed so the port is object-safe, `Unpin` so an
 /// adapter can `tokio::io::copy` it without pinning gymnastics.
@@ -81,7 +81,7 @@ pub trait ObjectStore: Send + Sync {
     ///
     /// # Errors
     ///
-    /// [`StorageError::NotFound`](crate::StorageError::NotFound) if absent; fails
+    /// [`StorageError::NotFound`](crate::storage::StorageError::NotFound) if absent; fails
     /// closed on a `None` scope.
     async fn get(
         &self,
@@ -98,7 +98,7 @@ pub trait ObjectStore: Send + Sync {
     ///
     /// # Errors
     ///
-    /// [`StorageError::RangeNotSatisfiable`](crate::StorageError::RangeNotSatisfiable)
+    /// [`StorageError::RangeNotSatisfiable`](crate::storage::StorageError::RangeNotSatisfiable)
     /// if no byte of the object is in `range`; otherwise as [`get`](Self::get).
     async fn get_range(
         &self,
@@ -116,7 +116,7 @@ pub trait ObjectStore: Send + Sync {
     ///
     /// # Errors
     ///
-    /// [`StorageError::NotFound`](crate::StorageError::NotFound) if absent; fails
+    /// [`StorageError::NotFound`](crate::storage::StorageError::NotFound) if absent; fails
     /// closed on a `None` scope.
     async fn head(&self, scope: Option<&Scope>, key: &str) -> StorageResult<ObjectMeta>;
 
@@ -166,7 +166,7 @@ pub trait ObjectStore: Send + Sync {
     ///
     /// # Errors
     ///
-    /// [`StorageError::NoSuchUpload`](crate::StorageError::NoSuchUpload) for an
+    /// [`StorageError::NoSuchUpload`](crate::storage::StorageError::NoSuchUpload) for an
     /// unknown upload; surfaces a backend error.
     async fn upload_part(
         &self,
@@ -180,8 +180,8 @@ pub trait ObjectStore: Send + Sync {
     ///
     /// # Errors
     ///
-    /// [`StorageError::NoSuchUpload`](crate::StorageError::NoSuchUpload) for an
-    /// unknown upload; [`StorageError::TooLarge`](crate::StorageError::TooLarge)
+    /// [`StorageError::NoSuchUpload`](crate::storage::StorageError::NoSuchUpload) for an
+    /// unknown upload; [`StorageError::TooLarge`](crate::storage::StorageError::TooLarge)
     /// if the assembled object exceeds the limit.
     async fn complete_multipart(
         &self,
