@@ -1,0 +1,20 @@
+[package]
+name = "tags-service"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+# The service runtime: the serve loop, 12-factor config, structured logging
+# and the shutdown signal — shared with the monolith composition root.
+seiva-server = "0.5"
+seiva-http = "0.5"
+axum = "0.8"
+# Emitting THIS service's contract (`seiva openapi`/`proto`, via SEIVA_EMIT).
+seiva = { version = "0.5", default-features = false }
+seiva-openapi = "0.5"
+seiva-grpc = "0.5"
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tracing = "0.1"
+# The one module this service owns, linked by path:
+tags = { path = "../../modules/tags" }

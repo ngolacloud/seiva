@@ -98,6 +98,7 @@ mod dev_token;
 mod dsn;
 mod help;
 mod manual;
+mod migrate;
 mod proto;
 mod reshape;
 mod seaorm;
@@ -206,7 +207,11 @@ enum Command {
     /// (ADR 0055): writes `schema/<project>.schema` when an `api` project lacks
     /// it, gives an old `datasource db` its `url` (`DELONIX_ORM_DSN` for DORM,
     /// what it meant; `DATABASE_URL` otherwise), and adds the namespaces and the
-    /// split modules' datasources the manifests say exist. Nothing changes what
+    /// split modules' datasources the manifests say exist.
+    ///
+    /// A project from before 0.6 names crates that are now modules of `seiva` and
+    /// `seiva-core` (ADR 0061). It rewrites those dependencies as features, moves the
+    /// paths in the sources, and lists what it leaves for you. Nothing changes what
     /// the project does; `--dry-run` lists the changes without writing them.
     Upgrade {
         /// List the changes and write nothing.
@@ -1830,6 +1835,8 @@ fn project_manifests(root: &Path) -> Vec<PathBuf> {
     }
     out.push(root.join("shared/kernel/Cargo.toml"));
     for module in children(root.join("modules")) {
+        // A lite module is one crate (ADR 0058); a layered one has a crate per layer.
+        out.push(module.join("Cargo.toml"));
         for layer in children(module) {
             out.push(layer.join("Cargo.toml"));
         }
@@ -1865,8 +1872,17 @@ fn repair_framework_patch(manifest: &str, source: &FrameworkSource) -> Option<(S
 
     // A live checkout, or a framework developer's binary: only a dead path goes.
     let keeps_live = matches!(source, FrameworkSource::Checkout(_)) || !in_cache;
-    if path.is_some() && dead.is_none() && keeps_live {
-        return None;
+    if let (Some(checkout), None, true) = (&path, &dead, keeps_live) {
+        // The checkout moved on to the four crates and the section did not.
+        let moved_on = Path::new(checkout).join("crates/seiva-core/Cargo.toml");
+        if !scaffold::framework_patch_is_former(manifest) || !moved_on.is_file() {
+            return None;
+        }
+        return Some((
+            scaffold::strip_framework_patch(manifest)?
+                + &scaffold::workspace_patch_section(checkout),
+            format!("Cargo.toml: `[patch.crates-io]` names the crates `{checkout}` has now"),
+        ));
     }
     if rev.is_some() && matches!(source, FrameworkSource::Checkout(_)) {
         return None;
@@ -1912,6 +1928,43 @@ fn has_crates_io_patch(manifest: &str) -> bool {
         .any(|line| line.trim_start().starts_with("[patch.crates-io"))
 }
 
+/// The Rust files of the crate at `dir`: what cargo compiles, not `target` nor a crate
+/// nested in it.
+fn crate_sources(dir: &Path) -> Vec<PathBuf> {
+    let mut out = vec![dir.join("build.rs")];
+    let mut dirs: Vec<PathBuf> = ["src", "tests", "benches", "examples"]
+        .map(|d| dir.join(d))
+        .into();
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                if !path.join("Cargo.toml").is_file() {
+                    dirs.push(path);
+                }
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                out.push(path);
+            }
+        }
+    }
+    out.retain(|p| p.is_file());
+    out.sort();
+    out
+}
+
+/// Whether `file` is the `facade` or the `application` of a lite module, which are
+/// modules of one crate there: `modules/<m>/src/facade.rs`, or a file under it.
+fn is_pure_file(root: &Path, file: &Path) -> bool {
+    let Ok(inside) = file.strip_prefix(root.join("modules")) else {
+        return false;
+    };
+    let mut parts = inside.iter().skip(1).filter_map(|part| part.to_str());
+    parts.next() == Some("src")
+        && parts
+            .next()
+            .is_some_and(|layer| matches!(layer.trim_end_matches(".rs"), "facade" | "application"))
+}
+
 /// `seiva upgrade [--dry-run]`.
 fn upgrade(dry_run: bool) -> ExitCode {
     let root = Path::new(".");
@@ -1932,18 +1985,64 @@ fn upgrade(dry_run: bool) -> ExitCode {
     }
 
     let mut requirements = 0;
+    let mut leftovers: Vec<String> = Vec::new();
     let workspace_manifest = root.join("Cargo.toml");
     let source = framework_source();
     for path in project_manifests(root) {
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
         };
+        let shown = path
+            .strip_prefix(root)
+            .unwrap_or(&path)
+            .display()
+            .to_string();
+        // The crates that became modules (ADR 0061): the paths, then the dependencies,
+        // which depend on what the sources name.
+        let layer = path.parent().and_then(Path::file_name);
+        let pure = path.starts_with(root.join("modules"))
+            && layer.is_some_and(|l| l == "facade" || l == "application");
+        let mut sources = Vec::new();
+        let mut rewritten = 0;
+        for file in crate_sources(path.parent().unwrap_or(root)) {
+            let Ok(old) = std::fs::read_to_string(&file) else {
+                continue;
+            };
+            let mut moved = migrate::source(&old, pure || is_pure_file(root, &file));
+            for (line, krate) in migrate::leftovers(&moved, "//", true) {
+                let file = file.strip_prefix(root).unwrap_or(&file).display();
+                leftovers.push(format!("{file}:{line}: `{}`", krate.replace('-', "_")));
+            }
+            if moved != old {
+                // The imports sort differently now. Format only what was formatted.
+                if rustfmt_text(&old) == old {
+                    moved = rustfmt_text(&moved);
+                }
+                rewritten += 1;
+                writes.push((file, moved.clone()));
+            }
+            sources.push(moved);
+        }
+        if rewritten > 0 {
+            let dir = path.parent().unwrap_or(root);
+            changes.push(format!(
+                "{}: {rewritten} source file(s) moved to the paths of `seiva` and `seiva-core`",
+                dir.strip_prefix(root).unwrap_or(dir).display()
+            ));
+        }
+        let (text, replaced) = migrate::manifest(&text, migrate::Uses::of(&sources, pure));
+        if !replaced.is_empty() {
+            changes.push(format!(
+                "{shown}: {} replaced by `seiva` and `seiva-core`, with the features they need",
+                replaced.join(", ")
+            ));
+        }
+        requirements += replaced.len();
         let (mut new, n) = scaffold::upgrade_framework_requirements(&text);
         if n > 0 {
             requirements += n;
             changes.push(format!(
-                "{}: {n} framework requirement(s) set to \"{}\"",
-                path.strip_prefix(root).unwrap_or(&path).display(),
+                "{shown}: {n} framework requirement(s) set to \"{}\"",
                 scaffold::FRAMEWORK_VERSION
             ));
         }
@@ -1981,7 +2080,10 @@ fn upgrade(dry_run: bool) -> ExitCode {
                 );
             }
         }
-        if n > 0 || patched {
+        for (line, krate) in migrate::leftovers(&new, "#", false) {
+            leftovers.push(format!("{shown}:{line}: `{krate}`"));
+        }
+        if n > 0 || patched || !replaced.is_empty() {
             writes.push((path, new));
         }
     }
@@ -2062,6 +2164,15 @@ fn upgrade(dry_run: bool) -> ExitCode {
         }
     }
 
+    if !leftovers.is_empty() {
+        eprintln!(
+            "seiva: these still name crates that are modules of `seiva` or `seiva-core` now, \
+             and are left for you (ADR 0061, and the table in the CHANGELOG):"
+        );
+        for leftover in &leftovers {
+            eprintln!("  {leftover}");
+        }
+    }
     if changes.is_empty() {
         println!("seiva upgrade: the project is already up to date.");
         return ExitCode::SUCCESS;

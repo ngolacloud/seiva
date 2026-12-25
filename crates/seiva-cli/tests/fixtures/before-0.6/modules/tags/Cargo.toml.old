@@ -1,0 +1,24 @@
+[package]
+name = "tags"
+version = "0.1.0"
+edition = "2021"
+
+# A lite module (ADR 0058): one crate, so its dependencies are the union of
+# what its five layers need. Which layer may name which crate is checked by
+# `seiva lint` from the source, not by this manifest.
+
+[dependencies]
+seiva = { version = "0.5", default-features = false }
+seiva-contract = "0.5"
+serde = { version = "1", features = ["derive"] }
+seiva-ports = "0.5"
+serde_json = "1"
+tracing = "0.1"
+async-trait = "0.1"
+seiva-http = "0.5"
+seiva-openapi = "0.5"
+axum = "0.8"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "macros"] }
+seiva-testing = "0.5"

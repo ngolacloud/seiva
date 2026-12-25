@@ -1,0 +1,32 @@
+# Delonix Seiva project manifest. Managed partly by the seiva CLI.
+[project]
+name = "shop"
+# The project's nature, chosen at `seiva project new --kind` (ADR 0024):
+# api | worker | gateway | event. It shaped the composition root in
+# apps/shop-api/src/main.rs.
+kind = "api"
+
+[data]
+# The data layer `seiva module new` inherits and `seiva db` drives (ADR 0030):
+# sqlx (default) | seaorm | dorm (experimental) | external (you own it).
+layer = "sqlx"
+
+[server]
+# The port `seiva start` serves the monolith on (bound to 127.0.0.1).
+# A split service takes its own from modules/<name>/module.toml.
+port = 8080
+
+[tasks]
+# The project's own commands: `seiva task` lists them, `seiva task <name>`
+# runs one (through `sh -c`, from the project root; arguments after `--`
+# are appended).
+check-all = "seiva check"
+openapi = "seiva openapi > openapi.json"
+
+# Modules are registered below by `seiva module new`.
+
+[modules.bills]
+data = "sqlx"
+
+[modules.tags]
+data = "sqlx"

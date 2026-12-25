@@ -544,6 +544,12 @@ Dry run — nothing written. `seiva upgrade` would:
 $ seiva upgrade && cargo update && seiva check
 ```
 
+A project from before 0.6 names crates that are modules of `seiva` and `seiva-core` now
+(ADR 0061). `upgrade` replaces those dependencies with the features they became, moves the
+paths in the sources, and formats the files that were formatted. It leaves an optional or
+renamed dependency, one with a `path` or a `git`, and a `[features]` entry as they are, and
+lists each one with its line.
+
 It also sets every framework crate's version requirement to this CLI's
 (`"0.4"`), and repairs the project schema (ADR 0055). A CLI installed from git also writes
 the `[patch.crates-io]` that takes those versions from its own revision, and one from

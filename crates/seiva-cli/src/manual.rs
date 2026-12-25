@@ -314,7 +314,8 @@ pub static ENTRIES: &[Entry] = &[
                 "seiva upgrade --dry-run",
             ),
             (
-                "make the old manifest explicit, give split services their ports, and \
+                "replace the crates that became modules of `seiva` (0.6), make the old manifest \
+                 explicit, give split services their ports, and \
                  write or complete the project schema (its databases and namespaces)",
                 "seiva upgrade",
             ),

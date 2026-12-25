@@ -13,7 +13,8 @@ Construída a fatia 1: o portão `published_names`, e `publish = false` em doze 
 publicados. Construída a fatia 2: o `seiva-core`, a partir de quatro crates, e o scaffold e o lint no
 `seiva-cli`. Construída a
 fatia 3: o grupo HTTP e servidor é o `seiva` com features, e o lint lê o caminho do módulo.
-A árvore tem 43.
+Construída a fatia 4: todas as capacidades são módulos. Construída a fatia 5 (2026-12-25): o
+`seiva upgrade` muda um projecto antigo para os nomes novos. A árvore tem 11 crates. Falta a 0.6.0.
 
 ## Estado (2026-12-23) — o primeiro dia: token, campos e persistência (ADR 0059, ADR 0060)
 

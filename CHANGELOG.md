@@ -10,6 +10,12 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Upgrading
 
+- **Run `seiva upgrade`, then `cargo update` and `seiva check`.** It replaces the crates that
+  became modules of `seiva` and `seiva-core`, turns on the features they need, and moves the
+  paths in the sources, as the tables below say. It lists what it does not change: an
+  optional or renamed dependency, one with a `path` or a `git`, and a `[features]` entry that
+  names an old crate. `--dry-run` writes nothing.
+
 - **`seiva-ports`, `seiva-contract`, `seiva-testing` and `seiva-git` are now one crate,
   `seiva-core`** (ADR 0061). In each manifest, replace the four names with `seiva-core`, and
   where `seiva-testing` was, add `features = ["testing"]`. In the source:
@@ -22,7 +28,6 @@ While the project is pre-1.0, the public API may change in a minor release.
   | `seiva_testing::llm::X` (feature `llm`) | `seiva::llm::testing::X` (features `llm` and `testing` of `seiva`) |
   | `seiva_git::X` | `seiva_core::git::X` |
 
-  `seiva upgrade` does not do this yet.
 - **A crate that uses `#[facade]` or `#[derive(WireSchema)]` must depend on `seiva-core`.**
   The code they generate names it. `seiva::facade` and `seiva::WireSchema` still resolve, and
   a facade no longer needs `seiva` at all.
@@ -141,6 +146,11 @@ While the project is pre-1.0, the public API may change in a minor release.
   `cargo install cargo-seiva` with `cargo install seiva-cli`, which installs both binaries.
 - **`seiva::scaffold` and `seiva::manifest` left the framework.** They are internals of the
   CLI, so an application no longer compiles the generators.
+
+### Fixed
+
+- **`seiva upgrade` skipped a lite module.** It read the manifests of the layers and not the
+  one at `modules/<name>/Cargo.toml`, so its framework requirements stayed at the old version.
 
 ### Changed
 

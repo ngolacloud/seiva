@@ -54,6 +54,8 @@ pub enum ScaffoldError {
     MissingAnchor { anchor: String, what: String },
 }
 
+mod former;
+pub use former::{former, Former, Home, FORMER_CRATES};
 mod fields;
 pub use fields::{parse_fields, schema_with_fields, with_fields, Field};
 mod manifest_check;
@@ -2891,6 +2893,18 @@ pub fn framework_patch_root(manifest: &str) -> Option<String> {
     })
 }
 
+/// Whether the managed `[patch.crates-io]` still names crates that became modules
+/// ([`FORMER_CRATES`]). A checkout that no longer has them stops `cargo build`. Pure.
+#[must_use]
+pub fn framework_patch_is_former(manifest: &str) -> bool {
+    managed_patch_section(manifest).is_some_and(|(section, _)| {
+        section
+            .iter()
+            .filter_map(|line| patch_entry(line))
+            .any(|(name, _)| former(name).is_some())
+    })
+}
+
 /// The same manifest without its managed `[patch.crates-io]` section, comment
 /// block included, or `None` when there is none to remove. Pure; pair it with
 /// [`framework_patch_root`], which says what the section points at.
@@ -2913,8 +2927,9 @@ pub fn strip_framework_patch(manifest: &str) -> Option<String> {
 
 /// The managed patch section as (its entry lines, the line span to remove: the
 /// `[patch.crates-io]` header, its entries, and the comment block above it).
-/// `None` unless every entry in the section is a [`FRAMEWORK_CRATES`] entry of a
-/// shape the CLI writes (see [`patch_entry`]) — anything else is somebody's own patch, which is not ours to touch.
+/// `None` unless every entry in the section is a [`FRAMEWORK_CRATES`] entry, or one an
+/// earlier CLI wrote ([`FORMER_CRATES`]), of a shape the CLI writes (see [`patch_entry`]).
+/// Anything else is somebody's own patch, which is not ours to touch.
 fn managed_patch_section(manifest: &str) -> Option<(Vec<&str>, std::ops::Range<usize>)> {
     let lines: Vec<&str> = manifest.split_inclusive('\n').collect();
     let header = lines
@@ -2934,7 +2949,7 @@ fn managed_patch_section(manifest: &str) -> Option<(Vec<&str>, std::ops::Range<u
             continue;
         }
         let (name, _) = patch_entry(line)?;
-        if !FRAMEWORK_CRATES.contains(&name) {
+        if !FRAMEWORK_CRATES.contains(&name) && former(name).is_none() {
             return None;
         }
         entries.push(*line);

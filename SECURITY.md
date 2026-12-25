@@ -15,7 +15,7 @@ keeps the whole exchange, the fix and the eventual advisory in one place.
 
 A report is most useful when it carries:
 
-- the crate and version (`seiva-http 0.4.0`), or the commit;
+- the crate and version (`seiva 0.6.0`), or the commit;
 - what an attacker gains, in one sentence;
 - the smallest input or sequence that shows it — a failing test against
   `seiva-core`'s in-memory doubles is ideal;

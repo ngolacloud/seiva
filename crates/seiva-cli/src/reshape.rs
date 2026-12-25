@@ -168,7 +168,7 @@ fn is_ident_byte(c: u8) -> bool {
 /// Replaces every occurrence of `from` that starts a path (not preceded by an
 /// identifier character, `::` or `$` — unless `from` itself starts with `$`) and
 /// ends at an identifier boundary, outside literals. Pure.
-fn replace_path(text: &str, from: &str, to: &str) -> String {
+pub fn replace_path(text: &str, from: &str, to: &str) -> String {
     let mask = rewritable(text);
     let b = text.as_bytes();
     let mut out = String::with_capacity(text.len());
@@ -198,7 +198,7 @@ fn replace_path(text: &str, from: &str, to: &str) -> String {
 }
 
 /// Whether `needle` occurs in code or comments (outside literals) at a path start.
-fn has_path(text: &str, needle: &str) -> bool {
+pub fn has_path(text: &str, needle: &str) -> bool {
     replace_path(text, needle, "\u{0}") != text
 }
 

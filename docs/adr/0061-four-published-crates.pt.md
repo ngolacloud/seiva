@@ -277,6 +277,14 @@ D5 serve a CLI, por isso é uma feature do `seiva-cli`. O resto da ADR 0056 mant
   SMTP. A `sqlx` precisa do Rust 1.94, e o `cargo check --workspace` continua a passar no 1.88.
 - **A `infrastructure` nomeia o `seiva::sqlx`,** por isso o lint da decisão 5 guarda agora um
   módulo que existe. O `ambient_tx` entrou na sua lista de módulos de dados.
+- **Fatia 5: o `seiva upgrade` muda um projecto** (2026-12-25). Troca os crates antigos por
+  features, em cada secção de cada manifesto, e muda os caminhos no código. A tabela é
+  `scaffold::FORMER_CRATES`, e um teste procura no framework cada módulo e cada feature dela.
+  O que não sabe colocar, deixa e lista. A prova é um projecto da CLI 0.5.1 guardado nos
+  testes, que tem de compilar, passar no lint e passar os seus testes depois do `upgrade`.
+- **O canário de adopção pede os dois nomes** (2026-12-25). Acrescenta um módulo de cada formato
+  e um serviço, e falha se um manifesto nomeia um crate do framework que não seja `seiva` ou
+  `seiva-core`. Começa com a primeira CLI a partir da 0.6 no crates.io.
 - **A CI verifica cada feature sozinha,** e compila com `-p` um módulo gerado e o seu serviço.
 - **Tempo de compilação, antes e depois,** na `apps/shop-api`, 18 núcleos, debug, mediana de três
   compilações a frio e de cinco edições, com as duas árvores alternadas a 2026-12-24:
@@ -293,6 +301,6 @@ D5 serve a CLI, por isso é uma feature do `seiva-cli`. O resto da ADR 0056 mant
 
 ### Não construído
 
-- Fatia 5.
-- O `seiva upgrade` não reescreve os nomes antigos num projecto. O CHANGELOG dá as
-  substituições; o comando tem de o fazer antes da `0.6.0`.
+- Decisão 7: subir a versão para `0.6.0` e publicar os quatro crates, que é o passo do dono. Até lá o crates.io tem a 0.4.0, e o passo novo do canário di-lo
+  e salta-se.
+- Decisão 8: um último patch de cada crate retirado, a apontar para o `seiva`. Vem depois da `0.6.0`.

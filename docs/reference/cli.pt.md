@@ -558,6 +558,12 @@ Dry run — nothing written. `seiva upgrade` would:
 $ seiva upgrade && cargo update && seiva check
 ```
 
+Um projecto anterior à 0.6 nomeia crates que agora são módulos de `seiva` e `seiva-core`
+(ADR 0061). O `upgrade` troca essas dependências pelas features em que se tornaram, muda os
+caminhos no código e formata os ficheiros que já estavam formatados. Deixa como estão uma
+dependência opcional ou renomeada, uma com `path` ou `git`, e uma entrada de `[features]`, e
+lista cada uma com a sua linha.
+
 Também acerta o requisito de versão de cada crate do framework com o desta CLI
 (`"0.4"`) e repara o esquema do projecto (ADR 0055). Uma CLI instalada por git escreve
 também o `[patch.crates-io]` que vai buscar essas versões à sua própria revisão, e uma do

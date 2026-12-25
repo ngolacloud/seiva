@@ -44,8 +44,31 @@ jobs:
             exit 1
           fi
 
-      - name: It compiles
-        run: cd shop && cargo build
+      # ADR 0061: a project depends on `seiva` and `seiva-core`, and on no other crate of
+      # the framework. A name that is not published cannot be resolved by the build below,
+      # but one that still is, from an older release, would be, and nobody would notice.
+      - name: A module and a service, on the published crates only
+        run: |
+          set -o pipefail
+          cd shop
+          case "$(seiva --version)" in
+            *" 0.4."*|*" 0.5."*)
+              echo '::notice::this CLI is from before the four crates; nothing to check yet'
+              exit 0 ;;
+          esac
+          seiva module new orders
+          seiva module new tags --shape lite
+          seiva service add orders
+          names=$(cargo metadata --no-deps --format-version 1 \
+            | jq -r '.packages[].dependencies[].name | select(test("^(cargo-)?seiva"))' | sort -u)
+          echo "$names"
+          test "$names" = "$(printf 'seiva\nseiva-core')" || {
+            echo '::error::the generated manifests must name `seiva` and `seiva-core` and nothing else'
+            exit 1
+          }
+
+      - name: It compiles, and its tests pass
+        run: cd shop && cargo build --workspace && cargo test --workspace
 
       # `seiva doctor` reports the machine as well as the project, and on a bare
       # runner the `tools` section is legitimately red: the sqlx layer asks for
