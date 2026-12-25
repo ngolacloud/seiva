@@ -29,6 +29,8 @@ pub mod admin;
 pub mod agent;
 #[cfg(feature = "ai-gateway")]
 pub mod ai_gateway;
+#[cfg(feature = "ambient-tx")]
+pub mod ambient_tx;
 #[cfg(feature = "auth")]
 pub mod auth;
 #[cfg(feature = "client")]
@@ -78,6 +80,8 @@ pub mod scim;
 pub mod seed;
 #[cfg(feature = "server")]
 pub mod server;
+#[cfg(feature = "sqlx")]
+pub mod sqlx;
 #[cfg(feature = "storage")]
 pub mod storage;
 #[cfg(feature = "webhooks")]

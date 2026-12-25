@@ -1,12 +1,12 @@
 //! The sqlx adapter proper, gated behind the `sqlx` feature.
 
+use crate::ambient_tx::{
+    boxed, current_scope as shared_current_scope, with_current_tx_mut, TxState,
+};
 use async_trait::async_trait;
 use seiva_core::ports::{
     AuditEntry, AuditLog, AuditQuery, AuditSink, BoxError, EventPublisher, IdempotencyOutcome,
     IdempotencyStore, PortResult, Scope, UnitOfWork,
-};
-use seiva_sql_ambient_tx::{
-    boxed, current_scope as shared_current_scope, with_current_tx_mut, TxState,
 };
 use sqlx::postgres::{PgPool, PgPoolOptions};
 use sqlx::{Postgres, Transaction};
@@ -56,7 +56,7 @@ pub async fn connect(config: &SqlxConfig) -> Result<PgPool, sqlx::Error> {
 /// lets the body `.await` while holding the transaction reference:
 ///
 /// ```ignore
-/// seiva_data_sqlx::with_current_tx(|tx| Box::pin(async move {
+/// seiva::sqlx::with_current_tx(|tx| Box::pin(async move {
 ///     sqlx::query("INSERT INTO notes (id, title) VALUES ($1, $2)")
 ///         .bind(id).bind(title)
 ///         .execute(&mut **tx)
@@ -86,7 +86,7 @@ pub fn current_scope() -> Option<Scope> {
 /// `pool.begin()` / `commit` / `rollback`.
 ///
 /// `transaction` opens a transaction, binds it (with the per-call [`Scope`]) into
-/// the [`CURRENT`] task-local, runs the body, and **commits when the body returns
+/// a task-local, runs the body, and **commits when the body returns
 /// `Ok` and rolls back when it returns `Err`**. The body's original (typed)
 /// boundary error is returned unchanged — a rollback failure does not mask it — so
 /// a status-bearing error survives to the HTTP edge, matching the DORM gateway.
@@ -170,7 +170,7 @@ pub fn outbox_migrations() -> Vec<String> {
 /// [`SqlxUnitOfWork`], the event and the business change commit together or not at
 /// all. It must be called inside a [`UnitOfWork::transaction`] (it reaches the
 /// ambient transaction via [`with_current_tx`]);
-/// [`SqlxOutboxRelay`](crate::SqlxOutboxRelay) delivers the rows afterwards, and
+/// [`SqlxOutboxRelay`](crate::sqlx::SqlxOutboxRelay) delivers the rows afterwards, and
 /// without one running they stay in the table. The payload is the opaque bytes the application
 /// emitted (the interface owns the envelope format).
 pub struct SqlxOutboxPublisher;

@@ -78,7 +78,7 @@ write cannot slip outside it.
 Each use case runs in one `UnitOfWork::transaction` and publishes its event inside it
 (Part 3). `SqlxOutboxPublisher` writes the event to the `seiva_outbox` table in that
 same transaction, so `orders.placed.v1` can never be published for an order that did
-not commit. (Its table comes from `seiva_data_sqlx::outbox_migrations()`; put those
+not commit. (Its table comes from `seiva::sqlx::outbox_migrations()`; put those
 statements in a migration of your own.) A worker then delivers it to the subscribers you registered:
 
 ```rust

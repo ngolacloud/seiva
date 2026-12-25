@@ -40,7 +40,7 @@ partilhada.
 
 | Camada | Motores |
 |---|---|
-| sqlx (`seiva-data-sqlx`) | PostgreSQL |
+| sqlx (`seiva::sqlx`) | PostgreSQL |
 | DORM | PostgreSQL, MySQL e SQLite (`seiva db init --backend …`) |
 | `external` | O que o teu adaptador falar |
 

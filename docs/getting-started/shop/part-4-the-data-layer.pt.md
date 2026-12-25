@@ -78,7 +78,7 @@ isso uma escrita não consegue escapar-lhe.
 Cada caso de uso corre numa `UnitOfWork::transaction` e publica o seu evento dentro dela
 (Parte 3). O `SqlxOutboxPublisher` escreve o evento na tabela `seiva_outbox` nessa mesma
 transacção, por isso o `orders.placed.v1` nunca pode ser publicado para uma encomenda que
-não confirmou. (A tabela vem do `seiva_data_sqlx::outbox_migrations()`; põe essas
+não confirmou. (A tabela vem do `seiva::sqlx::outbox_migrations()`; põe essas
 instruções numa migração tua.) Um worker entrega-o depois aos subscritores que registaste:
 
 ```rust

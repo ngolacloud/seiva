@@ -38,7 +38,7 @@ let pair = sessions.rotate(&presented).await?;
 - **Publish the keys** with `issuer.jwks()`, so other services can verify the tokens;
   `issuer.authenticator()` verifies them in the same process.
 
-`SqlxRefreshTokenStore` (in `seiva-data-sqlx`) keeps the sessions in Postgres, storing
+`SqlxRefreshTokenStore` (in `seiva::sqlx`) keeps the sessions in Postgres, storing
 only a hash of each token. Create its table with `refresh_token_migrations()`, and
 delete ended sessions from time to time with `purge_ended(now)`. Tests use
 `InMemoryRefreshTokenStore` from `seiva-core`.

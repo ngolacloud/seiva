@@ -1,11 +1,12 @@
 //! The ambient-transaction read-seam shared by the handle-based SQL reference
-//! adapters (`seiva-data-sqlx`, `seiva-data-seaorm`; ADR 0030).
+//! adapters (`seiva::sqlx`, `seiva-data-seaorm`; ADR 0030), behind the feature
+//! `ambient-tx`.
 //!
 //! The "ambient transaction" contract: [`UnitOfWork::transaction`] is scope-based,
 //! not handle-based — it passes no transaction handle to the body, so a module's
 //! repository reaches the current transaction through a task-local the surrounding
 //! `transaction` bound. The two SQL adapters implemented that seam identically; this
-//! crate factors out the half that does not depend on the concrete backend:
+//! module factors out the half that does not depend on the concrete backend:
 //!
 //! - [`TxState<T>`] — the holder bound into the task-local: the live handle (an
 //!   `Option<T>` so it can be taken back out to commit/roll back once the body
@@ -19,7 +20,7 @@
 //!
 //! What stays in each adapter: its own `tokio::task_local!` (a `static` cannot be
 //! generic, so the key is declared per adapter) and its own `begin`/`commit`/
-//! `rollback` (genuinely backend-specific). The DORM gateway does not use this crate
+//! `rollback` (genuinely backend-specific). The DORM gateway does not use this module
 //! at all — its model is closure-scoped (`dorm_core::db::atomic`, ADR 0004), with no
 //! handle to bind.
 //!

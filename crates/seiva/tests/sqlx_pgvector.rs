@@ -5,6 +5,8 @@
 //!
 //! Each test owns its table, so they run in parallel on one database.
 
+#![cfg(all(feature = "sqlx", feature = "rag", feature = "testing"))]
+
 use std::sync::Arc;
 
 use seiva::identity::Principal;
@@ -13,9 +15,9 @@ use seiva::rag::{
     Access, AccessFilter, Chunk, Document, InMemoryIndex, Ingestor, Provenance, RagError,
     SearchQuery, VectorIndex,
 };
-use seiva_rag_pgvector::sqlx::postgres::PgPoolOptions;
-use seiva_rag_pgvector::sqlx::{self, PgPool};
-use seiva_rag_pgvector::{AnnIndex, PgVectorConfig, PgVectorIndex};
+use seiva::sqlx::pgvector::{AnnIndex, PgVectorConfig, PgVectorIndex};
+use sqlx::postgres::PgPoolOptions;
+use sqlx::{self, PgPool};
 
 const DSN: &str = "SEIVA_PGVECTOR_TEST_DSN";
 const MODEL: &str = "hash-8";

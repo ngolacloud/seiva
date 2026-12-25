@@ -35,10 +35,10 @@ deploy is safe: applied migrations are skipped.
 ## The framework's own tables
 
 Some adapters need a table: the outbox, idempotency keys, audit, sessions,
-notifications. `seiva-data-sqlx` returns their DDL, which you paste into a migration:
+notifications. `seiva::sqlx` returns their DDL, which you paste into a migration:
 
 ```rust
-for statement in seiva_data_sqlx::outbox_migrations() {
+for statement in seiva::sqlx::outbox_migrations() {
     println!("{statement};");
 }
 ```

@@ -31,9 +31,9 @@ um projecto, afirma que o manifesto não traz secção de patch, e compila-o.
 
 ## Fora do crates.io
 
-Dez dos 15 crates da árvore não estão no crates.io (medido a 2026-12-25), e a
+Oito dos 11 crates da árvore não estão no crates.io (medido a 2026-12-25), e a
 [ADR 0061](adr/0061-four-published-crates.md) mantém-nos assim: o Seiva publica quatro
-crates, e não se acrescenta nenhum nome. Nove levam `publish = false`, por isso o cargo
+crates, e não se acrescenta nenhum nome. Sete levam `publish = false`, por isso o cargo
 recusa enviá-los:
 
 | Crate | Porquê |
@@ -41,7 +41,7 @@ recusa enviá-los:
 | `seiva-mcp`, `seiva-rag-worker` | Dependem do DORM por **revisão de git**, e o crates.io recusa isso à partida |
 | `seiva-data-dorm`, `seiva-outbox-relay` | `publish = false`: a fronteira do DORM, mantida fora da superfície publicada ([ADR 0004](adr/0004-dorm-data-layer-gateway.md)) |
 | `seiva-data-seaorm` | `publish = false`, ao contrário do irmão de sqlx. O `--data seaorm` regista a camada e o projecto compila, mas o adaptador de referência não se instala a partir do registo |
-| `seiva-auth-webauthn`, `seiva-duckdb`, `seiva-jobs-sqlx`, `seiva-rag-pgvector` | `publish = false`: nunca publicados. Todos menos o `seiva-duckdb` e o `seiva-auth-webauthn` passam a fazer parte de um dos quatro |
+| `seiva-auth-webauthn`, `seiva-duckdb` | `publish = false`: nunca publicados. O primeiro precisa do Rust 1.89 e de uma dependência MPL-2.0, o segundo compila uma biblioteca em C++ |
 
 O `seiva-core` é um dos quatro e espera pela `0.6.0`. Substitui o `seiva-ports`, o
 `seiva-contract`, o `seiva-testing` e o `seiva-cqrs`; o `seiva` substitui o `seiva-http`, o
@@ -50,8 +50,9 @@ O `seiva-core` é um dos quatro e espera pela `0.6.0`. Substitui o `seiva-ports`
 `seiva-identity`, o `seiva-auth`, o `seiva-kms`, o `seiva-events`, o `seiva-messaging`, o
 `seiva-webhooks`, o `seiva-webhook-delivery`, o `seiva-realtime`, o `seiva-llm`, o
 `seiva-ai-gateway`, o `seiva-mcp-server`, o `seiva-agent`, o `seiva-rag`, o
-`seiva-grpc`, o `seiva-storage`, o `seiva-ratelimit-redis` e o `seiva-console-admin`. Os
-nomes antigos ficam no registo na `0.4.0`. O portão `published_names` falha quando um nome novo pode ser publicado.
+`seiva-grpc`, o `seiva-storage`, o `seiva-ratelimit-redis`, o `seiva-console-admin`, o
+`seiva-data-sqlx` e o `seiva-sql-ambient-tx`. Os nomes antigos ficam no registo na `0.4.0`.
+O portão `published_names` falha quando um nome novo pode ser publicado.
 
 ## A ordem de publicação
 
@@ -69,14 +70,13 @@ própria feature `testing` tem uma, e a ordenação reporta-a como ciclo.
 
 Um bump não é só o campo `version`:
 
-- **Os dezassete lockfiles fora da raiz.** Cada crate e cada app excluídos do
+- **Os catorze lockfiles fora da raiz.** Cada crate e cada app excluídos do
   workspace têm o seu `Cargo.lock`, e os jobs de CI que os compilam correm com
   `--locked`: `apps/ai-gateway`, `apps/admin-data-e2e`, `apps/dorm-e2e`,
   `apps/webhook-delivery-service`, `apps/webhook-delivery-e2e`, `benchmarks/hot-path`,
   `crates/seiva-auth-webauthn`, `crates/seiva-data-dorm`,
-  `crates/seiva-data-seaorm`, `crates/seiva-data-sqlx`, `crates/seiva-duckdb`,
-  `crates/seiva-jobs-sqlx`,
-  `crates/seiva-mcp`, `crates/seiva-outbox-relay`, `crates/seiva-rag-pgvector`,
+  `crates/seiva-data-seaorm`, `crates/seiva-duckdb`,
+  `crates/seiva-mcp`, `crates/seiva-outbox-relay`,
   `crates/seiva-rag-worker` e `benchmarks/rust-frameworks/seiva`. Deixa o cargo reconciliar cada um
   (`cargo metadata --manifest-path <dir>/Cargo.toml`) — nunca se edita um lockfile
   à mão, e muito menos com procurar-e-substituir sobre um número de versão: um

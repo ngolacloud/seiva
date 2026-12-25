@@ -30,8 +30,8 @@ outro canal. A `dedupe_key` torna inofensiva uma chamada repetida.
   aqui nunca é posto na fila.
 - **Preferências** — o que cada pessoa escolheu, por tipo de notificação.
 
-O armazenamento PostgreSQL está no `seiva-data-sqlx`, atrás da feature `notifications`. As
-suas tabelas vêm de `notification_migrations()`
+O armazenamento PostgreSQL está no `seiva::sqlx`, com as features `sqlx` e
+`notifications`. As suas tabelas vêm de `notification_migrations()`
 ([Migrações](data-layer/migrations.md#as-tabelas-do-proprio-framework)).
 
 ## Ler a caixa de entrada

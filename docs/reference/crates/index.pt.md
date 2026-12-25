@@ -45,8 +45,8 @@ O sqlx é o predefinido. Os adaptadores marcados *não publicado* só se compila
 
 | Crate | Detém |
 | --- | --- |
-| `seiva-data-sqlx` | A camada predefinida, sobre Postgres: unit of work, outbox e o seu relay, idempotência, auditoria, refresh tokens, segurança ao nível da linha, notificações (feature `notifications`). |
-| `seiva-sql-ambient-tx` | A transacção a que um repositório se junta sem a receber; partilhada pelos adaptadores SQL. |
+| `seiva::sqlx` | A camada predefinida, sobre Postgres (feature `sqlx`; precisa do Rust 1.94): unit of work, outbox e o seu relay, idempotência, auditoria, refresh tokens, segurança ao nível da linha, notificações (feature `notifications`). |
+| `seiva::ambient_tx` | A transacção a que um repositório se junta sem a receber; partilhada pelos adaptadores SQL (feature `ambient-tx`, ligada com a `sqlx`). |
 | `seiva-data-seaorm` | O adaptador de referência SeaORM. Não tem relay da outbox. *Não publicado.* |
 | `seiva-data-dorm` | O adaptador DORM, experimental (feature `dorm`). *Não publicado.* |
 | `seiva-outbox-relay` | O relay da outbox do DORM para um broker. *Não publicado.* |
@@ -59,7 +59,7 @@ O sqlx é o predefinido. Os adaptadores marcados *não publicado* só se compila
 | `seiva::events` | O bus em processo: subscritores, e um despachante que salta eventos já tratados. |
 | `seiva::messaging` | O envelope CloudEvents e os brokers: NATS, AMQP e Kafka (features `messaging-nats`, `messaging-amqp`, `messaging-kafka`). |
 | `seiva::jobs` | A porta da fila de jobs duráveis: leases, novas tentativas, dead letters. |
-| `seiva-jobs-sqlx` | A fila de jobs sobre Postgres. *Não publicado.* |
+| `seiva::sqlx::jobs` | A fila de jobs sobre Postgres (features `sqlx` e `jobs`). |
 | `seiva::webhooks` | Assinar e verificar webhooks (Standard Webhooks). |
 | `seiva::webhooks::delivery` | Entregar webhooks a subscritores, com novas tentativas (feature `webhook-delivery`). |
 | `seiva::egress` | A guarda das chamadas de saída: bloqueia endereços privados e hosts fora da lista (cliente na feature `egress-client`). |
@@ -99,7 +99,7 @@ O sqlx é o predefinido. Os adaptadores marcados *não publicado* só se compila
 | `seiva::mcp_server` | As tuas fachadas como ferramentas MCP, com as permissões de quem chama. |
 | `seiva-mcp` | O servidor MCP do DORM sobre HTTP. *Não publicado.* |
 | `seiva::rag` | Recuperação que filtra por tenant e permissão, com fontes citadas. |
-| `seiva-rag-pgvector` | O índice vectorial sobre Postgres. *Não publicado.* |
+| `seiva::sqlx::pgvector` | O índice vectorial sobre Postgres (features `sqlx` e `rag`). |
 | `seiva-rag-worker` | Indexação de modelos do DORM. *Não publicado.* |
 
 ## Ferramentas e testes

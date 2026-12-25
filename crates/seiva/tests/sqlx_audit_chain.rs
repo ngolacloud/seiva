@@ -8,11 +8,11 @@
 
 #![cfg(feature = "sqlx")]
 
+use seiva::sqlx::{
+    chained_audit_migrations, connect, SqlxAuditChain, SqlxChainedAuditSink, SqlxConfig,
+};
 use seiva_core::ports::{
     audit_canonical, verify_chain, AuditBreak, AuditChainLog, AuditEntry, AuditSink, AUDIT_GENESIS,
-};
-use seiva_data_sqlx::{
-    chained_audit_migrations, connect, SqlxAuditChain, SqlxChainedAuditSink, SqlxConfig,
 };
 use sha2::{Digest, Sha256};
 use std::sync::atomic::{AtomicU64, Ordering};

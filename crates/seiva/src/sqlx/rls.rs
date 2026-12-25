@@ -52,7 +52,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use crate::adapter::{with_current_tx, SqlxUnitOfWork};
+use crate::sqlx::adapter::{with_current_tx, SqlxUnitOfWork};
 
 /// The operation name a [`RlsUnitOfWork::bypass`] audit entry carries.
 pub const BYPASS_OPERATION: &str = "seiva.rls.bypass";

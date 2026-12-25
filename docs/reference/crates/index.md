@@ -45,8 +45,8 @@ sqlx is the default. The adapters marked *not published* are built from this rep
 
 | Crate | Owns |
 | --- | --- |
-| `seiva-data-sqlx` | The default layer, on Postgres: unit of work, outbox and its relay, idempotency, audit, refresh tokens, row-level security, notifications (feature `notifications`). |
-| `seiva-sql-ambient-tx` | The transaction a repository joins without being handed it; shared by the SQL adapters. |
+| `seiva::sqlx` | The default layer, on Postgres (feature `sqlx`; needs Rust 1.94): unit of work, outbox and its relay, idempotency, audit, refresh tokens, row-level security, notifications (feature `notifications`). |
+| `seiva::ambient_tx` | The transaction a repository joins without being handed it; shared by the SQL adapters (feature `ambient-tx`, on with `sqlx`). |
 | `seiva-data-seaorm` | The SeaORM reference adapter. It has no outbox relay. *Not published.* |
 | `seiva-data-dorm` | The DORM adapter, experimental (feature `dorm`). *Not published.* |
 | `seiva-outbox-relay` | The relay of DORM's outbox to a broker. *Not published.* |
@@ -59,7 +59,7 @@ sqlx is the default. The adapters marked *not published* are built from this rep
 | `seiva::events` | The in-process bus: subscribers, and a dispatcher that skips events already handled. |
 | `seiva::messaging` | The CloudEvents envelope and the brokers: NATS, AMQP and Kafka (features `messaging-nats`, `messaging-amqp`, `messaging-kafka`). |
 | `seiva::jobs` | The durable job queue port: leases, retries, dead letters. |
-| `seiva-jobs-sqlx` | The job queue on Postgres. *Not published.* |
+| `seiva::sqlx::jobs` | The job queue on Postgres (features `sqlx` and `jobs`). |
 | `seiva::webhooks` | Signing and verifying webhooks (Standard Webhooks). |
 | `seiva::webhooks::delivery` | Delivering webhooks to subscribers, with retries (feature `webhook-delivery`). |
 | `seiva::egress` | The guard for outbound calls: blocks private addresses and unlisted hosts (client behind feature `egress-client`). |
@@ -99,7 +99,7 @@ sqlx is the default. The adapters marked *not published* are built from this rep
 | `seiva::mcp_server` | Your facades as MCP tools, under the caller's own permissions. |
 | `seiva-mcp` | DORM's MCP server over HTTP. *Not published.* |
 | `seiva::rag` | Retrieval that filters by tenant and permission, with cited sources. |
-| `seiva-rag-pgvector` | The vector index on Postgres. *Not published.* |
+| `seiva::sqlx::pgvector` | The vector index on Postgres (features `sqlx` and `rag`). |
 | `seiva-rag-worker` | Indexing of DORM models. *Not published.* |
 
 ## Tooling and tests

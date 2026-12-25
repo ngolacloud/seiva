@@ -15,11 +15,6 @@ use seiva_cli::lint::CratePublication;
 /// The crates Seiva publishes (ADR 0061, decision 1).
 const PUBLISHED: [&str; 4] = ["seiva", "seiva-core", "seiva-macros", "seiva-cli"];
 
-/// Publishable today, and to become modules of the four. **This list only shrinks**:
-/// an entry leaves when its crate is folded in or marked `publish = false`, and
-/// `every_retiring_name_is_still_publishable` fails until it does.
-const RETIRING: [&str; 2] = ["seiva-data-sqlx", "seiva-sql-ambient-tx"];
-
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
@@ -65,7 +60,7 @@ fn undecided<'a>(publishable: impl IntoIterator<Item = &'a String>) -> Vec<&'a s
     publishable
         .into_iter()
         .map(String::as_str)
-        .filter(|name| !PUBLISHED.contains(name) && !RETIRING.contains(name))
+        .filter(|name| !PUBLISHED.contains(name))
         .collect()
 }
 
@@ -82,22 +77,21 @@ fn no_new_name_can_be_published() {
 }
 
 #[test]
-fn every_retiring_name_is_still_publishable() {
+fn the_four_can_be_published() {
     let publishable = publishable();
-    let gone: Vec<_> = RETIRING
+    let refused: Vec<_> = PUBLISHED
         .iter()
         .filter(|name| !publishable.contains(**name))
         .collect();
     assert!(
-        gone.is_empty(),
-        "no longer publishable, so take them out of RETIRING — left there, the name \
-         could come back without a decision: {gone:?}"
+        refused.is_empty(),
+        "ADR 0061 publishes these, and their manifests refuse it: {refused:?}"
     );
 }
 
 /// The gate names an offender, and only the offender.
 #[test]
 fn an_undecided_name_is_named() {
-    let names = ["seiva", "seiva-data-sqlx", "seiva-brand-new"].map(String::from);
+    let names = ["seiva", "seiva-core", "seiva-brand-new"].map(String::from);
     assert_eq!(undecided(&names), ["seiva-brand-new"]);
 }

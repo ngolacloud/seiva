@@ -39,7 +39,7 @@ do crate só-de-traits `seiva-core`:
   `seiva-core`). Sem transporte e sem camada de dados — não nomeia `axum`, nem SQL,
   nem DORM.
 - **`infrastructure`** — adaptadores concretos para essas portas (o repositório). Um
-  módulo novo começa em memória; com sqlx, o `seiva-data-sqlx` dá a unidade de
+  módulo novo começa em memória; com sqlx, o `seiva::sqlx` dá a unidade de
   trabalho, a outbox e a transacção a que o teu repositório se junta.
 - **`interface`** — ligação do transporte (o `#[seiva::controller]` vive aqui).
   Depende da `application` e da `facade` — nunca da `infrastructure` nem do
@@ -123,7 +123,7 @@ memória):
 - `Scope` — o inquilino para o qual uma transacção corre, ou `Scope::Global`, que o
   `seiva lint` recusa sem um marcador revisto.
 - `UnitOfWork` — **por escopo**: `transaction(scope, || async { ... })` corre o
-  corpo numa só transacção. Com o `seiva-data-sqlx`, o `EventPublisher` escreve para a
+  corpo numa só transacção. Com o `seiva::sqlx`, o `EventPublisher` escreve para a
   **outbox transaccional** na *mesma* transacção, por isso a mudança de negócio e o
   evento fazem commit juntos; o `SqlxOutboxRelay` entrega-o depois aos subscritores.
 

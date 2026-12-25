@@ -25,12 +25,12 @@ and the `seiva db` commands drive that layer's own tool.
 
 | Layer | What it is | Adapter | `seiva db` drives |
 |---|---|---|---|
-| `sqlx` (default) | SQL you write, on PostgreSQL | `seiva-data-sqlx` | `sqlx` |
+| `sqlx` (default) | SQL you write, on PostgreSQL | `seiva::sqlx` | `sqlx` |
 | `seaorm` | An ORM; a reference adapter, not published, with no outbox relay | `seiva-data-seaorm` | `sea-orm-cli` |
 | `dorm` | The Delonix ORM; experimental | `seiva-data-dorm` | `dorm` |
 | `external` | You bring the persistence | yours | nothing |
 
-## What `seiva-data-sqlx` gives you
+## What `seiva::sqlx` gives you
 
 | Piece | What it does |
 |---|---|
@@ -43,7 +43,8 @@ and the `seiva db` commands drive that layer's own tool.
 | `SqlxRefreshTokenStore` | Keeps login sessions |
 | `rls` | Row-level security, as a second barrier between tenants |
 
-It targets PostgreSQL and needs Rust 1.94 or later.
+Turn it on with the feature `sqlx` of `seiva`. It targets PostgreSQL and needs Rust 1.94
+or later.
 
 !!! warning "The tenant filter is yours to write"
     The adapter does not add a tenant condition to your queries. Filter by tenant in

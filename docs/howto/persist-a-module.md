@@ -73,7 +73,7 @@ Fill in the two files, then add the field to the DTOs, to `Record`, and to the `
 `SELECT` and `record_from` in the repository. Apply it with `seiva db migrate`.
 
 Keep two rules when you write your own queries. Writes go through
-`seiva_data_sqlx::with_current_tx`, which joins the transaction of the use case and refuses
+`seiva::sqlx::with_current_tx`, which joins the transaction of the use case and refuses
 to run outside one. Reads use the pool.
 
 ## A module that already exists
@@ -93,10 +93,9 @@ over to your project:
 
 1. **The migrations,** all the files in `migrations/`. If your project already has a
    `seiva_outbox`, leave out the pair that creates it.
-2. **The dependencies:** the lines for `seiva-data-sqlx`, `sqlx` and `uuid` in the module's
-   manifest; in `apps/shop-api/Cargo.toml`, `seiva-data-sqlx`, `seiva-core`
-   and the `events` feature of `seiva`. If your workspace `Cargo.toml` has a
-   `[patch.crates-io]` table, also its `seiva-data-sqlx` line.
+2. **The dependencies:** the lines for `sqlx` and `uuid` in the module's manifest, and the
+   feature `sqlx` on its `seiva` line; in `apps/shop-api/Cargo.toml`, `seiva-core` and
+   the feature `sqlx` of `seiva`.
 3. **The adapter:** in the infrastructure layer, `load_seed` and everything from
    `SqlxRecordRepository` to the end of the file.
 4. **The wiring:** in `apps/shop-api/src/main.rs`, the lines from the opening of the pool to

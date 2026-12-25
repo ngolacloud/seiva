@@ -5,12 +5,12 @@ use sea_orm::{
     ConnectOptions, ConnectionTrait, Database, DatabaseBackend, DatabaseConnection,
     DatabaseTransaction, Statement, TransactionTrait, Value,
 };
+use seiva::ambient_tx::{
+    boxed, current_scope as shared_current_scope, with_current_tx_ref, TxState,
+};
 use seiva_core::ports::{
     AuditEntry, AuditLog, AuditQuery, AuditSink, BoxError, EventPublisher, IdempotencyOutcome,
     IdempotencyStore, PortResult, Scope, UnitOfWork,
-};
-use seiva_sql_ambient_tx::{
-    boxed, current_scope as shared_current_scope, with_current_tx_ref, TxState,
 };
 use std::future::Future;
 use std::pin::Pin;

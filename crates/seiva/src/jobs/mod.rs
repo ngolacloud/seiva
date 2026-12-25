@@ -28,11 +28,11 @@
 //! is shaped to be handed straight to `seiva::worker::run_worker`.
 //!
 //! The in-memory doubles behind the `testing` feature are **not** the only
-//! implementations of [`JobQueue`] in the tree: `seiva-jobs-sqlx` carries
+//! implementations of [`JobQueue`] in the tree: `seiva::sqlx::jobs` carries
 //! `PgJobQueue`, a durable backend over Postgres with leases, fencing and a
 //! dead-letter queue, so what a product enqueues through it **does** survive a
-//! restart. That one is an excluded crate with its own lockfile, and its live proofs
-//! run against a real Postgres in the `jobs-sqlx` CI job.
+//! restart. It needs the feature `sqlx` as well, and its live proofs run against a real
+//! Postgres in the `adapter (sqlx)` CI job.
 
 #![warn(missing_docs, clippy::pedantic)]
 

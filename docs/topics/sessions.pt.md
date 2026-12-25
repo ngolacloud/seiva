@@ -39,7 +39,7 @@ let pair = sessions.rotate(&presented).await?;
 - **Publica as chaves** com `issuer.jwks()`, para que outros serviços verifiquem os
   tokens; o `issuer.authenticator()` verifica-os no mesmo processo.
 
-O `SqlxRefreshTokenStore` (em `seiva-data-sqlx`) guarda as sessões em Postgres, só com
+O `SqlxRefreshTokenStore` (em `seiva::sqlx`) guarda as sessões em Postgres, só com
 um hash de cada token. Cria a tabela com `refresh_token_migrations()`, e apaga de vez em
 quando as sessões terminadas com `purge_ended(now)`. Os testes usam o
 `InMemoryRefreshTokenStore` do `seiva-core`.
