@@ -70,18 +70,6 @@ exclude = [
     # of the default members (the core build pulls no Postgres client); its own CI
     # job tests it against a `postgres:16` service.
     "crates/seiva-jobs-sqlx",
-    # The SMTP `Mailer` of seiva-mail (ADR 0041): the slice that makes a composed
-    # deployment send. DORM-free, but it links lettre + rustls + ring, so — like
-    # `seiva-llm-reqwest` — it is kept out of the default members (the core build
-    # stays SMTP- and TLS-free) and built by its own CI job via `--manifest-path`.
-    "crates/seiva-mail-smtp",
-    # The DNS/MX pre-check adapter of seiva-mail (ADR 0041): the resolver behind
-    # the port. DORM-free, but it links hickory-resolver, and `seiva-mail` takes
-    # tokio with `default-features = false` precisely so a service that validates
-    # a header links no resolver — so, like `seiva-mail-smtp`, it is kept out of
-    # the default members and built by its own CI job via `--manifest-path`.
-    # Measured: `cargo tree --workspace -e normal | grep -c hickory` is 0.
-    "crates/seiva-mail-dns",
     # The native DuckDB surfaces (ADR 0057). `duckdb` with `bundled` compiles the
     # DuckDB C++ amalgamation: measured from cold on a 22-core machine with
     # `-j 4`, 24 min 24 s of wall clock, ~47 CPU-minutes and 7.0 GB peak RSS. That
@@ -122,31 +110,6 @@ members = [
     # future feature); a member so CI builds/tests it, nothing in the base
     # depends on it.
     "crates/seiva-storage",
-    # Transactional mail (ADR 0041): the `Mailer` port, a `Mail` that cannot be
-    # built with an injected header, and the `seiva.mail.send` job that puts the
-    # send OFF the request, on the `seiva::jobs` queue. No SMTP transport of its own
-    # — `lettre`, TLS and the pool are `crates/seiva-mail-smtp`, excluded above —
-    # and no template engine either, so a service that sends no mail links nothing.
-    "crates/seiva-mail",
-    # The template registry of ADR 0041: named subject/text/HTML sets, rendered
-    # from typed context, with the HTML part escaped and the text part NOT. A
-    # member rather than an excluded crate because the cost is measured and small
-    # (minijinja 3 + serde is one package the workspace did not already have), and
-    # a crate rather than a feature on seiva-mail so that depending on `Mail` does
-    # not drag an engine in.
-    "crates/seiva-mail-templates",
-    # The notification hub (ADR 0042): the tenant-scoped inbox, per-user and
-    # per-channel preferences, and the fan-out that turns one domain event into
-    # one job per opted-in channel on the `seiva::jobs` queue. The email channel is
-    # real, over seiva-mail; Web Push is NOT — RFC 8291/8292 get their own slice,
-    # and until then the fan-out refuses that channel instead of skipping it.
-    "crates/seiva-notifications",
-    # The notification hub (ADR 0042): the tenant-scoped inbox, per-user and
-    # per-channel preferences, and the fan-out that turns one domain event into
-    # one job per opted-in channel on the `seiva::jobs` queue. The email channel is
-    # real, over seiva-mail; Web Push is NOT — RFC 8291/8292 get their own slice,
-    # and until then the fan-out refuses that channel instead of skipping it.
-    "crates/seiva-notifications",
     # The provider-neutral language-model port of the AI gateway (ADR 0048, G1):
     # types, routes with data residency and fallback, credentials, and the
     # Anthropic / OpenAI-compatible codecs over an injected HttpTransport. Links no

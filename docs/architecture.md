@@ -160,7 +160,7 @@ Each is opt-in, and [the crates](reference/crates/index.md) lists them all:
   `seiva::worker`, `seiva::jobs`.
 - **Identity** — `seiva::identity`, `seiva::auth` (Argon2id), `seiva::mfa`,
   `seiva-auth-webauthn`, `seiva::oauth`, `seiva::scim`.
-- **Reaching people** — `seiva-mail`, `seiva-notifications`, `seiva::realtime`.
+- **Reaching people** — `seiva::mail`, `seiva::notifications`, `seiva::realtime`.
 - **Files and outbound calls** — `seiva-storage`, `seiva::egress`, `seiva::webhooks`,
   `seiva::webhooks::delivery`.
 - **Operations** — `seiva::config`, `seiva::observability`, `seiva::resilience`,

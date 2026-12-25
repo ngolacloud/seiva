@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rcgen::{
-    BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, KeyPair,
+    BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair,
     KeyUsagePurpose, SanType,
 };
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
@@ -32,6 +32,7 @@ async fn serves_health_over_mutual_tls_and_drains_on_shutdown() {
     ];
     let ca_key = KeyPair::generate().unwrap();
     let ca = ca_params.self_signed(&ca_key).unwrap();
+    let issuer = Issuer::new(ca_params, ca_key);
 
     let leaf = |cn: &str, sans: Vec<SanType>, purpose| {
         let mut p = CertificateParams::new(Vec::<String>::new()).unwrap();
@@ -39,7 +40,7 @@ async fn serves_health_over_mutual_tls_and_drains_on_shutdown() {
         p.subject_alt_names = sans;
         p.extended_key_usages = vec![purpose];
         let key = KeyPair::generate().unwrap();
-        let cert = p.signed_by(&key, &ca, &ca_key).unwrap();
+        let cert = p.signed_by(&key, &issuer).unwrap();
         (cert, key)
     };
     let (server_cert, server_key) = leaf(

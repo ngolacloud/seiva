@@ -32,7 +32,7 @@ default = ["sqlx"]
 # which is how a build that does not want sqlx leaves it unlinked.
 sqlx = ["dep:sqlx", "dep:seiva-sql-ambient-tx", "dep:seiva", "dep:tracing"]
 # The notification inbox and its preferences (ADR 0042).
-notifications = ["sqlx", "dep:seiva-notifications"]
+notifications = ["sqlx", "seiva/notifications"]
 
 [dependencies]
 seiva-core = { version = "0.5.1", path = "../seiva-core" }
@@ -40,7 +40,6 @@ seiva-core = { version = "0.5.1", path = "../seiva-core" }
 # generic `TxState<T>`, the task-local lookup and `current_scope`. Gated with the
 # adapter so a feature-off build links neither it nor sqlx.
 seiva-sql-ambient-tx = { version = "0.5.1", path = "../seiva-sql-ambient-tx", optional = true }
-seiva-notifications = { version = "0.5.1", path = "../seiva-notifications", optional = true }
 tracing = { version = "0.1", optional = true }
 async-trait = "0.1"
 # task_local! for the ambient transaction (the key stays per adapter; a `static`

@@ -606,7 +606,7 @@ impl Default for Backoff {
 /// A queue behind an `Arc` is a queue.
 ///
 /// Every composition root holds `Arc<dyn JobQueue>`, and without this each one
-/// has to deref at the call site. `seiva-mail` already does the same for its
+/// has to deref at the call site. `seiva::mail` already does the same for its
 /// `Mailer`, so the two ports behave alike.
 #[async_trait]
 impl<T: JobQueue + ?Sized> JobQueue for std::sync::Arc<T> {

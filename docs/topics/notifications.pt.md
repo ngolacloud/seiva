@@ -1,7 +1,8 @@
 # Notificações
 
-O `seiva-notifications` dá a cada pessoa uma caixa de entrada, e envia a mesma notificação
-por outros canais quando ela quer: email, e ao vivo para uma página aberta.
+O `seiva::notifications` (feature `notifications`) dá a cada pessoa uma caixa de entrada, e
+envia a mesma notificação por outros canais quando ela quer: email, e ao vivo para uma
+página aberta.
 
 ## Enviar uma
 
@@ -46,7 +47,7 @@ autenticado, nunca um id do pedido.
 
 ## Por email
 
-Feature `email`. Regista o `EmailChannel` como handler de `DELIVERY_JOB_KIND` no teu worker
+Feature `mail`. Regista o `EmailChannel` como handler de `DELIVERY_JOB_KIND` no teu worker
 de trabalhos, com um `MailRenderer` que transforma uma notificação num
 [email](sending-email.md).
 

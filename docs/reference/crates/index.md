@@ -70,11 +70,11 @@ sqlx is the default. The adapters marked *not published* are built from this rep
 | --- | --- |
 | `seiva-storage` | Object storage per tenant, on local disk or S3 (feature `s3`), with presigned URLs and byte ranges. |
 | `seiva::realtime` | The WebSocket and SSE hub (feature `realtime-ws`), and the bridge between replicas (feature `realtime-redis`). |
-| `seiva-notifications` | A notification inbox, preferences per channel, and fan-out to email and real time. |
-| `seiva-mail` | The mail message, the `Mailer` port, and sending through the job queue. |
-| `seiva-mail-smtp` | The SMTP mailer; TLS is mandatory. *Not published.* |
-| `seiva-mail-templates` | Mail templates, HTML-escaped, with overrides per tenant. *Not published.* |
-| `seiva-mail-dns` | The check that a recipient's domain accepts mail. *Not published.* |
+| `seiva::notifications` | A notification inbox, preferences per channel, and fan-out to email (feature `mail`) and real time (feature `realtime`). |
+| `seiva::mail` | The mail message, the `Mailer` port, and sending through the job queue. |
+| `seiva::mail::smtp` | The SMTP mailer; TLS is mandatory (feature `mail-smtp`). |
+| `seiva::mail::templates` | Mail templates, HTML-escaped, with overrides per tenant (feature `mail-templates`). |
+| `seiva::mail::dns` | The check that a recipient's domain accepts mail (feature `mail-dns`). |
 
 ## Identity and secrets
 

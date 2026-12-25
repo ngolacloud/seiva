@@ -70,11 +70,11 @@ O sqlx é o predefinido. Os adaptadores marcados *não publicado* só se compila
 | --- | --- |
 | `seiva-storage` | Armazenamento de objectos por tenant, em disco local ou S3 (feature `s3`), com URLs pré-assinados e intervalos de bytes. |
 | `seiva::realtime` | O hub de WebSocket e SSE (feature `realtime-ws`), e a ponte entre réplicas (feature `realtime-redis`). |
-| `seiva-notifications` | Uma caixa de notificações, preferências por canal, e distribuição por email e tempo real. |
-| `seiva-mail` | A mensagem de email, a porta `Mailer`, e o envio através da fila de jobs. |
-| `seiva-mail-smtp` | O mailer SMTP; o TLS é obrigatório. *Não publicado.* |
-| `seiva-mail-templates` | Modelos de email, com HTML escapado e variantes por tenant. *Não publicado.* |
-| `seiva-mail-dns` | A verificação de que o domínio do destinatário aceita email. *Não publicado.* |
+| `seiva::notifications` | Uma caixa de notificações, preferências por canal, e distribuição por email (feature `mail`) e tempo real (feature `realtime`). |
+| `seiva::mail` | A mensagem de email, a porta `Mailer`, e o envio através da fila de jobs. |
+| `seiva::mail::smtp` | O mailer SMTP; o TLS é obrigatório (feature `mail-smtp`). |
+| `seiva::mail::templates` | Modelos de email, com HTML escapado e variantes por tenant (feature `mail-templates`). |
+| `seiva::mail::dns` | A verificação de que o domínio do destinatário aceita email (feature `mail-dns`). |
 
 ## Identidade e segredos
 

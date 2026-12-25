@@ -34,15 +34,15 @@ const CLAIMS: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "the MX pre-check are still later slices",
-        "crates/seiva-mail/src/lib.rs",
+        "crates/seiva/src/mail/mod.rs",
         "pub trait MxPreCheck",
-        "crates/seiva-mail/src/precheck.rs",
+        "crates/seiva/src/mail/precheck.rs",
     ),
     (
         "Still later slices: the DKIM selector",
-        "crates/seiva-mail/README.md",
+        "crates/seiva/src/mail/mod.rs",
         "fn dkim_for",
-        "crates/seiva-mail-smtp/src/lib.rs",
+        "crates/seiva/src/mail/smtp.rs",
     ),
     (
         "`/Bulk` are later slices",
@@ -112,8 +112,8 @@ fn the_corrected_docs_say_what_shipped_instead_of_going_quiet() {
     // that the reader is told what is there, so each correction names it.
     for (doc, named) in [
         ("crates/seiva/src/jobs/mod.rs", "PgJobQueue"),
-        ("crates/seiva-mail/src/lib.rs", "check_recipients"),
-        ("crates/seiva-mail/README.md", "check_recipients"),
+        ("crates/seiva/src/mail/mod.rs", "check_recipients"),
+        ("crates/seiva/src/mail/mod.rs", "dkim_for"),
         ("crates/seiva/src/scim/mod.rs", "users_router"),
         ("crates/seiva/src/egress/client.rs", "redirect.rs"),
     ] {

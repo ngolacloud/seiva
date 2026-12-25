@@ -58,7 +58,7 @@
 //! resolves to a public address for the check and a private one for the connect.
 //! Doing that resolution, pinning the validated address and connecting to it are
 //! ADR 0045's next slices; this module deliberately has no DNS and no HTTP client,
-//! because a guard that drags `reqwest` in is a guard a crate like `seiva-mail`
+//! because a guard that drags `reqwest` in is a guard a module like `seiva::mail`
 //! cannot use.
 //!
 //! **It does not follow redirects, and neither must its caller.** A public
@@ -207,7 +207,7 @@ pub enum EgressError {
     /// `--all-features`, so the link dangles and `-D warnings` fails the job.
     /// Measured, not assumed — it failed exactly that way on this slice's first
     /// pull request, and `cargo doc --all-features` locally does not reproduce
-    /// it. `seiva-mail` has the same note for the same reason.
+    /// it. `seiva::mail` has the same note for the same reason.
     #[error("the destination's host could not be resolved: {0}")]
     Unresolvable(String),
 }
@@ -532,7 +532,7 @@ impl EgressPolicy {
     /// It applies the **ranges on this policy's lists** as well as the fixed
     /// blocked ones. Before ADR 0045's F1b it applied only the fixed ones, which
     /// meant a denied destination was bypassed by any name that resolved to it:
-    /// `seiva-mail-dns` calls nothing but this function, so a deployment's
+    /// `seiva::mail::dns` calls nothing but this function, so a deployment's
     /// denylist reached the mail path not at all.
     ///
     /// The **host** rules are not applied here, and cannot be: there is no host.

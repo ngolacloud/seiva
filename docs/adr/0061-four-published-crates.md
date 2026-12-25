@@ -193,7 +193,7 @@ library adapter serves the CLI, so it is a feature of `seiva-cli`. The rest of A
 4. data, events, auth, mail, AI and the rest, one group for each pull request.
 5. The scaffold, the examples, the documentation and the adoption canary; then `0.6.0`.
 
-## Implementation status (2026-12-24)
+## Implementation status (2026-12-25)
 
 **Built in part.** The figures in Context were measured on 2026-12-23, over the tree at
 `7af1ce7`, the crates.io API and its index.
@@ -244,6 +244,16 @@ library adapter serves the CLI, so it is a feature of `seiva-cli`. The rest of A
   `webhooks::delivery`. The brokers are `messaging-nats`, `messaging-amqp` and
   `messaging-kafka`; the hub's endpoints and its bridge are `realtime-ws` and
   `realtime-redis`. The tree has 30 crates and the retiring list 13.
+- **Slice 4, the mail group.** The four mail crates are `mail`, `mail::smtp`, `mail::dns` and
+  `mail::templates`, behind the features `mail`, `mail-smtp`, `mail-dns` and
+  `mail-templates`. `seiva-notifications` is the module `notifications`; its email channel
+  comes with `mail`, and its live push with `realtime`. The tree has 25 crates and the
+  retiring list 11.
+- **The SMTP client and the DNS resolver are now in the root lockfile** (2026-12-25). They were
+  crates outside the workspace to keep them out of it (ADR 0041). As features of `seiva` they
+  are off by default and no default build compiles them, but `--all-features` does, and the
+  lockfile carries `rsa` 0.9 with RUSTSEC-2023-0071. `deny.toml` accepts it for DKIM, as
+  before, and says why.
 - **CI checks each feature alone,** and builds a generated module and its service with `-p`.
 - **Build time, before and after,** on `apps/shop-api`, 18 cores, debug, median of three cold
   builds and of five edits, the two trees alternated on 2026-12-24:
@@ -260,8 +270,8 @@ library adapter serves the CLI, so it is a feature of `seiva-cli`. The rest of A
 
 ### Not built
 
-- The other groups of slice 4: mail, AI, the rest and data, in that order, which is the one
-  their dependencies allow. `seiva-notifications` goes with mail.
+- The other groups of slice 4: AI, the rest and data, in that order, which is the one
+  their dependencies allow.
 - Slice 5.
 - `seiva upgrade` does not rewrite a project's old crate names. The CHANGELOG gives the
   replacements; the command has to do it before `0.6.0`.

@@ -418,7 +418,7 @@ fn a_host_rule_says_nothing_about_a_resolved_address_and_a_range_does() {
     // than described. `deny_host` matches the host **as written**; a resolved
     // address was never written anywhere, so the host rule cannot see it. Before
     // ranges were on the lists there was no entry that could, and
-    // `seiva-mail-dns` — which calls nothing but `check_ip` — therefore received
+    // `seiva::mail::dns` — which calls nothing but `check_ip` — therefore received
     // nothing at all from a deployment's denylist.
     let by_name = EgressPolicy::https_only().deny_host("93.184.216.34");
     assert_eq!(
