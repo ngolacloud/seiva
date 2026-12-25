@@ -1,6 +1,6 @@
 # ADR 0061 — Quatro crates publicados: o `seiva` é o framework, as capacidades são features, e a divisão em crates deixa de ser pública
 
-- Estado: Aceite (2026-12-23; construído em parte — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-23; construído — ver «Estado da implementação»)
 - Data: 2026-12-23
 - Decisores: NgolaCloud
 - Emenda: ADR 0056 (a família `seiva-orm*` do D1 e o adaptador de git do D5 passam a módulos e features, não a crates publicados)
@@ -195,7 +195,7 @@ D5 serve a CLI, por isso é uma feature do `seiva-cli`. O resto da ADR 0056 mant
 
 ## Estado da implementação (2026-12-25)
 
-**Construído em parte.** Os números do Contexto foram medidos a 2026-12-23, sobre a árvore em
+**Construído.** Os números do Contexto foram medidos a 2026-12-23, sobre a árvore em
 `7af1ce7`, a API do crates.io e o seu índice.
 
 ### Construído
@@ -288,6 +288,10 @@ D5 serve a CLI, por isso é uma feature do `seiva-cli`. O resto da ADR 0056 mant
 - **Decisão 7: a `0.6.0` está no crates.io** (2026-12-25), os quatro crates e mais nenhum. O
   canário de adopção instalou-a, e o passo novo dele correu pela primeira vez:
   [execução 51810024241](https://github.com/ngolacloud/seiva/actions/runs/51810024241).
+- **Decisão 8: os 32 crates retirados têm o seu último patch** (2026-12-25), a `0.4.1`, a partir
+  do ramo `0.4.x` ([#264](https://github.com/ngolacloud/seiva/pull/264)). O código é o da `0.4.0`: a descrição e o README dizem agora em
+  que módulo cada um se tornou, e como mudar um projecto. Um projecto da CLI `0.4.0` compila com
+  eles, e continua a compilar depois de o `seiva upgrade` o levar à `0.6.0`.
 - **A CI verifica cada feature sozinha,** e compila com `-p` um módulo gerado e o seu serviço.
 - **Tempo de compilação, antes e depois,** na `apps/shop-api`, 18 núcleos, debug, mediana de três
   compilações a frio e de cinco edições, com as duas árvores alternadas a 2026-12-24:
@@ -301,7 +305,3 @@ D5 serve a CLI, por isso é uma feature do `seiva-cli`. O resto da ADR 0056 mant
 
     As compilações a frio variaram até 4 s, por isso essa diferença é ruído. O custo é um quarto
     de segundo quando muda o código HTTP do próprio framework, e nada quando muda o de um projecto.
-
-### Não construído
-
-- Decisão 8: um último patch de cada um dos 32 crates retirados, a apontar para o `seiva`.

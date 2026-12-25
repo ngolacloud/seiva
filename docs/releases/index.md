@@ -22,7 +22,7 @@ $ seiva upgrade && cargo update && seiva check
 ```
 
 `seiva upgrade` replaces the old crates, moves the paths in the code and lists what it did
-not change. The old crates stay on crates.io at `0.4.0`, so a project that does not
+not change. The old crates stay on crates.io, with `0.4.1` as their last release, so a project that does not
 upgrade still builds.
 
 `0.5.0` and `0.5.1` were released on GitHub only, so from 0.4 this release brings their
