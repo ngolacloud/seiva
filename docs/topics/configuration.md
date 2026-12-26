@@ -23,7 +23,9 @@ Core variables:
   the service listens on `127.0.0.1:8080`.
 - **`APP_ENV`** — the environment (`development` / `staging` / `production`). Drives the
   `AppEnv` production-safety guard: production refuses insecure defaults that are
-  fine in development.
+  fine in development, and closes `/docs` and `/openapi.json`. Unset, it is
+  `production`, so a deployment that forgets it is closed; `seiva start` sets
+  `development`, and a plain `cargo run` needs `APP_ENV=development`.
 - **`SEIVA_SHUTDOWN_DRAIN_SECS`** — the drain delay on shutdown. On `SIGTERM`
   `/health/ready` turns `503` at once, but the service keeps serving for this many
   seconds while Kubernetes removes the pod from the endpoints (which happens

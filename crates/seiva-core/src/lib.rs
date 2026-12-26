@@ -7,6 +7,7 @@
 //! | [`wire`] | what travels on the wire: `Validate`, `Problem`, the request context `Ctx` |
 //! | [`contract`], [`schema`], [`event`], [`id`] | the descriptors [`facade`] and [`WireSchema`] generate |
 //! | [`cqrs`] | commands, queries and the mediator |
+//! | [`password`] | the policy for a new password |
 //! | [`git`] | git as a port |
 //! | `testing` | in-memory doubles, behind the feature of the same name |
 //!
@@ -23,6 +24,7 @@ pub mod cqrs;
 pub mod event;
 pub mod git;
 pub mod id;
+pub mod password;
 pub mod ports;
 pub mod schema;
 pub mod wire;

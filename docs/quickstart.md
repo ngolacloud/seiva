@@ -164,8 +164,8 @@ problem document rather than data. Set `SEIVA_OIDC_JWKS_FILE`, `_ISSUER` and
 rather than admitting everyone.
 
 Bind address precedence: `--port` › `SEIVA_HTTP_ADDR` (full `host:port`) › `PORT`
-(bare port) › the project's configured port. `APP_ENV=production` turns on the
-production-safety guard, so development shortcuts such as
+(bare port) › the project's configured port. `APP_ENV=production`, also what an
+unset `APP_ENV` means, turns on the production-safety guard, so development shortcuts such as
 `SEIVA_EXPOSE_ERROR_DETAILS` are rejected at startup. On `SIGTERM` (or Ctrl-C)
 readiness turns `503` at once and in-flight requests drain before the process
 exits.

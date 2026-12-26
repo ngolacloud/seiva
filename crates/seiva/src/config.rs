@@ -96,20 +96,21 @@ use std::str::FromStr;
 ///
 /// Parsing is case-insensitive and accepts the common short aliases a
 /// deployment platform might set: `dev`, `stage`/`stg`, `prod`. An unset
-/// `APP_ENV` means [`Development`](AppEnv::Development) — the safe default for
-/// a workstation, and the one that *permits* the development shortcuts the
-/// [production guard](AppEnv::reject_dev_shortcut) later refuses.
+/// `APP_ENV` means [`Production`](AppEnv::Production), so a deployment that
+/// forgets it is closed: no demo data, no public API reference, and the
+/// [production guard](AppEnv::reject_dev_shortcut) in force. `seiva start` sets
+/// `development` on a workstation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum AppEnv {
-    /// A developer workstation or a local test. The default when `APP_ENV` is
-    /// unset. Development shortcuts are permitted here.
-    #[default]
+    /// A developer workstation or a local test. Development shortcuts are
+    /// permitted here, so it has to be stated.
     Development,
     /// A pre-production environment that mirrors production. Shortcuts are
     /// permitted (staging is not the guarded environment) but should be rare.
     Staging,
     /// Real production traffic. The [guard](AppEnv::reject_dev_shortcut)
-    /// refuses development shortcuts here.
+    /// refuses development shortcuts here. The default when `APP_ENV` is unset.
+    #[default]
     Production,
 }
 
@@ -118,7 +119,7 @@ impl AppEnv {
     pub const VAR: &'static str = "APP_ENV";
 
     /// Reads [`AppEnv`] from the process environment's `APP_ENV`, defaulting to
-    /// [`Development`](AppEnv::Development) when unset.
+    /// [`Production`](AppEnv::Production) when unset.
     ///
     /// Returns a [`ConfigError`] naming `APP_ENV` when the value is set but
     /// unrecognised, so a typo (`APP_ENV=prod_uction`) fails at startup rather
@@ -190,7 +191,8 @@ impl AppEnv {
         if self.is_production() && enabled {
             Err(ConfigError::single(format!(
                 "development-only shortcut `{name}` must not be enabled in production \
-                 (APP_ENV=production); unset it or set it to a non-truthy value"
+                 (APP_ENV=production, or APP_ENV unset); unset `{name}` or set it to a \
+                 non-truthy value"
             )))
         } else {
             Ok(())
@@ -440,7 +442,7 @@ impl EnvReader {
     }
 
     /// Reads [`AppEnv`] from this reader's source, recording a problem for an
-    /// unrecognised value and defaulting to [`Development`](AppEnv::Development)
+    /// unrecognised value and defaulting to [`Production`](AppEnv::Production)
     /// when unset.
     pub fn app_env(&mut self) -> AppEnv {
         match self.optional_var(AppEnv::VAR) {
@@ -563,9 +565,9 @@ mod tests {
     }
 
     #[test]
-    fn app_env_default_is_development() {
-        assert_eq!(AppEnv::default(), AppEnv::Development);
-        assert!(AppEnv::default().is_development());
+    fn app_env_default_is_production() {
+        assert_eq!(AppEnv::default(), AppEnv::Production);
+        assert!(AppEnv::default().is_production());
     }
 
     #[test]
@@ -582,7 +584,7 @@ mod tests {
         std::env::set_var(AppEnv::VAR, "production");
         assert_eq!(AppEnv::from_process_env().unwrap(), AppEnv::Production);
         std::env::remove_var(AppEnv::VAR);
-        assert_eq!(AppEnv::from_process_env().unwrap(), AppEnv::Development);
+        assert_eq!(AppEnv::from_process_env().unwrap(), AppEnv::Production);
     }
 
     #[test]

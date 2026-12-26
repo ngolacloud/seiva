@@ -48,12 +48,12 @@ o acima. Ver [Middleware e camadas](transport/middleware-layers.md).
 | | Controlo no Seiva |
 | --- | --- |
 | API1 Broken Object Level Auth | `Scoped<T>`, fail-closed por tipo |
-| API2 Broken Authentication | `seiva::identity`, JWT/OIDC verificado, negação por omissão, um limite às credenciais recusadas |
+| API2 Broken Authentication | `seiva::identity`, JWT/OIDC verificado, negação por omissão, um limite às credenciais recusadas; para palavras-passe, a `PasswordPolicy` e um login que não diz que contas existem |
 | API3 Broken Object Property Level Auth | DTOs são tipos de fio explícitos; um campo não declarado é recusado com `422` |
 | API4 Unrestricted Resource Consumption | limite de taxa, limites de tempo e de corpo, todos ligados por omissão |
 | API5 Broken Function Level Auth | `#[requires]` + `permission_guard` |
 | API7 SSRF | o `seiva::egress` verifica cada chamada de saída que faças passar por ele |
-| API8 Security Misconfiguration | cabeçalhos seguros sempre ligados; guarda de produção AppEnv; `SEIVA_EXPOSE_DOCS=false` esconde o contrato |
+| API8 Security Misconfiguration | cabeçalhos seguros sempre ligados; guarda de produção AppEnv, em vigor quando o `APP_ENV` não está definido; o contrato não é público em produção |
 | API9 Improper Inventory | `/openapi.json` a partir da descoberta de fachadas em tempo de ligação |
 
 ## Ajustá-la pelo ambiente
@@ -66,7 +66,8 @@ limite de taxa do proxy. Os nomes e os valores por omissão estão na
 
 O limitador conta por processo. Para partilhar um só limite entre réplicas, constrói
 o router com `router_with_modules_distributed` sobre o armazém do
-`seiva::ratelimit` (feature `ratelimit-redis`).
+`seiva::ratelimit` (feature `ratelimit-redis`). O bloqueio do login tem a mesma escolha:
+[Palavras-passe](authentication.md#palavras-passe).
 
 ## Para além do pedido
 

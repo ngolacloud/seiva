@@ -74,7 +74,7 @@ projecto chamado `polls-site`, essa crate é `polls-site-api`:
     ```console
     $ seiva start                      # the dev loop (reloads when cargo-watch is installed)
     # or run the API crate directly:
-    $ cargo run -p polls-site-api
+    $ APP_ENV=development cargo run -p polls-site-api
     ```
 
 `seiva start` é o ciclo de dev recomendado — é o trabalho da CLI `seiva`. Quando

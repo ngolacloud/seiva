@@ -168,8 +168,8 @@ documento de problema RFC 9457 em vez de dados. Define `SEIVA_OIDC_JWKS_FILE`,
 ou malformado faz o arranque falhar em vez de admitir toda a gente.
 
 Precedência do endereço: `--port` › `SEIVA_HTTP_ADDR` (`host:porto` completo) ›
-`PORT` (só o porto) › o porto configurado no projecto. O `APP_ENV=production` liga
-a guarda de segurança de produção, por isso atalhos de desenvolvimento como o
+`PORT` (só o porto) › o porto configurado no projecto. O `APP_ENV=production`,
+que é também o que vale um `APP_ENV` por definir, liga a guarda de segurança de produção, por isso atalhos de desenvolvimento como o
 `SEIVA_EXPOSE_ERROR_DETAILS` são recusados no arranque. Com `SIGTERM` (ou Ctrl-C)
 a prontidão passa a `503` de imediato e os pedidos em curso drenam antes de o
 processo sair.

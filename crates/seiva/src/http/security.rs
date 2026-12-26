@@ -67,11 +67,13 @@ pub struct HttpSecurity {
     /// [`RateLimiter::trusting_forwarded_for`](crate::http::RateLimiter::trusting_forwarded_for).
     pub trust_forwarded_for: bool,
     /// Whether to serve the interactive API reference (`/docs`, `/redoc`,
-    /// `/scalar`) and the generated `/openapi.json`. `true` by default (the
-    /// FastAPI-style discovery that is a product feature). A deployment that does
-    /// not want to publish its full contract to anonymous callers (OWASP API9 —
-    /// improper inventory management) sets it `false`, and those four routes answer
-    /// `404` while every module route keeps working.
+    /// `/scalar`) and the generated `/openapi.json`. When `false`, those four routes
+    /// answer `404` while every module route keeps working.
+    ///
+    /// `true` in a value built by hand. Read from the environment, as `ServerConfig`
+    /// of `seiva::server` does, it is `false` in production unless
+    /// `SEIVA_EXPOSE_DOCS=true` asks for it: the full contract is not for anonymous
+    /// callers (OWASP API9, improper inventory management).
     pub expose_docs: bool,
     /// How long a request may take until its response starts;
     /// [`DEFAULT_REQUEST_TIMEOUT`](crate::http::DEFAULT_REQUEST_TIMEOUT) by default. A breach

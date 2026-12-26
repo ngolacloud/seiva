@@ -29,7 +29,9 @@ async fn admin_page_is_served_self_contained_from_the_contract() {
     let bytes = res.into_body().collect().await.unwrap().to_bytes();
     let body = String::from_utf8(bytes.to_vec()).unwrap();
     // It builds itself from the service's OWN live contract…
-    assert!(body.contains("/openapi.json"));
+    assert!(body.contains("fetch('/admin/openapi.json'"));
+    // …and not from the public address, which production closes.
+    assert!(!body.contains("'/openapi.json'"));
     assert!(body.contains("Seiva Admin"));
     // …and is self-contained: no external origin, no CDN.
     assert!(!body.contains("http://") && !body.contains("https://"));
@@ -260,6 +262,52 @@ async fn registry_sees_the_authenticated_principal_through_the_layers() {
     assert_eq!(body["resources"].as_array().unwrap().len(), 0);
 }
 
+/// With the public reference closed, as in production, the console still has its
+/// contract, and only somebody who administers a resource reads it.
+#[tokio::test]
+async fn the_console_has_its_contract_when_the_public_one_is_closed() {
+    use seiva::http::{router_with_modules, AuthConfig, Health, HttpSecurity, TokenAuthenticator};
+
+    let auth = TokenAuthenticator::new()
+        .with_token("clerk", Principal::new("clerk", ["shop.read"]))
+        .with_token("stranger", Principal::new("stranger", ["other.read"]));
+    let security = HttpSecurity {
+        expose_docs: false,
+        ..HttpSecurity::default()
+    };
+    let app = router_with_modules(
+        Health::starting(),
+        &security,
+        AuthConfig::bearer(Arc::new(auth)),
+        mount(axum::Router::new()),
+    );
+    let get = |path: &'static str, token: Option<&str>| {
+        let mut request = Request::builder().uri(path);
+        if let Some(token) = token {
+            request = request.header("authorization", format!("Bearer {token}"));
+        }
+        app.clone().oneshot(request.body(Body::empty()).unwrap())
+    };
+
+    let public = get("/openapi.json", Some("clerk")).await.unwrap();
+    assert_eq!(public.status(), StatusCode::NOT_FOUND);
+
+    for (token, sees_it) in [
+        (Some("clerk"), true),
+        (Some("stranger"), false),
+        (None, false),
+    ] {
+        let res = get("/admin/openapi.json", token).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK, "{token:?}");
+        assert_eq!(res.headers()["cache-control"], "no-store");
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        // `info` is in the real document only; this binary links no facade.
+        assert_eq!(body.get("info").is_some(), sees_it, "{token:?}: {body}");
+        assert!(body["paths"].is_object(), "the page reads `paths`");
+    }
+}
+
 // --- ADR 0016: the opt-in dxjs console -----------------------------------
 
 async fn get_dx(path: &str) -> axum::http::Response<Body> {
@@ -327,6 +375,9 @@ async fn dx_bundle_is_served_as_javascript_and_is_csp_clean() {
     assert!(!js.is_empty(), "the vendored dxjs bundle is embedded");
     // dxjs is eval-free by construction (the whole point vs. the StillJS audit).
     assert!(!js.contains("eval("), "the dxjs bundle contains no eval(");
+    // It reads the console's contract, not the public one that production closes.
+    assert!(js.contains(r#""/admin/openapi.json""#));
+    assert!(!js.contains(r#""/openapi.json""#));
 }
 
 #[tokio::test]
