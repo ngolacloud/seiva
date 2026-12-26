@@ -505,3 +505,39 @@ async fn an_anthropic_stream_follows_the_event_sequence() {
         .collect();
     assert_eq!(deltas, format!("Olá, {NIF}!"));
 }
+
+#[tokio::test]
+async fn guessing_a_gateway_key_runs_out_of_attempts() {
+    let (app, _, _) = app(ScriptedModel::new("cloud"));
+    for _ in 0..300 {
+        let (status, _, _) = call(
+            &app,
+            "GET",
+            "/v1/models",
+            Some(("x-api-key", "guess")),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+    // In each client's shape, whichever route it tries, and with the right key too.
+    for (path, key, openai) in [
+        ("/v1/chat/completions", "guess", true),
+        ("/v1/messages", "guess", false),
+        ("/v1/messages", ANA_KEY, false),
+    ] {
+        let (status, body, rid) = call(
+            &app,
+            "POST",
+            path,
+            Some(("x-api-key", key)),
+            Some(json!({})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+        let body: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(body["error"]["type"], "rate_limit_error");
+        assert_eq!(body["type"] == "error", !openai);
+        assert!(rid.is_some());
+    }
+}

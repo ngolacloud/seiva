@@ -13,7 +13,8 @@ let client = GuardedClient::builder(EgressPolicy::https_only(), Arc::new(SystemR
 let response = client.get("https://partner.example/orders")?.send().await?;
 ```
 
-- **Only `https`**, and never a private, loopback or link-local address.
+- **Only `https`**, and never a private, loopback, link-local, multicast or reserved address,
+  nor an IPv6 address that carries one of them (NAT64, 6to4).
 - **It checks the address, not only the name**, and connects to the one it checked, so a
   name that changes between the two gains nothing.
 - **Each redirect is checked again**, as if it were a new URL.

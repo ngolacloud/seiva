@@ -129,6 +129,28 @@ pub fn persistence_migrations(
     out
 }
 
+/// The project schema with the model of `module` as the migration above creates it, which
+/// has no version.
+///
+/// # Errors
+///
+/// [`ScaffoldError::MissingAnchor`] when the namespace is not as it was just written.
+pub fn persist_in_schema(schema: &str, module: &str) -> Result<String, ScaffoldError> {
+    const VERSION: &str = "    version Int    @version\n";
+    let at = schema
+        .find(&format!("namespace {module} {{"))
+        .and_then(|start| Some(start + schema[start..].find(VERSION)?))
+        .ok_or_else(|| ScaffoldError::MissingAnchor {
+            anchor: format!("namespace {module}"),
+            what: "the project schema".to_owned(),
+        })?;
+    Ok(format!(
+        "{}{}",
+        &schema[..at],
+        &schema[at + VERSION.len()..]
+    ))
+}
+
 /// The tables of `seiva::sqlx::outbox_migrations` and `idempotency_migrations`; a
 /// test of the CLI compares them.
 pub const FRAMEWORK_TABLES: &str = "\

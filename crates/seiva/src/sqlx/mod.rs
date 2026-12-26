@@ -53,6 +53,8 @@ pub mod pgvector;
 mod refresh_tokens;
 pub mod rls;
 
+#[cfg(feature = "orm")]
+pub(crate) use adapter::ambient;
 pub use adapter::{
     audit_migrations, connect, current_scope, idempotency_migrations, outbox_migrations,
     with_current_tx, SqlxAuditLog, SqlxAuditSink, SqlxConfig, SqlxIdempotencyStore,

@@ -61,7 +61,7 @@ pub fn no_ambient_tx(backend: &str) -> BoxError {
 /// [`take`](TxState::take).
 pub struct TxState<T> {
     tx: Mutex<Option<T>>,
-    scope: Scope,
+    scope: Option<Scope>,
 }
 
 impl<T> TxState<T> {
@@ -71,8 +71,29 @@ impl<T> TxState<T> {
     pub fn new(tx: T, scope: Scope) -> Arc<Self> {
         Arc::new(Self {
             tx: Mutex::new(Some(tx)),
+            scope: Some(scope),
+        })
+    }
+
+    /// The same for a transaction that may have been opened with no scope named.
+    #[cfg(feature = "sqlx")]
+    pub(crate) fn with_scope(tx: T, scope: Option<Scope>) -> Arc<Self> {
+        Arc::new(Self {
+            tx: Mutex::new(Some(tx)),
             scope,
         })
+    }
+
+    /// The handle itself. Whoever holds the guard keeps every other future of the unit of
+    /// work waiting for it.
+    #[cfg(feature = "orm")]
+    pub(crate) async fn handle(&self) -> tokio::sync::MutexGuard<'_, Option<T>> {
+        self.tx.lock().await
+    }
+
+    #[cfg(feature = "orm")]
+    pub(crate) fn scope(&self) -> Option<Scope> {
+        self.scope.clone()
     }
 
     /// Takes the handle back out once the body has returned, to commit or roll back.
@@ -128,11 +149,11 @@ where
 }
 
 /// The [`Scope`] the current unit of work was opened for, or `None` outside a
-/// transaction (the `key` is unbound). A tenant-aware repository reads it to
+/// transaction (the `key` is unbound) and in one opened with no scope. A tenant-aware repository reads it to
 /// constrain its own SQL; the SQL adapters do not auto-filter — the query is the
 /// user's.
 pub fn current_scope<T: 'static>(key: &'static LocalKey<Arc<TxState<T>>>) -> Option<Scope> {
-    key.try_with(|state| state.scope.clone()).ok()
+    key.try_with(|state| state.scope.clone()).ok().flatten()
 }
 
 #[cfg(test)]

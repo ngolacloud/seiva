@@ -65,7 +65,7 @@ mod persist;
 pub mod structure;
 pub use persist::{
     check_columns, is_persisted, migration_marker, migrations_of, persist_in_app_manifest,
-    persist_in_main, persist_module, persist_service, persisted_service_note,
+    persist_in_main, persist_in_schema, persist_module, persist_service, persisted_service_note,
     persistence_migrations, rust_model_path, FRAMEWORK_TABLES,
 };
 mod seaorm_service;
@@ -1720,7 +1720,8 @@ pub fn append_namespace_block(schema: &str, module: &str) -> Result<String, Scaf
     }
     let sep = if schema.ends_with('\n') { "" } else { "\n" };
     Ok(format!(
-        "{schema}{sep}\nnamespace {module} {{\n  // Models owned by the `{module}` module. Only identifiers cross module\n  // boundaries: no relation to another namespace's models.\n  model Record {{\n    id      Uuid   @id\n    title   String\n    version Int    @version\n  }}\n}}\n"
+        "{schema}{sep}\nnamespace {module} {{\n  // Models owned by the `{module}` module. Only identifiers cross module\n  // boundaries: no relation to another namespace's models.\n  model {}Record {{\n    id      Uuid   @id\n    title   String\n    version Int    @version\n\n    @@map(\"{module}_records\")\n  }}\n}}\n",
+        to_pascal_case(module)
     ))
 }
 
@@ -5172,7 +5173,7 @@ mod tests {
         assert!(dorm.contains("url      = env(\"DELONIX_ORM_DSN\")"));
         // The module namespace and its model pass through (shared DSL).
         assert!(dorm.contains("namespace notes {"));
-        assert!(dorm.contains("model Record {"));
+        assert!(dorm.contains("model NotesRecord {"));
         assert!(dorm.contains("id      Uuid   @id"));
         // `@version` is dropped (DORM's parser rejects it); the column remains.
         assert!(!dorm.contains("@version"));

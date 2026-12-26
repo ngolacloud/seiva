@@ -109,7 +109,7 @@ Built and tested:
   `seiva_http_request_duration_seconds` by route template, method and status class,
   and the `seiva_http_requests_in_flight` gauge; health probes are exempt. The
   refusals are `seiva_http_requests_rejected_total`, by route, method and the exact
-  status (`403`, `429`, `503`, `504`). The counter goes by status code, so it also
+  status (`401` since 2026-12-26, `403`, `429`, `503`, `504`). The counter goes by status code, so it also
   counts a handler that answers one of those codes itself, not only the guard, the
   rate limiter and the route controls.
 - **`seiva-http`, trace context** (`trace-context` feature): one `http.request` span

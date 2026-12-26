@@ -2,13 +2,13 @@
 
 Two files describe a module's data. `schema/<project>.schema` lists the project's
 databases and each module's models, on every data layer (ADR 0055). The **tables**
-come from the migrations: on sqlx and SeaORM you write them, on DORM they are
-generated from the schema.
+come from the migrations. On sqlx you write them or generate them from the schema; on
+SeaORM you write them; on DORM they are generated.
 
 ## The schema file
 
 `seiva new` creates it with a datasource; `seiva module new <m>` appends a
-`namespace <m>` block with a starter `Record` model:
+`namespace <m>` block with a starter model:
 
 ```
 datasource db {
@@ -17,10 +17,12 @@ datasource db {
 }
 
 namespace notes {
-  model Record {
+  model NotesRecord {
     id      Uuid   @id
     title   String
     version Int    @version
+
+    @@map("notes_records")
   }
 }
 ```
@@ -32,12 +34,54 @@ namespace notes {
 - **`namespace <module>`** — the module boundary. Only identifiers cross it: a
   module's data never relates to another module's tables.
 - **`model`** — a table. Fields are `name Type [@attr …]`. Types include `Uuid`,
-  `String`, `Int`, `BigInt`, `Boolean`, `DateTime`, `Decimal`, `Json`.
+  `String`, `Int`, `BigInt`, `Float`, `Boolean`, `DateTime`, `Decimal`, `Json`, `Bytes`.
 
-## On sqlx: the table is in the migration
+## On sqlx: from the schema
 
-The schema is a description here; nothing reads it to create tables, and nothing
-checks that the two agree. Write the table in a [migration](migrations.md):
+`seiva db dev <name> --from-schema` writes the migration from what changed in the schema
+([Migrations](migrations.md#from-the-schema)). If the module's `seiva` dependency has the
+feature `orm`, it also writes the structs of `seiva::orm` to `models.rs`, beside the
+repository; add `mod models;` yourself.
+
+```
+namespace orders {
+  enum Status { open paid }
+
+  model Order {
+    id        Int      @id @default(autoincrement())
+    tenant    String   @db.VarChar(63)
+    status    Status   @default(open)
+    total     Decimal
+    version   Int      @version
+    createdAt DateTime @default(now())
+    lines     Line[]
+
+    @@tenantScoped
+    @@index([tenant, createdAt])
+    @@check("total >= 0")
+  }
+
+  model Line {
+    id    Uuid  @id
+    order Order @relation(onDelete: Cascade)
+    sku   String
+    @@unique([order, sku])
+  }
+}
+```
+
+- Fields take `@id`, `@default(…)`, `@unique`, `@index`, `@updatedAt`, `@version`,
+  `@map("column")`, `@db.VarChar(n)` and `@relation(onDelete: …)`. Models take `@@map`,
+  `@@id`, `@@unique`, `@@index`, `@@check`, `@@tenantScoped` and `@@softDelete`.
+- Anything else is an error with its line. Nothing is skipped in silence.
+- **The names of models and tables are unique in the project**, across modules.
+- **A relation stays in its module.** To point at another module, keep the id in a plain
+  field.
+
+## On sqlx: by hand
+
+Without `--from-schema` the schema is only a description: nothing checks that it agrees
+with the tables. Write the table in a [migration](migrations.md):
 
 ```sql
 CREATE TABLE notes_records (
@@ -57,12 +101,12 @@ The domain type stays free of the database: the repository maps rows to it.
 ## On DORM: the table is generated
 
 `seiva db dev` rewrites `data/dorm.schema` from the project schema, generates the
-model code and authors the migration. Names follow DORM's convention: `Record`
-becomes the `records` table. The attributes and types are in
+model code and authors the migration. A model without `@@map` follows DORM's
+convention: `Record` becomes the `records` table. The attributes and types are in
 [DORM's schema page](../../dorm/schema-and-models.md).
 
-> **Note on `@version`.** The scaffold marks the concurrency column with `@version`.
-> DORM's parser does not accept that attribute, so the sync drops it: the `version`
+> **Note on `@version`.** The scaffold marks the concurrency column with `@version`,
+> which `seiva::orm` enforces. The published DORM's parser does not accept that attribute, so the sync drops it: the `version`
 > column is created, and nothing enforces it.
 
 ## An existing database

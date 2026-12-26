@@ -94,6 +94,7 @@ mod demo;
 
 mod client_ts;
 mod complete;
+mod db_schema;
 mod dev_token;
 mod dsn;
 mod help;
@@ -764,10 +765,24 @@ enum DbAction {
     /// SeaORM generates a migration file (`sea-orm-cli migrate generate`); DORM
     /// authors the migration from the schema AND applies it (`dorm migrate dev`,
     /// like `prisma migrate dev`).
+    ///
+    /// With `--from-schema`, on sqlx, the pair is written from what changed in
+    /// `schema/<project>.schema` since the last time, for you to read and commit. It
+    /// reaches no database. A module that takes the feature `orm` of `seiva` also gets
+    /// the structs, in `models.rs`.
     Dev {
         /// A short name for the migration (e.g. `add_price`).
         #[arg(default_value = "migration")]
         name: String,
+        /// sqlx: write the SQL from the changes to the project's schema.
+        #[arg(long)]
+        from_schema: bool,
+        /// A table or a column with a new name, so that it keeps its data. Repeatable.
+        #[arg(long, value_name = "TABLE[.COLUMN]=NEW", requires = "from_schema")]
+        rename: Vec<String>,
+        /// Take the schema as what the database already has: record it, and write no SQL.
+        #[arg(long, requires = "from_schema", conflicts_with = "rename")]
+        baseline: bool,
     },
     /// Apply the recorded migration chain (deploy time).
     ///
@@ -1454,6 +1469,9 @@ fn persist_in_root(
 ) -> Result<(), String> {
     let project = scaffold::project_name(&changes.read(&root.join("seiva.toml"))?)
         .ok_or("could not read [project] name from seiva.toml")?;
+    changes.edit(root.join(format!("schema/{project}.schema")), |s| {
+        scaffold::persist_in_schema(s, name)
+    })?;
     let app = root.join(format!("apps/{project}-api"));
     changes.edit(app.join("Cargo.toml"), scaffold::persist_in_app_manifest)?;
     changes.edit(app.join("src/main.rs"), |s| {
@@ -5669,7 +5687,13 @@ fn main() -> ExitCode {
         },
         Command::Db { action } => match action {
             DbAction::Init { dir, backend } => db_init(dir, backend),
-            DbAction::Dev { name } => db_dev(&name),
+            DbAction::Dev {
+                name,
+                from_schema: true,
+                rename,
+                baseline,
+            } => db_schema::dev(&name, &rename, baseline),
+            DbAction::Dev { name, .. } => db_dev(&name),
             DbAction::Migrate => db_migrate(),
             DbAction::Status => db_status(),
             DbAction::Rollback { to } => db_rollback(to.as_deref()),

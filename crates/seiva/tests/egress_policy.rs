@@ -750,3 +750,81 @@ fn a_policy_that_permits_nothing_is_the_default() {
         "the address door has no host rule to narrow it, so the range decides"
     );
 }
+
+/// An IPv6 address that carries an IPv4 one reaches the IPv4 one: through a NAT64
+/// gateway (`64:ff9b::/96`) or a 6to4 relay (`2002::/16`). The address inside is
+/// the one that is judged.
+#[test]
+fn an_ipv4_address_inside_an_ipv6_one_is_judged_as_ipv4() {
+    let policy = EgressPolicy::https_only();
+    for inside in [
+        "64:ff9b::a9fe:a9fe", // 169.254.169.254, the metadata service
+        "64:ff9b::a00:1",     // 10.0.0.1
+        "64:ff9b::7f00:1",    // 127.0.0.1
+        "2002:a9fe:a9fe::1",
+        "2002:a00:1::",
+    ] {
+        assert_eq!(policy.check_ip(ip(inside)), Err(EgressError::Blocked));
+        assert_eq!(
+            policy.check_url(&format!("https://[{inside}]/")),
+            Err(EgressError::Blocked),
+            "{inside}"
+        );
+    }
+    // 8.8.8.8 through NAT64 is how an IPv6-only network reaches a public IPv4 host.
+    assert_eq!(policy.check_ip(ip("64:ff9b::808:808")), Ok(()));
+
+    // The lists read the address inside too.
+    let denied = EgressPolicy::https_only().deny_cidr(cidr("8.8.8.0/24"));
+    assert_eq!(
+        denied.check_ip(ip("64:ff9b::808:808")),
+        Err(EgressError::Denied)
+    );
+    let narrow = EgressPolicy::https_only().allow_cidr(cidr("8.8.8.0/24"));
+    assert_eq!(narrow.check_ip(ip("64:ff9b::808:808")), Ok(()));
+    let permit = EgressPolicy::https_only().permit_blocked_cidr(cidr("10.0.0.0/8"));
+    assert_eq!(permit.check_ip(ip("64:ff9b::a00:1")), Ok(()));
+    assert_eq!(
+        permit.check_ip(ip("64:ff9b::a9fe:a9fe")),
+        Err(EgressError::Blocked)
+    );
+}
+
+/// The special-purpose ranges no outbound call has a reason to reach.
+#[test]
+fn the_special_purpose_ranges_are_blocked() {
+    let policy = EgressPolicy::https_only();
+    for blocked in [
+        "0.1.2.3",          // 0.0.0.0/8, "this network"
+        "192.0.0.192",      // 192.0.0.0/24, protocol assignments
+        "198.18.0.1",       // 198.18.0.0/15, benchmarking
+        "198.19.255.255",   // the end of it
+        "224.0.0.1",        // multicast
+        "240.0.0.1",        // reserved
+        "::7f00:1",         // ::/96, IPv4-compatible (deprecated)
+        "64:ff9b:1::a00:1", // 64:ff9b:1::/48, local-use NAT64
+        "100::1",           // discard-only
+        "2001::1",          // Teredo
+        "2001:db8::1",      // documentation
+        "fec0::1",          // site-local (deprecated)
+        "ff02::1",          // multicast
+    ] {
+        assert_eq!(
+            policy.check_ip(ip(blocked)),
+            Err(EgressError::Blocked),
+            "{blocked}"
+        );
+    }
+    // The neighbours of those ranges stay reachable.
+    for public in [
+        "1.0.0.1",
+        "192.0.1.1",
+        "198.17.255.255",
+        "198.20.0.1",
+        "223.255.255.254",
+        "2001:4860:4860::8888",
+        "2606:4700:4700::1111",
+    ] {
+        assert_eq!(policy.check_ip(ip(public)), Ok(()), "{public}");
+    }
+}

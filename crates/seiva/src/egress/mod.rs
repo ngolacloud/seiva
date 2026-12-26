@@ -15,8 +15,10 @@
 //! - **The scheme.** `https` only, unless a policy says otherwise.
 //! - **The address ranges.** Loopback, link-local (which is where
 //!   `169.254.169.254` lives), RFC 1918 private space, carrier-grade NAT,
-//!   unique-local IPv6, the unspecified and broadcast addresses, and the
-//!   `localhost` name. These are **fixed**: see below.
+//!   unique-local IPv6, multicast, the reserved and special-purpose ranges, the
+//!   unspecified and broadcast addresses, and the `localhost` name. An IPv6 address
+//!   that carries an IPv4 one (NAT64, 6to4) is judged by the IPv4 one. These are
+//!   **fixed**: see below.
 //! - **A denylist**, and an **allowlist** that narrows what is left. An entry is
 //!   a host (`example.com`, `.example.com`) or an address range
 //!   (`203.0.113.0/24`, and `203.0.113.5` for one address).
@@ -549,21 +551,21 @@ impl EgressPolicy {
     /// none contains it, or [`EgressError::Blocked`] if it is in a range this
     /// guard refuses outright — which an allowlisted range does not undo.
     pub fn check_ip(&self, ip: IpAddr) -> Result<(), EgressError> {
-        if cidr_rules(&self.denied).any(|range| range.contains(ip)) {
+        // An address that carries an IPv4 one reaches both names of the destination,
+        // so a range that holds either of them speaks about it.
+        let inside = embedded_v4(ip);
+        let holds =
+            |range: &Cidr| range.contains(ip) || inside.is_some_and(|v4| range.contains(v4.into()));
+        if cidr_rules(&self.denied).any(holds) {
             return Err(EgressError::Denied);
         }
-        if narrows_addresses(&self.allowed) && !cidr_rules(&self.allowed).any(|r| r.contains(ip)) {
+        if narrows_addresses(&self.allowed) && !cidr_rules(&self.allowed).any(holds) {
             return Err(EgressError::NotAllowed);
         }
         // The permit is read LAST, and only against the built-in block: the
         // denylist above has already won and the allowlist has already narrowed,
         // so permitting a range cannot smuggle an address past either of them.
-        if is_blocked_ip(ip)
-            && !self
-                .permitted_blocked
-                .iter()
-                .any(|range| range.contains(ip))
-        {
+        if is_blocked_ip(ip) && !self.permitted_blocked.iter().any(holds) {
             return Err(EgressError::Blocked);
         }
         Ok(())
@@ -613,8 +615,27 @@ fn is_blocked_ip(ip: IpAddr) -> bool {
             if let Some(mapped) = v6.to_ipv4_mapped() {
                 return is_blocked_v4(mapped);
             }
-            is_blocked_v6(v6)
+            match embedded_v4(ip) {
+                Some(v4) => is_blocked_v4(v4),
+                None => is_blocked_v6(v6),
+            }
         }
+    }
+}
+
+/// The IPv4 address that a translated IPv6 one leads to: the last 32 bits behind the
+/// NAT64 prefix `64:ff9b::/96` (RFC 6052), or bits 16 to 47 of a 6to4 address
+/// `2002::/16` (RFC 3056). A NAT64 gateway takes `64:ff9b::a9fe:a9fe` to
+/// `169.254.169.254`. It is not simply blocked, because an IPv6-only network reaches
+/// every public IPv4 host this way.
+fn embedded_v4(ip: IpAddr) -> Option<Ipv4Addr> {
+    let IpAddr::V6(v6) = ip else {
+        return None;
+    };
+    let v4 = |high: u16, low: u16| Ipv4Addr::from((u32::from(high) << 16) | u32::from(low));
+    match v6.segments() {
+        [0x64, 0xff9b, 0, 0, 0, 0, high, low] | [0x2002, high, low, ..] => Some(v4(high, low)),
+        _ => None,
     }
 }
 
@@ -622,10 +643,21 @@ fn is_blocked_v4(v4: Ipv4Addr) -> bool {
     v4.is_loopback()            // 127.0.0.0/8
         || v4.is_private()      // 10/8, 172.16/12, 192.168/16
         || v4.is_link_local()   // 169.254.0.0/16 — includes the metadata 169.254.169.254
-        || v4.is_unspecified()  // 0.0.0.0
-        || v4.is_broadcast()    // 255.255.255.255
         || v4.is_documentation()
         || is_shared_v4(v4) // 100.64.0.0/10 CGNAT — not a legitimate destination
+        || is_special_v4(v4)
+}
+
+/// The special-purpose ranges (RFC 6890) that std has no stable name for, with
+/// multicast and the reserved space.
+fn is_special_v4(v4: Ipv4Addr) -> bool {
+    match v4.octets() {
+        [0, ..] => true,            // 0.0.0.0/8, "this network"
+        [192, 0, 0, _] => true,     // 192.0.0.0/24, protocol assignments
+        [198, 18 | 19, ..] => true, // 198.18.0.0/15, benchmarking
+        [224..=255, ..] => true,    // multicast, reserved and broadcast
+        _ => false,
+    }
 }
 
 /// 100.64.0.0/10, the RFC 6598 carrier-grade-NAT shared range (`is_shared` is
@@ -639,10 +671,21 @@ fn is_blocked_v6(v6: Ipv6Addr) -> bool {
     if v6.is_loopback() || v6.is_unspecified() {
         return true;
     }
-    let seg0 = v6.segments()[0];
+    let segments = v6.segments();
+    let special = match segments {
+        [0, 0, 0, 0, 0, 0, ..] => true, // ::/96, IPv4-compatible (deprecated)
+        [0x64, 0xff9b, 1, ..] => true,  // 64:ff9b:1::/48, local-use NAT64
+        [0x100, 0, 0, 0, ..] => true,   // 100::/64, discard-only
+        [0x2001, 0, ..] => true,        // 2001::/32, Teredo
+        [0x2001, 0xdb8, ..] => true,    // 2001:db8::/32, documentation
+        [0xfec0..=0xfeff, ..] => true,  // fec0::/10, site-local (deprecated)
+        [0xff00..=0xffff, ..] => true,  // ff00::/8, multicast
+        _ => false,
+    };
+    let seg0 = segments[0];
     // fe80::/10 unicast link-local (std's `is_unicast_link_local` is unstable).
     let link_local = (seg0 & 0xffc0) == 0xfe80;
     // fc00::/7 unique-local (std's `is_unique_local` is unstable).
     let unique_local = (seg0 & 0xfe00) == 0xfc00;
-    link_local || unique_local
+    link_local || unique_local || special
 }

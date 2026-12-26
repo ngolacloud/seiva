@@ -1,0 +1,10 @@
+INSERT INTO "tenants" ("slug", "name") VALUES ($1, $2) RETURNING "id", "slug", "name", "created_at"
+
+-- parameters, in binding order:
+--   $1 = Text("acme")
+--   $2 = Text("ACME Lda")
+-- result columns:
+--   id : I64
+--   slug : Text
+--   name : Text
+--   created_at : Timestamp

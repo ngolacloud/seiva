@@ -59,6 +59,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use async_trait::async_trait;
 use seiva::ai_gateway::server::{router, GatewayKeys, KeyEntry, ServerOptions, ServerState};
 use seiva::ai_gateway::{BudgetScope, Gateway, InMemoryBudget, RevealPolicy};
+use seiva::http::AuthFailures;
 use seiva::identity::Principal;
 use seiva::llm::providers::anthropic::Anthropic;
 use seiva::llm::providers::openai::OpenAiCompatible;
@@ -111,6 +112,9 @@ pub struct Limits {
     pub body_limit_mb: usize,
     /// The time budget of one model attempt, in seconds.
     pub attempt_timeout_secs: u64,
+    /// Count refused keys by the last `X-Forwarded-For` entry. Only behind one trusted
+    /// proxy: without it, every client shares the proxy's count.
+    pub trust_forwarded_for: bool,
 }
 
 impl Default for Limits {
@@ -121,6 +125,7 @@ impl Default for Limits {
             max_tokens_cap: o.max_tokens_cap,
             body_limit_mb: o.body_limit / (1024 * 1024),
             attempt_timeout_secs: 120,
+            trust_forwarded_for: false,
         }
     }
 }
@@ -451,7 +456,11 @@ pub fn build(
         max_tokens_cap: config.limits.max_tokens_cap,
         body_limit: config.limits.body_limit_mb.max(1) * 1024 * 1024,
     };
-    let state = ServerState::new(gateway, keys).with_options(options);
+    let state = ServerState::new(gateway, keys)
+        .with_options(options)
+        .with_auth_failures(
+            AuthFailures::default().trusting_forwarded_for(config.limits.trust_forwarded_for),
+        );
     Ok(router(state).merge(seiva::http::health_router(health)))
 }
 

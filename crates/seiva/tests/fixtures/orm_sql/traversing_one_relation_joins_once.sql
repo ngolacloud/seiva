@@ -1,0 +1,10 @@
+SELECT "applications"."id", "applications"."tenant", "applications"."plan", "applications"."name", "applications"."created_at" FROM "applications" LEFT JOIN "tenants" AS "j_tenant" ON "applications"."tenant" = "j_tenant"."id" WHERE "j_tenant"."slug" = $1 ORDER BY "applications"."created_at" DESC
+
+-- parameters, in binding order:
+--   $1 = Text("acme")
+-- result columns:
+--   id : I64
+--   tenant : I64
+--   plan : I64
+--   name : Text
+--   created_at : Timestamp

@@ -507,6 +507,14 @@ pub static ENTRIES: &[Entry] = &[
                 "the same, with a name for the migration",
                 "seiva db dev add_price",
             ),
+            (
+                "sqlx: write the SQL from what changed in the schema",
+                "seiva db dev add_price --from-schema",
+            ),
+            (
+                "the same, for a column that has a new name",
+                "seiva db dev call_it_total --from-schema --rename orders.amount=total",
+            ),
         ],
         see_also: &["db migrate", "db status", "db init"],
     },
