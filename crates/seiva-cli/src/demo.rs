@@ -55,7 +55,7 @@ const MAX_USERNAME_LEN: usize = 64;
 
 /// Creates a user the way the `accounts` module's use case would, but inline and
 /// without persistence: it enforces the same domain rules (a non-empty, bounded
-/// username) and hashes the password with the **same** Argon2id primitive a
+/// username) and password policy, and hashes the password with the **same** Argon2id primitive a
 /// production module uses (`seiva::auth`), then returns the created user as JSON.
 ///
 /// The returned value carries only `{ "id", "username" }` — never the password
@@ -65,8 +65,8 @@ const MAX_USERNAME_LEN: usize = 64;
 ///
 /// # Errors
 ///
-/// Returns the violated domain rule (empty or over-long username) or a hashing
-/// failure, as a `String`.
+/// Returns the violated rule (an empty or over-long username, a weak password) or a
+/// hashing failure, as a `String`.
 pub fn create_user(username: &str, password: &str) -> Result<serde_json::Value, String> {
     // Domain rules, enforced here exactly as `User::new` enforces them.
     if username.trim().is_empty() {
@@ -78,6 +78,10 @@ pub fn create_user(username: &str, password: &str) -> Result<serde_json::Value, 
             username.len()
         ));
     }
+
+    seiva::auth::PasswordPolicy::default()
+        .check(password, &[username])
+        .map_err(|refusal| refusal.to_string())?;
 
     // The real Argon2id hashing a module uses — a PHC string, never the plaintext.
     let password_hash = seiva::auth::hash_password(password).map_err(|err| err.to_string())?;
@@ -107,7 +111,8 @@ mod tests {
 
     #[test]
     fn create_user_hides_the_secret_and_carries_an_id() {
-        let user = create_user("alice", "hunter2").expect("create must succeed");
+        let user =
+            create_user("alice", "correct horse battery staple").expect("create must succeed");
         assert_eq!(user["username"], "alice");
         assert!(user["id"].is_string(), "the created user carries an id");
         // The DTO carries no secret: neither the password nor its hash is present.
@@ -115,21 +120,29 @@ mod tests {
         assert!(user.get("password_hash").is_none());
         let rendered = user.to_string();
         assert!(
-            !rendered.contains("hunter2") && !rendered.contains("$argon2id$"),
+            !rendered.contains("correct horse battery staple") && !rendered.contains("$argon2id$"),
             "no secret must appear in the output: {rendered}"
         );
     }
 
     #[test]
     fn create_user_rejects_a_blank_username() {
-        let err = create_user("   ", "hunter2").expect_err("blank username is rejected");
+        let err = create_user("   ", "correct horse battery staple")
+            .expect_err("blank username is rejected");
         assert!(!err.is_empty(), "the demo returns an error message");
+    }
+
+    #[test]
+    fn create_user_rejects_a_weak_password() {
+        let err = create_user("alice", "hunter2").expect_err("a weak password is rejected");
+        assert!(err.contains("at least 15"), "error names the bound: {err}");
     }
 
     #[test]
     fn create_user_rejects_an_overlong_username() {
         let long = "a".repeat(MAX_USERNAME_LEN + 1);
-        let err = create_user(&long, "hunter2").expect_err("over-long username is rejected");
+        let err = create_user(&long, "correct horse battery staple")
+            .expect_err("over-long username is rejected");
         assert!(err.contains("at most"), "error names the bound: {err}");
     }
 }

@@ -80,7 +80,7 @@ sqlx is the default. The adapters marked *not published* are built from this rep
 | Crate | Owns |
 | --- | --- |
 | `seiva::identity` | Who is calling: JWT and API-key authenticators, JWKS rotation, access and refresh tokens. |
-| `seiva::auth` | Password hashing (Argon2id). |
+| `seiva::auth` | Password hashing (Argon2id), the policy for a new password and the login lockout. |
 | `seiva::mfa` | TOTP codes, recovery codes and step-up. |
 | `seiva-passkeys` | Passkeys. *Not published.* |
 | `seiva::oauth` | The logic of an OAuth 2.1 authorization server, without its HTTP endpoints. |

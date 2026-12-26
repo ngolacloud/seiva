@@ -9,7 +9,7 @@ completa das variáveis que o framework e a CLI lêem.
 | --- | --- |
 | `SEIVA_HTTP_ADDR` | O endereço de escuta, e.g. `0.0.0.0:8080`. |
 | `PORT` | Só uma porta, como a definem as plataformas de alojamento: escuta em `0.0.0.0` nessa porta. Usado só quando `SEIVA_HTTP_ADDR` não está definido. Sem nenhum dos dois, o serviço escuta em `127.0.0.1:8080`. |
-| `APP_ENV` | `development` (por omissão), `staging` ou `production`; conduz a guarda de segurança de produção `AppEnv` (produção recusa valores por omissão só-de-dev). Os dados de demonstração só carregam em desenvolvimento. |
+| `APP_ENV` | `development`, `staging` ou `production` (por omissão, quando não está definida); conduz a guarda de segurança de produção `AppEnv` (produção recusa valores por omissão só-de-dev). Os dados de demonstração só carregam em desenvolvimento. O `seiva start` define `development`. |
 | `SEIVA_REQUEST_TIMEOUT_SECS` | Quanto tempo, em segundos inteiros, pode demorar um pedido até a resposta começar; passado o limite responde `408`. O corpo conta, por isso aumenta-o para carregamentos em ligações lentas, ou envia partes mais pequenas. Uma resposta já em curso não é cortada. Por omissão `30`; `0` impede o arranque. |
 | `SEIVA_HTTP_HEADER_TIMEOUT_SECS` | Quanto tempo, em segundos inteiros, um cliente tem para enviar o cabeçalho completo de um pedido; depois a ligação é fechada. Fecha também uma ligação parada, por isso mantém-no acima do tempo de inactividade do balanceador à frente (60 s na maioria). Por omissão `75`; de `1` a `3600`, qualquer outro valor impede o arranque. |
 | `SEIVA_SHUTDOWN_DRAIN_SECS` | Atraso de drenagem, em segundos inteiros, no `SIGTERM`/Ctrl-C: `/health/ready` passa logo a `503` (`/health/live` mantém-se `200`), mas o listener continua a servir durante este tempo, para o orquestrador tirar o pod de rotação antes de as ligações serem recusadas; depois os pedidos em curso terminam. Por omissão `5` (staging/produção), `0` em desenvolvimento; `0` desactiva-o. Mantém-no bem abaixo de `terminationGracePeriodSeconds`. |
@@ -28,7 +28,7 @@ Um `main` gerado aplica-as através de `config.security`.
 | `SEIVA_RATE_LIMIT_MAX_REQUESTS` | Pedidos por cliente em cada janela. Por omissão `300`; `0` desliga o limitador. |
 | `SEIVA_RATE_LIMIT_WINDOW_SECS` | Duração da janela, em segundos. Por omissão `60`. |
 | `SEIVA_TRUST_FORWARDED_FOR` | `true` conta os clientes pelo `X-Forwarded-For`. Define-a só atrás de um único proxy inverso de confiança. Por omissão `false`. |
-| `SEIVA_EXPOSE_DOCS` | `false` responde `404` em `/openapi.json`, `/docs`, `/redoc` e `/scalar`. Por omissão `true`. |
+| `SEIVA_EXPOSE_DOCS` | `false` responde `404` em `/openapi.json`, `/docs`, `/redoc` e `/scalar`. Por omissão `false` em produção, `true` em desenvolvimento e staging. |
 
 ## Diagnóstico
 

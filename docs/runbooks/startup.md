@@ -54,7 +54,7 @@ Decide from the two probes:
   the offending variable (e.g. a missing `SEIVA_OIDC_ISSUER` when the OIDC trio is
   partially set). Fix the ConfigMap/Secret and re-roll.
 - **`AppEnv` safety guard.** Enabling a dev shortcut (e.g.
-  `SEIVA_EXPOSE_ERROR_DETAILS`) while `APP_ENV=production` is a **startup error**,
+  `SEIVA_EXPOSE_ERROR_DETAILS`) while `APP_ENV` is `production` or unset is a **startup error**,
   by design. Remove the shortcut or do not run that image in production.
 - **readOnlyRootFilesystem write.** The pod runs with a read-only root; only
   `/tmp` (an `emptyDir`) is writable. If the process tries to write elsewhere the

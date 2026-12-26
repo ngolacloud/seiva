@@ -9,7 +9,7 @@ list of variables the framework and the CLI read.
 | --- | --- |
 | `SEIVA_HTTP_ADDR` | The listen address, e.g. `0.0.0.0:8080`. |
 | `PORT` | A bare port, as hosting platforms set it: listens on `0.0.0.0` at that port. Used only when `SEIVA_HTTP_ADDR` is unset. With neither, the service listens on `127.0.0.1:8080`. |
-| `APP_ENV` | `development` (the default), `staging` or `production`; drives the `AppEnv` production-safety guard (production refuses dev-only defaults). Demo data loads only in development. |
+| `APP_ENV` | `development`, `staging` or `production` (the default when it is unset); drives the `AppEnv` production-safety guard (production refuses dev-only defaults). Demo data loads only in development. `seiva start` sets `development`. |
 | `SEIVA_REQUEST_TIMEOUT_SECS` | How long, in whole seconds, a request may take until its response starts; a breach answers `408`. The body counts, so raise it for uploads over slow links, or send smaller parts. A response already streaming is not cut. Default `30`; `0` fails the boot. |
 | `SEIVA_HTTP_HEADER_TIMEOUT_SECS` | How long, in whole seconds, a client has to send the whole head of a request; the connection is then closed. It also closes a connection left idle, so keep it above the idle timeout of the load balancer in front (60 s on most). Default `75`; from `1` to `3600`, anything else fails the boot. |
 | `SEIVA_SHUTDOWN_DRAIN_SECS` | Drain delay, in whole seconds, on `SIGTERM`/Ctrl-C: `/health/ready` turns `503` at once (`/health/live` stays `200`) but the listener keeps serving for this long, so the orchestrator takes the pod out of rotation before connections are refused; then in-flight requests finish. Default `5` (staging/production), `0` in development; `0` disables it. Keep it well below `terminationGracePeriodSeconds`. |
@@ -27,7 +27,7 @@ A generated `main` applies these through `config.security`.
 | `SEIVA_RATE_LIMIT_MAX_REQUESTS` | Requests per client in each window. Default `300`; `0` turns the limiter off. |
 | `SEIVA_RATE_LIMIT_WINDOW_SECS` | Length of the window, in seconds. Default `60`. |
 | `SEIVA_TRUST_FORWARDED_FOR` | `true` counts clients by `X-Forwarded-For`. Set it only behind one trusted reverse proxy. Default `false`. |
-| `SEIVA_EXPOSE_DOCS` | `false` answers `404` on `/openapi.json`, `/docs`, `/redoc` and `/scalar`. Default `true`. |
+| `SEIVA_EXPOSE_DOCS` | `false` answers `404` on `/openapi.json`, `/docs`, `/redoc` and `/scalar`. Default `false` in production, `true` in development and staging. |
 
 ## Diagnostics
 

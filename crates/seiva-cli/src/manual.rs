@@ -584,7 +584,7 @@ pub static ENTRIES: &[Entry] = &[
         group: "Development",
         examples: &[(
             "a credential record with an Argon2id hash (password read from STDIN)",
-            "printf 'secret\\n' | seiva user create --username alice",
+            "printf 'correct horse battery staple\\n' | seiva user create --username alice",
         )],
         see_also: &["doctor"],
     },
@@ -593,7 +593,7 @@ pub static ENTRIES: &[Entry] = &[
         group: "Security",
         examples: &[(
             "a credential record with an Argon2id hash (password read from STDIN)",
-            "printf 'secret\\n' | seiva user create --username alice",
+            "printf 'correct horse battery staple\\n' | seiva user create --username alice",
         )],
         see_also: &["doctor"],
     },

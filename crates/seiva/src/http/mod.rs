@@ -304,8 +304,8 @@ pub fn router_with_modules_distributed(
 
 /// The framework's own routes, unlayered: health, `/openapi.json`, and the three
 /// interactive reference pages (`/docs` = Swagger UI, `/redoc` = ReDoc,
-/// `/scalar` = Scalar) — the FastAPI `/docs` + `/redoc` parity, served by default
-/// with no annotations from the developer (see [`docs`]).
+/// `/scalar` = Scalar) — the FastAPI `/docs` + `/redoc` parity, with no annotations
+/// from the developer (see [`docs`]).
 ///
 /// There is deliberately **no** `/admin` here: the admin console is an optional
 /// extension (`seiva::console_admin`, ADR 0008), not part of the base. A backend
@@ -313,9 +313,8 @@ pub fn router_with_modules_distributed(
 /// wants it calls `seiva::console_admin::mount(router)` before serving.
 fn framework_routes(health: Health, expose_docs: bool) -> Router {
     let mut router = Router::new().merge(health_router(health));
-    // The contract-discovery surface is opt-out: on by default (FastAPI parity),
-    // but a deployment that must not publish its contract to anonymous callers
-    // (OWASP API9) sets `HttpSecurity::expose_docs = false` and these answer `404`.
+    // The contract is for the developers of the API. Read from the environment,
+    // `expose_docs` is off in production (OWASP API9) and these answer `404`.
     if expose_docs {
         router = router
             .route("/openapi.json", get(openapi_handler))

@@ -19,6 +19,7 @@ use accounts_domain::{DomainError, User};
 // importing it from the application.
 pub use accounts_domain::{CredentialRepository, RepositoryError};
 use accounts_facade::{CreateUser, GetUser, UserDto, UserError};
+use seiva_core::password::{PasswordPolicy, PasswordRefusal};
 use seiva_core::ports::{
     BoxError, EventPublisher, IdGenerator, PasswordHasher, PortResult, Scope, UnitOfWork,
 };
@@ -75,6 +76,12 @@ where
     H: PasswordHasher,
 {
     async fn create_user_uc(&self, scope: Scope, cmd: CreateUser) -> PortResult<UserDto> {
+        // The rules for a new password. They are checked here, where the plaintext still
+        // is: the domain only ever sees the hash.
+        PasswordPolicy::default()
+            .check(&cmd.password, &[&cmd.username])
+            .map_err(BoxError::from)?;
+
         // Hash the plaintext BEFORE building the entity: the domain and the
         // repository only ever see the PHC string, never the password.
         let password_hash = self.hasher.hash(&cmd.password).map_err(BoxError::from)?;
@@ -172,6 +179,8 @@ where
 /// - [`AccountsError`] → [`UserError::NotFound`] / [`UserError::UsernameTaken`];
 /// - [`DomainError`] (a broken domain rule) → [`UserError::Invalid`], whose text the
 ///   domain chose for the caller;
+/// - [`PasswordRefusal`] (the policy for a new password) → [`UserError::Invalid`] too:
+///   its text says what to change and never repeats the password;
 /// - anything else (the repository, the transaction, password hashing) →
 ///   [`UserError::Internal`]. Its cause is logged here and NOT carried in the
 ///   error, so a database or hashing message never reaches the client (OWASP
@@ -185,6 +194,9 @@ pub fn to_user_error(err: BoxError) -> UserError {
     }
     if let Some(rule) = err.downcast_ref::<DomainError>() {
         return UserError::Invalid(rule.to_string());
+    }
+    if let Some(refusal) = err.downcast_ref::<PasswordRefusal>() {
+        return UserError::Invalid(refusal.to_string());
     }
     tracing::error!(error = %err, "accounts: internal error mapped to 500");
     UserError::Internal
@@ -263,7 +275,7 @@ mod tests {
     async fn create_persists_commits_and_emits() {
         let svc = service();
         let dto = svc
-            .create_user(scope(), cmd("alice", "hunter2"))
+            .create_user(scope(), cmd("alice", "correct horse battery staple"))
             .await
             .unwrap();
 
@@ -277,7 +289,7 @@ mod tests {
     #[tokio::test]
     async fn stored_credential_is_what_the_hasher_made_never_the_plaintext() {
         let svc = service();
-        svc.create_user(scope(), cmd("alice", "hunter2"))
+        svc.create_user(scope(), cmd("alice", "correct horse battery staple"))
             .await
             .unwrap();
 
@@ -285,10 +297,12 @@ mod tests {
         // The plaintext was never persisted: the stored credential is what the hasher
         // port returned. That the real one is Argon2id is proved in `interface`, which
         // binds it.
-        assert_ne!(stored.password_hash, "hunter2");
+        assert_ne!(stored.password_hash, "correct horse battery staple");
         // The stored hash verifies the right password and rejects a wrong one.
         let hasher = FakePasswordHasher;
-        assert!(hasher.verify("hunter2", &stored.password_hash).unwrap());
+        assert!(hasher
+            .verify("correct horse battery staple", &stored.password_hash)
+            .unwrap());
         assert!(!hasher
             .verify("wrong-password", &stored.password_hash)
             .unwrap());
@@ -298,7 +312,7 @@ mod tests {
     async fn dto_carries_no_secret() {
         let svc = service();
         let dto = svc
-            .create_user(scope(), cmd("alice", "hunter2"))
+            .create_user(scope(), cmd("alice", "correct horse battery staple"))
             .await
             .unwrap();
 
@@ -312,17 +326,19 @@ mod tests {
                 username: "alice".into(),
             }
         );
-        assert_ne!(dto.username, "hunter2");
+        assert_ne!(dto.username, "correct horse battery staple");
     }
 
     #[tokio::test]
     async fn duplicate_username_is_rejected() {
         let svc = service();
-        svc.create_user(scope(), cmd("alice", "hunter2"))
+        svc.create_user(scope(), cmd("alice", "correct horse battery staple"))
             .await
             .unwrap();
 
-        let err = svc.create_user(scope(), cmd("alice", "different")).await;
+        let err = svc
+            .create_user(scope(), cmd("alice", "a different long passphrase"))
+            .await;
         assert!(err.is_err());
         assert_eq!(err.unwrap_err(), UserError::UsernameTaken);
 
@@ -339,7 +355,9 @@ mod tests {
     #[tokio::test]
     async fn invalid_username_is_rejected_by_the_domain_rule() {
         let svc = service();
-        let err = svc.create_user(scope(), cmd("   ", "hunter2")).await;
+        let err = svc
+            .create_user(scope(), cmd("   ", "correct horse battery staple"))
+            .await;
         assert!(err.is_err());
         // Nothing was committed or emitted when the rule rejected the command.
         assert_eq!(svc.repository.len(), 0);
@@ -348,9 +366,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_weak_password_is_refused_before_anything_is_stored() {
+        let svc = service();
+        for weak in ["hunter2", "Password123456789", "alice1234567890"] {
+            let err = svc.create_user(scope(), cmd("alice", weak)).await;
+            assert!(
+                matches!(&err, Err(UserError::Invalid(why)) if why.starts_with("password")),
+                "{weak}: {err:?}"
+            );
+        }
+        assert_eq!(svc.repository.len(), 0);
+        assert!(svc.uow.outcomes().is_empty());
+    }
+
+    #[tokio::test]
     async fn get_user_returns_the_dto_or_not_found() {
         let svc = service();
-        svc.create_user(scope(), cmd("alice", "hunter2"))
+        svc.create_user(scope(), cmd("alice", "correct horse battery staple"))
             .await
             .unwrap();
 

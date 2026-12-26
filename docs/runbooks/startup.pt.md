@@ -55,7 +55,7 @@ Decida a partir das duas sondas:
   variável em falta (p. ex. um `SEIVA_OIDC_ISSUER` em falta quando o trio OIDC está
   parcialmente definido). Corrija o ConfigMap/Secret e re-role.
 - **Guarda de segurança do `AppEnv`.** Ligar um atalho de desenvolvimento (p. ex.
-  `SEIVA_EXPOSE_ERROR_DETAILS`) com `APP_ENV=production` é um **erro de arranque**,
+  `SEIVA_EXPOSE_ERROR_DETAILS`) com o `APP_ENV` em `production` ou por definir é um **erro de arranque**,
   por desenho. Remova o atalho ou não corra essa imagem em produção.
 - **Escrita com readOnlyRootFilesystem.** O pod corre com a raiz só-de-leitura; só
   `/tmp` (um `emptyDir`) é escrevível. Se o processo tentar escrever noutro sítio o

@@ -101,6 +101,16 @@ Imposição:
   `authenticate_password` está coberto para bloqueio, sucesso-limpa-o-throttle e
   rehash-on-login. O `seiva-security-review` (API2/API3) corre na alteração.
 
+## Emenda (2026-12-26) — uma conta desconhecida, um limite partilhado e uma política
+
+O `authenticate_password` precisa de um hash guardado, por isso um endpoint respondia logo
+quando o nome de utilizador não existia, e o tempo dizia-o. O `authenticate_account` recebe
+`Option<&str>` e calcula o hash da palavra-passe mesmo sem conta. O bloqueio era também
+contado por cada processo: o `SharedLoginThrottle` conta no `RateLimitStore` do
+[ADR 0015](0015-distributed-rate-limit.md), tentativas e não falhas, e recusa o login
+quando o armazém não responde. A `PasswordPolicy`, em `seiva_core::password`, é a regra
+para uma nova palavra-passe.
+
 ## Veredicto de legibilidade
 
 Legível sem o código à frente: um programador Rust de fora aprende que o Seiva

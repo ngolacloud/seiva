@@ -95,13 +95,45 @@ A token signed by an unknown key asks for a refresh, and `JwksPolicy` limits how
 often one may happen. The first request with a new key is refused and its retry
 succeeds. Fetch the key set through the [egress guard](outbound-http.md).
 
+## Passwords
+
+If your product keeps its own passwords, `seiva::auth` has the two checks:
+
+```rust
+// creating the account, in the `application`
+PasswordPolicy::default().check(&password, &[&username])?;
+
+// logging in; `stored` is `None` when no account has that username
+let login = SharedLoginThrottle::new(store, tenant)
+    .authenticate(&hashers, &username, &password, stored.as_deref())
+    .await?;
+```
+
+- **`PasswordPolicy`** follows NIST SP 800-63B: 15 characters or more (8 with
+  `with_second_factor()`), no rule about digits or symbols, and a refusal of common,
+  repeated and sequential passwords, or nearly, and of the username. It knows a short list, not the
+  leaked passwords; add yours with `refusing`. It is also in `seiva_core::password`, for
+  an `application`.
+- **`SharedLoginThrottle`** allows 10 attempts in 15 minutes for each username, counted
+  in a store that every replica shares (feature `ratelimit-redis`). If the store does not
+  answer, the login is refused. Pass the username written one way, such as lower case.
+  Whoever knows a username can spend its attempts and keep its owner out: to avoid that,
+  put the client's address in the key too, and keep a second, wider limit on the username.
+- **`authenticate_account`** is the same check for a single process, with the lockout of
+  `LoginThrottle` in memory.
+
+Both hash a password even when the account does not exist, so neither the answer nor its
+time says which usernames do. `authenticate_account` still shows it in one case: a login
+by the owner during an attack restarts that count. Keep that in your endpoint: answer every `BadCredentials`
+alike.
+
 ## Second factors, passkeys and provisioning
 
 These crates are optional, and each one keeps the policy in your product:
 
 | Crate | What it adds |
 | --- | --- |
-| `seiva::auth` | Argon2id password hashing |
+| `seiva::auth` | Argon2id password hashing, the [policy and the login check](#passwords) |
 | `seiva::mfa` | TOTP codes, recovery codes and step-up |
 | `seiva-passkeys` | Passkeys: registration and authentication ceremonies |
 | `seiva::oauth` | An OAuth 2.1 authorization server's logic: clients, PKCE, codes. You write the HTTP endpoints |

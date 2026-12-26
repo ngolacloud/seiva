@@ -3,7 +3,7 @@
 //!
 //! Django's signature feature is an auto-generated admin over your models. Seiva
 //! has no reflection, but it *does* have the project's full contract at runtime:
-//! `GET /openapi.json` already lists every mounted module's operations and — via
+//! the OpenAPI document already lists every mounted module's operations and — via
 //! `WireSchema` (ADR 0007) — the real request/response shapes. This module turns
 //! that into a **self-contained** console: it groups the operations by resource,
 //! renders a form for each write operation from the request DTO's schema, and
@@ -43,7 +43,7 @@
 //!
 //! Unlike an API reference that loads a renderer from a CDN, this page is fully
 //! self-contained — inline HTML/CSS/JS, no external fetch beyond the same-origin
-//! `/openapi.json` and the API calls it makes. Its [`admin_csp`] forbids every
+//! `/admin/openapi.json` and the API calls it makes. Its [`admin_csp`] forbids every
 //! remote origin and, crucially, does **not** use `unsafe-inline`: the inline
 //! `<style>` and `<script>` are pinned by their SHA-256 hash, computed from the
 //! exact bytes served (so the policy and the payload can never drift apart).
@@ -57,7 +57,7 @@ use std::sync::OnceLock;
 use crate::admin::{admin_registry_conflicts, registered_admin_resources, AdminResource};
 use crate::identity::Principal;
 use axum::extract::{FromRequestParts, Query, State};
-use axum::http::header::{CONTENT_SECURITY_POLICY, CONTENT_TYPE};
+use axum::http::header::{CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE};
 use axum::http::request::Parts;
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
@@ -77,6 +77,11 @@ pub const ADMIN_PATH: &str = "/admin";
 /// decide which resources to show. Mounted alongside [`ADMIN_PATH`] by
 /// [`admin_router`].
 pub const REGISTRY_PATH: &str = "/admin/registry.json";
+
+/// The path serving the contract the console builds its forms from. It is not
+/// `/openapi.json`, which production closes: this one answers with the document only
+/// to a caller who may administer something, and with an empty one to anybody else.
+pub const ADMIN_OPENAPI_PATH: &str = "/admin/openapi.json";
 
 /// The path serving the audit trail history (ADR 0013), mounted by
 /// [`mount_audit`] when a composition root supplies an [`AuditLog`]. It is a
@@ -409,7 +414,7 @@ async function load(){
   try {
     [reg, spec] = await Promise.all([
       fetch('/admin/registry.json', { headers: regHeaders }).then(r => { if (!r.ok) throw new Error('registry ' + r.status); return r.json(); }),
-      fetch('/openapi.json').then(r => r.json()),
+      fetch('/admin/openapi.json', { headers: regHeaders }).then(r => { if (!r.ok) throw new Error('contract ' + r.status); return r.json(); }),
     ]);
   } catch (e) {
     document.getElementById('intro').textContent = 'could not load the console: ' + e;
@@ -573,6 +578,28 @@ async fn registry_handler(Caller(caller): Caller) -> Response {
     (status, Json(body)).into_response()
 }
 
+/// `GET /admin/openapi.json` — the service's contract, for a caller the registry
+/// shows at least one resource to. Anybody else gets a document with no paths, the
+/// way the registry gives them no resources, so the page still loads.
+async fn contract_handler(Caller(caller): Caller) -> Response {
+    let administers = registered_admin_resources()
+        .iter()
+        .any(|resource| may_view(&caller, resource));
+    let document = if administers {
+        crate::openapi::openapi_document(
+            crate::openapi::ApiInfo {
+                title: "Delonix Seiva service".to_string(),
+                version: crate::VERSION.to_string(),
+            },
+            &crate::contract::registered_facades(),
+        )
+    } else {
+        serde_json::json!({ "openapi": "3.1.0", "paths": {} })
+    };
+    // It depends on who asks, so no cache may keep it.
+    ([(CACHE_CONTROL, "no-store")], Json(document)).into_response()
+}
+
 /// The registry endpoint's pure core: given the caller, the registered resources
 /// and any conflicts, produce the status and JSON body. Split out from the
 /// handler so it is testable with crafted inputs without touching the
@@ -620,17 +647,18 @@ pub fn check() -> Result<(), Vec<String>> {
     }
 }
 
-/// A `Router` serving the console at [`ADMIN_PATH`] and its authorization-filtered
-/// registry at [`REGISTRY_PATH`]. Merge it into an application router, or use
+/// A `Router` serving the console at [`ADMIN_PATH`], its authorization-filtered
+/// registry at [`REGISTRY_PATH`] and the contract at [`ADMIN_OPENAPI_PATH`]. Merge it into an application router, or use
 /// [`mount`].
 pub fn admin_router() -> Router {
     Router::new()
         .route(ADMIN_PATH, get(admin_handler))
         .route(REGISTRY_PATH, get(registry_handler))
+        .route(ADMIN_OPENAPI_PATH, get(contract_handler))
 }
 
-/// Mounts the console onto `router` (adds `GET /admin` and `GET
-/// /admin/registry.json`) and returns it. This is the explicit opt-in a
+/// Mounts the console onto `router` (adds `GET /admin`, `GET /admin/registry.json`
+/// and `GET /admin/openapi.json`) and returns it. This is the explicit opt-in a
 /// composition root calls; without it the backend has no admin route.
 ///
 /// Call it on the **pre-layer `modules` router**, before
@@ -829,7 +857,7 @@ pub async fn admin_dx_css_handler() -> Response {
 
 /// A `Router` serving the opt-in dxjs console at [`ADMIN_DX_PATH`], its bundle at
 /// [`ADMIN_DX_JS_PATH`] and its stylesheet at [`ADMIN_DX_CSS_PATH`]. The dxjs page
-/// reads the SAME [`REGISTRY_PATH`] and `/openapi.json` endpoints the inline
+/// reads the SAME [`REGISTRY_PATH`] and [`ADMIN_OPENAPI_PATH`] endpoints the inline
 /// console uses.
 pub fn admin_dx_router() -> Router {
     Router::new()

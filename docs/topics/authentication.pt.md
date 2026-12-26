@@ -97,13 +97,47 @@ limita a frequência com que ela pode acontecer. O primeiro pedido com uma chave
 recusado e a repetição passa. Obtém o conjunto de chaves através da
 [guarda de egress](outbound-http.md).
 
+## Palavras-passe
+
+Se o teu produto guarda as suas próprias palavras-passe, o `seiva::auth` tem as duas
+verificações:
+
+```rust
+// creating the account, in the `application`
+PasswordPolicy::default().check(&password, &[&username])?;
+
+// logging in; `stored` is `None` when no account has that username
+let login = SharedLoginThrottle::new(store, tenant)
+    .authenticate(&hashers, &username, &password, stored.as_deref())
+    .await?;
+```
+
+- **`PasswordPolicy`** segue o NIST SP 800-63B: 15 caracteres ou mais (8 com
+  `with_second_factor()`), nenhuma regra sobre algarismos ou símbolos, e a recusa de
+  palavras-passe comuns, repetidas e em sequência, ou quase, e do nome de utilizador. Conhece uma
+  lista curta, não as palavras-passe divulgadas; junta as tuas com `refusing`. Está
+  também em `seiva_core::password`, para uma `application`.
+- **`SharedLoginThrottle`** permite 10 tentativas em 15 minutos por nome de utilizador,
+  contadas num armazém que todas as réplicas partilham (feature `ratelimit-redis`). Se o
+  armazém não responder, o login é recusado. Passa o nome de utilizador escrito de uma só
+  maneira, por exemplo em minúsculas. Quem conhece um nome de utilizador pode gastar as
+  tentativas dele e deixar o dono de fora: para o evitar, junta à chave o endereço do
+  cliente e mantém um segundo limite, mais largo, só com o nome.
+- **`authenticate_account`** é a mesma verificação para um só processo, com o bloqueio do
+  `LoginThrottle` em memória.
+
+Ambos calculam um hash mesmo quando a conta não existe, por isso nem a resposta nem o seu
+tempo dizem que nomes de utilizador existem. O `authenticate_account` ainda o mostra num
+caso: um login do dono durante um ataque recomeça essa contagem. Mantém isso no teu endpoint: responde a todos
+os `BadCredentials` da mesma maneira.
+
 ## Segundos factores, passkeys e aprovisionamento
 
 Estes crates são opcionais, e cada um deixa a política no teu produto:
 
 | Crate | O que acrescenta |
 | --- | --- |
-| `seiva::auth` | Hashing de palavras-passe com Argon2id |
+| `seiva::auth` | Hashing de palavras-passe com Argon2id, a [política e a verificação do login](#palavras-passe) |
 | `seiva::mfa` | Códigos TOTP, códigos de recuperação e step-up |
 | `seiva-passkeys` | Passkeys: cerimónias de registo e de autenticação |
 | `seiva::oauth` | A lógica de um servidor de autorização OAuth 2.1: clientes, PKCE, códigos. Os endpoints HTTP escreves tu |

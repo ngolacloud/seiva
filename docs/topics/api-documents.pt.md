@@ -9,7 +9,7 @@ partir de um contrato compilado.
 
 ## OpenAPI 3.1 (`/openapi.json`)
 
-Todo o serviço em execução serve `GET /openapi.json`, gerado a partir de **todas as
+Fora de produção, um serviço em execução serve `GET /openapi.json`, gerado a partir de **todas as
 fachadas ligadas ao binário** via o inventário em tempo de ligação (sem lista
 central — OWASP API9). É *fiel*: um corpo de escrita é o DTO directamente (sem
 envelope `{cmd:…}`), e os campos reais de cada DTO vêm do seu derive `WireSchema` —
@@ -37,8 +37,8 @@ operação. Ver [a CLI](../reference/cli.md).
 
 ## As UIs interactivas dos docs (`/docs`, `/redoc`, `/scalar`)
 
-Todo o serviço em execução serve três páginas interactivas de referência sobre o seu
-próprio `/openapi.json`, montadas por omissão — Swagger UI e ReDoc, mais um renderer
+Fora de produção, um serviço em execução tem três páginas interactivas de referência sobre
+o seu próprio `/openapi.json` — Swagger UI e ReDoc, mais um renderer
 de bónus:
 
 | Rota      | Renderer     | Notas    |
@@ -53,8 +53,10 @@ página define a sua própria Content-Security-Policy delimitada para que o estr
 `default-src 'none'` do plano de dados não a deixe em branco, enquanto cada resposta
 de API/JSON mantém essa predefinição estrita.
 
-Estas páginas e o `/openapi.json` são públicos. `SEIVA_EXPOSE_DOCS=false` desliga os
-quatro (`404`) e não mexe nas tuas rotas.
+Estas páginas e o `/openapi.json` não pedem credencial. Em desenvolvimento e staging
+estão ligados. Em produção respondem `404` até definires `SEIVA_EXPOSE_DOCS=true`; `false`
+desliga-os em qualquer ambiente. As tuas rotas não são afectadas.
+É isto que o `config.security` traz: um `HttpSecurity` construído por ti tem-nas ligadas.
 
 ## A consola de administração (`/admin`) — uma extensão opcional
 
@@ -82,7 +84,8 @@ Um recurso aparece apenas quando um módulo o **regista** com
 `seiva::register_admin!` *e* quem chama detém a sua permissão `view` — estar
 no `/openapi.json` nunca é suficiente (ADR 0009). A consola lê um
 `GET /admin/registry.json` filtrado pelo servidor, pelo que quem chama sem
-autorização não vê nem o recurso nem a sua existência; os formulários de escrita
+autorização não vê nem o recurso nem a sua existência, e tira o contrato de
+`GET /admin/openapi.json`, que para esse vem vazio. Por isso funciona também em produção; os formulários de escrita
 ficam ocultos a menos que quem chama detenha a permissão de criação/alteração (e a
 guarda do servidor impõe-no de qualquer forma). Um módulo que não regista nada
 mantém-se privado da consola.
