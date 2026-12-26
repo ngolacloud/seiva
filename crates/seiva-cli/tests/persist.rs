@@ -107,17 +107,29 @@ fn a_persisted_module_and_its_service_build_in_both_shapes() {
 }
 
 /// Modules created one after the other number their migrations ahead of the clock, and
-/// `sqlx migrate add` goes by the clock.
+/// `sqlx migrate add` goes by the clock. `db dev` then numbers its own and does not call
+/// `sqlx`, so this test needs none installed.
 #[test]
 fn a_migration_written_right_after_a_module_comes_after_its_own() {
     let root = project("numbers");
     for name in ["a", "b", "c"] {
         seiva(&root, &["module", "new", name, "--persist"]);
     }
+    // The last one goes far ahead: when a minute ends here, the clock jumps from `…59` to
+    // `…00` of the next, past the numbers `…60` and `…61` of the modules.
+    let migrations = root.join("migrations");
+    for entry in std::fs::read_dir(&migrations).expect("migrations") {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_str().unwrap();
+        if let Some((_, rest)) = name.split_once("_create_c_records.") {
+            let ahead = format!("29991231235959_create_c_records.{rest}");
+            std::fs::rename(&path, migrations.join(ahead)).expect("a later number");
+        }
+    }
     for name in ["first", "second"] {
         seiva(&root, &["db", "dev", name]);
     }
-    let mut files: Vec<String> = std::fs::read_dir(root.join("migrations"))
+    let mut files: Vec<String> = std::fs::read_dir(&migrations)
         .expect("migrations")
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .filter(|name| name.ends_with(".up.sql"))
