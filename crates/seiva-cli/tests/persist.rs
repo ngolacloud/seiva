@@ -106,11 +106,9 @@ fn a_persisted_module_and_its_service_build_in_both_shapes() {
     assert!(status.success(), "the generated project does not build");
 }
 
-/// Modules created one after the other number their migrations ahead of the clock, and
-/// `sqlx migrate add` goes by the clock.
 /// `PATH` with a stand-in for `sqlx migrate add -r <name>` at its end, so a real one wins.
-/// `seiva db dev` runs the tool only when the number of this second is free, which depends
-/// on how fast the machine is.
+/// `seiva db dev` runs the tool only when the clock is past the last migration, as when a
+/// minute ends between the two: from `…59` it goes to `…00`, past `…60` and `…61`.
 #[cfg(unix)]
 fn with_a_sqlx(root: &Path) -> String {
     use std::os::unix::fs::PermissionsExt as _;
@@ -125,6 +123,8 @@ fn with_a_sqlx(root: &Path) -> String {
     format!("{path}:{}", bin.display())
 }
 
+/// Modules created one after the other number their migrations ahead of the clock, and
+/// `sqlx migrate add` goes by the clock.
 #[cfg(unix)]
 #[test]
 fn a_migration_written_right_after_a_module_comes_after_its_own() {
