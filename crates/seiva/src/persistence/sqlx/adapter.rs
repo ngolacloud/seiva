@@ -215,7 +215,7 @@ pub async fn connect(config: &SqlxConfig) -> Result<PgPool, sqlx::Error> {
 /// lets the body `.await` while holding the transaction reference:
 ///
 /// ```ignore
-/// seiva::sqlx::with_current_tx(|tx| Box::pin(async move {
+/// seiva::persistence::sqlx::with_current_tx(|tx| Box::pin(async move {
 ///     sqlx::query("INSERT INTO notes (id, title) VALUES ($1, $2)")
 ///         .bind(id).bind(title)
 ///         .execute(&mut **tx)
@@ -314,7 +314,7 @@ pub fn outbox_migrations() -> Vec<String> {
 /// [`SqlxUnitOfWork`], the event and the business change commit together or not at
 /// all. It must be called inside a [`UnitOfWork::transaction`] (it reaches the
 /// ambient transaction via [`with_current_tx`]);
-/// [`SqlxOutboxRelay`](crate::sqlx::SqlxOutboxRelay) delivers the rows afterwards, and
+/// [`SqlxOutboxRelay`](crate::persistence::sqlx::SqlxOutboxRelay) delivers the rows afterwards, and
 /// without one running they stay in the table. The payload is the opaque bytes the application
 /// emitted (the interface owns the envelope format).
 pub struct SqlxOutboxPublisher;

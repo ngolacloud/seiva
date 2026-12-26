@@ -45,9 +45,9 @@ O sqlx é o predefinido. Os adaptadores marcados *não publicado* só se compila
 
 | Crate | Detém |
 | --- | --- |
-| `seiva::sqlx` | A camada predefinida, sobre Postgres (feature `sqlx`; precisa do Rust 1.94): unit of work, outbox e o seu relay, idempotência, auditoria, refresh tokens, segurança ao nível da linha, notificações (feature `notifications`). |
+| `seiva::persistence::sqlx` | A camada predefinida, sobre Postgres (feature `sqlx`; precisa do Rust 1.94): unit of work, outbox e o seu relay, idempotência, auditoria, refresh tokens, segurança ao nível da linha, notificações (feature `notifications`). |
 | `seiva::ambient_tx` | A transacção a que um repositório se junta sem a receber; partilhada pelos adaptadores SQL (feature `ambient-tx`, ligada com a `sqlx`). |
-| `seiva_persistence::seaorm` | A camada SeaORM (feature `seaorm`). O relay do `seiva::sqlx` entrega os seus eventos. *Não publicado.* |
+| `seiva_persistence::seaorm` | A camada SeaORM (feature `seaorm`). O relay do `seiva::persistence::sqlx` entrega os seus eventos. *Não publicado.* |
 | `seiva_persistence::dorm` | A camada DORM, experimental (feature `dorm`), com o relay da sua outbox em `dorm::relay`. *Não publicado.* |
 | `seiva-analytics` | Exportação e importação de Parquet e CSV através do DuckDB, e análise só de leitura. *Não publicado.* |
 
@@ -58,7 +58,7 @@ O sqlx é o predefinido. Os adaptadores marcados *não publicado* só se compila
 | `seiva::events` | O bus em processo: subscritores, e um despachante que salta eventos já tratados. |
 | `seiva::messaging` | O envelope CloudEvents e os brokers: NATS, AMQP e Kafka (features `messaging-nats`, `messaging-amqp`, `messaging-kafka`). |
 | `seiva::jobs` | A porta da fila de jobs duráveis: leases, novas tentativas, dead letters. |
-| `seiva::sqlx::jobs` | A fila de jobs sobre Postgres (features `sqlx` e `jobs`). |
+| `seiva::persistence::sqlx::jobs` | A fila de jobs sobre Postgres (features `sqlx` e `jobs`). |
 | `seiva::webhooks` | Assinar e verificar webhooks (Standard Webhooks). |
 | `seiva::webhooks::delivery` | Entregar webhooks a subscritores, com novas tentativas (feature `webhook-delivery`). |
 | `seiva::egress` | A guarda das chamadas de saída: bloqueia endereços privados e hosts fora da lista (cliente na feature `egress-client`). |
@@ -97,7 +97,7 @@ O sqlx é o predefinido. Os adaptadores marcados *não publicado* só se compila
 | `seiva::agent` | Um ciclo de agente com limites, com aprovação para escritas. |
 | `seiva::mcp_server` | As tuas fachadas como ferramentas MCP, com as permissões de quem chama. |
 | `seiva::rag` | Recuperação que filtra por tenant e permissão, com fontes citadas, e um índice que segue o outbox. |
-| `seiva::sqlx::pgvector` | O índice vectorial sobre Postgres (features `sqlx` e `rag`). |
+| `seiva::persistence::sqlx::pgvector` | O índice vectorial sobre Postgres (features `sqlx` e `rag`). |
 
 ## Ferramentas e testes
 

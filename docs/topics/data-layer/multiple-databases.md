@@ -71,7 +71,7 @@ through [events](../messaging-and-events.md), never through a shared transaction
 
 | Layer | Engines |
 |---|---|
-| sqlx (`seiva::sqlx`) | PostgreSQL |
+| sqlx (`seiva::persistence::sqlx`) | PostgreSQL |
 | SeaORM (`seiva_persistence::seaorm`) | PostgreSQL |
 | DORM | PostgreSQL, MySQL and SQLite (`seiva db init --backend …`) |
 | `external` | Whatever your adapter speaks |

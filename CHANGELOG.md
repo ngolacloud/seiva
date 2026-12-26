@@ -30,7 +30,7 @@ While the project is pre-1.0, the public API may change in a minor release.
   features `rag` and `events`, refreshes a document when an event says it changed, over sqlx,
   SeaORM or DORM. A module implements `DocumentSource`. `Ingestor::refresh` embeds only text
   the index does not have, and `Ingestor::pin_upstream` refuses the vectors of another model.
-- The SeaORM layer delivers its events: `outbox_relay` is the relay of `seiva::sqlx` over the
+- The SeaORM layer delivers its events: `outbox_relay` is the relay of the sqlx layer over the
   SeaORM connection, and `pg_pool` gives that pool to the job queue and the vector index. Run
   `outbox_migrations()` again: it adds the columns the relay needs.
 
@@ -49,6 +49,12 @@ While the project is pre-1.0, the public API may change in a minor release.
   | `seiva-data-seaorm` | `seiva-persistence`, feature `seaorm`: `seiva_persistence::seaorm` |
   | `seiva-duckdb` | `seiva-analytics` |
   | `seiva-auth-webauthn` | `seiva-passkeys` |
+
+### Deprecated
+
+- **`seiva::sqlx` is `seiva::persistence::sqlx`** (ADR 0062). The old path still compiles, with a
+  warning, and goes in the release after 0.7. `seiva upgrade` rewrites it, except inside a
+  `use seiva::{…}` group. The feature is still `sqlx`.
 
 ### Removed
 

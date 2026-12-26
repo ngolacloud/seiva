@@ -24,7 +24,7 @@
 //! Task-locals do not cross `tokio::spawn`: a spawned task is outside the transaction and
 //! outside the scope.
 //!
-//! [`SqlxUnitOfWork`]: crate::sqlx::SqlxUnitOfWork
+//! [`SqlxUnitOfWork`]: crate::persistence::sqlx::SqlxUnitOfWork
 
 use std::future::Future;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -40,7 +40,7 @@ use sqlx::AssertSqlSafe;
 use crate::orm::error::{Error, Result};
 use crate::orm::row::Row;
 use crate::orm::value::Value;
-use crate::sqlx::{ambient, current_scope};
+use crate::persistence::sqlx::{ambient, current_scope};
 
 /// How many rows [`stream`] reads ahead of its consumer.
 const STREAM_BUFFER: usize = 64;
@@ -105,7 +105,7 @@ impl Database {
         self
     }
 
-    /// The pool that writes: what a [`SqlxUnitOfWork`](crate::sqlx::SqlxUnitOfWork), an
+    /// The pool that writes: what a [`SqlxUnitOfWork`](crate::persistence::sqlx::SqlxUnitOfWork), an
     /// outbox relay or a raw query is built from.
     #[must_use]
     pub fn writer(&self) -> &PgPool {
@@ -171,7 +171,7 @@ fn joins_transaction() -> Result<bool> {
 
 /// Run `fut` for `scope`, for code outside a unit of work.
 ///
-/// [`SqlxUnitOfWork`](crate::sqlx::SqlxUnitOfWork) names the scope of its transaction
+/// [`SqlxUnitOfWork`](crate::persistence::sqlx::SqlxUnitOfWork) names the scope of its transaction
 /// itself, so this is for the reads that need none. A `tenant_scoped` model is then
 /// filtered by that tenant, and its inserts carry it. [`Scope::Global`] turns the filter
 /// off, and leaves a warning in the log.

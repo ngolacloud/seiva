@@ -73,7 +73,7 @@ Fill in the two files, then add the field to the DTOs, to `Record`, and to the `
 `SELECT` and `record_from` in the repository. Apply it with `seiva db migrate`.
 
 Keep two rules when you write your own queries. Writes go through
-`seiva::sqlx::with_current_tx`, which joins the transaction of the use case and refuses
+`seiva::persistence::sqlx::with_current_tx`, which joins the transaction of the use case and refuses
 to run outside one. Reads use the pool.
 
 ## A module that already exists

@@ -156,10 +156,10 @@ separate build (see the architecture guide). DORM itself is public
 | Transports | `seiva` (`http`, `openapi`, `grpc`, `client`, `realtime`) |
 | Runtime | `seiva` (`server`, `config`, `worker`, `observability`, `resilience`, `ratelimit`) |
 | Data | `seiva` (`sqlx`, `ambient_tx`, `storage`), `seiva-persistence`, `seiva-analytics` |
-| Events and jobs | `seiva` (`events`, `messaging`, `jobs`, `sqlx::jobs`) |
+| Events and jobs | `seiva` (`events`, `messaging`, `jobs`, `persistence::sqlx::jobs`) |
 | Identity and security | `seiva` (`identity`, `auth`, `mfa`, `oauth`, `scim`, `kms`, `egress`), `seiva-passkeys` |
 | Mail, notifications, webhooks | `seiva` (`mail`, `notifications`, `webhooks`) |
-| AI | `seiva` (`llm`, `ai_gateway`, `mcp_server`, `agent`, `rag`, `sqlx::pgvector`) |
+| AI | `seiva` (`llm`, `ai_gateway`, `mcp_server`, `agent`, `rag`, `persistence::sqlx::pgvector`) |
 | Tooling | `seiva-cli` (the CLI, the scaffold and the lint), `seiva` (`console_admin`) |
 | Reference modules | `examples/notes`, `accounts`, `polls`, `shop/*` (one crate per layer) and `bookmarks` (lite) |
 

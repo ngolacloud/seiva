@@ -119,14 +119,14 @@ pub fn chained_audit_migrations() -> Vec<String> {
 }
 
 /// The chained [`AuditSink`] (ADR 0043): appends each entry to
-/// `seiva_audit_chain`, where the database chains it. Like [`SqlxAuditSink`](crate::sqlx::SqlxAuditSink)
+/// `seiva_audit_chain`, where the database chains it. Like [`SqlxAuditSink`](crate::persistence::sqlx::SqlxAuditSink)
 /// it records on its own pooled connection, not in the request's transaction.
 pub struct SqlxChainedAuditSink {
     pool: PgPool,
 }
 
 impl SqlxChainedAuditSink {
-    /// Wraps a [`connect`](crate::sqlx::connect)-built pool.
+    /// Wraps a [`connect`](crate::persistence::sqlx::connect)-built pool.
     #[must_use]
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
@@ -174,7 +174,7 @@ pub struct SqlxAuditChain {
 }
 
 impl SqlxAuditChain {
-    /// Wraps a [`connect`](crate::sqlx::connect)-built pool.
+    /// Wraps a [`connect`](crate::persistence::sqlx::connect)-built pool.
     #[must_use]
     pub fn new(pool: PgPool) -> Self {
         Self { pool }

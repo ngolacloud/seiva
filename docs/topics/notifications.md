@@ -29,7 +29,7 @@ channel. The `dedupe_key` makes a repeated call harmless.
   never queued.
 - **Preferences** — what each person chose, by kind of notification.
 
-The PostgreSQL store is in `seiva::sqlx`, with the features `sqlx` and
+The PostgreSQL store is in `seiva::persistence::sqlx`, with the features `sqlx` and
 `notifications`. Its tables come from `notification_migrations()`
 ([Migrations](data-layer/migrations.md#the-frameworks-own-tables)).
 

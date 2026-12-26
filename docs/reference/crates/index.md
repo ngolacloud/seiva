@@ -45,9 +45,9 @@ sqlx is the default. The adapters marked *not published* are built from this rep
 
 | Crate | Owns |
 | --- | --- |
-| `seiva::sqlx` | The default layer, on Postgres (feature `sqlx`; needs Rust 1.94): unit of work, outbox and its relay, idempotency, audit, refresh tokens, row-level security, notifications (feature `notifications`). |
+| `seiva::persistence::sqlx` | The default layer, on Postgres (feature `sqlx`; needs Rust 1.94): unit of work, outbox and its relay, idempotency, audit, refresh tokens, row-level security, notifications (feature `notifications`). |
 | `seiva::ambient_tx` | The transaction a repository joins without being handed it; shared by the SQL adapters (feature `ambient-tx`, on with `sqlx`). |
-| `seiva_persistence::seaorm` | The SeaORM layer (feature `seaorm`). The relay of `seiva::sqlx` delivers its events. *Not published.* |
+| `seiva_persistence::seaorm` | The SeaORM layer (feature `seaorm`). The relay of `seiva::persistence::sqlx` delivers its events. *Not published.* |
 | `seiva_persistence::dorm` | The DORM layer, experimental (feature `dorm`), with the relay of its outbox in `dorm::relay`. *Not published.* |
 | `seiva-analytics` | Export and import of Parquet and CSV through DuckDB, and read-only analytics. *Not published.* |
 
@@ -58,7 +58,7 @@ sqlx is the default. The adapters marked *not published* are built from this rep
 | `seiva::events` | The in-process bus: subscribers, and a dispatcher that skips events already handled. |
 | `seiva::messaging` | The CloudEvents envelope and the brokers: NATS, AMQP and Kafka (features `messaging-nats`, `messaging-amqp`, `messaging-kafka`). |
 | `seiva::jobs` | The durable job queue port: leases, retries, dead letters. |
-| `seiva::sqlx::jobs` | The job queue on Postgres (features `sqlx` and `jobs`). |
+| `seiva::persistence::sqlx::jobs` | The job queue on Postgres (features `sqlx` and `jobs`). |
 | `seiva::webhooks` | Signing and verifying webhooks (Standard Webhooks). |
 | `seiva::webhooks::delivery` | Delivering webhooks to subscribers, with retries (feature `webhook-delivery`). |
 | `seiva::egress` | The guard for outbound calls: blocks private addresses and unlisted hosts (client behind feature `egress-client`). |
@@ -97,7 +97,7 @@ sqlx is the default. The adapters marked *not published* are built from this rep
 | `seiva::agent` | A bounded agent loop, with approval for writes. |
 | `seiva::mcp_server` | Your facades as MCP tools, under the caller's own permissions. |
 | `seiva::rag` | Retrieval that filters by tenant and permission, with cited sources, and an index that follows the outbox. |
-| `seiva::sqlx::pgvector` | The vector index on Postgres (features `sqlx` and `rag`). |
+| `seiva::persistence::sqlx::pgvector` | The vector index on Postgres (features `sqlx` and `rag`). |
 
 ## Tooling and tests
 

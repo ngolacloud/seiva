@@ -65,11 +65,11 @@ arrancar, usa o `sqlx::migrate!` no serviço, que pede esse bloqueio.
 ## As tabelas do próprio framework
 
 Alguns adaptadores precisam de uma tabela: a outbox, as chaves de idempotência, a
-auditoria, as sessões, as notificações. O `seiva::sqlx` devolve o DDL, que colas
+auditoria, as sessões, as notificações. O `seiva::persistence::sqlx` devolve o DDL, que colas
 numa migração:
 
 ```rust
-for statement in seiva::sqlx::outbox_migrations() {
+for statement in seiva::persistence::sqlx::outbox_migrations() {
     println!("{statement};");
 }
 ```

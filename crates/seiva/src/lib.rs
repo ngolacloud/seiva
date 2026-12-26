@@ -69,6 +69,8 @@ pub mod observability;
 pub mod openapi;
 #[cfg(feature = "orm")]
 pub mod orm;
+#[cfg(feature = "sqlx")]
+pub mod persistence;
 #[cfg(feature = "rag")]
 pub mod rag;
 #[cfg(feature = "ratelimit-redis")]
@@ -82,8 +84,15 @@ pub mod scim;
 pub mod seed;
 #[cfg(feature = "server")]
 pub mod server;
+/// The former path of [`persistence::sqlx`] (ADR 0062). It goes in the release after 0.7.
 #[cfg(feature = "sqlx")]
-pub mod sqlx;
+#[deprecated(
+    since = "0.7.0",
+    note = "use `seiva::persistence::sqlx`; `seiva upgrade` rewrites a project"
+)]
+pub mod sqlx {
+    pub use crate::persistence::sqlx::*;
+}
 #[cfg(feature = "storage")]
 pub mod storage;
 #[cfg(feature = "webhooks")]

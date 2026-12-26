@@ -40,7 +40,7 @@ pub fn refresh_token_migrations() -> Vec<String> {
 /// The sqlx-backed [`RefreshTokenStore`].
 ///
 /// It works on its own pooled connections, **not** in the ambient
-/// [`SqlxUnitOfWork`](crate::sqlx::SqlxUnitOfWork) transaction: a detected reuse must
+/// [`SqlxUnitOfWork`](crate::persistence::sqlx::SqlxUnitOfWork) transaction: a detected reuse must
 /// revoke the session even though the request that revealed it fails.
 ///
 /// A rotation and a revocation of the same subject take the same advisory lock.
@@ -55,7 +55,7 @@ const COLUMNS: &str = "id, family_id, token_hash, subject, tenant, device, issue
                        expires_at, family_expires_at, rotated_to, revoked";
 
 impl SqlxRefreshTokenStore {
-    /// Wraps a [`connect`](crate::sqlx::connect)-built pool.
+    /// Wraps a [`connect`](crate::persistence::sqlx::connect)-built pool.
     #[must_use]
     pub fn new(pool: PgPool) -> Self {
         Self { pool }

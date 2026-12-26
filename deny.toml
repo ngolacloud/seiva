@@ -31,7 +31,7 @@ ignore = [
     # feature (gated to `kafka`) to stamp record times with
     # `rskafka::chrono::Utc::now()`. The default build does not contain it.
     # Reviewed 2026-11-24, and the `sqlx` path on 2026-12-25; remove once rskafka (or
-    # the Kafka backend) and `seiva::sqlx::jobs` move to `time`/`jiff`, the
+    # the Kafka backend) and `seiva::persistence::sqlx::jobs` move to `time`/`jiff`, the
     # alternatives the advisory recommends.
     { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained (no vulnerability); only via the optional features sqlx and messaging-kafka" },
     # RUSTSEC-2026-0620 — curve25519-dalek 4.1.3: wrong scalar-multiplication

@@ -13,7 +13,7 @@ use sea_orm::sqlx::{self, postgres::PgPoolOptions, AssertSqlSafe, PgPool};
 use sea_orm::{ConnectionTrait, DatabaseConnection, SqlxPostgresConnector};
 use seiva::events::{EventSubscriber, RelayPolicy, SubscriberRegistry};
 use seiva::messaging::CloudEvent;
-use seiva::sqlx::{SqlxIdempotencyStore, SqlxUnitOfWork};
+use seiva::persistence::sqlx::{SqlxIdempotencyStore, SqlxUnitOfWork};
 use seiva_core::ports::{
     BoxError, EventPublisher, IdempotencyOutcome, IdempotencyStore, PortResult, Scope, UnitOfWork,
 };
@@ -58,7 +58,7 @@ impl EventSubscriber for Reserve {
                 if seen != IdempotencyOutcome::Fresh {
                     return Ok(());
                 }
-                seiva::sqlx::with_current_tx(move |tx| {
+                seiva::persistence::sqlx::with_current_tx(move |tx| {
                     Box::pin(async move {
                         sqlx::query("UPDATE stock SET units = units - $1")
                             .bind(units)

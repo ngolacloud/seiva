@@ -17,7 +17,7 @@
 #![cfg(feature = "sqlx")]
 
 use async_trait::async_trait;
-use seiva::sqlx::{
+use seiva::persistence::sqlx::{
     ensure_role, refuse_rls_bypassing_login, tenant_policy_sql, unprotected_tables, verify_tables,
     with_current_tx, BypassAccess, RlsConfig, RlsError, RlsProblem, RlsUnitOfWork, SqlxUnitOfWork,
 };

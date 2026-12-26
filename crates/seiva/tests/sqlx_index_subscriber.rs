@@ -13,12 +13,12 @@ use seiva::events::{RelayPolicy, SubscriberRegistry};
 use seiva::llm::testing::HashEmbedder;
 use seiva::llm::{Embedder, Embeddings, LlmError};
 use seiva::messaging::CloudEvent;
-use seiva::rag::{Access, Document, DocumentSource, IndexSubscriber, Ingestor, Provenance};
-use seiva::sqlx::pgvector::{AnnIndex, PgVectorConfig, PgVectorIndex};
-use seiva::sqlx::{
+use seiva::persistence::sqlx::pgvector::{AnnIndex, PgVectorConfig, PgVectorIndex};
+use seiva::persistence::sqlx::{
     idempotency_migrations, outbox_migrations, with_current_tx, SqlxOutboxPublisher,
     SqlxOutboxRelay, SqlxUnitOfWork,
 };
+use seiva::rag::{Access, Document, DocumentSource, IndexSubscriber, Ingestor, Provenance};
 use seiva_core::ports::{EventPublisher, PortResult, Scope, UnitOfWork};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{AssertSqlSafe, PgPool};
@@ -153,6 +153,8 @@ async fn relay(pool: &PgPool, model: Arc<Model>) -> SqlxOutboxRelay {
     let mut registry = SubscriberRegistry::new();
     registry.register("articles.changed.v1", Arc::new(index));
     let policy = RelayPolicy {
+        // One event a pass, or a retry this soon could be part of the same one.
+        batch: 1,
         backoff_base_ms: 1,
         ..RelayPolicy::default()
     };

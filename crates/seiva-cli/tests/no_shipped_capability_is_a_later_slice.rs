@@ -30,7 +30,7 @@ const CLAIMS: &[(&str, &str, &str, &str)] = &[
         "A durable backend is a later slice",
         "crates/seiva/src/jobs/mod.rs",
         "impl JobQueue for PgJobQueue",
-        "crates/seiva/src/sqlx/jobs.rs",
+        "crates/seiva/src/persistence/sqlx/jobs.rs",
     ),
     (
         "the MX pre-check are still later slices",

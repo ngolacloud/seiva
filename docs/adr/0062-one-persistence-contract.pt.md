@@ -132,6 +132,7 @@ serviço SeaORM entrega os seus eventos.
   repositório no serviço, sobre as tabelas das migrações do módulo; o módulo e o monólito não
   mudam. O `service_data.rs` gera um projecto, compila-o, e corre o monólito em sqlx e o serviço
   em SeaORM ao mesmo tempo, cada um com a sua base de dados.
+
 - **Fatia 4.** O `seiva::rag::IndexSubscriber` mantém um índice em dia a partir do outbox. É um
   `EventSubscriber`, por isso os relays das três camadas alimentam-no, e não há um worker
   próprio. O evento diz qual é o documento; o texto é lido do módulo depois do evento e outra
@@ -144,6 +145,12 @@ serviço SeaORM entrega os seus eventos.
   servidas por HTTP; o `seiva::mcp_server` serve fachadas. O `DormRagIndex` decidia o acesso
   juntando as linhas do modelo, por isso uma permissão perdida ou um apagamento valiam logo. O
   índice geral guarda o acesso ao lado do pedaço, e a mudança vale quando o evento é tratado.
+- **Fatia 5.** A camada é `seiva::persistence::sqlx`, e os ficheiros também. O `seiva::sqlx` é um
+  módulo obsoleto com os mesmos itens, durante uma versão: é o que pede a política em
+  [estabilidade](../stability.md), por isso a mudança não parte o código de ninguém. O
+  `seiva upgrade` reescreve um projecto, e um projecto que ainda tenha o caminho antigo fica com
+  uma só pool quando outro módulo é persistido. O lint recusa os dois caminhos fora da
+  `infrastructure`.
 
 ### Não construído
 
@@ -151,7 +158,7 @@ serviço SeaORM entrega os seus eventos.
   `SqlxUnitOfWork`, por isso o código gerado para o antigo seria substituído em breve.
 - O `--data seaorm` num módulo desses precisa do framework tirado do git ou de um checkout,
   porque o `seiva-persistence` não está publicado.
-- A fatia 5. O `seiva::sqlx` mantém o nome.
+- O `seiva::sqlx` ainda existe, obsoleto. Sai na versão a seguir à 0.7.
 - O DORM está na suite comum e não está no teste das duas camadas ao mesmo tempo.
 - A fila de jobs não foi corrida sobre uma ligação SeaORM.
 - Uma chave expirada que não foi purgada continua a responder como se fosse válida, nas três

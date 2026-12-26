@@ -218,8 +218,9 @@ fn is_transport_dep(dep: &str) -> bool {
 
 /// The modules of `seiva` that are the data layer: `infrastructure` binds them, and no
 /// other layer names one (ADR 0061, decision 5). `seiva_modules_are_classified` fails
-/// when `seiva` gains a module nobody has placed on one side or the other.
-pub const DATA_MODULES: [&str; 3] = ["sqlx", "ambient_tx", "orm"];
+/// when `seiva` gains a module nobody has placed on one side or the other. `sqlx` is the
+/// deprecated path of `persistence::sqlx`.
+pub const DATA_MODULES: [&str; 4] = ["persistence", "sqlx", "ambient_tx", "orm"];
 
 /// The layers that depend on `seiva`, so that only their source says which part of it
 /// they use.
@@ -1992,6 +1993,14 @@ mod tests {
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].0, "notes::interface");
         assert!(found[0].1.contains("`seiva::sqlx`"), "{found:?}");
+
+        write(
+            "notes/interface/src/routes/list.rs",
+            "use seiva::{http::Valid, persistence::sqlx::PgPool};\n",
+        );
+        let found = flagged();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].1.contains("`seiva::persistence`"), "{found:?}");
         std::fs::remove_dir_all(&root).expect("clean up");
     }
 

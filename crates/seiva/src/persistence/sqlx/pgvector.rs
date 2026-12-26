@@ -33,7 +33,7 @@
 //!
 //! ```no_run
 //! # async fn demo() -> Result<(), Box<dyn std::error::Error>> {
-//! use seiva::sqlx::{pgvector::{PgVectorConfig, PgVectorIndex}, PgPool};
+//! use seiva::persistence::sqlx::{pgvector::{PgVectorConfig, PgVectorIndex}, PgPool};
 //!
 //! let pool = PgPool::connect("postgres://rag@db/rag").await?;
 //! let index = PgVectorIndex::new(pool, PgVectorConfig::new(1024)?);

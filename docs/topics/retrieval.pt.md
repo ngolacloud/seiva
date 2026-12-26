@@ -1,7 +1,7 @@
 # Recuperação (RAG)
 
 > **Estado: fases G6 e G7 do [ADR 0048](../adr/0048-ai-gateway-and-llm-harness.md)**, no
-> `seiva::rag` (feature `rag`) e no `seiva::sqlx::pgvector`
+> `seiva::rag` (feature `rag`) e no `seiva::persistence::sqlx::pgvector`
 > (também com a feature `sqlx`).
 
 A geração aumentada por recuperação responde a partir dos documentos da própria
@@ -96,7 +96,7 @@ os documentos partilhados.
 ## Em Postgres: pgvector
 
 ```rust
-use seiva::sqlx::{pgvector::{AnnIndex, PgVectorConfig, PgVectorIndex}, PgPool};
+use seiva::persistence::sqlx::{pgvector::{AnnIndex, PgVectorConfig, PgVectorIndex}, PgPool};
 
 let pool = PgPool::connect(&database_url).await?;
 let index = PgVectorIndex::new(pool, PgVectorConfig::new(1024)?);   // HNSW, cosseno
@@ -104,7 +104,7 @@ index.migrate().await?;   // CREATE EXTENSION IF NOT EXISTS vector, a tabela, os
 let index: Arc<dyn VectorIndex> = Arc::new(index);
 ```
 
-O `seiva::sqlx::pgvector` guarda os pedaços numa tabela (colunas de proveniência `NOT NULL`, a
+O `seiva::persistence::sqlx::pgvector` guarda os pedaços numa tabela (colunas de proveniência `NOT NULL`, a
 dimensão da coluna verificada em cada escrita e consulta) e põe o filtro do leitor no
 `WHERE` do SQL, antes do `ORDER BY embedding <=> $query LIMIT k`. Com um índice aproximado
 liga as pesquisas iterativas de índice do pgvector (pgvector 0.8 ou mais recente), para que

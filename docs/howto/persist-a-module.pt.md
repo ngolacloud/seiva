@@ -72,7 +72,7 @@ Preenche os dois ficheiros e acrescenta o campo aos DTOs, ao `Record`, e ao `INS
 `SELECT` e à função `record_from` do repositório. Aplica-a com `seiva db migrate`.
 
 Mantém duas regras quando escreveres as tuas consultas. As escritas passam por
-`seiva::sqlx::with_current_tx`, que entra na transacção do caso de uso e recusa correr
+`seiva::persistence::sqlx::with_current_tx`, que entra na transacção do caso de uso e recusa correr
 fora de uma. As leituras usam a pool.
 
 ## Um módulo que já existe
