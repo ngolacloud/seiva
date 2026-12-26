@@ -286,7 +286,7 @@ enum Command {
         #[arg(last = true)]
         args: Vec<String>,
     },
-    /// The data layer: setup, migrations, seed data, studio.
+    /// The data layer: setup, migrations and seed data.
     Db {
         #[command(subcommand)]
         action: DbAction,
