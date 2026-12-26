@@ -12,6 +12,10 @@ addendum: five operations over a `catalog_items` table via `DormUnitOfWork`), ru
 **two replicas as two processes sharing one PostgreSQL** (the shared-state replica
 model), and drives [`oha`](https://github.com/hatoo/oha) against them.
 
+!!! note "Measured before 2026-12-26"
+    These numbers are of the service over the DORM that was a separate product, with its own driver.
+    The service now runs on `seiva::orm`, over sqlx, and was not measured again.
+
 ## What was measured
 
 - Host: single 20-core x86-64, loopback networking, PostgreSQL 16 over the Unix

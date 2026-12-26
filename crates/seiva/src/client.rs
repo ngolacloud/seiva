@@ -38,8 +38,7 @@
 //! # Data-layer-free
 //!
 //! Like `seiva::resilience`, this crate only composes futures; it never touches a
-//! database, a broker or the DORM gateway, so it lives in the default workspace
-//! members and carries no `dorm` feature.
+//! database or a broker.
 
 #![deny(missing_docs)]
 

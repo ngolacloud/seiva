@@ -477,40 +477,23 @@ pub static ENTRIES: &[Entry] = &[
                 "seiva db dev add_price",
             ),
             ("see which migrations are applied", "seiva db status"),
-            (
-                "browse the data in the browser (read-only)",
-                "seiva db studio",
-            ),
         ],
         see_also: &["module new", "start"],
     },
     Entry {
         path: "db init",
         group: "Setup",
-        examples: &[
-            (
-                "create the database DATABASE_URL names (sqlx, the default layer)",
-                "seiva db init",
-            ),
-            (
-                "DORM layer: its project under data/, on SQLite for local work",
-                "seiva db init --backend sqlite",
-            ),
-            (
-                "DORM layer: the project in another directory",
-                "seiva db init --dir database",
-            ),
-        ],
+        examples: &[(
+            "create the database DATABASE_URL names (sqlx, the default layer)",
+            "seiva db init",
+        )],
         see_also: &["db dev", "db migrate", "module new"],
     },
     Entry {
         path: "db dev",
         group: "Migration",
         examples: &[
-            (
-                "author the next migration (DORM also applies it)",
-                "seiva db dev",
-            ),
+            ("author the next migration", "seiva db dev"),
             (
                 "the same, with a name for the migration",
                 "seiva db dev add_price",
@@ -545,7 +528,7 @@ pub static ENTRIES: &[Entry] = &[
                 "seiva db rollback",
             ),
             (
-                "revert down to, and keeping, a version (sqlx, DORM)",
+                "revert down to, and keeping, a version (sqlx)",
                 "seiva db rollback --to 20261208120000",
             ),
         ],
@@ -571,12 +554,12 @@ pub static ENTRIES: &[Entry] = &[
         group: "Migration",
         examples: &[
             (
-                "introspect an existing database into schema/<project>.pulled.schema",
+                "write the SeaORM entities of an existing database",
                 "seiva db pull --dsn postgres://app@localhost/legacy",
             ),
             (
-                "choose where the pulled schema goes",
-                "seiva db pull --out schema/legacy.schema",
+                "choose the directory they go to",
+                "seiva db pull --out src/entity",
             ),
         ],
         see_also: &["db dev", "db init"],
@@ -595,21 +578,6 @@ pub static ENTRIES: &[Entry] = &[
             ),
         ],
         see_also: &["db migrate", "start"],
-    },
-    Entry {
-        path: "db studio",
-        group: "Data",
-        examples: &[
-            (
-                "browse the database on 127.0.0.1:5555, read-only",
-                "seiva db studio",
-            ),
-            (
-                "on another port, allowing edits",
-                "seiva db studio --port 5600 --write",
-            ),
-        ],
-        see_also: &["db dev", "db seed"],
     },
     Entry {
         path: "user",

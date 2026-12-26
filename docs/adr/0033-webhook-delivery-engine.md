@@ -157,3 +157,7 @@ statement about the queue: **nothing has moved delivery onto `seiva-jobs`**, and
 whether it should — the engine's ledger lease and the queue's claim now solve the
 same problem twice — is **the owner's call**, not a gap this entry can close by
 itself.
+
+**Changed 2026-12-26: the durable ledger is on sqlx.** `SqlxDeliveryLedger`, in
+`seiva::persistence::sqlx`, replaces `DormDeliveryLedger` (ADR 0063). The table is the same one,
+`seiva_webhook_deliveries`, and the claims are fenced as ADR 0050 asks.

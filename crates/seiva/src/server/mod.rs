@@ -1,8 +1,7 @@
 //! Delonix Seiva — the service runtime ("the main a module installs").
 //!
 //! This crate is the runtime that boots a Seiva service. It is the piece a
-//! module's binary installs instead of writing its own `main`; it replaces
-//! DORM's old `dorm-api`. It does four things, each delegated to a focused
+//! module's binary installs instead of writing its own `main`; it does four things, each delegated to a focused
 //! framework crate so nothing is re-implemented here:
 //!
 //! - **Mounts the framework HTTP surface** — `/openapi.json` and the
@@ -25,12 +24,10 @@
 //! It is a LIBRARY (so each piece is testable without a live port or a running
 //! clock) plus a thin binary (`seiva::server`) that wires the pieces together.
 //!
-//! # DORM-free
+//! # No data layer
 //!
-//! This crate depends on no `dorm-*` crate and not on `seiva-persistence`, and it
-//! declares no cargo feature that could pull them in. [`run_workers`] therefore ships a no-op demonstration pass
-//! today; the real transactional-outbox relay pass is injected here behind the
-//! framework's `dorm` feature once that feature is wired.
+//! The runtime names no data layer, so [`run_workers`] ships a no-op demonstration pass. A
+//! composition root over a database runs its relay beside [`serve`].
 //!
 //! # Example
 //!
@@ -920,10 +917,7 @@ pub const DEFAULT_WORKER_INTERVAL: Duration = Duration::from_secs(30);
 
 /// The demonstration worker pass: a no-op that processes nothing and never fails.
 ///
-/// It exists so the worker host has a real pass to drive today, DORM-free. The
-/// real transactional-outbox relay pass (`seiva_persistence::dorm::relay`, DORM-git-coupled)
-/// is injected in its place behind the framework's `dorm` feature once that
-/// feature is wired — this crate does not wire DORM now.
+/// It exists so the worker host has a real pass to drive with no database.
 ///
 /// # Errors
 ///
@@ -941,8 +935,7 @@ pub async fn demo_pass() -> PortResult<u64> {
 /// shutdown check and the metrics. A resolved `shutdown` ends the host within one
 /// pass.
 ///
-/// To add real passes (e.g. the DORM outbox relay once the `dorm` feature is
-/// wired), fan a single shutdown out to each worker over a `watch` channel and
+/// To add real passes (the outbox relay, say), fan a single shutdown out to each worker over a `watch` channel and
 /// collect their reports — the host shape is otherwise unchanged.
 pub async fn run_workers(shutdown: impl Future<Output = ()> + Send) -> Vec<WorkerReport> {
     let config = WorkerConfig::new("demo-noop", DEFAULT_WORKER_INTERVAL);
@@ -953,8 +946,8 @@ pub async fn run_workers(shutdown: impl Future<Output = ()> + Send) -> Vec<Worke
 /// Runs a background worker that purges expired idempotency records (ADR 0011) on
 /// `config.interval` until `shutdown` resolves. Each pass runs
 /// [`IdempotencyStore::purge_expired`](seiva::ports::IdempotencyStore::purge_expired)
-/// inside a [`UnitOfWork`](seiva::ports::UnitOfWork) transaction — the
-/// DORM store's purge needs an open session — and reports how many it removed.
+/// inside a [`UnitOfWork`](seiva::ports::UnitOfWork) transaction — a
+/// store's purge may need an open transaction — and reports how many it removed.
 ///
 /// The composition root wires it next to [`serve`]; both share one `shutdown`.
 /// The `store` and `uow` are shared (`Arc`) so each pass owns its own clones and

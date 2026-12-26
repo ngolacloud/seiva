@@ -64,11 +64,9 @@ transport, the CLI or the adapters shipped alongside it.
 
 ## Experimental surfaces
 
-**DORM**, the optional data layer behind the `dorm` cargo feature, is
-**experimental and not proven in production** ([ADR 0030](adr/0030-pluggable-data-layer.md), superseded by
-[ADR 0056](adr/0056-cloud-native-platform-framework.md), which plans to bring it in as
-the native `seiva-orm`; not built yet).
-It is excluded from the default build; the framework core never depends on it.
+**DORM**, the native ORM `seiva::orm` behind the feature `orm`, is
+**experimental and not proven in production** ([ADR 0063](adr/0063-native-orm-over-sqlx.md)).
+It is off by default, and without it nothing of an ORM is compiled.
 Treat its API, its schema DSL and its migrations as subject to change without
 the guarantees above.
 
@@ -80,7 +78,7 @@ is the production-proven path.
 [ADR 0061](adr/0061-four-published-crates.md) adds no new name to crates.io, so none of
 them will be published under its own:
 
-- `seiva-persistence` carries `publish = false`. It holds the DORM boundary and the SeaORM
+- `seiva-persistence` carries `publish = false`. It holds the SeaORM
   layer ([ADR 0062](adr/0062-one-persistence-contract.md)).
 - `seiva-analytics` and `seiva-passkeys` stay in the repository: the first compiles a C++
   library, the second needs Rust 1.89 and an MPL-2.0 dependency.

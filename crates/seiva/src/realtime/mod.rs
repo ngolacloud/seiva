@@ -23,7 +23,7 @@
 //! - [`BroadcastBackend`] — the multi-pod seam (a Redis adapter behind the
 //!   `realtime-redis` feature); [`NoBridge`] (local-only) is the default.
 //!
-//! # Zero-cost when unused, DORM-free
+//! # Zero-cost when unused
 //!
 //! The library links **no runtime** (`tokio` enters with no executor feature) and
 //! no data layer. The axum WebSocket/SSE transport is behind the `realtime-ws` feature and

@@ -43,9 +43,16 @@ de `--persist`.
 
 ## A partir do DORM publicado
 
-Um projecto com o ficheiro `data/dorm.schema` usa o DORM que era um produto à parte. O `seiva db`
-ainda funciona lá, e o `seiva module new --data dorm` é recusado, porque os dois guardam histórias
-de migrações separadas. Nenhum comando passa de um para o outro. À mão:
+Um projecto com o ficheiro `data/dorm.schema` usa o DORM que era um produto à parte. O Seiva já não
+tem uma camada para ele, por isso o `seiva db`, o `seiva schema` e o `seiva module new --data dorm`
+recusam-se a correr lá. Até mudares, há duas coisas que o mantêm a funcionar:
+
+- **as migrações**: o seu próprio comando, `dorm migrate`, dentro de `data/`, com a base de dados em
+  `DELONIX_ORM_DSN`;
+- **o código**: o `seiva_persistence::dorm` da última revisão que o tem. No `Cargo.toml`, vai buscar o
+  framework por git com `rev = "6019baf"`.
+
+Os dois guardam histórias de migrações separadas, e nenhum comando passa de um para o outro. À mão:
 
 1. Lê as tabelas como estão, com `pg_dump --schema-only`.
 2. Faz com que `schema/<project>.schema` as descreva, e tira `data/` do projecto.

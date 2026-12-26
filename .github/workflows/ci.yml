@@ -36,7 +36,7 @@ jobs:
       - name: Each feature of seiva alone
         run: |
           set -euo pipefail
-          for feature in "" http server http2 mtls metrics tracing-otlp worker resilience client dorm \
+          for feature in "" http server http2 mtls metrics tracing-otlp worker resilience client \
                          identity auth mfa oauth scim kms kms-vault kms-gcp kms-azure kms-aws \
                          egress egress-resolve egress-client \
                          messaging messaging-nats messaging-amqp messaging-kafka events \
@@ -51,7 +51,7 @@ jobs:
       # Opt-in features whose tests the default build compiles out. `mtls`
       # (ADR 0047) runs real TLS 1.3 handshakes against a throwaway PKI.
       - name: Test (features mtls, resilience, client)
-        run: cargo test -p seiva --features mtls,http2,resilience,client,dorm
+        run: cargo test -p seiva --features mtls,http2,resilience,client
       # The Prometheus series of the HTTP stack and the worker (`metrics`), and the W3C
       # trace context at the HTTP boundary (`tracing-otlp`), both of ADR 0027.
       - name: Test (observability features)
@@ -237,8 +237,7 @@ jobs:
             echo "::endgroup::"
           done
 
-  # Documentation builds with intra-doc links treated as errors, matching DORM's
-  # gate: a redundant or dangling `[`link`]` fails here rather than shipping.
+  # Documentation builds with intra-doc links treated as errors: a redundant or dangling `[`link`]` fails here rather than shipping.
   #
   # `--all-features` is here because without it the gate was blind to its own
   # subject. Measured on `feda503`: this command with both flags failed with
@@ -284,13 +283,11 @@ jobs:
       - name: Build the documentation site, warnings fatal
         run: mkdocs build --strict
 
-  # `adapters/seiva-persistence`: the DORM and SeaORM data layers (ADR 0062); the default
-  # one, sqlx, is the job after this. The crate is outside the workspace, so the gate above
-  # stays ORM-free. Each feature is built and tested alone, which is what a service that
-  # chooses one compiles, and then both at once. DORM comes from crates.io, so no secret is
-  # needed. The live tests read the DSNs below and skip without them.
-  adapters:
-    name: adapter (${{ matrix.adapter }})
+  # `adapters/seiva-persistence`: the SeaORM data layer (ADR 0062); the default one, sqlx, is
+  # the job after this. The crate is outside the workspace, so the gate above stays ORM-free.
+  # `main` requires a check of this name.
+  adapter-seaorm:
+    name: adapter (seaorm)
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -306,32 +303,9 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
-    # Both DSNs point at the one Postgres service; each adapter's live tests read
-    # only their own var, so setting both for every leg is harmless and keeps the env keys literal (GitHub Actions
-    # does not allow an expression in an env KEY). DORM takes a libpq-style DSN
-    # (tokio-postgres); SeaORM takes a URL.
     env:
-      SEIVA_DORM_TEST_DSN: "host=localhost port=5432 user=postgres password=postgres dbname=seiva_adapters sslmode=disable"
       SEIVA_SEAORM_TEST_DSN: "postgres://postgres:postgres@localhost:5432/seiva_adapters"
       MANIFEST: adapters/seiva-persistence/Cargo.toml
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - adapter: dorm
-            features: dorm
-            # DORM's tree IS the debt tracked in `deny.excluded.toml`; the strict
-            # workspace policy would fail on advisories whose fix is DORM's.
-            deny_config: deny.excluded.toml
-          - adapter: seaorm
-            features: seaorm
-            # Not DORM's tree: cargo-deny reads the graph of this feature only, as a
-            # service compiles it. The dev-dependencies are in the `both` entry.
-            deny_config: deny.toml
-            deny_flags: --exclude-dev
-          - adapter: both
-            features: dorm,seaorm
-            deny_config: deny.excluded.toml
     steps:
       - uses: actions/checkout@v7
       - name: Install the toolchain
@@ -342,10 +316,16 @@ jobs:
       - name: Format
         run: cargo fmt --manifest-path "$MANIFEST" --all --check
       - name: Lint
-        run: cargo clippy --manifest-path "$MANIFEST" --all-targets --features ${{ matrix.features }} --locked -- -D warnings
+        run: cargo clippy --manifest-path "$MANIFEST" --all-targets --features seaorm --locked -- -D warnings
       - name: Test (live round-trips via the Postgres service)
         # Serialize: the live tests each create/drop shared tables on one Postgres.
-        run: cargo test --manifest-path "$MANIFEST" --features ${{ matrix.features }} --locked -- --test-threads=1
+        run: |
+          set -o pipefail
+          cargo test --manifest-path "$MANIFEST" --features seaorm --locked -- --test-threads=1 --nocapture 2>&1 | tee seaorm.log
+          if grep 'skipping: set SEIVA_' seaorm.log; then
+            echo "::error::live tests skipped; their DSN did not reach them"
+            exit 1
+          fi
       - name: Install cargo-deny
         uses: taiki-e/install-action@v2
         with:
@@ -353,12 +333,12 @@ jobs:
       # The crate is EXCLUDED from the workspace, so `cargo deny check` in the `audit` job
       # never sees its dependency tree. The gate belongs to the job that owns it: leaning on
       # another job to cover one is how a blind spot opened once.
-      - name: cargo-deny — advisories for this feature's own tree
-        run: cargo deny --manifest-path "$MANIFEST" --features ${{ matrix.features }} ${{ matrix.deny_flags }} --config "${{ matrix.deny_config }}" check advisories
+      - name: cargo-deny — advisories for its own tree
+        run: cargo deny --manifest-path "$MANIFEST" --features seaorm --exclude-dev --config deny.toml check advisories
 
   # The default data layer, `seiva::persistence::sqlx` (ADR 0030), against a real Postgres: the unit of
-  # work, the native ORM (ADR 0063), the outbox and its relay, idempotency, audit, sessions, row-level security and
-  # notifications; the job queue (ADR 0034); and the vector index (ADR 0048, G7), which is
+  # work, the native ORM (ADR 0063), the outbox and its relay, idempotency, audit, sessions, row-level security,
+  # notifications and webhook deliveries; the job queue (ADR 0034); and the vector index (ADR 0048, G7), which is
   # why the image is the one with pgvector. `check` formats, lints and audits the code, and
   # there every test of this job skips. `main` requires a check of this name.
   adapter-sqlx:
@@ -393,7 +373,7 @@ jobs:
         # because `tee` would hide a failure of the tests.
         run: |
           set -o pipefail
-          cargo test -p seiva --no-default-features --features sqlx,orm,jobs,notifications,rag,testing --lib --test 'sqlx_*' --test 'orm_*' --locked -- --test-threads=1 --nocapture | tee sqlx.log
+          cargo test -p seiva --no-default-features --features sqlx,orm,jobs,notifications,rag,webhook-delivery,testing,tracing-otlp --lib --test 'sqlx_*' --test 'orm_*' --locked -- --test-threads=1 --nocapture | tee sqlx.log
       # Every live test passes without a database too: it prints `skipping` and returns.
       - name: The live tests really ran
         run: |
@@ -425,8 +405,8 @@ jobs:
 
   # The ADR 0033 delivery end-to-end proof: the REAL reqwest/TLS `HttpSender`
   # adapter + an e2e that enqueues via the subscriber and delivers over a LOCAL
-  # HTTPS server (rcgen self-signed cert). It is DORM-FREE (so it needs NO token
-  # and NO database) but EXCLUDED from the workspace because reqwest + rustls + a
+  # HTTPS server (rcgen self-signed cert). It needs NO token and NO
+  # database, but is EXCLUDED from the workspace because reqwest + rustls + a
   # TLS test server are heavy; the `check` gate above stays http-client-free. Built
   # here standalone via `--manifest-path`, exactly like the adapter legs.
   webhook-delivery-e2e:
@@ -781,49 +761,54 @@ jobs:
           grep -q 'a_remote_frame_is_delivered_locally_and_never_echoed_back \.\.\. ok' realtime-redis.log
           grep -q 'two_prefixes_are_two_clusters \.\.\. ok' realtime-redis.log
 
-  # The DORM-coupled crates are EXCLUDED from the workspace, so the jobs above stay
-  # DORM-free. `adapter (dorm)` tests the data layer; this job builds and tests the webhook
-  # service over it, and audits every lockfile with DORM in it. DORM comes from crates.io, so
-  # no secret is needed.
-  dorm-gateway:
+  # The service that sends webhook deliveries (ADR 0033), over `SqlxDeliveryLedger`. It is
+  # outside the workspace because it links a TLS client and sqlx 0.9, which asks a newer
+  # Rust than the MSRV.
+  webhook-delivery-service:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: seiva_webhooks
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      MANIFEST: apps/webhook-delivery-service/Cargo.toml
+      SEIVA_SQLX_TEST_DSN: "postgres://postgres:postgres@localhost:5432/seiva_webhooks"
     steps:
       - uses: actions/checkout@v7
       - name: Install the toolchain
         run: rustup toolchain install stable --component rustfmt --component clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/webhook-delivery-service
+      - name: Format
+        run: cargo fmt --manifest-path "$MANIFEST" --all --check
+      - name: Lint
+        run: cargo clippy --manifest-path "$MANIFEST" --all-targets --all-features --locked -- -D warnings
+      # Without a database the live tests pass by skipping, so a skip fails the job.
+      - name: Test on PostgreSQL
+        run: |
+          set -euo pipefail
+          cargo test --manifest-path "$MANIFEST" --all-features --locked -- --nocapture 2>&1 | tee live.log
+          if grep 'skipping: set SEIVA_' live.log; then
+            echo "::error::the live tests skipped; SEIVA_SQLX_TEST_DSN did not reach them"
+            exit 1
+          fi
+          grep -q 'the_worker_drains_a_backlog_on_its_own \.\.\. ' live.log
       - name: Install cargo-deny
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny
-      - name: Build, lint and test the DORM-coupled crates
-        run: |
-          set -euo pipefail
-          # apps/webhook-delivery-service is the webhook-delivery worker binary (over
-          # seiva-persistence);
-          # its live drain test skips without SEIVA_DORM_TEST_DSN.
-          for dir in apps/webhook-delivery-service; do
-            echo "::group::$dir"
-            cargo fmt --manifest-path "$dir/Cargo.toml" --all --check
-            cargo clippy --manifest-path "$dir/Cargo.toml" --all-targets --all-features --locked -- -D warnings
-            cargo test --manifest-path "$dir/Cargo.toml" --all-features --locked
-            echo "::endgroup::"
-          done
-      # The RustSec advisory gate for the DORM-coupled lockfiles (§9): the
-      # workspace `audit` job never sees DORM's tree, so audit each excluded
-      # crate's lockfile here, where DORM resolves. Tracked exceptions live in
-      # `deny.excluded.toml` (with reasons + a review date), so a NEW advisory in
-      # DORM's tree fails this gate instead of hiding.
-      - name: cargo-deny — advisories for the DORM-coupled lockfiles
-        run: |
-          set -euo pipefail
-          for crate in adapters/seiva-persistence apps/dorm-e2e \
-                       apps/admin-data-e2e apps/webhook-delivery-service; do
-            echo "::group::deny $crate"
-            cargo deny --manifest-path "$crate/Cargo.toml" \
-              --config deny.excluded.toml check advisories
-            echo "::endgroup::"
-          done
+      - name: cargo-deny
+        run: cargo deny --manifest-path "$MANIFEST" --config deny.toml check
 
   # The reference module on `seiva::orm` (ADR 0063). It is outside the workspace because
   # sqlx 0.9 asks a newer Rust than the MSRV; `check` compares its models and its migration
@@ -873,24 +858,16 @@ jobs:
       - name: cargo-deny
         run: cargo deny --manifest-path "$MANIFEST" --config deny.toml check
 
-  # The DORM end-to-end proof (`apps/dorm-e2e`): the real "main" composing the
-  # gateway, the transactional-outbox relay and the HTTP server over real DORM
-  # — the `dorm` feature path end to end. Like `dorm-gateway` it needs no secret
-  # (DORM is public). The offline gates here prove compilation/linking and the no-DB logic;
-  # a live-Postgres integration test is a later increment.
-  dorm-e2e:
+  # The admin console over tables of `seiva::orm` (ADR 0009). Outside the workspace for the
+  # same reason.
+  admin-data-e2e:
     runs-on: ubuntu-latest
-    # A real Postgres so the live integration test exercises the accounts
-    # persistence round-trip (and the outbox relay) end to end. The database
-    # must pre-exist (`connect` does not create it); the tests create their own
-    # tables (`CREATE TABLE IF NOT EXISTS`). The test is env-gated on
-    # DORM_TEST_DSN, so it only runs here, never in the offline gates.
     services:
       postgres:
         image: postgres:16
         env:
           POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: dorm_e2e
+          POSTGRES_DB: seiva_admin
         ports:
           - 5432:5432
         options: >-
@@ -898,30 +875,33 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+    env:
+      MANIFEST: apps/admin-data-e2e/Cargo.toml
+      SEIVA_SQLX_TEST_DSN: "postgres://postgres:postgres@localhost:5432/seiva_admin"
     steps:
       - uses: actions/checkout@v7
       - name: Install the toolchain
         run: rustup toolchain install stable --component rustfmt --component clippy
       - uses: Swatinem/rust-cache@v2
-      - name: Build, lint and test the DORM end-to-end app
-        env:
-          # The live integration test connects here; the service above created
-          # the `dorm_e2e` database. Absent this var the test would skip.
-          DORM_TEST_DSN: "host=localhost port=5432 user=postgres password=postgres dbname=dorm_e2e sslmode=disable"
+        with:
+          workspaces: apps/admin-data-e2e
+      - name: Format
+        run: cargo fmt --manifest-path "$MANIFEST" --all --check
+      - name: Lint
+        run: cargo clippy --manifest-path "$MANIFEST" --all-targets --all-features --locked -- -D warnings
+      # Without a database the live tests pass by skipping, so a skip fails the job.
+      - name: Test on PostgreSQL
         run: |
           set -euo pipefail
-          cargo fmt --manifest-path apps/dorm-e2e/Cargo.toml --all --check
-          cargo clippy --manifest-path apps/dorm-e2e/Cargo.toml --all-targets --all-features --locked -- -D warnings
-          # Serialize: the live tests each create tables, and concurrent
-          # CREATE TABLE IF NOT EXISTS on one Postgres races.
-          cargo test --manifest-path apps/dorm-e2e/Cargo.toml --all-features --locked -- --test-threads=1
-      - name: Build, lint and test the data-layer admin app (Catalog CRUD)
-        env:
-          # The live CRUD round-trip connects here (same Postgres service); absent
-          # this var the test skips.
-          SEIVA_DORM_TEST_DSN: "host=localhost port=5432 user=postgres password=postgres dbname=dorm_e2e sslmode=disable"
-        run: |
-          set -euo pipefail
-          cargo fmt --manifest-path apps/admin-data-e2e/Cargo.toml --all --check
-          cargo clippy --manifest-path apps/admin-data-e2e/Cargo.toml --all-targets --all-features --locked -- -D warnings
-          cargo test --manifest-path apps/admin-data-e2e/Cargo.toml --all-features --locked -- --test-threads=1
+          cargo test --manifest-path "$MANIFEST" --all-features --locked -- --nocapture 2>&1 | tee live.log
+          if grep 'skipping: set SEIVA_' live.log; then
+            echo "::error::the live tests skipped; SEIVA_SQLX_TEST_DSN did not reach them"
+            exit 1
+          fi
+          grep -q 'live_catalog_crud_tenant_scoped_and_masked \.\.\. ' live.log
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - name: cargo-deny
+        run: cargo deny --manifest-path "$MANIFEST" --config deny.toml check

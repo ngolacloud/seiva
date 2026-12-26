@@ -149,6 +149,10 @@ SeaORM service delivers its events.
   rewrites a project, and a project that still has the old path keeps one pool when another
   module is persisted. The lint refuses both paths outside `infrastructure`.
 
+- **DORM left `seiva-persistence` (2026-12-26).** It is `seiva::orm`, over the sqlx layer (ADR 0063), so
+  the contract has two implementations now, sqlx and SeaORM. The entries above about DORM's own
+  outbox, relay and suite describe what existed until then.
+
 ### Not built
 
 - `--data dorm` for a module that persists is refused. DORM is being rebuilt over

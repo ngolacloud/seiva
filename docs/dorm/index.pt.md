@@ -65,9 +65,9 @@ livros.
 
 ## O DORM publicado
 
-O DORM era um produto à parte, com os crates `dorm-core` e `dorm-cli`. Um projecto com o ficheiro
-`data/dorm.schema` ainda o usa, e aí o `seiva db` ainda corre o seu comando `dorm`. Os projectos
-novos não. Para mudar um, vê
+O DORM era um produto à parte, com os crates `dorm-core` e `dorm-cli`. O Seiva já não tem uma camada
+para ele. Num projecto cuja camada é `dorm` e que tem o ficheiro `data/dorm.schema`, o `seiva db`
+pára e diz porquê. Para o mudar, vê
 [como mudar um módulo para DORM](../howto/switch-to-dorm.md#a-partir-do-dorm-publicado).
 
 ---

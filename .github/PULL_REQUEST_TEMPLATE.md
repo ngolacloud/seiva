@@ -15,6 +15,6 @@ How did you check it works? (a test, a reproducible run, a fitness lint)
 - [ ] `cargo test --workspace` passes
 - [ ] `cargo deny check` passes (if dependencies changed)
 - [ ] Docs/`CHANGELOG.md` updated for user-visible changes
-- [ ] The DORM boundary is intact (core does not depend on DORM)
+- [ ] The data layer stays optional (`seiva-core` names none)
 - [ ] `seiva lint` passes (if a module or layer changed)
 - [ ] An ADR is added/updated (if a pattern, boundary or public contract changed)

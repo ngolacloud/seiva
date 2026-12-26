@@ -2,12 +2,12 @@
 //!
 //! [`seiva::webhooks::delivery::run_delivery_worker`] is the job — one
 //! [`DeliveryEngine::tick`](seiva::webhooks::delivery::DeliveryEngine) per pass on
-//! the shared [`seiva::worker`] loop — but it is DORM-free and http-client-free:
+//! the shared [`seiva::worker`] loop — but it links no database and no HTTP client:
 //! it leaves three seams open. This crate is the first place those seams are bound
 //! to **production** adapters and the worker is actually started:
 //!
 //! 1. the durable [`DeliveryLedger`](seiva::webhooks::delivery::DeliveryLedger) →
-//!    [`DormDeliveryLedger`], one PostgreSQL table drained safely at N replicas by
+//!    [`SqlxDeliveryLedger`], one PostgreSQL table drained safely at N replicas by
 //!    the lease in [`claim_due`](seiva::webhooks::delivery::DeliveryLedger::claim_due);
 //! 2. the [`HttpSender`] → [`ReqwestSender`], a thin reqwest/TLS binding;
 //! 3. the [`SigningSecrets`] → [`StaticSecrets`], a subscription→secret map read
@@ -16,12 +16,12 @@
 //! [`run_delivery`] composes the three into a [`DeliveryEngine`] and drives
 //! [`run_delivery_worker`], so a backlog drains **on its own** — no caller ever
 //! hand-ticks the engine. [`run_service`] is the runnable wrapper the binary
-//! calls: read config, [`connect`] the handle, [`ensure_schema`], and drain until
+//! calls: read config, [`connect`] the pool, [`ensure_schema`], and drain until
 //! `shutdown` resolves.
 //!
-//! This crate is DORM-coupled (via the ledger) and links reqwest + rustls, so it
-//! is EXCLUDED from the default Seiva workspace, exactly like its `apps/*`
-//! siblings; nothing in `cargo check --workspace` links it.
+//! This crate links sqlx, reqwest and rustls, so it is EXCLUDED from the default
+//! Seiva workspace, exactly like its `apps/*` siblings; nothing in
+//! `cargo check --workspace` links it.
 
 #![forbid(unsafe_code)]
 
@@ -35,6 +35,9 @@ use reqwest::header::{HeaderName, HeaderValue};
 use seiva::egress::client::{ClientError, GuardedClient, GuardedClientBuilder};
 use seiva::egress::resolve::{HostResolver, SystemResolver};
 use seiva::egress::EgressPolicy;
+use seiva::persistence::sqlx::{
+    connect, delivery_migrations, PgPool, SqlxConfig, SqlxDeliveryLedger,
+};
 use seiva::webhooks::delivery::run_delivery_worker;
 use seiva::webhooks::delivery::{
     DeliveryConfig, DeliveryEngine, HttpRequest, HttpResponse, HttpSender, SendError,
@@ -42,7 +45,6 @@ use seiva::webhooks::delivery::{
 };
 use seiva::webhooks::{Webhook, ID_HEADER, SIGNATURE_HEADER, TIMESTAMP_HEADER};
 use seiva::worker::{WorkerConfig, WorkerReport};
-use seiva_persistence::dorm::{connect, delivery_migrations, DormConfig, DormDeliveryLedger};
 
 // ---------------------------------------------------------------------------
 // 1. The production HttpSender adapter (the one seam the engine leaves a port).
@@ -262,12 +264,11 @@ impl Default for DeliverySettings {
 ///
 /// This is the composition root proper: the `ledger`, `sender` and `secrets` are
 /// bound here and the worker loops on its own — the backlog drains with **no**
-/// hand-ticking. The ledger's own operations each open their own session
-/// ([`claim_due`](seiva::webhooks::delivery::DeliveryLedger::claim_due) and friends
-/// wrap `with_session`), so the loop needs no ambient session — unlike the outbox
-/// relay, whose pass runs raw SQL on the ambient session.
+/// hand-ticking. The ledger's worker operations
+/// ([`claim_due`](seiva::webhooks::delivery::DeliveryLedger::claim_due) and friends)
+/// take their own connection, so the loop needs no ambient transaction.
 pub async fn run_delivery<S, K, Sig>(
-    ledger: DormDeliveryLedger,
+    ledger: SqlxDeliveryLedger,
     sender: S,
     secrets: K,
     settings: DeliverySettings,
@@ -291,10 +292,10 @@ where
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum RunError {
-    /// Building the DORM [`Database`](dorm_core::db::Database) handle failed.
-    Connect(Box<dorm_core::Error>),
+    /// The database could not be reached.
+    Connect(Box<sqlx::Error>),
     /// Applying the idempotent delivery-table DDL failed.
-    Migrate(Box<dorm_core::Error>),
+    Migrate(Box<sqlx::Error>),
     /// Building the outbound client failed.
     Http(Box<ClientError>),
     /// A required environment variable was missing or unparseable.
@@ -304,7 +305,7 @@ pub enum RunError {
 impl std::fmt::Display for RunError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            RunError::Connect(e) => write!(f, "failed to build the DORM handle: {e}"),
+            RunError::Connect(e) => write!(f, "failed to connect to the database: {e}"),
             RunError::Migrate(e) => write!(f, "failed to apply the delivery-table DDL: {e}"),
             RunError::Http(e) => write!(f, "failed to build the HTTP client: {e}"),
             RunError::Env(e) => write!(f, "invalid configuration: {e}"),
@@ -328,22 +329,21 @@ impl From<EnvError> for RunError {
     }
 }
 
-/// Apply the idempotent delivery-table DDL ([`delivery_migrations`]) over a shared
-/// handle, so a fresh database has the table (and its due-work index) before the
-/// worker starts. `CREATE … IF NOT EXISTS`, so running it on every boot is a no-op.
+/// Apply the idempotent delivery-table DDL ([`delivery_migrations`]), so a fresh
+/// database has the table (and its due-work index) before the worker starts.
+/// Running it on every boot is a no-op.
 ///
 /// # Errors
 ///
-/// Returns [`RunError::Migrate`] if any `CREATE` fails.
-pub async fn ensure_schema(db: Arc<dorm_core::db::Database>) -> Result<(), RunError> {
-    dorm_core::db::with_session(db, async {
-        for stmt in delivery_migrations() {
-            dorm_core::db::run(&stmt, &[]).await?;
-        }
-        Ok::<(), dorm_core::Error>(())
-    })
-    .await
-    .map_err(|e| RunError::Migrate(Box::new(e)))
+/// Returns [`RunError::Migrate`] if any statement fails.
+pub async fn ensure_schema(pool: &PgPool) -> Result<(), RunError> {
+    for ddl in delivery_migrations() {
+        sqlx::query(sqlx::AssertSqlSafe(ddl))
+            .execute(pool)
+            .await
+            .map_err(|e| RunError::Migrate(Box::new(e)))?;
+    }
+    Ok(())
 }
 
 /// The HTTP client the delivery worker sends with: the ADR 0045 guarded client
@@ -422,9 +422,9 @@ pub fn delivery_client_builder(
     GuardedClient::builder(policy, resolver).never_follow()
 }
 
-/// The runnable service: read the DORM handle from `dorm`, ensure the delivery
-/// table exists, compose the [`DormDeliveryLedger`] + a production [`ReqwestSender`]
-/// + the given `secrets`, and drain the ledger on the worker loop until `shutdown`.
+/// The runnable service: connect to `database`, ensure the delivery table exists,
+/// compose the [`SqlxDeliveryLedger`] + a production [`ReqwestSender`] + the given
+/// `secrets`, and drain the ledger on the worker loop until `shutdown`.
 ///
 /// The reqwest client is built with default TLS roots and pooling — a deployment
 /// that needs a proxy, custom roots or per-POST timeouts builds its own client and
@@ -432,10 +432,10 @@ pub fn delivery_client_builder(
 ///
 /// # Errors
 ///
-/// Returns [`RunError::Connect`] if the handle cannot be built, [`RunError::Migrate`]
+/// Returns [`RunError::Connect`] if the database cannot be reached, [`RunError::Migrate`]
 /// if the DDL fails, or [`RunError::Http`] if the client cannot be built.
 pub async fn run_service<K, Sig>(
-    dorm: DormConfig,
+    database: SqlxConfig,
     settings: DeliverySettings,
     secrets: K,
     shutdown: Sig,
@@ -444,9 +444,11 @@ where
     K: SigningSecrets,
     Sig: Future<Output = ()>,
 {
-    let db = Arc::new(connect(&dorm).map_err(|e| RunError::Connect(Box::new(e)))?);
-    ensure_schema(Arc::clone(&db)).await?;
-    let ledger = DormDeliveryLedger::from_shared(db);
+    let pool = connect(&database)
+        .await
+        .map_err(|e| RunError::Connect(Box::new(e)))?;
+    ensure_schema(&pool).await?;
+    let ledger = SqlxDeliveryLedger::new(pool);
 
     let sender = ReqwestSender::new(delivery_http_client()?);
 
@@ -457,16 +459,11 @@ where
 // Environment configuration for the binary.
 // ---------------------------------------------------------------------------
 
-/// The DSN of the delivery database. **Required.**
-pub const DORM_DSN_VAR: &str = "DORM_DSN";
-/// Comma-separated read-replica DSNs. Optional.
-pub const DORM_REPLICAS_VAR: &str = "DORM_REPLICAS";
-/// The PostgreSQL schema the handle is bound to. Optional.
-pub const DORM_SCHEMA_VAR: &str = "DORM_SCHEMA";
+/// The URL of the delivery database. **Required.** The user, the TLS mode and the
+/// schema (`?options=-csearch_path%3D<schema>`) are part of it.
+pub const DATABASE_URL_VAR: &str = "DATABASE_URL";
 /// Maximum pooled connections. Optional, default `8`.
-pub const DORM_POOL_MAX_VAR: &str = "DORM_POOL_MAX";
-/// The HMAC key for opaque keyset cursors. **Required** (no forgeable default).
-pub const DORM_CURSOR_KEY_VAR: &str = "DORM_CURSOR_KEY";
+pub const DELIVERY_POOL_MAX_VAR: &str = "SEIVA_DELIVERY_POOL_MAX";
 /// The worker idle interval between passes, in milliseconds. Optional.
 pub const DELIVERY_INTERVAL_MS_VAR: &str = "SEIVA_DELIVERY_INTERVAL_MS";
 /// The fast-drain threshold (claimed rows). Optional.
@@ -502,50 +499,25 @@ impl std::fmt::Display for EnvError {
 
 impl std::error::Error for EnvError {}
 
-/// Read a [`DormConfig`] from the process environment.
-///
-/// [`DORM_DSN_VAR`] and [`DORM_CURSOR_KEY_VAR`] are required; the rest fall back to
-/// safe defaults ([`DORM_POOL_MAX_VAR`] to `8`, replicas/schema empty). `read_only`
-/// is forced off — the worker writes lease/record updates.
+/// Read a [`SqlxConfig`] from the process environment: [`DATABASE_URL_VAR`], which is
+/// required, and [`DELIVERY_POOL_MAX_VAR`].
 ///
 /// # Errors
 ///
 /// [`EnvError::Missing`] for an unset required variable, [`EnvError::Invalid`] for
 /// one that fails to parse.
-pub fn dorm_config_from_env() -> Result<DormConfig, EnvError> {
-    let dsn = required(DORM_DSN_VAR)?;
-    let cursor_key = required(DORM_CURSOR_KEY_VAR)?.into_bytes();
-    let replicas = std::env::var(DORM_REPLICAS_VAR)
-        .ok()
-        .map(|s| {
-            s.split(',')
-                .map(str::trim)
-                .filter(|p| !p.is_empty())
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default();
-    let schema = std::env::var(DORM_SCHEMA_VAR)
-        .ok()
-        .filter(|s| !s.is_empty());
-    let pool_max = match std::env::var(DORM_POOL_MAX_VAR) {
+pub fn database_from_env() -> Result<SqlxConfig, EnvError> {
+    let dsn = required(DATABASE_URL_VAR)?;
+    let pool_max = match std::env::var(DELIVERY_POOL_MAX_VAR) {
         Ok(v) => v
             .parse()
             .map_err(|e: std::num::ParseIntError| EnvError::Invalid {
-                var: DORM_POOL_MAX_VAR,
+                var: DELIVERY_POOL_MAX_VAR,
                 reason: e.to_string(),
             })?,
         Err(_) => 8,
     };
-
-    Ok(DormConfig {
-        dsn,
-        replicas,
-        read_only: false,
-        schema,
-        pool_max,
-        cursor_key,
-    })
+    Ok(SqlxConfig { dsn, pool_max })
 }
 
 /// Read [`DeliverySettings`] from the environment, falling back to
@@ -662,31 +634,16 @@ mod tests {
         assert_eq!(retry_after(&HeaderMap::new()), None);
     }
 
-    /// A parseable DSN deadpool accepts lazily — the handle builds without a live
-    /// Postgres, the technique `seiva-persistence`'s own tests use.
-    fn lazy_dorm_config() -> DormConfig {
-        DormConfig {
-            dsn: "host=localhost user=u dbname=x sslmode=disable".into(),
-            replicas: vec![],
-            read_only: false,
-            schema: None,
-            pool_max: 4,
-            cursor_key: b"webhook-delivery-test-secret".to_vec(),
-        }
-    }
-
-    #[test]
-    fn connect_builds_a_handle_and_the_engine_composes() {
-        // The compile + run is the proof the composition root wires the three
-        // production ports: a DORM ledger, the reqwest sender, and StaticSecrets,
-        // all satisfy DeliveryEngine's bounds. connect builds a handle from a
-        // parseable DSN without connecting (deadpool is lazy).
-        let db = connect(&lazy_dorm_config()).expect("the handle builds without connecting");
-        let ledger = DormDeliveryLedger::from_shared(Arc::new(db));
+    #[tokio::test]
+    async fn the_engine_composes_over_the_production_ports() {
+        // The compile is the proof: the sqlx ledger, the reqwest sender and
+        // StaticSecrets satisfy DeliveryEngine's bounds. The pool connects on first
+        // use, so no database is needed.
+        let pool = PgPool::connect_lazy("postgres://u@localhost/x").expect("a pool");
         let client = delivery_http_client().expect("the delivery client builds");
         let secrets = StaticSecrets::new().with_secret("sub_1", "whsec_abc");
         let _engine = DeliveryEngine::new(
-            ledger,
+            SqlxDeliveryLedger::new(pool),
             ReqwestSender::new(client),
             secrets,
             DeliveryConfig::default(),
@@ -755,14 +712,13 @@ mod tests {
     }
 
     #[test]
-    fn dorm_config_from_env_is_typed_and_callable() {
-        // Deterministic without mutating the shared env: either the required vars
-        // are unset here (Missing) or set in the ambient env — both acceptable.
-        match dorm_config_from_env() {
-            Err(EnvError::Missing(var)) => {
-                assert!(var == DORM_DSN_VAR || var == DORM_CURSOR_KEY_VAR);
-            }
-            Err(EnvError::Invalid { .. }) | Ok(_) => {}
+    fn the_database_comes_from_the_environment() {
+        // Whatever the ambient environment holds, without changing it.
+        match (std::env::var(DATABASE_URL_VAR), database_from_env()) {
+            (Ok(url), Ok(config)) => assert_eq!(config.dsn, url),
+            (_, Err(EnvError::Missing(var))) => assert_eq!(var, DATABASE_URL_VAR),
+            (_, Err(EnvError::Invalid { var, .. })) => assert_eq!(var, DELIVERY_POOL_MAX_VAR),
+            (Err(_), Ok(_)) => panic!("a database nobody named"),
         }
     }
 }

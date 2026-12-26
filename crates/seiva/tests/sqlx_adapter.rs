@@ -405,8 +405,7 @@ async fn scope_is_surfaced_to_the_body() {
 /// Live proof of the **read** side ([`SqlxAuditLog`], ADR 0013): entries written
 /// through [`SqlxAuditSink`] are read back by [`AuditLog::query`] **newest first**,
 /// each filter (`actor`/`tenant`/`object`/`outcome`) narrows the page, and the
-/// `effective_limit` bounds it — the sqlx twin of the DORM gateway's read-side
-/// proof. Gated on `SEIVA_SQLX_TEST_DSN`.
+/// `effective_limit` bounds it. Gated on `SEIVA_SQLX_TEST_DSN`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn audit_log_reads_back_filtered_newest_first() {
     let Some(pool) = pool().await else {

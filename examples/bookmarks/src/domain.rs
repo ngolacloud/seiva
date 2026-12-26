@@ -5,7 +5,7 @@
 //! puts the repository interface in the domain (its ubiquitous language), framed
 //! in a DOMAIN error, not the framework's (ADR 0003). The application adapts it
 //! to the cross-cutting `seiva-core`. Must NOT depend on any other layer, the
-//! framework or DORM.
+//! framework or an ORM.
 
 use std::future::Future;
 

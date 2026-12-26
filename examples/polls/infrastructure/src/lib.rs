@@ -2,14 +2,14 @@
 //! application's outbound ports.
 //!
 //! Depends on `application` + `domain` + `seiva-core`. In a real module this is
-//! the DORM-backed repository; here it is an in-memory adapter so the wiring is
+//! the sqlx-backed repository; here it is an in-memory adapter so the wiring is
 //! provable without a database — the Seiva equivalent of running the Django
 //! tutorial against SQLite before switching to Postgres.
 
 use polls_domain::{Choice, PollRepository, Question, RepositoryError};
 use std::sync::Mutex;
 
-/// An in-memory [`PollRepository`]. Replace with the DORM-backed adapter.
+/// An in-memory [`PollRepository`]. Replace with the sqlx-backed adapter.
 #[derive(Default)]
 pub struct InMemoryPollRepository {
     questions: Mutex<Vec<Question>>,

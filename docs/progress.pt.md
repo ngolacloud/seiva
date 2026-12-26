@@ -11,7 +11,11 @@ Django, com o sqlx como motor, na transacção do `SqlxUnitOfWork`. Construídas
 relações, bloqueios, versões e transacções aninhadas, com provas de concorrência contra o
 PostgreSQL), a fatia 2 (as migrações do sqlx e as structs escritas a partir do esquema do projecto,
 hoje no `seiva schema sync` da ADR 0064) e a fatia 3: o `seiva module new --data dorm` escreve um
-módulo em `seiva::orm`, com o `examples/books` como referência. Falta a retirada do DORM publicado.
+módulo em `seiva::orm`, com o `examples/books` como referência. A fatia 4 retirou o DORM publicado deste repositório: saíram o
+`seiva_persistence::dorm`, o `apps/dorm-e2e` e a feature `dorm`; o registo de entregas de webhooks
+passou a `SqlxDeliveryLedger`. A outbox do sqlx passou a
+levar o trace do pedido até ao subscritor (ADR 0027). Falta arquivar o repositório do DORM, com uma nota
+aos seus utilizadores.
 
 ## Estado (2026-12-26) — um só contrato de persistência (ADR 0062)
 

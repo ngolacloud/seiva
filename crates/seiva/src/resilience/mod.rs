@@ -50,8 +50,7 @@
 //! # Data-layer-free
 //!
 //! This crate composes futures and times transitions off a monotonic clock. It
-//! never touches a database, a broker or the DORM gateway, so it lives in the
-//! default workspace members and carries no `dorm` feature.
+//! never touches a database or a broker.
 
 mod breaker;
 mod retry;

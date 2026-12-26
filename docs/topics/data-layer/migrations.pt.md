@@ -90,6 +90,15 @@ for statement in seiva::persistence::sqlx::outbox_migrations() {
 Podem correr de novo sobre uma tabela de uma versão anterior: o `outbox_migrations`
 acrescenta então as colunas de que o relay precisa.
 
+Uma outbox criada pela 0.6 ou antes não tem colunas para o trace de um pedido. Os eventos são entregues na
+mesma; para guardar o trace, corre `sqlx migrate add -r seiva_outbox_trace` e escreve na migração:
+
+```sql
+ALTER TABLE seiva_outbox
+    ADD COLUMN IF NOT EXISTS traceparent text,
+    ADD COLUMN IF NOT EXISTS tracestate text;
+```
+
 ## Estado e rollback
 
 ```console

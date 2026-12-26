@@ -1,6 +1,6 @@
 # Quickstart
 
-From nothing to a running Seiva service. Everything here builds **without** DORM:
+From nothing to a running Seiva service. Everything here builds **without** a database:
 the scaffold's default data layer is sqlx, and a module's repository stays
 in-memory until you wire a database, so there is nothing to install but Rust.
 
@@ -27,10 +27,8 @@ environment
   ok    SEIVA_HTTP_ADDR  unset
   ok    PORT             unset
   ok    DATABASE_URL     unset
-  ok    DELONIX_ORM_DSN  unset
 binary
   ok    version          0.6.0
-  ok    dorm feature     on (marks the boundary; no gateway linked)
   ok    demo commands    off (feature `demo`)
 ```
 

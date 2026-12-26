@@ -10,7 +10,7 @@
 //! a span, not in the Prometheus series space).
 //!
 //! The recording is a no-op until a recorder is installed at the root
-//! (`seiva::observability`'s `install_recorder`), so this crate stays DORM-free.
+//! (`seiva::observability`'s `install_recorder`), so this module links no exporter.
 //! The per-request label work is kept minimal — `method` and `status` are
 //! `&'static`, `route` is borrowed on a 404, and [`MetricsLayer`] shares one
 //! `Arc<str>` per route instead of copying the template on every request — but

@@ -18,12 +18,11 @@
 //! — `AccountsController::new(InMemoryCredentialRepository::new())` — and merges
 //! `accounts_router(controller)` into its application.
 //!
-//! # DORM-free
+//! # No database
 //!
 //! The in-process ports (`SystemIds`, `DirectUnitOfWork`, `NoopEventPublisher`)
-//! are defined inline; the repository is injected by the composition root. No
-//! `dorm-*` crate is linked; a DORM-backed repository and the transactional ports
-//! arrive through the framework's `dorm` feature later.
+//! are defined inline; the repository is injected by the composition root. The
+//! ports over PostgreSQL are in `seiva::persistence::sqlx` (feature `sqlx`).
 //!
 //! # Generated routes (first cut)
 //!
@@ -84,7 +83,7 @@ register_admin!(AdminResource {
 use runtime::{DirectUnitOfWork, NoopEventPublisher, SystemIds};
 
 /// In-process ports that let the interface compose a runnable `accounts` service
-/// without the DORM data layer. Mirrors `seiva-cli`'s `app_ports`; de-duplicating
+/// without a database. Mirrors `seiva-cli`'s `app_ports`; de-duplicating
 /// the two behind a shared crate is a follow-up.
 mod runtime {
     use async_trait::async_trait;
@@ -94,7 +93,7 @@ mod runtime {
 
     /// A time-seeded [`IdGenerator`]: the 16 id bytes are the current time in
     /// nanoseconds, big-endian. Unique enough for the default in-memory service;
-    /// the DORM gateway supplies a UUID generator for the persistent path.
+    /// the sqlx layer supplies a UUID generator for the persistent path.
     pub struct SystemIds;
 
     impl IdGenerator for SystemIds {
@@ -108,7 +107,7 @@ mod runtime {
     }
 
     /// A pass-through [`UnitOfWork`]: it runs the use-case body directly, with no
-    /// real transaction. The DORM gateway's unit of work wraps the body in a real
+    /// real transaction. The sqlx layer's unit of work wraps the body in a real
     /// database transaction and the transactional outbox.
     pub struct DirectUnitOfWork;
 
@@ -127,7 +126,7 @@ mod runtime {
         }
     }
 
-    /// A no-op [`EventPublisher`]: it discards the emitted event. The DORM gateway
+    /// A no-op [`EventPublisher`]: it discards the emitted event. The sqlx layer
     /// writes it to the transactional outbox instead. `#[async_trait]` because the
     /// port trait is object-safe and declared that way.
     pub struct NoopEventPublisher;
@@ -145,7 +144,7 @@ mod runtime {
 /// ports. Named here WITHOUT the infrastructure crate, so the interface layer
 /// depends only on `application` — the layering rule forbids
 /// `interface -> infrastructure`. The composition root supplies the concrete
-/// repository (in-memory, or a DORM-backed one).
+/// repository (in-memory, or a sqlx-backed one).
 type Service<R> =
     AccountsService<R, SystemIds, DirectUnitOfWork, NoopEventPublisher, Argon2idHasher>;
 
@@ -184,7 +183,7 @@ impl<R: CredentialRepository> AccountsController<R> {
 /// (SG1): an untenanted or anonymous caller gets an error, never a global/unscoped
 /// write. The tenant comes from the authenticated `Principal` (server-side), never
 /// from the request body (OWASP API1). Passed to the application so every statement
-/// the use case runs is bound to this tenant by the DORM gateway.
+/// the use case runs is bound to this tenant by the sqlx layer.
 fn scope_of(ctx: &Ctx) -> Result<Scope, UserError> {
     ctx.tenant()
         .and_then(Scope::tenant)

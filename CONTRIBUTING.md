@@ -13,24 +13,22 @@ change is ready; everything below just helps you get there.
 - Open an issue before a large change. For a new architectural pattern, boundary
   or public contract, we write an [ADR](docs/adr/) first (see the
   `seiva-community-adr` discipline) — propose it in the issue.
-- Keep the DORM boundary intact in a change made today: the framework core never
-  depends on DORM, which enters only through the `seiva-persistence` gateway behind the
-  `dorm` feature. [ADR 0056](docs/adr/0056-cloud-native-platform-framework.md) redraws
-  this boundary, and that part is not built yet. See [CLAUDE.md](CLAUDE.md) and the
-  architecture guide.
+- Keep the data layer optional: `seiva-core` names none, `seiva` has each one behind a
+  feature (`sqlx`, `orm`), and only the `infrastructure` of a module uses it
+  ([ADR 0062](docs/adr/0062-one-persistence-contract.md)). See the architecture guide.
 
 ## Getting started
 
 ```sh
 git clone https://github.com/ngolacloud/seiva
 cd seiva
-cargo build --workspace            # DORM-free; needs no database or credentials
+cargo build --workspace            # needs no database or credentials
 cargo run -p seiva-cli --bin seiva -- doctor
 ```
 
 Rust **1.88 or newer** (the MSRV, which the `msrv` CI job checks; the
-`kms-aws` feature of `seiva` and its tests need 1.94.1). The default build is
-DORM-free, so you need no PostgreSQL instance and no DORM to work on the core.
+`kms-aws` feature of `seiva` and its tests need 1.94.1). The default build
+needs no PostgreSQL instance.
 
 ## The checks that must pass
 

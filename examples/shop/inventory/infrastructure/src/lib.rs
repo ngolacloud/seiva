@@ -2,12 +2,12 @@
 //! application's outbound ports.
 //!
 //! Depends on `application` + `domain` + `seiva-core`. In-memory here so the
-//! wiring is provable without a database; the real module is DORM-backed.
+//! wiring is provable without a database; the real module is sqlx-backed.
 
 use shop_inventory_domain::{RepositoryError, StockItem, StockRepository};
 use std::sync::Mutex;
 
-/// An in-memory [`StockRepository`]. Replace with the DORM-backed adapter.
+/// An in-memory [`StockRepository`]. Replace with the sqlx-backed adapter.
 #[derive(Default)]
 pub struct InMemoryStockRepository {
     stock: Mutex<Vec<StockItem>>,

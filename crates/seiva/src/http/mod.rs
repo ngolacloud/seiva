@@ -1,7 +1,7 @@
 //! Delonix Seiva — the HTTP transport.
 //!
 //! This crate provides the transport-level pieces a module's generated
-//! controller builds on. It is **demo-free and DORM-free**: it links no example
+//! controller builds on. It is **demo-free**: it links no example
 //! module and no data layer, so it is a publishable building block. A module's
 //! `#[seiva::controller]` router and the composition root (`seiva::server` or a
 //! project's `apps/<name>-api`) merge the module routes into [`router`].

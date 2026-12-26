@@ -46,7 +46,7 @@ impl<R, G, U, E> Clone for BookmarksController<R, G, U, E> {
 impl<R, G, U, E> BookmarksController<R, G, U, E> {
     /// Builds the controller over the given ports (repository, id generator, unit
     /// of work, event publisher). The composition root in `apps/` chooses them
-    /// (the in-memory adapters, or DORM-backed ones); the interface never names a
+    /// (the in-memory adapters, or sqlx-backed ones); the interface never names a
     /// concrete adapter.
     pub fn new(repository: R, ids: G, uow: U, events: E) -> Self {
         BookmarksController(Arc::new(RecordService {

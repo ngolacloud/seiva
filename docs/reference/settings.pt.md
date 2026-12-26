@@ -69,7 +69,6 @@ for a camada de dados.
 | --- | --- |
 | `DATABASE_URL` | A base de dados do monólito: o `datasource db` do `schema/<project>.schema` de um projecto novo. Todas as camadas de dados a lêem. |
 | `<MODULE>_DATABASE_URL` | A base de dados própria de um módulo separado (`ORDERS_DATABASE_URL`): o `datasource <module>`, que o `seiva service add` escreve no esquema e no `compose.yaml` do serviço. |
-| `DELONIX_ORM_DSN` | Só para um projecto no [DORM publicado](../dorm/index.md#o-dorm-publicado): o nome que o seu runtime e a sua CLI lêem. O `seiva db` passa-lhe o `DATABASE_URL`. |
 
 Ver [a camada de dados](../topics/data-layer/index.md) e [múltiplas bases de dados](../topics/data-layer/multiple-databases.md).
 
@@ -86,8 +85,6 @@ Ver [a camada de dados](../topics/data-layer/index.md) e [múltiplas bases de da
 | --- | --- |
 | `SEIVA_EMIT` | Define como `openapi` ou `proto` para fazer a raiz de composição imprimir esse documento e sair em vez de servir (como `seiva openapi`/`proto` documentam um projecto). |
 | `SEIVA_FRAMEWORK_DIR` | Um checkout local do framework para servir de base aos projectos novos: a CLI escreve um `[patch.crates-io]` que aponta para lá. Sem ela, uma CLI instalada usa os crates do crates.io; só uma CLI compilada a partir de um checkout aponta para esse checkout, e uma instalada com `cargo install --git` para a sua revisão de git. |
-| `SEIVA_DORM_BIN` | O comando `dorm` do DORM publicado (senão `dorm` no `PATH`). |
-| `SEIVA_DORM_DIR` | Um checkout local do DORM para o patch provisório da camada de dados (senão o irmão `../DORM`; ausente → resolve o DORM a partir do crates.io). |
 
 ## Relacionado
 

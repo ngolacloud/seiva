@@ -259,11 +259,7 @@ fn plan(root: &Path, options: &Options) -> Result<Plan, String> {
     })?;
     match scaffold::project_data_layer(&manifest) {
         DataLayer::Dorm if crate::published_dorm(root) => {
-            return Err(format!(
-                "this project keeps its tables in `{}/`, with the published DORM: change the \
-                 schema and run `seiva db dev <name>`, which calls the `dorm` command",
-                crate::DORM_PROJECT_DIR
-            ))
+            return Err(crate::PUBLISHED_DORM.to_owned())
         }
         // `seiva::orm` has no migrations of its own: they are sqlx's.
         DataLayer::Sqlx | DataLayer::Dorm => {}

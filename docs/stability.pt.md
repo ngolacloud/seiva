@@ -67,12 +67,10 @@ transporte, no CLI ou nos adaptadores que vêm ao lado.
 
 ## Superfícies experimentais
 
-O **DORM**, a camada de dados opcional por trás da característica `dorm`, é
+O **DORM**, o ORM nativo `seiva::orm` por trás da característica `orm`, é
 **experimental e não está provado em produção**
-([ADR 0030](adr/0030-pluggable-data-layer.md), substituído pelo
-[ADR 0056](adr/0056-cloud-native-platform-framework.md), que prevê trazê-lo para dentro
-como o `seiva-orm` nativo; ainda por construir). Está excluído da compilação por
-omissão, e o núcleo do framework nunca depende dele. Trate a API, a DSL de
+([ADR 0063](adr/0063-native-orm-over-sqlx.md)). Está desligado por omissão, e sem ele
+nada de um ORM é compilado. Trate a API, a DSL de
 esquema e as migrações como sujeitas a mudar sem as garantias acima.
 
 O `seiva project new` gera **sqlx** a não ser que peça outra coisa, que é o
@@ -82,7 +80,7 @@ caminho provado em produção.
 [ADR 0061](adr/0061-four-published-crates.md) não acrescenta nomes ao crates.io, por isso
 nenhum deles será publicado com o seu:
 
-- O `seiva-persistence` traz `publish = false`. Guarda a fronteira do DORM e a camada
+- O `seiva-persistence` traz `publish = false`. Guarda a camada
   SeaORM ([ADR 0062](adr/0062-one-persistence-contract.md)).
 - O `seiva-analytics` e o `seiva-passkeys` ficam no repositório: o primeiro compila uma
   biblioteca em C++, o segundo exige Rust 1.89 e uma dependência MPL-2.0.

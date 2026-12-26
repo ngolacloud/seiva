@@ -133,6 +133,11 @@ Construído e testado:
   `tracestate`; o `seiva-events` injecta-o ao publicar e liga o span do handler ao
   despachar, e o mesmo fazem o dreno do DORM e o relé do outbox
   (`tests/trace_propagation.rs` no `seiva-events` e no `seiva-outbox-relay`).
+  **Corrigido a 2026-12-26:** o relay que levava o contexto era o do DORM publicado, retirado pela
+  ADR 0063, e a outbox do sqlx não guardava contexto de trace.
+  **Construído no mesmo dia:** a linha do `seiva_outbox` guarda o `traceparent` e o `tracestate`, escritos
+  pelos publicadores de sqlx e de SeaORM, e o relay põe-nos no envelope. Uma outbox sem essas colunas
+  funciona como antes, sem o trace (`sqlx_outbox_trace.rs` e `seaorm_outbox_trace.rs`).
 
 Depois, ainda dentro deste ADR:
 

@@ -22,7 +22,7 @@
 //!
 //! The CSV parser ([`parse_csv`]) is a dependency-free RFC 4180 subset (a header
 //! row, quoted fields with `""` escaping, `#` comment lines), so the default
-//! DORM-free build takes on no new supply-chain surface.
+//! build takes on no new supply-chain surface.
 //!
 //! ```
 //! use seiva::seed::{external_id, parse_csv};

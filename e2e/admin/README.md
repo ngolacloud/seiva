@@ -36,13 +36,13 @@ browser step runs where a Chrome is available.
 ## Row CRUD (`catalog-run.sh`)
 
 `catalog.mjs` (run by `catalog-run.sh`) proves the console's **row CRUD** against
-a real DORM-backed module (`apps/admin-data-e2e`'s `Catalog`) on PostgreSQL:
+a real module on `seiva::orm` (`apps/admin-data-e2e`'s `Catalog`) on PostgreSQL:
 the resource renders as a table, then **create → it appears in the list → edit →
 delete → it is gone**, all through the module's contract operations. Needs Node,
-Chrome and a reachable PostgreSQL (DSN via `ADMIN_DATA_E2E_DSN`).
+Chrome and a reachable PostgreSQL (URL via `ADMIN_DATA_E2E_DSN`).
 
 ```console
-$ ADMIN_DATA_E2E_DSN='host=/var/run/postgresql dbname=seiva_catalog_e2e' ./catalog-run.sh
+$ ADMIN_DATA_E2E_DSN='postgres:///seiva_catalog_e2e?host=/var/run/postgresql' ./catalog-run.sh
 ```
 
 ## Not yet covered

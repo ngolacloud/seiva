@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Runs the console ROW-CRUD browser E2E over the real DORM-backed `Catalog`
-# module (admin-data-e2e) on PostgreSQL. Needs Node, Google Chrome and a reachable
-# PostgreSQL (DSN via ADMIN_DATA_E2E_DSN; defaults to a local peer-auth socket).
+# Runs the console ROW-CRUD browser E2E over the real `Catalog` module
+# (admin-data-e2e, on `seiva::orm`) on PostgreSQL. Needs Node, Google Chrome and a reachable
+# PostgreSQL (URL via ADMIN_DATA_E2E_DSN; defaults to a local peer-auth socket).
 # On-demand, not part of `cargo test`.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 ADDR="${ADMIN_DATA_E2E_ADDR:-127.0.0.1:8098}"
-DSN="${ADMIN_DATA_E2E_DSN:-host=/var/run/postgresql dbname=seiva_catalog_e2e}"
+DSN="${ADMIN_DATA_E2E_DSN:-postgres:///seiva_catalog_e2e?host=/var/run/postgresql}"
 export CATALOG_E2E_BASE="http://${ADDR}"
 
 echo "==> building admin-data-e2e"

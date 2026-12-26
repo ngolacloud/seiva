@@ -1,6 +1,6 @@
 # Domain layer of the `payments` shop example: entities and rules. Depends on nothing
 # but shared/kernel — the crate graph forbids any other layer, the framework or
-# DORM (ADR 0003).
+# an ORM (ADR 0003).
 [package]
 name = "shop-payments-domain"
 version.workspace = true

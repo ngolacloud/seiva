@@ -45,10 +45,10 @@ sqlx is the default. The adapters marked *not published* are built from this rep
 
 | Crate | Owns |
 | --- | --- |
-| `seiva::persistence::sqlx` | The default layer, on Postgres (feature `sqlx`; needs Rust 1.94): unit of work, outbox and its relay, idempotency, audit, refresh tokens, row-level security, notifications (feature `notifications`). |
+| `seiva::persistence::sqlx` | The default layer, on Postgres (feature `sqlx`; needs Rust 1.94): unit of work, outbox and its relay, idempotency, audit, refresh tokens, row-level security, notifications (feature `notifications`), webhook deliveries (feature `webhook-delivery`). |
 | `seiva::ambient_tx` | The transaction a repository joins without being handed it; shared by the SQL adapters (feature `ambient-tx`, on with `sqlx`). |
 | `seiva_persistence::seaorm` | The SeaORM layer (feature `seaorm`). The relay of `seiva::persistence::sqlx` delivers its events. *Not published.* |
-| `seiva_persistence::dorm` | The DORM layer, experimental (feature `dorm`), with the relay of its outbox in `dorm::relay`. *Not published.* |
+| `seiva::orm` | DORM, the native ORM (feature `orm`, experimental): it runs in the transaction of `seiva::persistence::sqlx`, with its outbox. |
 | `seiva-analytics` | Export and import of Parquet and CSV through DuckDB, and read-only analytics. *Not published.* |
 
 ## Events, jobs and delivery

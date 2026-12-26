@@ -1,8 +1,9 @@
 //! The PostgreSQL data layer over sqlx (ADR 0030), behind the feature `sqlx`.
 //!
-//! It needs Rust 1.94, which is what sqlx asks for. Three parts come with another feature:
+//! It needs Rust 1.94, which is what sqlx asks for. Four parts come with another feature:
 //! the job queue in `jobs` with the feature `jobs`, the vector index in `pgvector` with
-//! `rag`, and the notification inbox with `notifications`.
+//! `rag`, the notification inbox with `notifications`, and the ledger of outgoing webhooks
+//! with `webhook-delivery`.
 //!
 //! This module implements the `seiva-core` service ports over a **bare query
 //! layer** — `sqlx::Transaction<'_, Postgres>` — with no ORM in between. It is the
@@ -26,7 +27,7 @@
 //! [`Scope`](seiva_core::ports::Scope) the unit of
 //! work was opened for.
 //!
-//! Unlike the DORM gateway, this adapter does **not** auto-enforce tenant scoping
+//! Unlike `seiva::orm`, this adapter does **not** auto-enforce tenant scoping
 //! (a bare query layer has no model metadata to filter on): it *surfaces* the
 //! [`Scope`](seiva_core::ports::Scope) via [`current_scope`] so a tenant-aware repository can add its own
 //! `WHERE tenant = $n` predicate, but the SQL is the user's. That is the honest
@@ -52,6 +53,8 @@ mod outbox;
 pub mod pgvector;
 mod refresh_tokens;
 pub mod rls;
+#[cfg(feature = "webhook-delivery")]
+mod webhook_ledger;
 
 #[cfg(feature = "orm")]
 pub(crate) use adapter::ambient;
@@ -71,6 +74,8 @@ pub use rls::{
     ensure_role, refuse_rls_bypassing_login, tenant_policy_sql, unprotected_tables, verify_tables,
     BypassAccess, RlsConfig, RlsError, RlsGap, RlsProblem, RlsUnitOfWork,
 };
+#[cfg(feature = "webhook-delivery")]
+pub use webhook_ledger::{delivery_migrations, SqlxDeliveryLedger};
 
 /// The pool every type here takes, from the `sqlx` that `seiva` is built on.
 pub use ::sqlx::PgPool;

@@ -1,13 +1,13 @@
 # admin-data-e2e — the data-layer admin proof (ADR 0009 Phase-3 follow-up).
 #
-# A compact DORM-backed CRUD module (`Catalog`: create/get/list/update/delete over
-# a real PostgreSQL table) with the console mounted behind a token authenticator,
+# A compact CRUD module on `seiva::orm` (`Catalog`: create/get/list/update/delete over a
+# real PostgreSQL table) with the console mounted behind a token authenticator,
 # so the admin console drives row CRUD through the module's CONTRACT OPERATIONS
 # (never direct table access — the domain invariants stay in the module).
 #
-# DORM-coupled, so EXCLUDED from the default workspace (like dorm-e2e); the
-# `dorm-e2e` CI job builds it against the published `dorm-core`. The
-# `[workspace]` table at the bottom lets it build standalone.
+# EXCLUDED from the default workspace, because sqlx asks a newer Rust than its MSRV; the
+# CI job `admin-data-e2e` builds and tests it. The `[workspace]` table at the bottom lets
+# it build standalone.
 [package]
 name = "admin-data-e2e"
 version = "0.1.0"
@@ -24,10 +24,10 @@ name = "admin-data-e2e"
 path = "src/main.rs"
 
 [dependencies]
-seiva = { path = "../../crates/seiva", default-features = false, features = ["server", "console-admin", "ratelimit-redis"] }
+seiva = { path = "../../crates/seiva", default-features = false, features = ["server", "console-admin", "orm", "ratelimit-redis"] }
 seiva-core = { path = "../../crates/seiva-core" }
-seiva-persistence = { path = "../../adapters/seiva-persistence", features = ["dorm"] }
-dorm-core = "0.6"
+# The version `seiva` is built on, for the DDL of the demo table.
+sqlx = { version = "0.9", default-features = false }
 # The `#[controller]` macro expands to an axum router.
 axum = "0.8"
 async-trait = "0.1"

@@ -31,7 +31,7 @@ services:
     build: ./app
     environment:
       ADMIN_DATA_E2E_ADDR: "0.0.0.0:8098"
-      ADMIN_DATA_E2E_DSN: "host=pg user=seiva password=seiva dbname=seiva"
+      ADMIN_DATA_E2E_DSN: "postgres://seiva:seiva@pg:5432/seiva"
       ADMIN_DATA_E2E_REDIS_URL: "redis://redis:6379"
       ADMIN_DATA_E2E_RATE_LIMIT: "__RATE_LIMIT__"
     depends_on:
@@ -42,7 +42,7 @@ services:
     build: ./app
     environment:
       ADMIN_DATA_E2E_ADDR: "0.0.0.0:8098"
-      ADMIN_DATA_E2E_DSN: "host=pg user=seiva password=seiva dbname=seiva"
+      ADMIN_DATA_E2E_DSN: "postgres://seiva:seiva@pg:5432/seiva"
       ADMIN_DATA_E2E_REDIS_URL: "redis://redis:6379"
       ADMIN_DATA_E2E_RATE_LIMIT: "__RATE_LIMIT__"
     depends_on:

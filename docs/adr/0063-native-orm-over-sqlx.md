@@ -94,8 +94,10 @@ the ORM. A module goes from one to the other query by query. What sqlx gains, th
 - **The tenant filter covers the model a query starts from.** It does not cover the tables it
   joins or SQL written by hand. Row-level security (ADR 0044) does.
 - **An ORM needs Rust 1.94**, as sqlx does.
-- **For a while there are two DORMs**: this one, and the published crates behind
-  `seiva_persistence::dorm`. New work goes here.
+- **Between slices 1 and 4 there were two DORMs**: this one, and the published crates behind
+  `seiva_persistence::dorm`.
+- **Seiva no longer has a browser of data or a command that reads a database into a schema.**
+  `seiva db studio` and `seiva db pull` were the published DORM's.
 
 **Order of work.** Each slice leaves `main` green.
 
@@ -149,10 +151,20 @@ the ORM. A module goes from one to the other query by query. What sqlx gains, th
   tenants, replicas, and one transaction shared with the outbox and raw sqlx. Five guarantees
   were broken on purpose, and each time the test about it failed.
 
+- **Slice 4, in this repository.** `seiva_persistence::dorm`, `apps/dorm-e2e` and the feature `dorm` are
+  gone, and no crate here depends on DORM's. The CLI does not call the `dorm` command: a project with
+  `data/dorm.schema` is refused and sent to the guide. Two applications moved: the webhook service, to
+  the new `SqlxDeliveryLedger`, on the same table, and the admin demonstration, to `seiva::orm`.
+- **Found by moving the demonstration, and fixed.** `save()` did not write a column that has a default.
+  It reported success, and the change was lost.
+- **A trace crosses the outbox.** Only the relay of the published DORM carried the trace of the request
+  to the subscriber. The outbox of sqlx, which `seiva::orm` uses, now does too (ADR 0027).
+
 ### Not built
 
-- Slices 4 and 5. A project with `data/dorm.schema` keeps the published DORM, and `--data dorm` is
-  refused there. No command moves such a project to `seiva::orm`; the steps are in
+- The rest of slice 4: the DORM repository is not archived, and its users have no note yet.
+- Slice 5.
+- No command moves a project on the published DORM to `seiva::orm`. The steps are in
   `docs/howto/switch-to-dorm.md`, and nobody has followed them on a real project.
 - The job `orm-example` has not run on GitHub yet, and `cargo deny` was not run on its lockfile.
 - From DORM's schema tools, these did not come: `@@rag`, reading a database back into a schema, the

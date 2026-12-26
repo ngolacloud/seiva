@@ -1,7 +1,5 @@
 //! Credential primitives for Seiva — the framework's password and permission
-//! building blocks, moved out of DORM's CLI accounts (the brief's Parte
-//! DORM-A). This module is **DORM-free** and **data-layer-free**: it holds no
-//! database handle and never reaches the ORM.
+//! building blocks. This module is **data-layer-free**: it holds no database handle.
 //!
 //! What it offers:
 //!

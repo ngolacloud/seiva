@@ -1,6 +1,6 @@
 //! Live proof that the `Catalog` module's five CRUD operations work end to end
-//! over a real PostgreSQL through the DORM gateway, **tenant-scoped** and with a
-//! **masked field** (ADR 0006/0009). Gated on `SEIVA_DORM_TEST_DSN`; skips when
+//! over a real PostgreSQL through `seiva::orm`, **tenant-scoped** and with a
+//! **masked field** (ADR 0006/0009). Gated on `SEIVA_SQLX_TEST_DSN`; skips when
 //! unset. It drives the `CatalogController` operations directly (the same ones the
 //! console calls over HTTP), passing a `&Ctx` built from a `Principal` — exactly
 //! what the generated controller injects from the request.
@@ -8,45 +8,45 @@
 use std::sync::Arc;
 
 use admin_data_e2e::{
-    catalog_table_ddl, Catalog, CatalogController, CreateItem, DeleteItem, ListQuery, UpdateItem,
+    create_tables, Catalog, CatalogController, CreateItem, DeleteItem, ListQuery, UpdateItem,
 };
 use seiva::http::{Ctx, IdempotencyKey, Principal};
-use seiva_core::ports::{BoxError, Scope, UnitOfWork};
-use seiva_persistence::dorm::{
-    connect, idempotency_migrations, DormConfig, DormIdempotencyStore, DormUnitOfWork,
-};
+use seiva::persistence::sqlx::{SqlxIdempotencyStore, SqlxUnitOfWork};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+
+/// The controller over a new schema of the calling test alone, or `None` with no database.
+async fn catalog(schema: &'static str) -> Option<CatalogController> {
+    let Ok(dsn) = std::env::var("SEIVA_SQLX_TEST_DSN") else {
+        eprintln!("skipping: set SEIVA_SQLX_TEST_DSN to run the live catalog proofs");
+        return None;
+    };
+    let options: PgConnectOptions = dsn.parse().expect("SEIVA_SQLX_TEST_DSN is a URL");
+    let pool = PgPoolOptions::new()
+        .max_connections(4)
+        .connect_with(options.options([("search_path", schema)]))
+        .await
+        .expect("connect to the test database");
+    for sql in [
+        format!("DROP SCHEMA IF EXISTS {schema} CASCADE"),
+        format!("CREATE SCHEMA {schema}"),
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .execute(&pool)
+            .await
+            .expect("a new schema");
+    }
+    create_tables(&pool).await.expect("table setup");
+    Some(CatalogController::new(
+        Arc::new(SqlxUnitOfWork::new(pool.clone())),
+        Arc::new(SqlxIdempotencyStore::new(pool)),
+    ))
+}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn live_catalog_crud_tenant_scoped_and_masked() {
-    let Ok(dsn) = std::env::var("SEIVA_DORM_TEST_DSN") else {
-        eprintln!("skipping: set SEIVA_DORM_TEST_DSN to run the live catalog CRUD proof");
+    let Some(catalog) = catalog("catalog_crud").await else {
         return;
     };
-    let uow = Arc::new(DormUnitOfWork::new(
-        connect(&DormConfig {
-            dsn,
-            replicas: vec![],
-            read_only: false,
-            schema: None,
-            pool_max: 4,
-            cursor_key: b"admin-data-e2e-secret".to_vec(),
-        })
-        .expect("connect to the test database"),
-    ));
-
-    uow.transaction(Scope::Global, || async {
-        dorm_core::db::execute("DROP TABLE IF EXISTS catalog_items", &[])
-            .await
-            .map_err(|e| Box::new(e) as BoxError)?;
-        dorm_core::db::execute(catalog_table_ddl(), &[])
-            .await
-            .map(|_| ())
-            .map_err(|e| Box::new(e) as BoxError)
-    })
-    .await
-    .expect("table setup");
-
-    let catalog = CatalogController::new(Arc::clone(&uow), Arc::new(DormIdempotencyStore));
 
     // Two tenants; acme's principal also holds the cost-view permission.
     let acme = Ctx::new(Principal::in_tenant(
@@ -200,63 +200,18 @@ async fn live_catalog_crud_tenant_scoped_and_masked() {
         .await
         .expect("delete");
     assert!(catalog.get(&acme, id).await.is_err(), "deleted");
-
-    // Cleanup.
-    uow.transaction(Scope::Global, || async {
-        dorm_core::db::execute("DROP TABLE catalog_items", &[])
-            .await
-            .map(|_| ())
-            .map_err(|e| Box::new(e) as BoxError)
-    })
-    .await
-    .expect("cleanup");
 }
 
 /// Live proof that a retried `create` carrying the same `Idempotency-Key` inserts
 /// exactly once (the retry replays the stored response), and that reusing the key
 /// with different content is a `409` (ADR 0011). Drives the controller directly
 /// with a `&Ctx` carrying the key, exactly what the generated handler injects from
-/// the request header. Gated on `SEIVA_DORM_TEST_DSN`.
+/// the request header. Gated on `SEIVA_SQLX_TEST_DSN`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn live_catalog_create_is_idempotent() {
-    let Ok(dsn) = std::env::var("SEIVA_DORM_TEST_DSN") else {
-        eprintln!("skipping: set SEIVA_DORM_TEST_DSN to run the idempotency proof");
+    let Some(catalog) = catalog("catalog_idempotency").await else {
         return;
     };
-    let uow = Arc::new(DormUnitOfWork::new(
-        connect(&DormConfig {
-            dsn,
-            replicas: vec![],
-            read_only: false,
-            schema: None,
-            pool_max: 4,
-            cursor_key: b"admin-data-e2e-secret".to_vec(),
-        })
-        .expect("connect to the test database"),
-    ));
-
-    // Fresh tables: the catalogue and the idempotency store.
-    uow.transaction(Scope::Global, || async {
-        dorm_core::db::execute("DROP TABLE IF EXISTS catalog_items", &[])
-            .await
-            .map_err(|e| Box::new(e) as BoxError)?;
-        dorm_core::db::execute("DROP TABLE IF EXISTS dorm_idempotency", &[])
-            .await
-            .map_err(|e| Box::new(e) as BoxError)?;
-        dorm_core::db::execute(catalog_table_ddl(), &[])
-            .await
-            .map_err(|e| Box::new(e) as BoxError)?;
-        for stmt in idempotency_migrations() {
-            dorm_core::db::execute(&stmt, &[])
-                .await
-                .map_err(|e| Box::new(e) as BoxError)?;
-        }
-        Ok(())
-    })
-    .await
-    .expect("table setup");
-
-    let catalog = CatalogController::new(Arc::clone(&uow), Arc::new(DormIdempotencyStore));
     let principal = Principal::in_tenant(
         "clerk",
         "acme",
@@ -318,54 +273,16 @@ async fn live_catalog_create_is_idempotent() {
         1,
         "the rejected mismatch did not insert"
     );
-
-    // Cleanup.
-    uow.transaction(Scope::Global, || async {
-        dorm_core::db::execute("DROP TABLE catalog_items", &[])
-            .await
-            .map_err(|e| Box::new(e) as BoxError)?;
-        dorm_core::db::execute("DROP TABLE dorm_idempotency", &[])
-            .await
-            .map(|_| ())
-            .map_err(|e| Box::new(e) as BoxError)
-    })
-    .await
-    .expect("cleanup");
 }
 
 /// Live proof of the list query controls: tenant-scoped **search**, **ordering**
 /// and **pagination**, all driven from the registered allow-lists (ADR 0009).
-/// Gated on `SEIVA_DORM_TEST_DSN`.
+/// Gated on `SEIVA_SQLX_TEST_DSN`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn live_catalog_list_search_order_paginate() {
-    let Ok(dsn) = std::env::var("SEIVA_DORM_TEST_DSN") else {
-        eprintln!("skipping: set SEIVA_DORM_TEST_DSN to run the list-query proof");
+    let Some(catalog) = catalog("catalog_list").await else {
         return;
     };
-    let uow = Arc::new(DormUnitOfWork::new(
-        connect(&DormConfig {
-            dsn,
-            replicas: vec![],
-            read_only: false,
-            schema: None,
-            pool_max: 4,
-            cursor_key: b"admin-data-e2e-secret".to_vec(),
-        })
-        .expect("connect to the test database"),
-    ));
-    uow.transaction(Scope::Global, || async {
-        dorm_core::db::execute("DROP TABLE IF EXISTS catalog_items", &[])
-            .await
-            .map_err(|e| Box::new(e) as BoxError)?;
-        dorm_core::db::execute(catalog_table_ddl(), &[])
-            .await
-            .map(|_| ())
-            .map_err(|e| Box::new(e) as BoxError)
-    })
-    .await
-    .expect("table setup");
-
-    let catalog = CatalogController::new(Arc::clone(&uow), Arc::new(DormIdempotencyStore));
     let acme = Ctx::new(Principal::in_tenant(
         "clerk",
         "acme",
@@ -461,13 +378,4 @@ async fn live_catalog_list_search_order_paginate() {
         .await
         .expect("page 1");
     assert_eq!(names(&page1), ["banana", "cherry"]);
-
-    uow.transaction(Scope::Global, || async {
-        dorm_core::db::execute("DROP TABLE catalog_items", &[])
-            .await
-            .map(|_| ())
-            .map_err(|e| Box::new(e) as BoxError)
-    })
-    .await
-    .expect("cleanup");
 }

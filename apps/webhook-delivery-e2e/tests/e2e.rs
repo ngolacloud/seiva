@@ -155,8 +155,8 @@ async fn start_verifying_https_server() -> (u16, Vec<u8>, oneshot::Receiver<()>)
 ///
 /// `never_follow()` is what `webhook-delivery-service`'s `delivery_client_builder`
 /// carries, and it is spelled again here rather than imported because importing
-/// it would pull the whole delivery service — DORM, a Postgres client — into an
-/// end-to-end test that needs neither. It is one call, and the test below is what
+/// it would pull the whole delivery service and its Postgres client into an
+/// end-to-end test that does not need them. It is one call, and the test below is what
 /// gives it teeth: delete it and that test goes red, which is the thing that was
 /// not true of this suite before.
 ///

@@ -121,7 +121,7 @@ impl AdminResource {
     ///
     /// It validates the *shape* of the query, not the *values*: a filter value is
     /// passed through verbatim for the caller to bind as a parameter (never to
-    /// interpolate), exactly as the typed DORM QuerySet does.
+    /// interpolate), exactly as the `QuerySet` of `seiva::orm` does.
     pub fn validate_query(&self, query: &ListQuery) -> Result<ValidatedListQuery, ListQueryError> {
         // `page_size` is the registered maximum; a request may ask for less but never
         // more, and 0/absent falls back to it. `max(1)` guards a resource registered
@@ -280,7 +280,7 @@ impl ListQuery {
 
 /// A [`ListQuery`] that has passed [`AdminResource::validate_query`]: every field is
 /// already checked against the resource's allow-lists, so a caller can build the
-/// actual data query (e.g. the typed DORM QuerySet) from it without re-checking —
+/// actual data query (e.g. a `QuerySet` of `seiva::orm`) from it without re-checking —
 /// the fields are known-safe and the page is bounded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValidatedListQuery {

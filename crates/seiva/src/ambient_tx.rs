@@ -20,9 +20,7 @@
 //!
 //! What stays in each adapter: its own `tokio::task_local!` (a `static` cannot be
 //! generic, so the key is declared per adapter) and its own `begin`/`commit`/
-//! `rollback` (genuinely backend-specific). The DORM gateway does not use this module
-//! at all — its model is closure-scoped (`dorm_core::db::atomic`, ADR 0004), with no
-//! handle to bind.
+//! `rollback` (genuinely backend-specific).
 //!
 //! [`UnitOfWork::transaction`]: seiva_core::ports::UnitOfWork::transaction
 

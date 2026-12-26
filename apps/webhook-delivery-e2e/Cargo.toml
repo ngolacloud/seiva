@@ -1,14 +1,13 @@
 # webhook-delivery-e2e — the real HttpSender adapter + the end-to-end proof of
 # the ADR 0033 delivery path wired to the runtime.
 #
-# It binds the one seam the DORM-free `seiva::webhooks::delivery` leaves open — a
+# It binds the one seam `seiva::webhooks::delivery` leaves open — a
 # REAL `HttpSender` over reqwest/TLS — and proves the whole wire: a published
 # event is enqueued by the subscriber (ADR 0021), one `DeliveryEngine::tick`
 # (the ADR 0034 job) signs and POSTs it over local HTTPS, and the ledger records
 # a `Delivered` row with the receiver having VERIFIED the signature.
 #
-# reqwest + rustls + a TLS test server (axum-server + rcgen) are heavy, so — like
-# the DORM-coupled siblings — this crate is EXCLUDED from the default Seiva
+# reqwest + rustls + a TLS test server (axum-server + rcgen) are heavy, so this crate is EXCLUDED from the default Seiva
 # workspace (root `exclude`) and built by its own dedicated CI job via
 # `--manifest-path`. Nothing in the default `cargo check --workspace` links it.
 [package]
@@ -47,3 +46,6 @@ rcgen = "0.13"
 # is built; install ring explicitly so the server never panics on first handshake.
 rustls = { version = "0.23", features = ["ring"] }
 serde_json = "1"
+
+# Built on its own: without this table cargo looks for a workspace above.
+[workspace]

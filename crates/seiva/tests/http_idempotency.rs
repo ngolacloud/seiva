@@ -4,7 +4,7 @@
 //! the handler drives `IdempotencyStore` so the effect runs at most once.
 //!
 //! The durable guarantee is proved against a real database elsewhere
-//! (`seiva_persistence::dorm::live_idempotency_one_effect_under_concurrency`); here the
+//! (`tests/sqlx_adapter.rs`); here the
 //! in-memory double lets the HTTP wiring and the Fresh→Replay→Mismatch behaviour
 //! be exercised with no database.
 
@@ -37,7 +37,7 @@ struct App {
 /// `POST /things`: creates a thing, counting each real effect. When an
 /// `Idempotency-Key` is present it claims it, performs the effect only on
 /// `Fresh`, and replays the stored response otherwise — the pattern an
-/// application runs inside its `UnitOfWork` transaction with the DORM store.
+/// application runs inside its `UnitOfWork` transaction with `SqlxIdempotencyStore`.
 async fn create(
     State(app): State<App>,
     key: OptionalIdempotencyKey,

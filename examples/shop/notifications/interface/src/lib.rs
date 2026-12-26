@@ -47,7 +47,7 @@ register_admin!(AdminResource {
 use runtime::{DirectUnitOfWork, NoopEventPublisher, SystemIds};
 
 /// In-process ports that let the interface compose a runnable `notifications`
-/// service without the DORM data layer.
+/// service without a database.
 mod runtime {
     use async_trait::async_trait;
     use seiva_core::ports::{EventPublisher, Id, IdGenerator, PortResult, Scope, UnitOfWork};

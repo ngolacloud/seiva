@@ -14,8 +14,8 @@
 //!   `(subscription, event)`, carrying its [`DeliveryStatus`]
 //!   (`Pending` → `InFlight` → `Delivered` | `Failed` | `Dead`), the attempt
 //!   count, `next_attempt_at`, and the last HTTP status + response excerpt. An
-//!   [`InMemoryLedger`] double runs it offline in dev and test; a product binds a
-//!   DORM-backed row for real durability.
+//!   [`InMemoryLedger`] double runs it offline in dev and test; a product binds
+//!   `SqlxDeliveryLedger` for real durability.
 //! - An [`HttpSender`] port — the one seam that actually touches the network, so
 //!   the engine (and this module) link no HTTP client. A test binds a scripted
 //!   double; a product binds a `reqwest`/`hyper` adapter.

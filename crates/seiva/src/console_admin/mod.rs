@@ -738,7 +738,7 @@ pub fn audit_router(log: Arc<dyn AuditLog>) -> Router {
 /// Mounts the audit history view (`GET /admin/audit`) onto `router`, backed by
 /// `log`, and returns it. A **separate opt-in** from [`mount`]: the base console
 /// needs no store, so a composition root that wants the history explicitly hands an
-/// [`AuditLog`] (the DORM-backed `seiva_persistence::dorm::DormAuditLog`, or an in-memory
+/// [`AuditLog`] (the `SqlxAuditLog` of `seiva::persistence::sqlx`, or an in-memory
 /// one in tests).
 ///
 /// Mount it on the **pre-layer `modules` router**, before

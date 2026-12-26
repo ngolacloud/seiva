@@ -348,8 +348,7 @@ async fn scope_is_surfaced_to_the_body() {
 /// Live proof of the **read** side ([`SeaOrmAuditLog`], ADR 0013): entries written
 /// through [`SeaOrmAuditSink`] are read back by [`AuditLog::query`] **newest
 /// first**, each filter (`actor`/`tenant`/`object`/`outcome`) narrows the page, and
-/// the `effective_limit` bounds it — the SeaORM twin of the DORM gateway's
-/// read-side proof. Gated on `SEIVA_SEAORM_TEST_DSN`.
+/// the `effective_limit` bounds it. Gated on `SEIVA_SEAORM_TEST_DSN`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn audit_log_reads_back_filtered_newest_first() {
     let Some(conn) = conn().await else {

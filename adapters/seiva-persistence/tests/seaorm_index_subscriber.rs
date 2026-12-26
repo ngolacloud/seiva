@@ -1,5 +1,7 @@
-//! One index subscriber, fed by the outbox of each layer (ADR 0062, decision 5). Gated on
-//! `SEIVA_SEAORM_TEST_DSN`, whose server has to have pgvector, and `SEIVA_DORM_TEST_DSN`.
+//! An index subscriber, fed by the outbox of the SeaORM layer (ADR 0062, decision 5). Gated
+//! on `SEIVA_SEAORM_TEST_DSN`, whose server has to have pgvector.
+
+#![cfg(feature = "seaorm")]
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -95,7 +97,6 @@ async fn the_index_follows<U, E, D, Fut>(
     }
 }
 
-#[cfg(feature = "seaorm")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn seaorm_feeds_an_index_in_its_own_database() {
     use sea_orm::sqlx::{self, postgres::PgPoolOptions, AssertSqlSafe};
@@ -155,82 +156,6 @@ async fn seaorm_feeds_an_index_in_its_own_database() {
                 assert_eq!(relay.pass().await.expect("a pass"), 1);
                 let dead = relay.dead(1).await.expect("read the events set aside");
                 assert!(dead.is_empty(), "{dead:?}");
-            }
-        },
-    )
-    .await;
-}
-
-#[cfg(feature = "dorm")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn dorm_feeds_the_same_index_subscriber() {
-    use seiva::events::{InMemoryDeadLetters, RelayPolicy};
-    use seiva::rag::InMemoryIndex;
-    use seiva_core::ports::BoxError;
-    use seiva_persistence::dorm::relay::{drain_in_process_exclusive, DormOutboxReader};
-    use seiva_persistence::dorm::{
-        connect, idempotency_migrations, scoped_session, DormConfig, DormIdempotencyStore,
-        DormOutboxPublisher, DormUnitOfWork,
-    };
-
-    let Ok(dsn) = std::env::var("SEIVA_DORM_TEST_DSN") else {
-        eprintln!("skipping: set SEIVA_DORM_TEST_DSN to run the index over DORM");
-        return;
-    };
-    let database = || {
-        connect(&DormConfig {
-            dsn: dsn.clone(),
-            replicas: vec![],
-            read_only: false,
-            schema: None,
-            pool_max: 4,
-            cursor_key: b"index-subscriber".to_vec(),
-        })
-        .expect("connect to the DORM test database")
-    };
-    let uow = DormUnitOfWork::new(database());
-    let clean = format!("DELETE FROM dorm_outbox WHERE topic = '{TOPIC}'");
-    let ddl: Vec<String> = dorm_outbox::migrations()
-        .into_iter()
-        .chain(idempotency_migrations())
-        .chain([clean])
-        .collect();
-    uow.transaction(Scope::Global, || async {
-        for sql in &ddl {
-            dorm_core::db::execute(sql, &[])
-                .await
-                .map_err(|e| Box::new(e) as BoxError)?;
-        }
-        Ok(())
-    })
-    .await
-    .expect("DDL applies");
-
-    let relay = Arc::new(database());
-    the_index_follows(
-        &uow,
-        &DormOutboxPublisher,
-        Arc::new(InMemoryIndex::new()),
-        |registry| {
-            let relay = relay.clone();
-            async move {
-                let dead = InMemoryDeadLetters::new();
-                let reader = DormOutboxReader::new("articles-index", TOPIC);
-                let settled = scoped_session(
-                    Scope::Global,
-                    relay,
-                    drain_in_process_exclusive(
-                        &reader,
-                        &registry,
-                        &DormIdempotencyStore,
-                        RelayPolicy::default(),
-                        &dead,
-                    ),
-                )
-                .await
-                .expect("a pass");
-                assert_eq!(settled, 1);
-                assert!(dead.is_empty(), "{:?}", dead.captured());
             }
         },
     )

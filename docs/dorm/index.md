@@ -62,9 +62,10 @@ A complete module is in the repository, in `examples/books`: a library that lend
 
 ## The published DORM
 
-DORM was a product of its own, with the crates `dorm-core` and `dorm-cli`. A project with the file
-`data/dorm.schema` still uses it, and `seiva db` still runs its `dorm` command there. New projects
-do not. To move one, see [how to switch a module to DORM](../howto/switch-to-dorm.md#from-the-published-dorm).
+DORM was a product of its own, with the crates `dorm-core` and `dorm-cli`. Seiva no longer has a layer
+for it. In a project whose layer is `dorm` and that has the file `data/dorm.schema`, `seiva db` stops
+and says so. To move it, see
+[how to switch a module to DORM](../howto/switch-to-dorm.md#from-the-published-dorm).
 
 ---
 

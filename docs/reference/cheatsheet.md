@@ -63,8 +63,7 @@ $ seiva check                         # before a pull request
 | `seiva db rollback` | Undo the last migration (sqlx, DORM, SeaORM) |
 | `seiva db rollback --to <version>` | Undo down to a version, and keep it (sqlx, DORM) |
 | `seiva db seed` | Load each module's reference data; `--demo` adds the demo data |
-| `seiva db studio` | Browse the database, read-only; `--write` allows edits |
-| `seiva db pull --dsn <dsn>` | Write a schema file from an existing database |
+| `seiva db pull --dsn <dsn>` | Write the entities of an existing database (SeaORM) |
 | `seiva db reset --yes` | Drop the schema and apply every migration again |
 | `seiva db reset --yes --confirm-target <host/database>` | The same, for a database on another machine |
 

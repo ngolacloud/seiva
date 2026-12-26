@@ -1,6 +1,6 @@
 # ADR 0004 — O gateway da camada de dados DORM
 
-- Estado: Aceite
+- Estado: Substituído (2026-12-26, pela ADR 0063: o gateway foi retirado, e o DORM é o módulo `seiva::orm`)
 - Data: 2026-11-03
 - Decisores: NgolaCloud
 - Segue: ADR 0001, ADR 0002, ADR 0003

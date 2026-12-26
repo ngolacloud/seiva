@@ -41,7 +41,7 @@ upload them:
 
 | Crate | Why |
 | --- | --- |
-| `seiva-persistence` | `publish = false`: the DORM boundary ([ADR 0004](adr/0004-dorm-data-layer-gateway.md)) and the SeaORM layer. `--data seaorm` records the layer and the project builds, but the adapter cannot be installed from the registry, unlike its sqlx sibling |
+| `seiva-persistence` | `publish = false`: the SeaORM layer. `--data seaorm` records the layer and the project builds, but the adapter cannot be installed from the registry, unlike its sqlx sibling |
 | `seiva-passkeys`, `seiva-analytics` | `publish = false`: never published. The first needs Rust 1.89 and an MPL-2.0 dependency, the second compiles a C++ library |
 
 `seiva-core` is new in `0.6.0`. It replaces `seiva-ports`,
@@ -82,7 +82,7 @@ A bump is not only the `version` field:
 
 - **The ten lockfiles outside the root.** Every workspace-excluded crate and
   app keeps its own `Cargo.lock`, and the CI jobs that build them run `--locked`:
-  `apps/ai-gateway`, `apps/admin-data-e2e`, `apps/dorm-e2e`, `apps/webhook-delivery-service`,
+  `apps/ai-gateway`, `apps/admin-data-e2e`, `examples/books`, `apps/webhook-delivery-service`,
   `apps/webhook-delivery-e2e`, `benchmarks/hot-path`, `adapters/seiva-passkeys`,
   `adapters/seiva-persistence`, `adapters/seiva-analytics` and `benchmarks/rust-frameworks/seiva`. Let cargo reconcile each one
   (`cargo metadata --manifest-path <dir>/Cargo.toml`) — never edit a lockfile by

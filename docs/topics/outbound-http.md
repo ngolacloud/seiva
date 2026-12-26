@@ -59,11 +59,10 @@ Delivering them is more: retries, one record per delivery, a secret per customer
 `seiva::webhooks::delivery` (feature `webhook-delivery`) does that. An event becomes one delivery for each subscription
 (`DeliverySubscriber`), and `run_delivery_worker` sends what is due.
 
-!!! note "The durable record of deliveries is on DORM"
-    The only ledger that survives a restart is DORM's, as used by
-    [`apps/webhook-delivery-service`](https://github.com/ngolacloud/seiva/tree/main/apps/webhook-delivery-service).
-    On sqlx, implement the `DeliveryLedger` port, or send each webhook from a
-    [durable job](durable-jobs.md).
+Keep the record of the deliveries in PostgreSQL with `SqlxDeliveryLedger`, of
+`seiva::persistence::sqlx`: it takes the pool, and `delivery_migrations()` has its table. Several
+replicas can share it, because each claims different rows. A complete service is in
+[`apps/webhook-delivery-service`](https://github.com/ngolacloud/seiva/tree/main/apps/webhook-delivery-service).
 
 ## Related
 

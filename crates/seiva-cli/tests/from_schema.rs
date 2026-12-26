@@ -209,7 +209,18 @@ fn a_project_on_the_published_dorm_is_not_mixed_with_the_native_one() {
         &["module", "new", "notes", "--data", "dorm"],
         "switch-to-dorm",
     );
-    refused(&root, &SYNC, "the `dorm` command");
+    refused(&root, &SYNC, "switch-to-dorm");
+    for command in [
+        &["db", "init"][..],
+        &["db", "dev", "x"],
+        &["db", "migrate"],
+        &["db", "status"],
+        &["db", "rollback"],
+        &["db", "reset", "--yes"],
+        &["db", "pull"],
+    ] {
+        refused(&root, command, "switch-to-dorm");
+    }
     assert!(!root.join("modules/notes").exists() && migrations(&root).is_empty());
     assert_eq!(
         std::fs::read_to_string(&manifest).expect("the manifest"),

@@ -1,4 +1,4 @@
-// Browser E2E for the console's ROW CRUD over a real DORM-backed module
+// Browser E2E for the console's ROW CRUD over a real module on `seiva::orm`
 // (admin-data-e2e `Catalog` on PostgreSQL). Drives a headless system Chrome
 // through the full loop — create → it appears in the list table → edit → delete →
 // it is gone — all via the console UI calling the module's contract operations.

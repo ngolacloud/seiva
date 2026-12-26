@@ -1,8 +1,7 @@
 //! A retry policy with exponential backoff — the same schedule the outbox relay
 //! paces its attempts by, lifted here as a reusable primitive.
 //!
-//! The backoff formula is **byte-for-byte** `seiva::events::RelayPolicy::backoff`
-//! (and therefore `dorm_outbox::relay`): the base doubles each attempt, capped at
+//! The backoff formula is **byte-for-byte** `seiva::events::RelayPolicy::backoff`: the base doubles each attempt, capped at
 //! 30× the base. A transient failure is thus paced identically whether the
 //! transactional-outbox relay retries a broker publish or a caller wraps a plain
 //! operation here, so there is one retry schedule across the framework, not two
@@ -18,8 +17,8 @@ pub struct RetryPolicy {
     /// not retry". Must be `>= 1`.
     pub max_attempts: u32,
     /// The base backoff between attempts, in milliseconds. It doubles each
-    /// attempt, capped at 30× the base — the exact schedule
-    /// `dorm_outbox::relay` and `seiva::events::RelayPolicy` sleep.
+    /// attempt, capped at 30× the base — the schedule of
+    /// `seiva::events::RelayPolicy` too.
     pub backoff_base_ms: u64,
 }
 

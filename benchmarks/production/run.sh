@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Production-PATH load benchmark (Seiva §9/§11): measures the SECURE path —
-# authentication ON, over a real PostgreSQL via DORM — not the overhead
+# authentication ON, over a real PostgreSQL via `seiva::orm` — not the overhead
 # microbenchmark (which turns auth off). Runs TWO replicas of the `admin-data-e2e`
 # service (two processes sharing one PostgreSQL — the shared-state replica model)
 # and drives `oha` against them. Reports p50/p95/p99, throughput and status codes.
@@ -22,7 +22,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 OHA="$(command -v oha || true)"; [ -z "$OHA" ] && [ -x "$HOME/.cargo/bin/oha" ] && OHA="$HOME/.cargo/bin/oha"
 [ -n "$OHA" ] || { echo "oha not found (cargo install oha)"; exit 1; }
-DSN="${PROD_BENCH_DSN:-host=/var/run/postgresql dbname=seiva_prod_bench}"
+DSN="${PROD_BENCH_DSN:-postgres:///seiva_prod_bench?host=/var/run/postgresql}"
 TOKEN="clerk-token"
 DUR="${PROD_BENCH_DURATION:-10s}"
 CONN="${PROD_BENCH_CONNECTIONS:-50}"

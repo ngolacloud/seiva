@@ -2,8 +2,8 @@
 //!
 //! A module's `application` crate depends on this crate — never on
 //! `seiva` — to declare the outbound capabilities a use case needs.
-//! The `infrastructure` crate wires concrete implementations (DORM-backed or
-//! external); the framework resolves them at composition time. Keeping this
+//! The `infrastructure` crate wires concrete implementations (over sqlx,
+//! say); the framework resolves them at composition time. Keeping this
 //! crate free of any runtime, macro or data layer is what lets the application
 //! layer stay independent of both the framework and the ORM.
 //!
@@ -92,9 +92,8 @@ fn hex16(bytes: &[u8; 16]) -> String {
 /// and a [`Scope`] is either a `TenantId` or an explicit, audited
 /// [`Scope::Global`]. There is no "no tenant" default to fall through.
 ///
-/// This crate stays free of any data-layer dependency (the one-way Seiva → DORM
-/// boundary), so `TenantId` carries no `ToValue`/ORM coupling; the gateway maps it
-/// onto DORM's tenant scope at the edge.
+/// This crate stays free of any data-layer dependency , so `TenantId` carries no ORM coupling; `seiva::orm` filters by it
+/// at the edge.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct TenantId(String);
 
@@ -143,8 +142,8 @@ impl std::fmt::Display for TenantId {
 /// is [`Tenant`](Scope::Tenant), which constrains every `tenant_scoped` model to
 /// that tenant automatically (the predicate on reads/updates/deletes, the column
 /// value on inserts) — a forgotten filter cannot cross tenants. The rare,
-/// deliberate cross-tenant case is [`Global`](Scope::Global), which the gateway
-/// maps onto DORM's **audited** system-scope escape (it emits a `tracing` event),
+/// deliberate cross-tenant case is [`Global`](Scope::Global), which `seiva::orm`
+/// records (it emits a `tracing` event),
 /// so a global query is a visible choice on the record, never an accident.
 ///
 /// `#[non_exhaustive]`: a consumer matches with a `_` arm, so a future scope kind
@@ -276,9 +275,9 @@ pub trait EventPublisher: Send + Sync {
 /// outbox-relay wake), act on the `Ok` the call returns — no separate
 /// `on_commit` hook is needed.
 ///
-/// Scope-based rather than handle-based (`begin`/`commit`) because the DORM
-/// executor is closure-scoped (`db::atomic`): a `commit()` called later could
-/// not drive a closure that had already returned. Used generically (a handler is
+/// Scope-based rather than handle-based (`begin`/`commit`) because the
+/// body is then the whole transaction: nobody can forget the `commit()`, or return
+/// between the two. Used generically (a handler is
 /// generic over its ports), so this trait need not be object-safe.
 pub trait UnitOfWork: Send + Sync {
     /// Runs `work` in a transaction **bound to `scope`** (SG1), committing on `Ok`
@@ -287,7 +286,7 @@ pub trait UnitOfWork: Send + Sync {
     /// `scope` is a **required** argument, not a default: every transaction names
     /// the tenant it runs for ([`Scope::Tenant`]) or the deliberate, audited
     /// cross-tenant case ([`Scope::Global`]). A data-layer implementation that
-    /// enforces tenant isolation (the DORM gateway) constrains every
+    /// enforces tenant isolation (`seiva::orm`) constrains every
     /// `tenant_scoped` statement the body runs to this scope automatically, so a
     /// forgotten filter cannot cross tenants — and the caller cannot forget to
     /// choose, because the compiler requires the argument. A tenant-scoped handler
@@ -343,7 +342,7 @@ pub enum IdempotencyOutcome {
 /// retried command, HTTP call, job or admin action (ADR 0011).
 ///
 /// The base framework codes against this port and never against a specific
-/// database: an adapter (the DORM gateway, say) provides the durability and the
+/// database: an adapter (the sqlx layer, say) provides the durability and the
 /// cross-replica atomicity. The contract:
 ///
 /// - [`begin`](Self::begin) atomically claims `scoped_key` for a request
@@ -539,7 +538,7 @@ pub fn is_sensitive_field(name: &str) -> bool {
 }
 
 /// A persistent sink for [`AuditEntry`] records (ADR 0013). The base framework
-/// codes against this port; an adapter (the DORM gateway) persists the entries.
+/// codes against this port; an adapter (the sqlx layer) persists the entries.
 #[async_trait]
 pub trait AuditSink: Send + Sync {
     /// Persists one audit entry. Called with an already-[`redacted`](AuditEntry::redacted)
@@ -609,7 +608,7 @@ impl AuditQuery {
 /// surface needs, the twin of [`AuditSink`]'s write side. An implementation returns
 /// the entries matching an [`AuditQuery`], **newest first** and **bounded** by the
 /// query's [`effective_limit`](AuditQuery::effective_limit). The base framework codes
-/// against this port; an adapter (the DORM gateway) reads the persisted entries.
+/// against this port; an adapter (the sqlx layer) reads the persisted entries.
 #[async_trait]
 pub trait AuditLog: Send + Sync {
     /// Returns the entries matching `query`, newest first, capped at the query's

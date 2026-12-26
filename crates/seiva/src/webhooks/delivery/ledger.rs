@@ -3,7 +3,7 @@
 //! One [`Delivery`] row per `(subscription, event)`. Its [`DeliveryStatus`] is the
 //! whole lifecycle; the [`DeliveryLedger`] port is the two operations the engine
 //! needs on top of enqueue — *claim the due rows* and *record an outcome* — kept
-//! abstract so the same engine runs over the in-memory double or a DORM-backed
+//! abstract so the same engine runs over the in-memory double or a
 //! table without change.
 //!
 //! Every claim gives the row a new [`ClaimToken`], and a

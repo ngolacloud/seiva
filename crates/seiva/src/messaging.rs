@@ -1,6 +1,5 @@
 //! Messaging for Seiva: a CloudEvents 1.0 envelope, a [`Publisher`] trait, and
-//! broker backends — the framework's cross-service communication layer, moved
-//! out of DORM (ADR 0054 of DORM; the brief's Parte DORM-A). This module is
+//! broker backends — the framework's cross-service communication layer. This module is
 //! **data-layer-free**: it carries bytes to a broker and knows nothing of the
 //! database.
 //!
@@ -16,9 +15,8 @@
 //! (`messaging-kafka`, ADR 0053). A build that uses none pulls no client library.
 //!
 //! The transactional-outbox → broker relay (the old `OutboxBus`) is **not** here:
-//! consuming the in-database outbox is DORM's (`dorm-outbox`), and the relay loop
-//! that drives it and publishes through a [`Publisher`] is a Seiva worker over
-//! that crate — the boundary the ORM/framework split draws.
+//! consuming the in-database outbox is the data layer's (`SqlxOutboxRelay`), and a
+//! subscriber that holds a [`Publisher`] forwards its events to a broker.
 
 use std::future::Future;
 
@@ -722,7 +720,7 @@ pub mod kafka {
             let bytes = serde_json::to_vec(&event.to_json())
                 .map_err(|e| Error::Broker(format!("CloudEvent serialize failed: {e}")))?;
             let n = self.partition_count(topic).await?;
-            // A stable key→partition choice (DORM's own, not Kafka's murmur2): the
+            // A stable key→partition choice (not Kafka's murmur2): the
             // same key always lands on the same partition, which is what keeps a
             // key's events ordered; consumers read every partition regardless.
             let partition = if n <= 1 {
