@@ -6,10 +6,10 @@ edition = "2021"
 [dependencies]
 notes-application = { path = "../application" }
 notes-domain = { path = "../domain" }
-seiva-core = "0.6"
+seiva-core = "0.7"
 # The seed loader: `register_seed!`, `parse_csv` and the deterministic
 # external-id hashing (ADR 0022). The data layer stays off here.
-seiva = { version = "0.6", default-features = false }
+seiva = { version = "0.7", default-features = false }
 # `#[async_trait]` for the in-memory EventPublisher adapter; `tracing` so a
 # dev run shows the emitted event. Both drop out with the DORM gateway.
 async-trait = "0.1"
