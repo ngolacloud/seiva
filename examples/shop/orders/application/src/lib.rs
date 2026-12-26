@@ -100,7 +100,7 @@ where
     /// sees a `Ctx`.
     pub async fn place_work(&self, cmd: PlaceOrder) -> Result<OrderDto, OrdersError> {
         let (order, event) = self.prepare(cmd)?;
-        // Save AND publish together (ADR 0004/0021): with the DORM gateway the event
+        // Save AND publish together (ADR 0004/0021): with the sqlx layer the event
         // lands in the outbox in the SAME transaction as the business change — but
         // the transaction itself is opened by the caller (`place` or the bus's
         // `Transactional`), not here.

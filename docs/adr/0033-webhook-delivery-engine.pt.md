@@ -159,3 +159,7 @@ afirmação sobre a fila: **ninguém mudou a entrega para o `seiva-jobs`**, e se
 deve fazer — o lease do livro deste motor e o claim da fila resolvem agora o
 mesmo problema duas vezes — é **decisão do dono**, não uma lacuna que esta
 entrada feche sozinha.
+
+**Alterado a 2026-12-26: o registo durável está em sqlx.** O `SqlxDeliveryLedger`, em
+`seiva::persistence::sqlx`, substitui o `DormDeliveryLedger` (ADR 0063). A tabela é a mesma,
+`seiva_webhook_deliveries`, e as reservas são protegidas como a ADR 0050 pede.

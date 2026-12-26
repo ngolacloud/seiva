@@ -11,7 +11,7 @@
 //! runs, commits on `Ok` and rolls back on `Err`. A repository reaches it with
 //! [`with_current_tx`], and [`current_scope`] gives the [`Scope`].
 //!
-//! Like the sqlx layer and unlike DORM, this one does **not** filter by tenant: it exposes
+//! Like the sqlx layer and unlike `seiva::orm`, this one does **not** filter by tenant: it exposes
 //! the scope, and the query is yours.
 
 use async_trait::async_trait;
@@ -101,7 +101,7 @@ pub fn current_scope() -> Option<Scope> {
 /// the `CURRENT` task-local, runs the body, and **commits when the body returns
 /// `Ok` and rolls back when it returns `Err`**. The body's original (typed) error
 /// is returned unchanged — a rollback failure does not mask it — so a status-bearing
-/// error survives to the HTTP edge, matching the DORM gateway.
+/// error survives to the HTTP edge.
 pub struct SeaOrmUnitOfWork {
     conn: DatabaseConnection,
 }

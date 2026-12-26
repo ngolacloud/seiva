@@ -5,7 +5,7 @@
 //!
 //! This is the **facade** the data-layer-free library crates call: `seiva::messaging`
 //! carries the `traceparent`/`tracestate` as plain envelope attributes and knows
-//! nothing of OpenTelemetry; `seiva::events` (and the DORM-backed drain) call
+//! nothing of OpenTelemetry; `seiva::events` calls
 //! [`inject_current`] when publishing and [`set_parent`] when handling. The heavy
 //! runtime lives behind the crate's `tracing` feature and reuses the **single**
 //! global W3C propagator installed by `crate::observability::tracing::init` (a code-span, not an
@@ -14,8 +14,8 @@
 //!
 //! **Zero cost when unused.** Without the `tracing` feature both functions are
 //! no-ops: [`inject_current`] returns an empty [`TraceContext`] and [`set_parent`]
-//! does nothing, so a build that links no exporter pays nothing and stays
-//! DORM-free. The same calls light up — with no change at the call site — once a
+//! does nothing, so a build that links no exporter pays nothing.
+//! The same calls light up — with no change at the call site — once a
 //! service opts into tracing at its composition root.
 
 /// A W3C trace-context pair as it travels on a message envelope: the `traceparent`

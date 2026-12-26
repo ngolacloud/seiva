@@ -1,10 +1,9 @@
 //! Infrastructure layer of the `accounts` module: adapters that implement the
 //! application's outbound ports.
 //!
-//! Depends on `application` + `domain` + `seiva-core`. **DORM-free**: in a real
-//! module the repository is DORM-backed (provided via `seiva-persistence` behind
-//! the `dorm` feature); here it is an in-memory adapter, so the wiring is
-//! provable without a database and the crate builds without DORM.
+//! Depends on `application` + `domain` + `seiva-core`. In a real module the
+//! repository is over sqlx (`docs/howto/persist-a-module.md`); here it is an
+//! in-memory adapter, so the wiring is provable without a database.
 
 #![forbid(unsafe_code)]
 
@@ -13,7 +12,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 /// An in-memory [`CredentialRepository`], keyed by username. Replace with the
-/// DORM-backed adapter (`seiva-persistence`, `dorm` feature) in production.
+/// sqlx-backed adapter in production.
 #[derive(Default)]
 pub struct InMemoryCredentialRepository {
     users: Mutex<HashMap<String, User>>,

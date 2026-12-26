@@ -20,10 +20,7 @@
 //! is enabled; the links are omitted here to keep the default-feature doc build
 //! clean.)
 //!
-//! # DORM-free
-//!
-//! This crate links no `dorm-*` crate and no DORM-git-coupled Seiva crate. It is
-//! a plain workspace member, built by the default (tokenless) CI.
+//! It links no data layer.
 
 #[cfg(feature = "metrics")]
 pub mod metrics;

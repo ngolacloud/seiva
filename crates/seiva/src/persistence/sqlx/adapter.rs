@@ -248,7 +248,7 @@ pub fn current_scope() -> Option<Scope> {
 /// a task-local, runs the body, and **commits when the body returns
 /// `Ok` and rolls back when it returns `Err`**. The body's original (typed)
 /// boundary error is returned unchanged — a rollback failure does not mask it — so
-/// a status-bearing error survives to the HTTP edge, matching the DORM gateway.
+/// a status-bearing error survives to the HTTP edge.
 pub struct SqlxUnitOfWork {
     pool: PgPool,
 }
@@ -489,7 +489,7 @@ pub fn audit_migrations() -> Vec<String> {
 
 /// The sqlx-backed [`AuditSink`] (ADR 0013): appends each entry to `seiva_audit`.
 ///
-/// Like the DORM sink, audit does **not** join the request's transaction — it
+/// Audit does **not** join the request's transaction — it
 /// records on its own pooled connection (the audit middleware runs above any
 /// transaction and must capture denied mutations too). Entries arrive already
 /// redacted.

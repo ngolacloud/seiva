@@ -127,6 +127,8 @@ Built and tested:
   `seiva-events` injects on publish and parents the handling span on dispatch, and
   so do the DORM drain and the outbox relay (`tests/trace_propagation.rs` in
   `seiva-events` and `seiva-outbox-relay`).
+  **Corrected 2026-12-26:** the relay that carried the context was the published DORM's, removed by
+  ADR 0063. The outbox of sqlx stores no trace context, so a trace stops there today.
 
 Later, still under this ADR:
 

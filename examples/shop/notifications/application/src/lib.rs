@@ -57,7 +57,7 @@ where
         .map_err(BoxError::from)?;
 
         // One transaction per use case (ADR 0004): the save AND the event publish
-        // run together, so with the DORM gateway the event lands in the outbox in
+        // run together, so with the sqlx layer the event lands in the outbox in
         // the SAME transaction as the business change.
         self.uow
             // seiva:allow-global — demo module, single-tenant illustration; per-module tenant-scoping tracked separately (ADR 0029)

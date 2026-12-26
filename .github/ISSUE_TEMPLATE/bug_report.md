@@ -26,7 +26,7 @@ Minimal steps or a minimal code/project that reproduces it:
 - Seiva version or commit:
 - `rustc --version`:
 - OS:
-- Data-layer feature (`dorm` / `sqlx` / `seaorm` / none):
+- Data-layer feature (`sqlx` / `orm` / `seaorm` / none):
 
 ## Logs / output
 

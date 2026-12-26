@@ -1,5 +1,5 @@
 # Runtime image for a Catalog admin-data-e2e replica. The release binary is
-# built on the host (it is a DORM-coupled excluded crate with path deps that are
+# built on the host (it is an excluded crate with path deps that are
 # awkward to reproduce in a build context) and copied in by ../run.sh before
 # `delonix compose up`. The binary is glibc-dynamic (see `ldd`), so the base is
 # debian-slim, not alpine/musl.

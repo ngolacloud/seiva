@@ -1,45 +1,29 @@
 # Delonix Seiva — a Rust backend framework for robust, high-criticality systems.
 #
-# Seiva is the SERVICE, DISTRIBUTION and DOMAIN layer around a data source. The
-# data source by default is DORM (the Delonix ORM, an independent product), wired
-# in only through the optional `seiva-persistence` gateway behind the `dorm`
-# feature. The framework CORE never depends on DORM: a project whose every module
-# uses an external data layer pulls in no ORM at all.
-#
-# Dependency is one-way: Seiva depends on DORM (by feature); DORM never on Seiva.
+# Seiva is the SERVICE, DISTRIBUTION and DOMAIN layer around a data source. The core links
+# no database: the data layers are features of `seiva` (`sqlx`, the default of a new project,
+# and `orm`, the native ORM over it), or crates outside this workspace.
 [workspace]
 resolver = "2"
-# The DORM gateway is intentionally NOT a member, so the default build pulls no
-# ORM at all (ADR 0004). DORM is public (Apache-2.0; `dorm-core`/`dorm-outbox` on
-# crates.io), so no credentials are involved: the gateway is built on its own by
-# the `dorm-gateway` CI job to prove the boundary crossing until the `dorm`
-# feature wires it in.
 exclude = [
-    # The crates that are not published (ADR 0062): the DORM and SeaORM data layers, DuckDB,
-    # passkeys, and the DORM-only RAG worker and MCP endpoint. Each has its own lockfile and
-    # its own CI job via `--manifest-path`, because each brings what the default build must
-    # not: an ORM, a C++ library that takes minutes to compile (ADR 0057), or a dependency
-    # that is MPL-2.0 and asks Rust 1.89 (ADR 0037).
+    # The crates that are not published (ADR 0062): the SeaORM data layer, DuckDB and
+    # passkeys. Each has its own lockfile and its own CI job via `--manifest-path`, because
+    # each brings what the default build must not: an ORM, a C++ library that takes minutes
+    # to compile (ADR 0057), or a dependency that is MPL-2.0 and asks Rust 1.89 (ADR 0037).
     "adapters",
-    # The DORM end-to-end proof: the real "main" composing the gateway, the
-    # outbox relay and the server over real DORM. Built by the `dorm-e2e` CI job.
-    "apps/dorm-e2e",
-    # The data-layer admin proof (ADR 0009 Phase-3): a DORM-backed CRUD module
-    # (`Catalog`) the console drives over PG. DORM-coupled, so excluded like the
-    # siblings; built by the `dorm-e2e` CI job.
+    # The data-layer admin proof (ADR 0009 Phase-3): a CRUD module on `seiva::orm`
+    # (`Catalog`) the console drives over PG. sqlx 0.9 asks Rust 1.94, above the MSRV this
+    # workspace is checked on; built by the CI job `admin-data-e2e`.
     "apps/admin-data-e2e",
     # The ADR 0033 delivery end-to-end proof: the REAL reqwest/TLS `HttpSender`
-    # adapter + an e2e that signs and POSTs over a LOCAL HTTPS server. DORM-free,
-    # but reqwest + rustls + a TLS test server are heavy, so it is excluded from
+    # adapter + an e2e that signs and POSTs over a LOCAL HTTPS server.
+    # reqwest + rustls + a TLS test server are heavy, so it is excluded from
     # the default workspace (like the siblings) and built by its own dedicated CI
     # job via `--manifest-path`. Nothing in `cargo check --workspace` links it.
     "apps/webhook-delivery-e2e",
-    # The ADR 0034 delivery JOB composition root: the real `seiva::jobs` service
-    # that composes the DORM delivery ledger + the reqwest/TLS `HttpSender` + the
-    # signing secrets and runs `run_delivery_worker` to drain the ledger. DORM-
-    # coupled (via the ledger) and links reqwest + rustls, so — like the siblings —
-    # it is excluded from the default workspace and built by its own job via
-    # `--manifest-path`. Nothing in `cargo check --workspace` links it.
+    # The ADR 0033 delivery worker as a service: the PostgreSQL ledger, the reqwest/TLS
+    # `HttpSender` and the signing secrets, draining on `run_delivery_worker`. It links
+    # sqlx, reqwest and rustls; built by the CI job `webhook-delivery-service`.
     "apps/webhook-delivery-service",
     # The runnable AI gateway (ADR 0048, G3): one TOML file → the OpenAI- and
     # Anthropic-compatible endpoints on seiva::server, model calls over

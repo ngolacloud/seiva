@@ -42,8 +42,7 @@ jobs:
         run: rustup toolchain install stable
       - uses: Swatinem/rust-cache@v2
 
-      # DORM-free: the default workspace excludes the DORM-coupled crates, so the
-      # public docs build with no credentials.
+      # The public docs build with no credentials.
       #
       # `--all-features` because this build is what readers get at /api/. Without
       # it rustdoc documents each member with its DEFAULT features, and measured

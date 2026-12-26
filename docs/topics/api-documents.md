@@ -102,8 +102,8 @@ register_admin!(AdminResource {
 });
 ```
 
-It drives the contract's *operations*; for browsing/editing data rows use
-`seiva db studio`. See [Authentication](authentication.md) for how a caller is
+It drives the contract's *operations*; to browse or edit data rows, use
+your database client. See [Authentication](authentication.md) for how a caller is
 identified.
 
 ## proto3 (`seiva proto`)

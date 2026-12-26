@@ -84,9 +84,9 @@ where
         let id = u128::from_be_bytes(self.ids.new_id().0);
         let user = User::new(id, cmd.username, password_hash).map_err(BoxError::from)?;
 
-        // The event payload is a JSON envelope — the DORM gateway's outbox
-        // publisher parses the bytes as JSON before persisting them, so a
-        // non-JSON payload would fail against the real data layer. It carries the
+        // The event payload is a JSON envelope — the outbox relay
+        // parses the bytes as JSON, so a non-JSON payload would never be
+        // delivered. It carries the
         // public identity only (id + username), never the credential.
         let event = serde_json::to_vec(&serde_json::json!({
             "id": user.id.to_string(),
@@ -96,7 +96,7 @@ where
 
         // One transaction per use case (scope-based UnitOfWork, ADR 0004): the
         // duplicate check, the save AND the event publish run inside it, so with
-        // the DORM gateway the event lands in the transactional outbox in the
+        // the sqlx layer the event lands in the transactional outbox in the
         // SAME transaction as the business change — they commit together or not
         // at all. On a duplicate the body returns `Err`, so nothing is saved and
         // the transaction rolls back. The `scope` is the caller's tenant (SG1):
@@ -254,7 +254,7 @@ mod tests {
 
     /// A tenant scope for the use case under test. The in-memory `UnitOfWork`
     /// ignores it (it has no tenant table), so these tests assert the use case
-    /// wiring; the DORM path proves the tenant binding end to end (`dorm-e2e`).
+    /// wiring; `seiva::orm` proves the tenant binding against PostgreSQL.
     fn scope() -> Scope {
         Scope::tenant("acme").expect("a non-empty tenant")
     }

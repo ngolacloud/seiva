@@ -45,10 +45,10 @@ O sqlx é o predefinido. Os adaptadores marcados *não publicado* só se compila
 
 | Crate | Detém |
 | --- | --- |
-| `seiva::persistence::sqlx` | A camada predefinida, sobre Postgres (feature `sqlx`; precisa do Rust 1.94): unit of work, outbox e o seu relay, idempotência, auditoria, refresh tokens, segurança ao nível da linha, notificações (feature `notifications`). |
+| `seiva::persistence::sqlx` | A camada predefinida, sobre Postgres (feature `sqlx`; precisa do Rust 1.94): unit of work, outbox e o seu relay, idempotência, auditoria, refresh tokens, segurança ao nível da linha, notificações (feature `notifications`), entregas de webhooks (feature `webhook-delivery`). |
 | `seiva::ambient_tx` | A transacção a que um repositório se junta sem a receber; partilhada pelos adaptadores SQL (feature `ambient-tx`, ligada com a `sqlx`). |
 | `seiva_persistence::seaorm` | A camada SeaORM (feature `seaorm`). O relay do `seiva::persistence::sqlx` entrega os seus eventos. *Não publicado.* |
-| `seiva_persistence::dorm` | A camada DORM, experimental (feature `dorm`), com o relay da sua outbox em `dorm::relay`. *Não publicado.* |
+| `seiva::orm` | O DORM, o ORM nativo (feature `orm`, experimental): corre na transacção do `seiva::persistence::sqlx`, com a sua outbox. |
 | `seiva-analytics` | Exportação e importação de Parquet e CSV através do DuckDB, e análise só de leitura. *Não publicado.* |
 
 ## Eventos, jobs e entrega

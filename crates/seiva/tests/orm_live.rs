@@ -58,6 +58,18 @@ pub struct TaskLabel {
     pub label: ForeignKey<Label>,
 }
 
+/// Columns the database can fill in, and that a caller can change all the same.
+#[derive(Model, Debug, Clone)]
+#[model(table = "setting")]
+pub struct Setting {
+    #[field(primary_key)]
+    pub id: i64,
+    #[field(default = "0")]
+    pub level: i64,
+    #[field(default = "'none'")]
+    pub note: Option<String>,
+}
+
 #[derive(Model, Debug, Clone)]
 #[model(table = "every_type")]
 pub struct EveryType {
@@ -85,6 +97,8 @@ const TABLES: &[&str] = &[
     "CREATE TABLE account (id BIGSERIAL PRIMARY KEY, tenant TEXT NOT NULL, \
      email TEXT NOT NULL UNIQUE, balance BIGINT NOT NULL, version BIGINT NOT NULL DEFAULT 1)",
     "CREATE TABLE task (id BIGSERIAL PRIMARY KEY, state TEXT NOT NULL)",
+    "CREATE TABLE setting (id BIGSERIAL PRIMARY KEY, level BIGINT NOT NULL DEFAULT 0, \
+     note TEXT DEFAULT 'none')",
     "CREATE TABLE label (code TEXT PRIMARY KEY)",
     "CREATE TABLE task_label (task BIGINT NOT NULL REFERENCES task, \
      label TEXT NOT NULL REFERENCES label, PRIMARY KEY (task, label))",
@@ -305,6 +319,29 @@ async fn a_broken_rule_has_an_error_the_caller_can_match() {
 }
 
 // ------------------------------------------------------------ concurrent writers
+
+#[tokio::test]
+async fn a_save_writes_the_columns_that_have_a_default() {
+    let Some(db) = database("defaults").await else {
+        return;
+    };
+    db.scope(async {
+        let new = NewSetting {
+            level: None,
+            note: None,
+        };
+        let mut row = Setting::objects().create(new).await.expect("created");
+        assert_eq!((row.level, row.note.as_deref()), (0, Some("none")));
+
+        row.level = 7;
+        row.note = None;
+        row.save().await.expect("saved");
+        let kept = Setting::objects().get(setting::id.eq(row.id)).await;
+        let kept = kept.expect("the row");
+        assert_eq!((kept.level, kept.note), (7, None));
+    })
+    .await;
+}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn of_two_saves_of_one_version_exactly_one_wins() {

@@ -1,5 +1,5 @@
 //! The real [`HttpSender`] adapter for the ADR 0033 delivery engine: a thin
-//! binding of the one seam the DORM-free `seiva::webhooks::delivery` leaves open,
+//! binding of the one seam `seiva::webhooks::delivery` leaves open,
 //! over the ADR 0045 guarded client.
 //!
 //! The engine hands the adapter an [`HttpRequest`] with the destination URL and
@@ -11,8 +11,8 @@
 //! [`HttpResponse`] for the engine to classify.
 //!
 //! It is a near-copy of `webhook-delivery-service`'s adapter, and deliberately
-//! so: importing that one would pull DORM and a Postgres client into an
-//! end-to-end test that needs neither. The two must stay in step, and the thing
+//! so: importing that one would pull a Postgres client into an
+//! end-to-end test that does not need one. The two must stay in step, and the thing
 //! they must agree on — that a `3xx` comes back rather than being followed —
 //! each gets from the same `never_follow()` on the same builder.
 

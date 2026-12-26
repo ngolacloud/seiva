@@ -4,6 +4,11 @@ An honest scorecard of Seiva against **FastAPI** (+ fastapi-cli) and **Django**,
 and of **DORM** against **Prisma**, with the gaps we must close to deliver value
 and compete. Written to be used, not to flatter.
 
+!!! note "2026-12-26"
+    The rows about DORM describe the separate product, which Seiva no longer has a layer for. With it
+    went MySQL, SQLite, `seiva db studio` and reading a database into a schema. The native ORM is
+    `seiva::orm` ([ADR 0063](adr/0063-native-orm-over-sqlx.md)), over PostgreSQL only.
+
 ## Positioning in one line
 
 > **FastAPI's developer experience + Django's completeness — as a compiled,

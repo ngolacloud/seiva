@@ -59,7 +59,7 @@ register_admin!(AdminResource {
 use runtime::{DirectUnitOfWork, NoIdempotency, NoopEventPublisher, SystemIds};
 
 /// In-process ports that let the interface compose a runnable `orders` service
-/// without the DORM data layer.
+/// without a database.
 mod runtime {
     use async_trait::async_trait;
     use seiva_core::ports::{

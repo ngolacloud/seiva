@@ -10,7 +10,7 @@
 //! its transaction.
 //!
 //! Mount it inside the authn layer so the `Principal` is populated, and give it a
-//! sink (the DORM-backed `DormAuditSink`, or an in-memory one in tests). A failed
+//! sink (the `SqlxAuditSink` of `seiva::persistence::sqlx`, or an in-memory one in tests). A failed
 //! audit write never fails the request — the mutation already happened — but it
 //! is logged at `warn`, never swallowed.
 

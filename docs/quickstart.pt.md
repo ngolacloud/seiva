@@ -1,6 +1,6 @@
 # Quickstart
 
-Do nada até um serviço Seiva a correr. Tudo aqui compila **sem** o DORM: a camada
+Do nada até um serviço Seiva a correr. Tudo aqui compila **sem** base de dados: a camada
 de dados por omissão do scaffold é o sqlx e o repositório de um módulo fica em
 memória até ligares uma base de dados, por isso não há nada a instalar além do
 Rust.
@@ -28,10 +28,8 @@ environment
   ok    SEIVA_HTTP_ADDR  unset
   ok    PORT             unset
   ok    DATABASE_URL     unset
-  ok    DELONIX_ORM_DSN  unset
 binary
   ok    version          0.6.0
-  ok    dorm feature     on (marks the boundary; no gateway linked)
   ok    demo commands    off (feature `demo`)
 ```
 

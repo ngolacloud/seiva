@@ -3,13 +3,13 @@
 //! (`UnitOfWork`, `IdGenerator`, `EventPublisher`).
 //!
 //! Depends on `domain`, this module's `facade` (DTOs + trait) and
-//! `seiva-core`. It names NO transport, framework-runtime or DORM item —
+//! `seiva-core`. It names NO transport, framework-runtime or ORM item —
 //! the HTTP coupling lives in `interface`, the persistence in
 //! `infrastructure`. This is what keeps the use case independently testable.
 //!
 //! The write use case is ONE transaction (ADR 0021): the save AND the
 //! domain-event publish run inside `UnitOfWork::transaction`, so with the
-//! DORM gateway the event lands in the transactional outbox in the SAME
+//! sqlx layer the event lands in the transactional outbox in the SAME
 //! transaction as the business change — they commit together or not at all.
 #![allow(async_fn_in_trait)]
 
@@ -41,7 +41,7 @@ pub struct RecordService<R, G, U, E> {
     pub ids: G,
     /// The unit of work: one transaction per use case.
     pub uow: U,
-    /// The domain-event publisher (the transactional outbox, with DORM).
+    /// The domain-event publisher (the transactional outbox, with sqlx).
     pub events: E,
 }
 
@@ -58,9 +58,9 @@ where
         let id = u128::from_be_bytes(self.ids.new_id().0);
         let record = Record::new(id, cmd.title).map_err(BoxError::from)?;
 
-        // The event payload is a JSON envelope — the DORM gateway's outbox
-        // publisher parses the bytes as JSON before persisting them, so a
-        // non-JSON payload would fail against the real data layer. A typed
+        // The event payload is a JSON envelope — the outbox relay
+        // parses the bytes as JSON, so a non-JSON payload would never be
+        // delivered. A typed
         // struct serialises straight to bytes, with no intermediate `json!` value.
         let event = serde_json::to_vec(&RecordCreated {
             id: record.id.to_string(),
@@ -69,7 +69,7 @@ where
         .map_err(BoxError::from)?;
 
         // One transaction per use case (ADR 0021): the save AND the event publish
-        // run inside it, so data and event commit atomically with the DORM gateway.
+        // run inside it, so data and event commit atomically with the sqlx layer.
         // A module reacts to another's event in the composition root, never by a
         // direct call — which is what keeps `seiva module split` a composition change.
         // A new module is single-tenant, so its records are global. Once it

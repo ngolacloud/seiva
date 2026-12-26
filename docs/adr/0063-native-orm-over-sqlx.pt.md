@@ -94,8 +94,10 @@ ORM. Um módulo passa de um para o outro consulta a consulta. O que o sqlx ganha
 - **O filtro por inquilino cobre o modelo de onde a consulta parte.** Não cobre as tabelas que
   junta nem o SQL escrito à mão. A segurança ao nível da linha (ADR 0044) cobre.
 - **O ORM precisa de Rust 1.94**, tal como o sqlx.
-- **Durante algum tempo há dois DORM**: este, e os crates publicados atrás de
-  `seiva_persistence::dorm`. O trabalho novo faz-se aqui.
+- **Entre as fatias 1 e 4 houve dois DORM**: este, e os crates publicados atrás de
+  `seiva_persistence::dorm`.
+- **O Seiva deixa de ter um navegador de dados e um comando que leia uma base de dados para um
+  esquema.** O `seiva db studio` e o `seiva db pull` eram do DORM publicado.
 
 **Ordem do trabalho.** Cada fatia deixa o `main` verde.
 
@@ -152,11 +154,23 @@ ORM. Um módulo passa de um para o outro consulta a consulta. O que o sqlx ganha
   a outbox e com sqlx puro. Cinco garantias foram quebradas de propósito, e falhou sempre o teste
   respectivo.
 
+- **Fatia 4, neste repositório.** O `seiva_persistence::dorm`, o `apps/dorm-e2e` e a feature `dorm`
+  saíram, e nenhum crate daqui depende dos do DORM. A CLI não chama o comando `dorm`: um projecto com
+  `data/dorm.schema` é recusado e enviado para o guia. Duas aplicações mudaram: o serviço de webhooks,
+  para o novo `SqlxDeliveryLedger`, sobre a mesma tabela, e a demonstração de administração, para o
+  `seiva::orm`.
+- **Encontrado ao mudar a demonstração, e corrigido.** O `save()` não escrevia uma coluna que tem um
+  valor por omissão. Dizia que tinha corrido bem, e a alteração perdia-se.
+
 ### Por construir
 
-- As fatias 4 e 5. Um projecto com `data/dorm.schema` fica no DORM publicado, e aí o `--data dorm` é
-  recusado. Nenhum comando passa um projecto desses para o `seiva::orm`; os passos estão em
+- O resto da fatia 4: o repositório do DORM não está arquivado, e os seus utilizadores ainda não têm
+  uma nota.
+- A fatia 5.
+- Nenhum comando passa um projecto no DORM publicado para o `seiva::orm`. Os passos estão em
   `docs/howto/switch-to-dorm.md`, e ninguém os seguiu num projecto real.
+- **Um trace não atravessa a outbox.** Só o relay do DORM publicado levava o contexto de trace W3C do
+  pedido até ao subscritor. A outbox do sqlx não tem uma coluna para ele.
 - O job `orm-example` ainda não correu no GitHub, e o `cargo deny` não foi corrido no seu lockfile.
 - Das ferramentas de esquema do DORM, não vieram: o `@@rag`, ler uma base de dados para um esquema, o
   formatador, as partições, e a criação de índices sem bloqueio (a migração explica como fazer).

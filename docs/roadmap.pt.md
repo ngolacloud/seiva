@@ -10,6 +10,10 @@ de opinião.
 O esforço é dimensionado por tamanho de t-shirt (S ≈ um dia, M ≈ alguns dias,
 L ≈ 1–2 semanas, XL ≈ um mês ou mais).
 
+!!! note "2026-12-26"
+    O DORM deste plano é o produto separado, para o qual o Seiva já não tem uma camada. O ORM nativo
+    é o `seiva::orm` ([ADR 0063](adr/0063-native-orm-over-sqlx.md)), só sobre PostgreSQL.
+
 ## Mapa de dependências (o que condiciona o quê)
 
 ```

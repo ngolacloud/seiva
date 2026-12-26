@@ -3,8 +3,7 @@
 # The benchmark projects are cargo workspaces of their OWN, outside this one:
 # `benchmarks/hot-path` and the six comparison projects under
 # `benchmarks/rust-frameworks/`. The workspace `deny.toml` sees only the
-# workspace graph and `deny.excluded.toml` covers the DORM-coupled crates, so
-# until 2026-12-15 these seven lockfiles passed through NO security gate at all.
+# workspace graph, so until 2026-12-15 these seven lockfiles passed through NO security gate at all.
 # What that cost, measured: three advisories were invisible to this repository's
 # own gates, and only ONE of the three had a Dependabot alert.
 #
@@ -14,7 +13,7 @@
 # rule would be meaningless for a third-party framework this repository does not
 # ship. ADR 0014's reasoning for the excluded lockfiles applies unchanged.
 #
-# EXCEPTIONS POLICY, as in `deny.excluded.toml`: every ignore names the crate that
+# EXCEPTIONS POLICY: every ignore names the crate that
 # pulls the dependency, WHO owns the fix, the proof that the fix is unreachable
 # here, and the date it was reviewed. An undated or unexplained ignore is a
 # review-blocker. Review by: 2026-03-31.

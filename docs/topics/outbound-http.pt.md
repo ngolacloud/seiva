@@ -59,11 +59,10 @@ Entregá-los é mais do que isso: novas tentativas, um registo por entrega, um s
 cliente. O `seiva::webhooks::delivery` (feature `webhook-delivery`) faz isso. Um evento torna-se uma entrega por cada
 subscrição (`DeliverySubscriber`), e o `run_delivery_worker` envia o que está na hora.
 
-!!! note "O registo durável das entregas está em DORM"
-    O único registo que sobrevive a um reinício é o do DORM, como o usa a
-    [`apps/webhook-delivery-service`](https://github.com/ngolacloud/seiva/tree/main/apps/webhook-delivery-service).
-    Em sqlx, implementa a porta `DeliveryLedger`, ou envia cada webhook a partir de um
-    [trabalho durável](durable-jobs.md).
+Guarda o registo das entregas em PostgreSQL com o `SqlxDeliveryLedger`, do
+`seiva::persistence::sqlx`: recebe o pool, e o `delivery_migrations()` tem a sua tabela. Várias
+réplicas podem partilhá-lo, porque cada uma reserva linhas diferentes. Um serviço completo está em
+[`apps/webhook-delivery-service`](https://github.com/ngolacloud/seiva/tree/main/apps/webhook-delivery-service).
 
 ## Relacionado
 

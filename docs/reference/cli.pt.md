@@ -45,7 +45,7 @@ Development Commands:
   start       Run the project locally, with hot-reload [alias: run]
   token       Print a token to call the routes of a server run by `seiva start`
   task        Run one of the project's own tasks (`[tasks]` in seiva.toml), or list them
-  db          The data layer: setup, migrations, seed data, studio
+  db          The data layer: setup, migrations, seed data
   user        Manage user credential records
 
 Contract Commands:
@@ -184,11 +184,11 @@ obrigatório:
   `seiva check` usa);
 - **projecto**: nome, camada de dados, porta, módulos, e os serviços com as suas
   portas;
-- **ferramentas**: a CLI de que a camada de dados precisa (`sqlx`, `sea-orm-cli` ou
-  `dorm`; uma falha quando falta), e as opcionais `cargo-watch`, `cargo-expand` e
+- **ferramentas**: a CLI de que a camada de dados precisa (`sqlx` ou `sea-orm-cli`;
+  uma falha quando falta), e as opcionais `cargo-watch`, `cargo-expand` e
   um runtime de contentores (`delonix`, `docker` ou `podman`);
-- **ambiente**: se `APP_ENV`, `SEIVA_HTTP_ADDR`, `PORT`, `DATABASE_URL` e
-  `DELONIX_ORM_DSN` estão definidas (nunca os valores, que podem ser segredos);
+- **ambiente**: se `APP_ENV`, `SEIVA_HTTP_ADDR`, `PORT` e
+  `DATABASE_URL` estão definidas (nunca os valores, que podem ser segredos);
 - **binário**: a versão desta CLI e o que ela liga.
 
 ```console
@@ -442,7 +442,6 @@ camada. Os verbos são os mesmos qualquer que seja a camada:
 | `rollback [--to V]` | `sqlx migrate revert [--target-version V]` | `sea-orm-cli migrate down` (sem `--to`) |
 | `reset --yes` | `sqlx database reset -y` | `sea-orm-cli migrate fresh` |
 | `pull` | conselho: sem introspecção | `sea-orm-cli generate entity` |
-| `studio` | conselho: usa o cliente da BD | conselho: usa o cliente da BD |
 | `seed [--demo]` | corre o projecto para carregar os dados `seed/` de cada módulo | o mesmo |
 
 Com SeaORM, o `init` também torna a crate `migration/` utilizável onde está:
@@ -464,16 +463,15 @@ O `reset` sem `--yes` não faz nada, e recusa sempre quando o `APP_ENV` signific
 que vai apagar. Uma que não esteja nesta máquina tem de ser nomeada tal como a recusa a
 imprime: `--confirm-target db.staging:5432/polls`.
 
-O `db pull` e o `db studio` entregam o `--dsn` à ferramenta pelo ambiente, e nenhuma saída
+O `db pull` entrega o `--dsn` à ferramenta pelo ambiente, e nenhuma saída
 mostra uma palavra-passe. A própria opção fica no histórico da tua shell, por isso prefere
 a variável.
 
 Com
 `--data external` o projecto é dono da persistência, por isso cada verbo só imprime
 um conselho. Num projecto cuja camada é `dorm`, o `dev <name>` é o
-`seiva schema sync --name <name>`. Um projecto que tem `data/dorm.schema` está no
-[DORM publicado](../dorm/index.md#o-dorm-publicado), e o `seiva db` corre o seu comando `dorm`
-(`PATH`, ou `SEIVA_DORM_BIN`).
+`seiva schema sync --name <name>`. Se também tem `data/dorm.schema`, está no
+[DORM publicado](../dorm/index.md#o-dorm-publicado), e todos os verbos menos o `seed` recusam.
 Ver [Migrações](../topics/data-layer/migrations.md) e
 [Fazer consultas](../topics/data-layer/queries.md).
 
@@ -620,9 +618,8 @@ Também acerta o requisito de versão de cada crate do framework com o desta CLI
 também o `[patch.crates-io]` que vai buscar essas versões à sua própria revisão, e uma do
 crates.io retira-o. Um patch escrito por ti fica como está. Quanto ao esquema, escreve o
 `schema/<project>.schema` quando o projecto não o tem, com um namespace por módulo e
-um datasource por módulo com serviço próprio. Dá o `url` a um `datasource db` antigo:
-`DELONIX_ORM_DSN` em DORM, que é o que queria dizer, e `DATABASE_URL` nas outras
-camadas. Corrido duas vezes, a segunda diz que o projecto já está actualizado.
+um datasource por módulo com serviço próprio. Dá o `url` a um `datasource db` antigo,
+`DATABASE_URL`. Corrido duas vezes, a segunda diz que o projecto já está actualizado.
 
 ## 10. Utilizadores — `seiva user create --username <NAME>`
 

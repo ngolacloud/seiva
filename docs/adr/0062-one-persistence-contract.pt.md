@@ -152,6 +152,10 @@ serviço SeaORM entrega os seus eventos.
   uma só pool quando outro módulo é persistido. O lint recusa os dois caminhos fora da
   `infrastructure`.
 
+- **O DORM saiu do `seiva-persistence` (2026-12-26).** É o `seiva::orm`, sobre a camada sqlx (ADR 0063),
+  por isso o contrato tem agora duas implementações, sqlx e SeaORM. As entradas acima sobre a outbox, o
+  relay e a suite do DORM descrevem o que existia até então.
+
 ### Não construído
 
 - O `--data dorm` num módulo que persiste é recusado. O DORM está a ser refeito sobre o

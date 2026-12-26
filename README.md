@@ -137,10 +137,8 @@ rewriting persistence — implement the ports, keep your schema and queries.
 `seiva-core` ships an in-memory adapter that proves the same contract.
 
 DORM is a module of `seiva`, `seiva::orm`, behind a feature: without it, nothing of an ORM is
-compiled. The older, separate product of that name
-([ngolacloud/dorm](https://github.com/ngolacloud/dorm)) is still reachable through
-`seiva-persistence`, outside the default build, until
-[ADR 0063](docs/adr/0063-native-orm-over-sqlx.md) removes it.
+compiled. The separate product of that name is retired
+([ADR 0063](docs/adr/0063-native-orm-over-sqlx.md)).
 
 ## The workspace at a glance
 
@@ -159,8 +157,8 @@ compiled. The older, separate product of that name
 
 [The crates](docs/reference/crates/index.md) describes each one.
 
-`seiva-persistence`, which holds the SeaORM layer and the published DORM, lives in the tree but is
-excluded from the default build; dedicated CI jobs compile it, against DORM from crates.io.
+`seiva-persistence`, which holds the SeaORM layer, lives in the tree but is excluded from the default
+build; a dedicated CI job compiles and tests it.
 
 ## Seiva vs other Rust frameworks
 
@@ -193,9 +191,8 @@ that holds up in high-criticality systems.
 The framework is wired end to end and green in CI: the facade/controller/CQRS
 core, the three transports (HTTP, gRPC, OpenAPI) generated from one descriptor,
 the `seiva::server` runtime, the scaffolder, and the reference modules in
-`examples/`. Persistence through DORM is proven end to end in CI by the
-excluded DORM-coupled crates and `apps/dorm-e2e`; wiring it into the framework's
-`dorm` feature is still to come.
+`examples/`. Persistence is proven in CI against PostgreSQL, for sqlx, `seiva::orm`
+and SeaORM.
 
 The framework is **published on crates.io** (v0.6.0) under a dual
 MIT/Apache licence. This is an early release: the API may still change before

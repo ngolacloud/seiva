@@ -195,15 +195,13 @@ que mantém o `seiva-core` sem I/O, e a porta do git. Por construir: o
 exemplo `ngolacloud-mini`. O DORM entrou como `seiva::orm` e não como `seiva-orm`
 ([ADR 0063](adr/0063-native-orm-over-sqlx.md)).
 
-## DORM: o ORM nativo, e o publicado
+## DORM: o ORM nativo
 
 O [DORM](dorm/index.md) é o `seiva::orm`, um módulo do `seiva` atrás da feature `orm`, sobre sqlx. É
 experimental, e o scaffold usa por omissão o sqlx, com SQL escrito por ti.
 
-O produto separado com o mesmo nome ([ngolacloud/dorm](https://github.com/ngolacloud/dorm),
-`dorm-core` no crates.io) ainda se alcança pelo `seiva_persistence::dorm`, num crate que está
-**excluído do workspace por omissão**. Os seus próprios jobs de CI (`adapter (dorm)`,
-`dorm-gateway`, `dorm-e2e`) compilam-no e testam-no. O ADR 0063 retira-o numa fatia posterior.
+Antes era um produto separado ([ngolacloud/dorm](https://github.com/ngolacloud/dorm)), e o Seiva já
+não tem uma camada para esse ([ADR 0063](adr/0063-native-orm-over-sqlx.md)).
 
 ## Ver também
 

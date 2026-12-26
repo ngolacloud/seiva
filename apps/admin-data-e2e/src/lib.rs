@@ -1,9 +1,9 @@
-//! The data-layer admin proof: a compact DORM-backed CRUD module (`Catalog`)
+//! The data-layer admin proof: a compact CRUD module (`Catalog`) on `seiva::orm` that
 //! the admin console drives through its CONTRACT OPERATIONS (ADR 0009 Phase-3).
 //!
 //! `Catalog` exposes the five CRUD operations over a real PostgreSQL table
-//! (`catalog_items`) via the DORM gateway's [`DormUnitOfWork`] — each handler runs
-//! inside a transaction and reads/writes with `dorm_core::db` raw SQL. The console
+//! (`catalog_items`): each handler runs inside a [`SqlxUnitOfWork`] transaction, whose
+//! scope limits every query of the model to the caller's tenant. The console
 //! never touches the table: it calls `create`/`get`/`list`/`update`/`delete`, so
 //! the module keeps its domain invariants (§4/§5). It registers an `AdminResource`
 //! (ADR 0009) so the console surfaces it, gated by `catalog.*` permissions.
@@ -14,14 +14,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use dorm_core::value::Value;
 use seiva::admin::{AdminPermissions, AdminResource};
 use seiva::http::{fingerprint, scoped_key, Ctx, Problem, Validate, ValidationError};
+use seiva::orm::{Error, Model};
+use seiva::persistence::sqlx::{idempotency_migrations, PgPool, SqlxUnitOfWork};
 use seiva::{controller, facade, register_admin};
-use seiva_core::ports::{
-    BoxError, IdempotencyOutcome, IdempotencyStore, PortResult, Scope, UnitOfWork,
-};
-use seiva_persistence::dorm::DormUnitOfWork;
+use seiva_core::ports::{IdempotencyOutcome, IdempotencyStore, Scope, UnitOfWork};
 use serde::{Deserialize, Serialize};
 
 /// The durable idempotency window: a key is honoured for replay for this long
@@ -40,6 +38,48 @@ pub fn catalog_table_ddl() -> &'static str {
        price BIGINT NOT NULL, \
        cost BIGINT NOT NULL DEFAULT 0, \
        version BIGINT NOT NULL DEFAULT 1)"
+}
+
+/// Creates the demo table and the idempotency table. Running it twice is a no-op.
+///
+/// # Errors
+///
+/// A database failure.
+pub async fn create_tables(pool: &PgPool) -> Result<(), sqlx::Error> {
+    let table = catalog_table_ddl().to_owned();
+    for sql in std::iter::once(table).chain(idempotency_migrations()) {
+        sqlx::query(sqlx::AssertSqlSafe(sql)).execute(pool).await?;
+    }
+    Ok(())
+}
+
+/// The row. `tenant_scoped` puts the caller's tenant in every query, and `version` refuses
+/// a save over a row that changed since it was read.
+#[derive(Model, Debug, Clone)]
+#[model(table = "catalog_items", tenant_scoped)]
+pub struct CatalogItem {
+    #[field(primary_key)]
+    id: i64,
+    tenant: String,
+    name: String,
+    price: i64,
+    #[field(default = "0")]
+    cost: i64,
+    #[field(version, default = "1")]
+    version: i64,
+}
+
+impl CatalogItem {
+    /// The row as the caller may see it: `cost` only with `catalog.cost.view`.
+    fn shown_to(self, ctx: &Ctx) -> Result<ItemDto, CatalogError> {
+        Ok(ItemDto {
+            id: u64::try_from(self.id).map_err(err)?,
+            name: self.name,
+            price: self.price,
+            cost: ctx.has(COST_PERMISSION).then_some(self.cost),
+            version: u64::try_from(self.version).map_err(err)?,
+        })
+    }
 }
 
 /// Create body.
@@ -235,21 +275,21 @@ register_admin!(AdminResource {
     },
 });
 
-/// A DORM-backed `Catalog` service: each operation runs inside a
-/// [`DormUnitOfWork`] transaction and reads/writes with raw SQL. `Clone` (holds an
-/// `Arc`) so the generated router can hold it as axum state.
+/// The `Catalog` service: each operation runs inside a [`SqlxUnitOfWork`]
+/// transaction. `Clone` (holds an `Arc`) so the generated router can hold it as axum
+/// state.
 #[derive(Clone)]
 pub struct CatalogController {
-    uow: Arc<DormUnitOfWork>,
+    uow: Arc<SqlxUnitOfWork>,
     idem: Arc<dyn IdempotencyStore>,
 }
 
 impl CatalogController {
-    /// Builds the controller over a DORM unit of work and an idempotency store
+    /// Builds the controller over a unit of work and an idempotency store
     /// (both durable, cross-replica — the store makes a retried write dedupe even
     /// across replicas, ADR 0011).
     #[must_use]
-    pub fn new(uow: Arc<DormUnitOfWork>, idem: Arc<dyn IdempotencyStore>) -> Self {
+    pub fn new(uow: Arc<SqlxUnitOfWork>, idem: Arc<dyn IdempotencyStore>) -> Self {
         Self { uow, idem }
     }
 }
@@ -270,56 +310,9 @@ enum CreateOutcome {
     Conflict(&'static str),
 }
 
-/// What an `update` attempt resolved to, so a stale-version conflict maps to `409`
-/// and a missing row to `422` — distinguished *inside* the transaction (an
-/// unaffected update is ambiguous between the two without a follow-up read).
-enum UpdateOutcome {
-    /// Applied; the new row (version bumped).
-    Done(ItemDto),
-    /// No such row for this tenant — `422`.
-    NotFound,
-    /// The row exists but its version moved on — `409` (optimistic concurrency).
-    VersionConflict,
-}
-
-/// A boxed boundary error from a static message (e.g. "item not found"), so a
-/// missing row surfaces as an `Err` the handler maps to a `Problem`.
-fn boxed(msg: &'static str) -> BoxError {
-    msg.into()
-}
-
-/// Reads an [`ItemDto`] out of a row of `(id, name, price, cost, version)`, masking
-/// the `cost` to `None` unless `show_cost` (the caller holds `catalog.cost.view`).
-fn row_to_item(row: &dorm_core::row::Row, show_cost: bool) -> PortResult<ItemDto> {
-    Ok(ItemDto {
-        id: u64::try_from(row.try_get::<i64>(0).map_err(|e| Box::new(e) as BoxError)?)
-            .map_err(|e| Box::new(e) as BoxError)?,
-        name: row
-            .try_get::<String>(1)
-            .map_err(|e| Box::new(e) as BoxError)?,
-        price: row.try_get::<i64>(2).map_err(|e| Box::new(e) as BoxError)?,
-        cost: if show_cost {
-            Some(row.try_get::<i64>(3).map_err(|e| Box::new(e) as BoxError)?)
-        } else {
-            None
-        },
-        version: u64::try_from(row.try_get::<i64>(4).map_err(|e| Box::new(e) as BoxError)?)
-            .map_err(|e| Box::new(e) as BoxError)?,
-    })
-}
-
-/// The caller's tenant, or an error — an untenanted/anonymous caller administers
-/// no tenant's rows.
-fn tenant_of(ctx: &Ctx) -> Result<String, CatalogError> {
-    ctx.tenant()
-        .map(ToOwned::to_owned)
-        .ok_or_else(|| CatalogError::unprocessable("caller has no tenant"))
-}
-
-/// The caller's tenant as a DORM [`Scope`] (SG1), fail-closed: an untenanted or
-/// anonymous caller gets an error, never a global/unscoped transaction. Passed to
-/// [`UnitOfWork::transaction`] so every statement the body runs is bound to this
-/// tenant by the gateway.
+/// The caller's tenant, fail-closed: an untenanted or anonymous caller gets an error,
+/// never a global transaction. Passed to [`UnitOfWork::transaction`], it limits every
+/// query the body runs to that tenant.
 fn scope_of(ctx: &Ctx) -> Result<Scope, CatalogError> {
     ctx.tenant()
         .and_then(Scope::tenant)
@@ -331,8 +324,7 @@ const COST_PERMISSION: &str = "catalog.cost.view";
 #[controller]
 impl Catalog for CatalogController {
     async fn create(&self, ctx: &Ctx, cmd: CreateItem) -> Result<ItemDto, CatalogError> {
-        let tenant = tenant_of(ctx)?;
-        let show_cost = ctx.has(COST_PERMISSION);
+        let scope = scope_of(ctx)?;
         // Durable idempotency is opt-in: when the caller sent an `Idempotency-Key`,
         // fold it (scoped to this identity + operation) and a canonical fingerprint
         // of the body into the store. The claim runs INSIDE the transaction, so the
@@ -345,30 +337,28 @@ impl Catalog for CatalogController {
             (scoped, print)
         });
         let store = Arc::clone(&self.idem);
+        let new = NewCatalogItem {
+            tenant: ctx.tenant().unwrap_or_default().to_owned(),
+            name: cmd.name,
+            price: cmd.price,
+            cost: cmd.cost,
+        };
         let outcome = self
             .uow
-            .transaction(scope_of(ctx)?, move || async move {
+            .transaction(scope, move || async move {
                 if let Some((scoped, print)) = &idem {
                     match store.begin(scoped, print, IDEMPOTENCY_TTL).await? {
                         IdempotencyOutcome::Fresh => {} // fall through to the insert
                         IdempotencyOutcome::Replay(bytes) => {
-                            let dto = serde_json::from_slice::<ItemDto>(&bytes)
-                                .map_err(|e| Box::new(e) as BoxError)?;
-                            return Ok(CreateOutcome::Done(dto));
-                        }
-                        IdempotencyOutcome::InProgress => {
-                            return Ok(CreateOutcome::Conflict(
-                                "a request with this Idempotency-Key is still being processed; retry shortly",
-                            ));
+                            return Ok(CreateOutcome::Done(serde_json::from_slice(&bytes)?));
                         }
                         IdempotencyOutcome::Mismatch => {
                             return Ok(CreateOutcome::Conflict(
                                 "this Idempotency-Key was already used for a request with different content",
                             ));
                         }
-                        // A future outcome kind is treated as a conflict (fail-closed):
-                        // refuse rather than silently re-run the insert, as
-                        // seiva::http's bus does.
+                        // In progress, or a future outcome kind: refuse rather than
+                        // silently re-run the insert, as seiva::http's bus does.
                         _ => {
                             return Ok(CreateOutcome::Conflict(
                                 "a request with this Idempotency-Key is still being processed; retry shortly",
@@ -376,27 +366,11 @@ impl Catalog for CatalogController {
                         }
                     }
                 }
-                let rows = dorm_core::db::sql(
-                    "INSERT INTO catalog_items (tenant, name, price, cost) \
-                     VALUES ($1, $2, $3, $4) RETURNING id, name, price, cost, version",
-                    &[
-                        Value::Text(tenant),
-                        Value::Text(cmd.name),
-                        Value::I64(cmd.price),
-                        Value::I64(cmd.cost.unwrap_or(0)),
-                    ],
-                )
-                .await
-                .map_err(|e| Box::new(e) as BoxError)?;
-                let dto = row_to_item(
-                    rows.first()
-                        .ok_or_else(|| boxed("insert returned no row"))?,
-                    show_cost,
-                )?;
+                let row = CatalogItem::objects().create(new).await?;
+                let dto = row.shown_to(ctx).map_err(|e| e.message)?;
                 // Persist the response for replay — the exact bytes a retry returns.
                 if let Some((scoped, _)) = &idem {
-                    let bytes = serde_json::to_vec(&dto).map_err(|e| Box::new(e) as BoxError)?;
-                    store.finish(scoped, &bytes).await?;
+                    store.finish(scoped, &serde_json::to_vec(&dto)?).await?;
                 }
                 Ok(CreateOutcome::Done(dto))
             })
@@ -409,139 +383,80 @@ impl Catalog for CatalogController {
     }
 
     async fn get(&self, ctx: &Ctx, id: u64) -> Result<ItemDto, CatalogError> {
-        let id = i64::try_from(id).map_err(err)?;
-        let tenant = tenant_of(ctx)?;
-        let show_cost = ctx.has(COST_PERMISSION);
+        let this =
+            CatalogItem::objects().filter(catalog_item::id.eq(i64::try_from(id).map_err(err)?));
         self.uow
-            .transaction(scope_of(ctx)?, move || async move {
-                let rows = dorm_core::db::sql(
-                    "SELECT id, name, price, cost, version FROM catalog_items \
-                     WHERE id = $1 AND tenant = $2",
-                    &[Value::I64(id), Value::Text(tenant)],
-                )
-                .await
-                .map_err(|e| Box::new(e) as BoxError)?;
-                row_to_item(
-                    rows.first().ok_or_else(|| boxed("item not found"))?,
-                    show_cost,
-                )
-            })
+            .transaction(scope_of(ctx)?, || async { Ok(this.first().await?) })
             .await
-            .map_err(err)
+            .map_err(err)?
+            .ok_or_else(|| CatalogError::unprocessable("item not found"))?
+            .shown_to(ctx)
     }
 
     async fn list(&self, ctx: &Ctx, query: ListQuery) -> Result<Vec<ItemDto>, CatalogError> {
-        let tenant = tenant_of(ctx)?;
-        let show_cost = ctx.has(COST_PERMISSION);
-        // Validate the order column against a FIXED allow-list (mirrors the
-        // registered `ordering`) — a client-supplied column name is never
-        // interpolated unchecked. Direction, page size and offset are integers or
-        // literals, so they are safe to format; the search term is parameterised.
-        let order_col = match query.order.as_deref() {
-            Some("name") => "name",
-            _ => "id",
-        };
-        let dir = if query.desc.unwrap_or(false) {
-            "DESC"
-        } else {
-            "ASC"
+        // The order column comes from a FIXED allow-list (mirrors the registered
+        // `ordering`); anything else falls back to `id`.
+        let descending = query.desc.unwrap_or(false);
+        let order = match (query.order.as_deref(), descending) {
+            (Some("name"), false) => catalog_item::name.asc(),
+            (Some("name"), true) => catalog_item::name.desc(),
+            (_, false) => catalog_item::id.asc(),
+            (_, true) => catalog_item::id.desc(),
         };
         let page_size = i64::from(query.page_size.unwrap_or(25).clamp(1, 100));
         let offset = i64::from(query.page.unwrap_or(0)).saturating_mul(page_size);
-        let search = query.search.filter(|s| !s.trim().is_empty());
+        let mut items = CatalogItem::objects()
+            .order_by([order])
+            .limit(page_size)
+            .offset(offset);
+        if let Some(term) = query.search.filter(|s| !s.trim().is_empty()) {
+            items = items.filter(catalog_item::name.icontains(term));
+        }
         self.uow
-            .transaction(scope_of(ctx)?, move || async move {
-                let mut sql = String::from(
-                    "SELECT id, name, price, cost, version FROM catalog_items WHERE tenant = $1",
-                );
-                let mut params = vec![Value::Text(tenant)];
-                if let Some(term) = search {
-                    params.push(Value::Text(format!("%{term}%")));
-                    sql.push_str(" AND name ILIKE $2");
-                }
-                sql.push_str(&format!(
-                    " ORDER BY {order_col} {dir} LIMIT {page_size} OFFSET {offset}"
-                ));
-                let rows = dorm_core::db::sql(&sql, &params)
-                    .await
-                    .map_err(|e| Box::new(e) as BoxError)?;
-                rows.iter()
-                    .map(|row| row_to_item(row, show_cost))
-                    .collect::<PortResult<Vec<_>>>()
-            })
+            .transaction(scope_of(ctx)?, || async { Ok(items.all().await?) })
             .await
-            .map_err(err)
+            .map_err(err)?
+            .into_iter()
+            .map(|row| row.shown_to(ctx))
+            .collect()
     }
 
     async fn update(&self, ctx: &Ctx, cmd: UpdateItem) -> Result<ItemDto, CatalogError> {
-        let id = i64::try_from(cmd.id).map_err(err)?;
+        let this =
+            CatalogItem::objects().filter(catalog_item::id.eq(i64::try_from(cmd.id).map_err(err)?));
         let version = i64::try_from(cmd.version).map_err(err)?;
-        let tenant = tenant_of(ctx)?;
-        let show_cost = ctx.has(COST_PERMISSION);
-        let outcome = self
+        // `None` is a missing row, and the inner error a save that lost its race.
+        let saved = self
             .uow
-            .transaction(scope_of(ctx)?, move || async move {
-                // Apply only if the version still matches, and bump it. A stale
-                // edit updates no row.
-                let rows = dorm_core::db::sql(
-                    "UPDATE catalog_items SET name = $3, price = $4, cost = $5, \
-                     version = version + 1 \
-                     WHERE id = $1 AND tenant = $2 AND version = $6 \
-                     RETURNING id, name, price, cost, version",
-                    &[
-                        Value::I64(id),
-                        Value::Text(tenant.clone()),
-                        Value::Text(cmd.name),
-                        Value::I64(cmd.price),
-                        Value::I64(cmd.cost.unwrap_or(0)),
-                        Value::I64(version),
-                    ],
-                )
-                .await
-                .map_err(|e| Box::new(e) as BoxError)?;
-                if let Some(row) = rows.first() {
-                    return Ok(UpdateOutcome::Done(row_to_item(row, show_cost)?));
+            .transaction(scope_of(ctx)?, || async {
+                let Some(mut row) = this.first().await? else {
+                    return Ok(None);
+                };
+                row.name = cmd.name;
+                row.price = cmd.price;
+                row.cost = cmd.cost.unwrap_or(0);
+                match seiva::orm::model::update_if_version(&mut row, version).await {
+                    Ok(()) => Ok(Some(Ok(row))),
+                    Err(Error::Conflict { .. }) => Ok(Some(Err(CatalogError::conflict(
+                        "the item was modified since you loaded it (version conflict); reload and retry",
+                    )))),
+                    Err(other) => Err(other.into()),
                 }
-                // Nothing updated: the row is absent (NotFound) or its version
-                // moved on under the caller (VersionConflict). A scoped read tells
-                // them apart — still inside the same transaction.
-                let exists = dorm_core::db::sql(
-                    "SELECT 1 FROM catalog_items WHERE id = $1 AND tenant = $2",
-                    &[Value::I64(id), Value::Text(tenant)],
-                )
-                .await
-                .map_err(|e| Box::new(e) as BoxError)?;
-                Ok(if exists.is_empty() {
-                    UpdateOutcome::NotFound
-                } else {
-                    UpdateOutcome::VersionConflict
-                })
             })
             .await
             .map_err(err)?;
-        match outcome {
-            UpdateOutcome::Done(dto) => Ok(dto),
-            UpdateOutcome::NotFound => Err(CatalogError::unprocessable("item not found")),
-            UpdateOutcome::VersionConflict => Err(CatalogError::conflict(
-                "the item was modified since you loaded it (version conflict); reload and retry",
-            )),
-        }
+        saved
+            .ok_or_else(|| CatalogError::unprocessable("item not found"))??
+            .shown_to(ctx)
     }
 
     async fn delete(&self, ctx: &Ctx, cmd: DeleteItem) -> Result<(), CatalogError> {
-        let id = i64::try_from(cmd.id).map_err(err)?;
-        let tenant = tenant_of(ctx)?;
+        let this =
+            CatalogItem::objects().filter(catalog_item::id.eq(i64::try_from(cmd.id).map_err(err)?));
         self.uow
-            .transaction(scope_of(ctx)?, move || async move {
-                dorm_core::db::run(
-                    "DELETE FROM catalog_items WHERE id = $1 AND tenant = $2",
-                    &[Value::I64(id), Value::Text(tenant)],
-                )
-                .await
-                .map(|_| ())
-                .map_err(|e| Box::new(e) as BoxError)
-            })
+            .transaction(scope_of(ctx)?, || async { Ok(this.delete().await?) })
             .await
+            .map(drop)
             .map_err(err)
     }
 }

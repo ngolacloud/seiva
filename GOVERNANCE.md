@@ -73,13 +73,13 @@ governance and does not pretend to be.
 ## Scope
 
 Seiva is the service, distribution and domain layer around a data source, for
-backends. It is **backend only**. Requests to grow it into a frontend framework,
-a general-purpose web toolkit or an ORM are refused by design:
+backends. It is **backend only**. Requests to grow it into a frontend framework
+or a general-purpose web toolkit are refused by design:
 
-- the ORM is a separate product ([DORM](https://github.com/ngolacloud/dorm)),
-  optional and reached only through a gateway crate;
+- the native ORM, `seiva::orm`, is optional, behind a feature, and only over sqlx
+  ([ADR 0063](docs/adr/0063-native-orm-over-sqlx.md));
 - the data layer is a choice the adopter makes, which is why no ORM may appear
-  in the framework core.
+  in `seiva-core`.
 
 ## Changing this document
 

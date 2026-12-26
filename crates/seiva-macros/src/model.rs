@@ -930,13 +930,14 @@ fn build_model_impl(name: &Ident, specs: &[FieldSpec], m2m: &[M2mSpec]) -> Resul
         None => quote!(::seiva::orm::value::Value::Null),
     };
 
-    // The version column is kept here even when it has a database default, so the
-    // write seam can read the loaded row's current version for its optimistic
-    // guard — but it stays out of `NewRow` below, so an insert still lets the
-    // database initialise it.
+    // What `save()` writes. A column with a SQL default is in it: the default is for a row
+    // that gives no value, and this one has it. So is the version column, which the write
+    // seam reads for its optimistic guard; it stays out of `NewRow` below, so an insert
+    // still lets the database initialise it. A key with a default is not: `save()` takes a
+    // null one as a row to insert, and the database makes the key.
     let column_values = specs
         .iter()
-        .filter(|s| s.caller_supplied() || s.version)
+        .filter(|s| s.caller_supplied() || s.version || (s.caller_may_supply() && !s.primary_key))
         .map(|s| {
             let ident = &s.ident;
             let fname = s.ident.to_string();

@@ -125,3 +125,9 @@ the gate costs them nothing but keeps a regression from landing silently.
 Licences and bans stay out of scope for the benchmarks, for the reason this ADR
 already gave for DORM's tree: a third-party framework this repository does not
 ship would need its own allow-list curation. Advisories first.
+
+## Amendment (2026-12-26) — DORM's tree is gone
+
+ADR 0063 removed the crates that depended on DORM, and `deny.excluded.toml` with its four exceptions.
+Every crate outside the workspace is now checked with the strict `deny.toml`, by the job that builds it.
+The benchmarks keep `deny.benchmarks.toml`.

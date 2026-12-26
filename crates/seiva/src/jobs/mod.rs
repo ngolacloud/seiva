@@ -476,7 +476,7 @@ pub type JobResult<T> = Result<T, JobError>;
 
 /// The durable queue.
 ///
-/// Implemented by a backend (a DORM/`sqlx` table, Redis, a broker); consumed by
+/// Implemented by a backend (a PostgreSQL table, Redis, a broker); consumed by
 /// [`job_pass`] and by a product's enqueue sites. Object-safe on purpose: a
 /// product holds `Arc<dyn JobQueue>` and swaps the backend by configuration.
 ///

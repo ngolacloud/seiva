@@ -103,8 +103,8 @@ register_admin!(AdminResource {
 });
 ```
 
-Conduz as *operações* do contrato; para navegar/editar linhas de dados usa
-`seiva db studio`. Ver [Autenticação](authentication.md) para saber como quem chama é
+Conduz as *operações* do contrato; para navegar ou editar linhas de dados, usa
+o cliente da tua base de dados. Ver [Autenticação](authentication.md) para saber como quem chama é
 identificado.
 
 ## proto3 (`seiva proto`)

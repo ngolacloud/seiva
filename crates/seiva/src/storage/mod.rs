@@ -27,7 +27,7 @@
 //! - [`ResilientStore`] — decorates any store with `seiva::resilience` retry,
 //!   timeout and an optional circuit breaker, reused rather than reinvented.
 //!
-//! # Zero-cost when unused, DORM-free
+//! # Zero-cost when unused
 //!
 //! The feature `storage` links **no runtime** (`tokio` enters with no executor feature,
 //! only `io-util` + `fs` for the local adapter) and **no data layer**. The S3

@@ -60,11 +60,10 @@ $ seiva check                         # antes de um pull request
 | `seiva schema check` | Falha quando um sync tem que fazer, para a CI |
 | `seiva db migrate` | Aplica as migrações |
 | `seiva db status` | Mostra as migrações já aplicadas |
-| `seiva db rollback` | Desfaz a última migração (sqlx, SeaORM) |
+| `seiva db rollback` | Desfaz a última migração (sqlx, DORM, SeaORM) |
 | `seiva db rollback --to <versão>` | Desfaz até uma versão, que fica aplicada (sqlx, DORM) |
 | `seiva db seed` | Carrega os dados de referência de cada módulo; `--demo` junta os de demonstração |
-| `seiva db studio` | Abre a base de dados no browser, só de leitura; `--write` permite editar |
-| `seiva db pull --dsn <dsn>` | Escreve um ficheiro de esquema a partir de uma base existente |
+| `seiva db pull --dsn <dsn>` | Escreve as entidades de uma base de dados existente (SeaORM) |
 | `seiva db reset --yes` | Apaga o esquema e volta a aplicar todas as migrações |
 | `seiva db reset --yes --confirm-target <host/base>` | O mesmo, para uma base de dados noutra máquina |
 

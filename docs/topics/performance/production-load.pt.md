@@ -13,6 +13,10 @@ cinco operações sobre uma tabela `catalog_items` via `DormUnitOfWork`), corre 
 réplicas como dois processos a partilhar um PostgreSQL** (o modelo de réplica de
 estado partilhado) e conduz [`oha`](https://github.com/hatoo/oha) contra elas.
 
+!!! note "Medido antes de 2026-12-26"
+    Estes números são do serviço sobre o DORM que era um produto à parte, com o seu próprio driver.
+    O serviço corre agora em `seiva::orm`, sobre sqlx, e não voltou a ser medido.
+
 ## O que foi medido
 
 - Host: um só x86-64 de 20 núcleos, rede de loopback, PostgreSQL 16 sobre o socket

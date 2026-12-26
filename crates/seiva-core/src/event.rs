@@ -247,7 +247,7 @@ pub fn encode<E: DomainEvent>(event: &E) -> PortResult<Vec<u8>> {
 ///
 /// A free function rather than a trait method on purpose: it needs no change to the
 /// object-safe [`EventPublisher`] port and composes with any implementation (the
-/// in-memory double, the DORM outbox publisher) unchanged.
+/// in-memory double, the sqlx outbox publisher) unchanged.
 pub async fn publish_event<P, E>(publisher: &P, event: &E) -> PortResult<()>
 where
     P: EventPublisher + ?Sized,

@@ -1,16 +1,16 @@
 //! The `webhook-delivery-service` binary: run the ADR 0033 webhook delivery
 //! path as a service.
 //!
-//! It reads a [`DormConfig`](seiva_persistence::dorm::DormConfig) and
+//! It reads a [`SqlxConfig`](seiva::persistence::sqlx::SqlxConfig) and
 //! [`DeliverySettings`](webhook_delivery_service::DeliverySettings) from the environment,
-//! installs a Ctrl-C + `SIGTERM` shutdown, composes the DORM ledger + the reqwest
+//! installs a Ctrl-C + `SIGTERM` shutdown, composes the sqlx ledger + the reqwest
 //! sender + the configured signing secrets, and drains the delivery ledger on the
 //! shared worker loop until a signal arrives.
 //!
 //! # Environment
 //!
-//! DORM (from [`webhook_delivery_service::dorm_config_from_env`]): `DORM_DSN` (required),
-//! `DORM_CURSOR_KEY` (required), `DORM_REPLICAS`, `DORM_SCHEMA`, `DORM_POOL_MAX`.
+//! Database (from [`webhook_delivery_service::database_from_env`]): `DATABASE_URL`
+//! (required), `SEIVA_DELIVERY_POOL_MAX`.
 //!
 //! Worker (from [`webhook_delivery_service::delivery_settings_from_env`]):
 //! `SEIVA_DELIVERY_INTERVAL_MS`, `SEIVA_DELIVERY_DRAIN_AT`.
@@ -21,14 +21,14 @@
 #![forbid(unsafe_code)]
 
 use webhook_delivery_service::{
-    delivery_settings_from_env, dorm_config_from_env, os_shutdown, run_service, secrets_from_env,
+    database_from_env, delivery_settings_from_env, os_shutdown, run_service, secrets_from_env,
 };
 
 #[tokio::main(flavor = "multi_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!(target: "webhook_delivery_service", "starting the webhook delivery worker");
 
-    let dorm = dorm_config_from_env()?;
+    let database = database_from_env()?;
     let settings = delivery_settings_from_env()?;
     let secrets = secrets_from_env()?;
     if secrets.is_empty() {
@@ -39,7 +39,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
 
-    let report = run_service(dorm, settings, secrets, os_shutdown()).await?;
+    let report = run_service(database, settings, secrets, os_shutdown()).await?;
 
     tracing::info!(
         target: "webhook_delivery_service",

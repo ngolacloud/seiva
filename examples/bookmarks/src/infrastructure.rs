@@ -3,7 +3,7 @@
 //! `seiva` for the seed loader); never on `interface`.
 //!
 //! The default adapters are in-memory, so a scaffolded project compiles and
-//! runs with NO database. A DORM-backed repository arrives via the `dorm`
+//! runs with NO database. A sqlx-backed repository arrives via the `dorm`
 //! feature (the `seiva-persistence` gateway) — swap this type for it in the
 //! composition root when you turn the feature on. The adapters are `Clone`
 //! (state behind an `Arc`) so the transport can hold the service as axum
@@ -26,8 +26,8 @@ use crate::domain::{Record, RecordRepository, RepositoryError};
 use seiva_core::ports::{EventPublisher, Id, IdGenerator, PortResult, Scope, UnitOfWork};
 
 /// An in-memory [`RecordRepository`], keyed by id so a repeated `save` of
-/// the same id overwrites (upsert). Replace with the DORM-backed adapter
-/// (feature `dorm`) or an external one for production.
+/// the same id overwrites (upsert). Replace with the sqlx-backed adapter
+/// (feature `sqlx`) or an external one for production.
 #[derive(Clone, Default)]
 pub struct InMemoryRecordRepository {
     by_id: Arc<Mutex<HashMap<u128, Record>>>,
@@ -117,7 +117,7 @@ impl IdGenerator for CounterIdGenerator {
 }
 
 /// A pass-through [`UnitOfWork`]: it runs the use-case body directly, with no
-/// real transaction. The DORM gateway's unit of work (feature `dorm`) wraps
+/// real transaction. The sqlx layer's unit of work (feature `sqlx`) wraps
 /// the body in a real database transaction and the transactional outbox, so
 /// the save and the event commit atomically; this keeps the scaffold runnable
 /// with no database while the use case already codes against the port.
@@ -142,7 +142,7 @@ impl UnitOfWork for DirectUnitOfWork {
 /// An [`EventPublisher`] that logs the emitted event at `debug`, so a dev run
 /// with `RUST_LOG=debug` shows the use case fired it. At `info` it would write
 /// one line per request: the benchmark measured that at 10% of the create
-/// route's throughput. The DORM gateway (feature `dorm`) writes it to the
+/// route's throughput. The sqlx layer (feature `sqlx`) writes it to the
 /// transactional outbox instead, and the relay worker forwards it to the
 /// broker; module choreography is wired in the composition root, not here.
 #[derive(Clone, Default)]

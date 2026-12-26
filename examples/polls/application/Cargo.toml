@@ -13,7 +13,7 @@ publish = false
 polls-domain = { path = "../domain" }
 polls-facade = { path = "../facade" }
 seiva-core = { workspace = true }
-# Domain events are published as a JSON envelope (the DORM outbox publisher
+# Domain events are published as a JSON envelope (the outbox relay
 # parses the payload as JSON).
 serde_json = "1"
 

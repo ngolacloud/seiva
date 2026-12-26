@@ -1,9 +1,7 @@
 # seiva — the framework crate downstream applications depend on.
 #
 # The public entrypoint of Delonix Seiva. Each capability is a module behind a
-# feature (ADR 0061), and `seiva-core` is re-exported. The DORM data layer is NOT a
-# dependency here: it enters only through the separate `seiva-persistence` gateway
-# behind the `dorm` feature (ADR 0001, decision 5).
+# feature (ADR 0061), and `seiva-core` is re-exported.
 [package]
 name = "seiva"
 version.workspace = true
@@ -236,7 +234,8 @@ mail-templates = ["mail", "dep:minijinja"]
 notifications = ["jobs"]
 # `seiva::persistence::sqlx`: the PostgreSQL data layer (ADR 0030): unit of work, outbox and relay,
 # idempotency, audit, sessions and row-level security. With `jobs` it has the queue, with
-# `notifications` the inbox, and with `rag` the pgvector index. It needs Rust 1.94.
+# `notifications` the inbox, with `webhook-delivery` the ledger of what is owed, and with
+# `rag` the pgvector index. It needs Rust 1.94.
 sqlx = ["ambient-tx", "events", "dep:chrono", "dep:getrandom", "dep:sqlx", "dep:thiserror"]
 # `seiva::orm`: DORM, the native ORM (ADR 0063), over `sqlx` and in its transactions.
 orm = [
@@ -283,9 +282,6 @@ console-admin = ["identity", "dep:axum", "dep:base64", "dep:sha2", "dep:tracing"
 # The in-memory doubles, `seiva-core`'s included. For tests: some of them do not protect
 # what they hold.
 testing = ["seiva-core/testing"]
-# The DORM boundary as a flag: code written against DORM is compiled. It pulls in
-# nothing (ADR 0001, decision 5).
-dorm = []
 
 [dev-dependencies]
 seiva-core = { workspace = true, features = ["testing"] }

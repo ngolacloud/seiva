@@ -10,24 +10,23 @@
 # made it abort with "package `seiva-jobs` is ambiguous".
 #
 # `seiva::webhooks::delivery` owns `run_delivery_worker` (the ADR 0034 job on the
-# shared `seiva::worker` loop) but is DORM-free and http-client-free: it leaves
+# shared `seiva::worker` loop) but links no database and no HTTP client: it leaves
 # three seams open — the durable `DeliveryLedger`, the real `HttpSender`, and the
 # `SigningSecrets` resolver. This crate is the first place those three are bound to
 # PRODUCTION adapters and the worker is actually started:
 #
-#   * the ledger  → `seiva_persistence::dorm::DormDeliveryLedger` (one PostgreSQL table);
+#   * the ledger  → `seiva::persistence::sqlx::SqlxDeliveryLedger` (one PostgreSQL table);
 #   * the sender  → a reqwest/TLS `HttpSender` (`ReqwestSender`, below);
 #   * the secrets → a `StaticSecrets` map loaded from the deployment's config.
 #
 # It is a runnable service (`src/main.rs`): read config from the environment,
-# connect the DORM handle, ensure the delivery table exists, compose the engine,
+# connect to the database, ensure the delivery table exists, compose the engine,
 # and drain the ledger on the worker loop until SIGTERM/Ctrl-C.
 #
-# Because it binds `seiva-persistence` (DORM-coupled) plus reqwest + rustls, it is —
-# like its `apps/*` siblings (`dorm-e2e`, `webhook-delivery-e2e`) — EXCLUDED from
-# the default Seiva workspace and carries its own Cargo.lock. Nothing in
-# `cargo check --workspace` links it; a dedicated CI job builds and tests it via
-# `--manifest-path`.
+# Because it links sqlx, reqwest and rustls it is — like its sibling
+# `webhook-delivery-e2e` — EXCLUDED from the default Seiva workspace and carries its
+# own Cargo.lock. Nothing in `cargo check --workspace` links it; the CI job
+# `webhook-delivery-service` builds and tests it via `--manifest-path`.
 [package]
 name = "webhook-delivery-service"
 version = "0.1.0"
@@ -40,15 +39,11 @@ name = "webhook-delivery-service"
 path = "src/main.rs"
 
 [dependencies]
-# The DORM-backed delivery ledger (the durable source of truth) + connect/config
-# + the idempotent delivery-table DDL. All DORM coupling lives behind this gateway.
-seiva-persistence = { path = "../../adapters/seiva-persistence", features = ["dorm"] }
-# The framework worker runtime re-export (WorkerConfig/WorkerReport). Data-layer
-# free, so default features (the `dorm` toggle) are off here.
-seiva = { path = "../../crates/seiva", default-features = false, features = ["worker", "egress-client", "webhook-delivery"] }
-# DORM used directly for the startup migration (db::with_session + db::run) and
-# the e2e's raw-SQL clean slate. Published version, same as the gateway resolves.
-dorm-core = "0.6"
+# The worker loop, the guarded client, the delivery engine and its PostgreSQL ledger.
+seiva = { path = "../../crates/seiva", default-features = false, features = ["worker", "egress-client", "sqlx", "webhook-delivery"] }
+# The version `seiva` is built on. Named here for TLS to the database, which `seiva`
+# leaves to the application, and for the startup DDL.
+sqlx = { version = "0.9", default-features = false, features = ["tls-rustls-ring-webpki"] }
 # The ADR 0045 egress guard, with its guarded client: the resolve-once-and-pin
 # dial this crate's `HttpSender` sends through. `client` is what pulls reqwest +
 # rustls in; the adapter itself only needs reqwest for `HeaderName`/`HeaderValue`
@@ -62,8 +57,6 @@ tokio = { version = "1", features = ["rt-multi-thread", "signal", "macros", "net
 tracing = "0.1"
 
 [dev-dependencies]
-# The unit of work + the DORM inbox the e2e enqueues inside, plus the idempotency
-# DDL. `DormDeliveryLedger`/`connect`/`DormConfig` come from the main dep above.
 seiva-core = { path = "../../crates/seiva-core" }
 # `StaticResolver`: the lookup a test binds to drive the guarded client at its own
 # server, and to make a name answer a blocked address on purpose. `testing` is a
@@ -76,6 +69,9 @@ serde_json = "1"
 # serves rustls TLS over a bound std listener (so the e2e learns the ephemeral
 # port), rcgen mints a self-signed cert. rustls needs an explicit ring provider.
 axum = "0.7"
-axum-server = { version = "0.7", features = ["tls-rustls"] }
+axum-server = { version = "0.9", features = ["tls-rustls"] }
 rcgen = "0.13"
 rustls = { version = "0.23", features = ["ring"] }
+
+# Built on its own: without this table cargo looks for a workspace above.
+[workspace]

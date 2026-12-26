@@ -5,42 +5,36 @@
 //! Seiva's promise is that *modules cooperate through events, not calls*, and
 //! that the same module runs as a modular monolith or as a microservice by
 //! composition alone. Half of that already exists: a use case publishes into a
-//! transactional outbox, and [`seiva_persistence::dorm::relay`] forwards the outbox to a
-//! broker at-least-once, where the remote consumer deduplicates with an **inbox**
+//! transactional outbox, and the outbox relay hands each event over at least once, to a
+//! subscriber or, through one, to a broker, where the remote consumer deduplicates with an **inbox**
 //! key (ADR 0011). This module is the other half — the **in-process dispatcher**
 //! that reads one [`CloudEvent`] and fans it out to locally-registered
 //! subscribers, marking each delivery once through the same
 //! [`inbox_key`] + [`IdempotencyStore`]. Because both paths read the same event
 //! and dedup through the same inbox, a subscriber handler is **byte-identical**
 //! across them, and delivery is at-least-once with exactly-one *effect* either
-//! way. It is the in-process twin of `seiva_persistence::dorm::relay::drain`.
+//! way.
 //!
-//! ## What is here and what stays DORM-coupled
+//! ## What is here and what is in the data layer
 //!
-//! This module is **DORM-free and broker-free**, so the whole choreography is
+//! This module needs **no database and no broker**, so the whole choreography is
 //! testable fully offline. It provides:
 //!
 //! - [`EventSubscriber`] — the handler a module plugs in for an event type;
 //! - [`SubscriberRegistry`] — the composition-root routing table, by type;
 //! - [`dispatch`] — deliver one event to its subscribers, deduped per subscriber;
-//! - [`OutboxReader`] — the DORM-free read seam over an outbox (read a batch,
-//!   advance the cursor), the twin of what `dorm-outbox` does in-database;
+//! - [`OutboxReader`] — the read seam over an outbox (read a batch, advance the
+//!   cursor);
 //! - [`drain_in_process`] — the **driver**: one pass that reads a batch, dispatches
-//!   each event, and advances the cursor only after a successful dispatch — the
-//!   in-process twin of `seiva_persistence::dorm::relay::drain`;
+//!   each event, and advances the cursor only after a successful dispatch;
 //! - [`InMemoryOutbox`] (behind the `testing` feature) — an in-memory
 //!   [`OutboxReader`] so the `orders.placed → inventory.reserved` choreography is
 //!   proved with no broker and no database (see `tests/events_choreography.rs`).
 //!
-//! What stays out is only the **DORM adapter** of [`OutboxReader`] over the real
-//! in-database outbox (`dorm-outbox`): it is the piece that makes `module split` a
-//! swap of this driver for `seiva_persistence::dorm::relay`, and it lands there (`seiva-persistence`
-//! is excluded from the default workspace because it links an ORM). In the
-//! integrated driver the `IdempotencyStore` is the DORM-backed one and the claim +
-//! effect + mark share one transaction; here any `IdempotencyStore` double proves
-//! the same logic.
+//! The relay over the outbox in the database is `SqlxOutboxRelay`, in
+//! `seiva::persistence::sqlx` (feature `sqlx`). It reads its own table instead of an
+//! [`OutboxReader`], and takes the same [`SubscriberRegistry`] and [`RelayPolicy`].
 //!
-//! [`seiva_persistence::dorm::relay`]: https://github.com/ngolacloud/seiva
 //! [`CloudEvent`]: seiva::messaging::CloudEvent
 //! [`inbox_key`]: seiva_core::ports::inbox_key
 //! [`IdempotencyStore`]: seiva_core::ports::IdempotencyStore
@@ -72,7 +66,7 @@ use std::sync::Mutex;
 /// The inbox entry only needs to outlive the window in which the same event can
 /// be redelivered; a day is a generous, safe default for the in-process path. It
 /// is a constant here because the offline dispatch core takes no configuration;
-/// the Fase 2 outbox driver (over the DORM-backed store) is where a deployment
+/// the outbox relay (over a durable store) is where a deployment
 /// tunes the window and purges expired keys (`IdempotencyStore::purge_expired`,
 /// ADR 0011).
 pub const INBOX_TTL: Duration = Duration::from_secs(60 * 60 * 24);
@@ -185,8 +179,8 @@ impl SubscriberRegistry {
 ///
 /// The event id is used as the fingerprint, so the same event always resolves to
 /// the same claim. The result is at-least-once delivery with exactly-one *effect*
-/// per `(subscriber, event)` — identical to the broker drain
-/// (`seiva_persistence::dorm::relay::drain`). A subscriber that errors propagates that error
+/// per `(subscriber, event)` — identical over the
+/// outbox of the database. A subscriber that errors propagates that error
 /// (subsequent subscribers for this event are not run); the event stays
 /// un-acked for the driver to redeliver, and under the Fase 2 transaction a
 /// failed handler also rolls back its inbox claim so the retry is `Fresh` again.
@@ -361,7 +355,7 @@ impl std::error::Error for InboxMismatch {}
 /// [`OutboxReader::advance`] uses to mark it (and everything before it) dispatched.
 ///
 /// The `position` is a monotonically increasing cursor token owned by the reader
-/// (the outbox row id in the DORM adapter). The driver never interprets it — it only
+/// (an outbox row id, say). The driver never interprets it — it only
 /// hands it back to [`advance`](OutboxReader::advance) once the event's
 /// [`dispatch`] has returned `Ok`.
 #[derive(Clone, Debug)]
@@ -375,12 +369,11 @@ pub struct OutboxRecord {
     pub event: CloudEvent,
 }
 
-/// The read side of the outbox the in-process driver drains — the **DORM-free seam**
-/// that lets [`drain_in_process`] run against an in-memory double offline and, in the
-/// DORM adapter, against the real `dorm-outbox` cursor.
+/// The read side of the outbox the in-process driver drains — the **seam**
+/// that lets [`drain_in_process`] run against an in-memory double offline, or an outbox of
+/// your own.
 ///
-/// It mirrors `seiva_persistence::dorm::relay::drain` / `dorm_outbox::relay`, but splits the two
-/// steps so the *driver* controls their ordering for **at-least-once** delivery:
+/// It splits the two steps so the *driver* controls their ordering for **at-least-once** delivery:
 ///
 /// 1. [`read_batch`](Self::read_batch) returns the next events the cursor has not
 ///    passed yet, oldest first;
@@ -389,8 +382,7 @@ pub struct OutboxRecord {
 ///    subscriber) between the two re-reads the event on the next pass rather than
 ///    silently skipping it.
 ///
-/// An adapter over the in-database outbox implements this in `seiva_persistence::dorm::relay`
-/// behind the DORM coupling; [`InMemoryOutbox`] implements it for the offline proof.
+/// [`InMemoryOutbox`] implements it for the offline proof.
 #[async_trait]
 pub trait OutboxReader {
     /// The next up-to-`max` undispatched events, oldest first (cursor-ascending). An
@@ -408,17 +400,9 @@ pub trait OutboxReader {
 /// on it, sleeping when it returns `0`.
 pub const DRAIN_BATCH: usize = 128;
 
-/// How a drain pass behaves on failure — the **in-process twin of
-/// `dorm_outbox::RelayConfig`**, so a monolith's in-process driver and a split
-/// service's broker relay apply **one** failure policy (max attempts, exponential
+/// How a drain pass behaves on failure. `SqlxOutboxRelay` takes the same type, so the
+/// in-process driver and the relay over the database apply **one** failure policy (max attempts, exponential
 /// backoff, then dead-letter), not two drifting sets of constants (ADR 0028, D-2).
-///
-/// The broker policy lives in the DORM-git-coupled `dorm-outbox`, which this
-/// DORM-free crate cannot name; this is its structural equal, carrying the same
-/// three knobs with the same meaning and the same [`backoff`](Self::backoff)
-/// formula. The DORM boundary (`seiva_persistence::dorm::relay`) provides the
-/// `From<RelayPolicy> for dorm_outbox::RelayConfig` that makes one `RelayPolicy`
-/// drive both paths, so the shared policy is the single source of truth.
 ///
 /// The backoff **formula** is not duplicated here: [`backoff`](Self::backoff)
 /// delegates to [`seiva::resilience::RetryPolicy`] (see [`retry_policy`](Self::retry_policy)),
@@ -433,13 +417,12 @@ pub struct RelayPolicy {
     /// dead-lettered and the cursor advances past it. Must be `>= 1`.
     pub max_attempts: u32,
     /// Base backoff between a failing event's attempts; doubles each attempt,
-    /// capped at 30× base — the exact schedule `dorm_outbox::relay` sleeps.
+    /// capped at 30× base.
     pub backoff_base_ms: u64,
 }
 
 impl Default for RelayPolicy {
-    /// The same failure policy as `dorm_outbox::RelayConfig::default()` — five
-    /// attempts with a 50 ms base backoff — over the in-process [`DRAIN_BATCH`].
+    /// Five attempts with a 50 ms base backoff, over batches of [`DRAIN_BATCH`].
     fn default() -> Self {
         Self {
             batch: DRAIN_BATCH,
@@ -463,9 +446,8 @@ impl RelayPolicy {
     }
 
     /// The backoff before the `attempt`-th retry (1-based), doubling each attempt
-    /// and capped at 30× the base — byte-for-byte the schedule `dorm_outbox::relay`
-    /// uses, so a transient failure is paced identically in-process and over the
-    /// broker.
+    /// and capped at 30× the base — so a transient failure is paced the same by every
+    /// relay.
     ///
     /// Delegates to [`seiva::resilience::RetryPolicy::backoff`]: the formula lives
     /// in the resilience crate, not duplicated here, so the drain, the relay and a
@@ -477,17 +459,15 @@ impl RelayPolicy {
 }
 
 /// Where an event goes when its [`dispatch`] has failed
-/// [`max_attempts`](RelayPolicy::max_attempts) times — the in-process twin of
-/// `dorm_outbox`'s dead-letter table (`dorm_outbox_dead`).
+/// [`max_attempts`](RelayPolicy::max_attempts) times.
 ///
 /// Dead-lettering is what keeps a permanently-failing event from **blocking the
 /// head of the line forever**: once the retry budget is spent, the driver hands
-/// the event here and advances the cursor past it, exactly as `dorm_outbox::relay`
-/// does (ADR 0028). The sink is the seam between the DORM-free driver and where the
+/// the event here and advances the cursor past it (ADR 0028).
+/// The sink is the seam between the driver and where the
 /// poisoned event is durably recorded: [`TracingDeadLetters`] only logs it (the
-/// offline/demo default), while the DORM adapter in `seiva_persistence::dorm::relay` inserts it
-/// into the real `dorm_outbox_dead` table so the in-process and broker paths bury a
-/// poison pill the same way.
+/// offline/demo default). `SqlxOutboxRelay` keeps the row in `seiva_outbox`, with its error,
+/// for `replay_dead`.
 #[async_trait]
 pub trait DeadLetterSink {
     /// Record `record` as undeliverable, with the last `error`. The driver advances
@@ -500,9 +480,8 @@ pub trait DeadLetterSink {
 /// The default [`DeadLetterSink`]: log the poisoned event at `error` level and drop
 /// it. This is the **offline/in-memory** default — honest for a demo or a monolith
 /// over the non-durable [`InMemoryOutbox`], where there is no table to write. A
-/// production monolith draining the real outbox should pass the DORM dead-letter
-/// adapter from `seiva_persistence::dorm::relay` instead, so a poison pill is **durably** kept
-/// rather than only logged.
+/// production monolith runs `SqlxOutboxRelay`, or passes a sink of its own, so a poison pill
+/// is **durably** kept rather than only logged.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct TracingDeadLetters;
 
@@ -526,8 +505,8 @@ impl DeadLetterSink for TracingDeadLetters {
 /// Returns how many events were dispatched this pass (`0` when the outbox is already
 /// drained) — a worker loops on it and sleeps on `0`.
 ///
-/// This is the DORM-free twin of `seiva_persistence::dorm::relay::drain`: the same at-least-once
-/// contract and the same inbox dedup, so a subscriber reacts identically whether a
+/// It has the at-least-once contract and the inbox dedup of the relay over the database, so
+/// a subscriber reacts identically whether a
 /// monolith runs this driver or a split service drains the broker — which is what
 /// makes `seiva module split` a swap of dispatcher rather than a rewrite (ADR 0021).
 ///
@@ -538,8 +517,8 @@ impl DeadLetterSink for TracingDeadLetters {
 /// on each failure makes every retry `Fresh`, so a transient failure's effect still
 /// runs exactly once). If the retry budget is spent the event is handed to the
 /// dead-letter sink and the cursor advances past it, so a poison pill never blocks
-/// the head of the line — the **exact** policy `dorm_outbox::relay` applies on the
-/// broker path. A redelivery that *does* get through is absorbed by the inbox: the
+/// the head of the line — the policy
+/// of every relay. A redelivery that *does* get through is absorbed by the inbox: the
 /// effect runs exactly once per `(subscriber, event)`.
 ///
 /// This convenience uses [`RelayPolicy::default`] and [`TracingDeadLetters`] (the
@@ -589,8 +568,7 @@ where
     let batch = reader.read_batch(policy.batch).await?;
     let mut handled = 0usize;
     for record in batch {
-        // Retry this event in-pass, exactly as `dorm_outbox::relay` loops over its
-        // attempts: a local counter, exponential backoff between tries, dead-letter
+        // Retry this event in-pass: a local counter, exponential backoff between tries, dead-letter
         // once the budget is spent. The cursor moves only when the event is settled
         // (dispatched or dead-lettered), so at-least-once holds and a poison pill is
         // buried instead of stalling the line.
@@ -621,8 +599,7 @@ where
     Ok(handled)
 }
 
-/// Run [`drain_in_process`] in a loop until `shutdown` resolves — the in-process
-/// twin of `seiva_persistence::dorm::relay::run_relay_worker`, sharing the framework's worker
+/// Run [`drain_in_process`] in a loop until `shutdown` resolves — on the framework's worker
 /// runtime ([`run_worker`]): an interval between passes, a `drain_threshold` to run
 /// straight on while clearing a backlog, graceful drain-and-exit on shutdown, and a
 /// [`WorkerReport`] of passes/processed/errors. A failing pass is logged and counted
@@ -665,7 +642,7 @@ where
 /// [`run_in_process_dispatch_worker`] with an explicit failure [`policy`](RelayPolicy)
 /// and [`dead_letters`](DeadLetterSink) sink, so a production monolith loops the
 /// driver with the same retry budget as the broker relay and buries poison pills in
-/// a durable store (e.g. the DORM `dorm_outbox_dead` adapter) rather than only
+/// a durable store rather than only
 /// logging them.
 pub async fn run_in_process_dispatch_worker_with<R, S, D, Sig>(
     config: WorkerConfig,
@@ -715,7 +692,7 @@ where
 /// advanced), so a test can prove the inbox absorbs it independently of the cursor.
 ///
 /// It is a single-process model (a `Mutex`, nothing durable); the real durable,
-/// cursor-per-consumer guarantee is `dorm-outbox`, exercised by the DORM adapter.
+/// guarantee is that of `SqlxOutboxRelay`, proved against PostgreSQL.
 #[cfg(any(test, feature = "testing"))]
 #[derive(Clone, Default)]
 pub struct InMemoryOutbox {
@@ -741,7 +718,7 @@ impl InMemoryOutbox {
 
     /// Append `event` as a publishing module would into the transactional outbox,
     /// returning its position. Positions increase monotonically, so the cursor
-    /// orders deliveries exactly as `dorm-outbox`'s row ids do.
+    /// orders deliveries exactly as the row ids of a table do.
     pub fn publish(&self, event: CloudEvent) -> u64 {
         let mut st = self.inner.lock().expect("InMemoryOutbox poisoned");
         let position = st.records.len() as u64 + 1;
@@ -791,11 +768,11 @@ impl OutboxReader for InMemoryOutbox {
 
 /// An in-memory [`DeadLetterSink`] double (behind the `testing` feature): it
 /// captures every dead-lettered `(record, error)` so a test can assert a poison
-/// pill was buried — the offline stand-in for the real `dorm_outbox_dead` table.
+/// pill was buried — the offline stand-in for a table.
 ///
 /// It is the dead-letter counterpart of [`InMemoryOutbox`]: a `Mutex`-guarded log,
 /// nothing durable, enough to prove the driver's head-of-line-unblocking policy
-/// (dead-letter + advance) in parity with `dorm_outbox::relay` with no database.
+/// (dead-letter + advance) with no database.
 #[cfg(any(test, feature = "testing"))]
 #[derive(Clone, Default)]
 pub struct InMemoryDeadLetters {

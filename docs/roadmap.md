@@ -8,6 +8,10 @@ is objective, not a matter of opinion.
 
 Effort is T-shirt sized (S ≈ a day, M ≈ a few days, L ≈ 1–2 weeks, XL ≈ a month+).
 
+!!! note "2026-12-26"
+    The DORM of this plan is the separate product, which Seiva no longer has a layer for. The native
+    ORM is `seiva::orm` ([ADR 0063](adr/0063-native-orm-over-sqlx.md)), over PostgreSQL only.
+
 ## Dependency map (what gates what)
 
 ```

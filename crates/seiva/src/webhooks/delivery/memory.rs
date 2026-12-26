@@ -4,7 +4,7 @@
 //! mutex: idempotent enqueue, a due-and-leased `claim_due` (with orphan recovery
 //! of an expired lease) that gives each claim a new [`ClaimToken`], a `record`
 //! fenced by that token, and fail-closed on a missing tenant scope. A product
-//! swaps in a DORM-backed row for real durability; nothing in the engine changes.
+//! swaps in `SqlxDeliveryLedger` for real durability; nothing in the engine changes.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};

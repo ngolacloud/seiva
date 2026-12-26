@@ -165,7 +165,7 @@ mod tests {
         let got = complete("seiva mo");
         assert_eq!(got, vec!["module"]);
         let got = complete("seiva db ");
-        for want in ["init", "dev", "migrate", "pull", "studio", "seed"] {
+        for want in ["init", "dev", "migrate", "pull", "seed"] {
             assert!(
                 got.iter().any(|g| g == want),
                 "`{want}` missing from {got:?}"

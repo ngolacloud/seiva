@@ -2,13 +2,13 @@
 //! the application's outbound ports.
 //!
 //! Depends on `application` + `domain` + `seiva-core`. In-memory here so the
-//! wiring is provable without a database; the real module is DORM-backed (and a
+//! wiring is provable without a database; the real module is sqlx-backed (and a
 //! real adapter would also hand the message to an email/SMS gateway).
 
 use shop_notifications_domain::{Notification, NotificationRepository, RepositoryError};
 use std::sync::Mutex;
 
-/// An in-memory [`NotificationRepository`]. Replace with the DORM-backed
+/// An in-memory [`NotificationRepository`]. Replace with the sqlx-backed
 /// adapter.
 #[derive(Default)]
 pub struct InMemoryNotificationRepository {

@@ -60,8 +60,8 @@ const MAX_USERNAME_LEN: usize = 64;
 ///
 /// The returned value carries only `{ "id", "username" }` — never the password
 /// or its hash, matching the `accounts` facade's contract. Persistence is nil:
-/// the created user lives only for the command's duration (a real repository
-/// arrives through the framework's `dorm` feature in a generated project).
+/// the created user lives only for the command's duration (a generated
+/// project has a real repository with `--persist`).
 ///
 /// # Errors
 ///
@@ -88,7 +88,7 @@ pub fn create_user(username: &str, password: &str) -> Result<serde_json::Value, 
     eprintln!("seiva: event emitted — accounts.user_created");
 
     // A time-seeded id (nanoseconds, as a string): unique enough for a single-shot
-    // create. The DORM gateway supplies a real id generator for the persistent path.
+    // create. The sqlx layer supplies a real id generator for the persistent path.
     let id = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_nanos())

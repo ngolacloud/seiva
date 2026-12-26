@@ -5,7 +5,7 @@
 //! [`Query`] reads it; a [`CommandHandler`] or [`QueryHandler`] carries out one.
 //! The [`Mediator`] routes a message to its handler and `await`s it, so a caller
 //! (an HTTP controller, a gRPC service, a worker) depends on the mediator and
-//! never on the concrete handler. This crate is **DORM-free**: it knows only the
+//! never on the concrete handler. It knows only the
 //! result/error boundary from `seiva-core`.
 //!
 //! # Static dispatch, not a runtime registry

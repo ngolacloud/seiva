@@ -21,13 +21,7 @@ fn scratch(name: &str) -> PathBuf {
 fn command(dir: &Path, args: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_seiva"));
     command.args(args).current_dir(dir);
-    for var in [
-        "APP_ENV",
-        "DATABASE_URL",
-        "DELONIX_ORM_DSN",
-        "PGHOST",
-        "SEIVA_DORM_BIN",
-    ] {
+    for var in ["APP_ENV", "DATABASE_URL", "PGHOST"] {
         command.env_remove(var);
     }
     command
@@ -88,11 +82,11 @@ fn tree(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 fn tools(root: &Path) -> String {
     let bin = root.join("fake-bin");
     std::fs::create_dir_all(&bin).expect("fake-bin");
-    for tool in ["sqlx", "sea-orm-cli", "dorm"] {
+    for tool in ["sqlx", "sea-orm-cli"] {
         let path = bin.join(tool);
         std::fs::write(
             &path,
-            "#!/bin/sh\necho \"RAN $*\"\n[ \"$DATABASE_URL$DELONIX_ORM_DSN\" = \"$EXPECTED\" ] && echo HANDED\nexit 0\n",
+            "#!/bin/sh\necho \"RAN $*\"\n[ \"$DATABASE_URL\" = \"$EXPECTED\" ] && echo HANDED\nexit 0\n",
         )
         .expect("a tool");
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
@@ -322,21 +316,14 @@ fn db_reset_refuses_production_however_it_is_spelt_and_wherever_it_is_set() {
 
 #[test]
 fn db_reset_asks_for_the_name_of_a_database_on_another_machine() {
-    for (layer, var) in [
-        ("sqlx", "DATABASE_URL"),
-        ("seaorm", "DATABASE_URL"),
-        ("dorm", "DATABASE_URL"),
-        ("dorm", "DELONIX_ORM_DSN"),
-    ] {
-        let root = project(&format!("reset-{layer}-{var}"), layer);
+    for layer in ["sqlx", "seaorm", "dorm"] {
+        let root = project(&format!("reset-{layer}"), layer);
         let path = tools(&root);
-        std::fs::create_dir_all(root.join("data")).expect("data");
-        std::fs::write(root.join("data/dorm.schema"), "").expect("dorm.schema");
         let reset = |extra: &[&str]| {
             let args = [&["db", "reset", "--yes"], extra].concat();
             command(&root, &args)
                 .env("PATH", &path)
-                .env(var, "postgres://app:S3cret@db.example:5432/shop")
+                .env("DATABASE_URL", "postgres://app:S3cret@db.example:5432/shop")
                 .output()
                 .expect("seiva")
         };
@@ -355,31 +342,21 @@ fn db_reset_asks_for_the_name_of_a_database_on_another_machine() {
 #[test]
 fn a_database_password_is_handed_over_and_never_shown() {
     let dsn = "postgres://app:S3cret@db.example/x";
-    for (layer, args) in [
-        ("seaorm", &["db", "pull", "--dsn", dsn][..]),
-        ("dorm", &["db", "pull", "--dsn", dsn]),
-        ("dorm", &["db", "studio", "--dsn", dsn]),
+    let root = project("secret", "seaorm");
+    let path = tools(&root);
+    for args in [
+        &["db", "pull", "--dsn", dsn][..],
+        &["-v", "db", "pull", "--dsn", dsn],
     ] {
-        let root = project(&format!("secret-{layer}-{}", args[1]), layer);
-        let path = tools(&root);
-        // The published DORM, which `seiva db` still drives where it was set up.
-        std::fs::create_dir_all(root.join("data")).expect("data");
-        std::fs::write(root.join("data/dorm.schema"), "").expect("dorm.schema");
-        for verbose in [false, true] {
-            let mut args = args.to_vec();
-            if verbose {
-                args.insert(0, "-v");
-            }
-            let out = command(&root, &args)
-                .env("PATH", &path)
-                .env("EXPECTED", dsn)
-                .output()
-                .expect("seiva");
-            let shown = text(&out);
-            assert!(shown.contains("RAN"), "{args:?}: {shown}");
-            assert!(shown.contains("HANDED"), "the tool needs it: {shown}");
-            // The stand-in prints its arguments, so this covers `ps` as well.
-            assert!(!shown.contains("S3cret"), "{args:?}: {shown}");
-        }
+        let out = command(&root, args)
+            .env("PATH", &path)
+            .env("EXPECTED", dsn)
+            .output()
+            .expect("seiva");
+        let shown = text(&out);
+        assert!(shown.contains("RAN"), "{args:?}: {shown}");
+        assert!(shown.contains("HANDED"), "the tool needs it: {shown}");
+        // The stand-in prints its arguments, so this covers `ps` as well.
+        assert!(!shown.contains("S3cret"), "{args:?}: {shown}");
     }
 }

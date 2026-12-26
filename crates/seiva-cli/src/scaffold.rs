@@ -325,10 +325,10 @@ impl ProjectKind {
 }
 
 /// The data layer a module (and, by default, its project) binds to (ADR 0030).
-/// `sqlx` is the default: the production-proven path. `dorm` is the
-/// native ORM over the same sqlx, and is experimental; `seaorm` is the other reference adapter; `external` means the
-/// project owns its persistence and the framework ships no migration tooling
-/// for it. The CLI never scaffolds an ORM
+/// `sqlx` is the default: the production-proven path. `dorm` is
+/// `seiva::orm`, the native ORM over the same sqlx, and is experimental; `seaorm` is the
+/// other reference adapter; `external` means the project owns its persistence and the
+/// framework ships no migration tooling for it. The CLI never scaffolds an ORM
 /// type into `application`/`domain` — the choice only steers the composition root
 /// and which native tool `seiva db` delegates to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -376,8 +376,8 @@ impl DataLayer {
 /// The data layer recorded in a `seiva.toml` manifest's `[data].layer`. Falls back
 /// to [`DataLayer::Dorm`] when the manifest is unparseable, lacks the field, or
 /// names an unknown layer: a manifest without the field predates the `sqlx`
-/// default and was generated for DORM, so an old project never switches tools
-/// silently. Pure, so the CLI can resolve which native tool `seiva db`
+/// default and was generated for the DORM that was a separate product, which the CLI
+/// then recognises by its `data/` and refuses to mix with sqlx. Pure, so the CLI can resolve which native tool `seiva db`
 /// delegates to deterministically.
 #[must_use]
 pub fn project_data_layer(manifest: &str) -> DataLayer {
@@ -504,7 +504,7 @@ pub fn project_tasks(manifest: &str) -> Vec<(String, String)> {
 /// without changing what the project does. Returns the new text and one line per
 /// change (empty when already current). Pure.
 ///
-/// - No `[data] layer`: an older manifest meant DORM, so `layer = "dorm"` is
+/// - No `[data] layer`: an older manifest meant `dorm`, so `layer = "dorm"` is
 ///   written explicitly (the default for NEW projects is sqlx).
 /// - No `[server] port`: `port = 8080`, what the server already bound.
 #[must_use]
@@ -528,7 +528,7 @@ pub fn upgrade_seiva_toml(manifest: &str) -> (String, Vec<String>) {
         } else {
             out.push_str(
                 "\n[data]\n\
-                 # Written by `seiva upgrade`: a manifest from before this key meant DORM.\n\
+                 # Written by `seiva upgrade`: a manifest from before this key meant dorm.\n\
                  # sqlx (default for new projects) | seaorm | dorm (experimental) | external.\n\
                  layer = \"dorm\"\n",
             );
@@ -626,7 +626,7 @@ pub fn next_service_port(project_port: u16, taken: &[u16]) -> Option<u16> {
 
 /// Rewrites the `[data] layer = "..."` line in a `seiva.toml` manifest to `layer`.
 /// Pure. If no `layer =` line is present (a hand-edited manifest), the manifest is
-/// returned unchanged — the reader defaults to DORM, so the result stays coherent.
+/// returned unchanged — the reader defaults to `dorm`, so the result stays coherent.
 #[must_use]
 pub fn set_project_data_layer(seiva: &str, layer: DataLayer) -> String {
     let mut in_data = false;
@@ -783,7 +783,7 @@ pub fn module_files(module: &str, admin: bool) -> Result<Vec<GeneratedFile>, Sca
         ),
         file(format!("{base}/domain/src/lib.rs"), domain_lib()),
         // application: facade impl over the repository port + seiva-core. No
-        // transport, no framework runtime, no DORM.
+        // transport, no framework runtime, no ORM.
         file(
             format!("{base}/application/Cargo.toml"),
             application_cargo_toml(module),
@@ -1665,22 +1665,13 @@ pub fn append_namespace_block(schema: &str, module: &str) -> Result<String, Scaf
 // `schema/<project>.schema` describes, for EVERY data layer, the databases the
 // project reads (`datasource` blocks: `db` is the monolith's, one named like a
 // module is that module's own database once split) and the module namespaces.
-// The ORM consumes it — DORM gets a derived `data/dorm.schema` — but the ORM
-// does not define it, and `[data] layer` only says which tool `seiva db`
-// delegates to. Every transform below is pure and idempotent.
+// `[data] layer` only says which tool `seiva db` delegates to. Every transform below is pure and idempotent.
 // =============================================================================
 
 /// The environment variable the monolith's database is read from: the `url` of
 /// the `datasource db` a new project schema declares. ORM-neutral — the name
 /// sqlx, SeaORM and most database tooling already read.
 pub const PROJECT_DATABASE_ENV: &str = "DATABASE_URL";
-
-/// The only name DORM's runtime and CLI read their DSN from
-/// (`dorm_core::db::DSN_ENV`). A project schema written before ADR 0055 has no
-/// `url`; for a DORM project that absence meant this variable, so it stays the
-/// fallback: [`dorm_schema_from_project`] injects it, and `seiva upgrade` makes
-/// it explicit.
-pub const DORM_DSN_ENV: &str = "DELONIX_ORM_DSN";
 
 /// The environment variable a split module's own database is read from, as
 /// its `datasource <module>` names it: `<MODULE>_DATABASE_URL`
@@ -1773,7 +1764,7 @@ fn matching_brace(bytes: &[u8], open: usize) -> Option<usize> {
 
 /// The top-level blocks of a schema, in order. Comments and anything that is
 /// not `keyword name { … }` are skipped, so a hand-edited schema (leading
-/// comments, empty namespaces, one-line blocks) is read as DORM reads it.
+/// comments, empty namespaces, one-line blocks) is read as it was meant.
 pub(crate) fn schema_blocks(schema: &str) -> Vec<SchemaBlock> {
     let bytes = schema.as_bytes();
     let mut blocks = Vec::new();
@@ -2007,9 +1998,7 @@ pub fn project_kind(manifest: &str) -> ProjectKind {
 ///
 /// - `existing = None` (the file is missing — real sqlx projects never had one):
 ///   the template `seiva project new` writes is the starting point.
-/// - `datasource db` without a `url` gets one: `DELONIX_ORM_DSN` for a DORM
-///   project (what the absence meant, [`DORM_DSN_ENV`]) and `DATABASE_URL`
-///   otherwise. A schema with no `datasource db` gets the full block.
+/// - `datasource db` without a `url` gets one, `DATABASE_URL`. A schema with no `datasource db` gets the full block.
 /// - Each module in `modules` (the `[modules.*]` of seiva.toml, plus the split
 ///   ones) without a `namespace` gets an empty one — no placeholder model, as
 ///   its real models are unknown.
@@ -2021,7 +2010,6 @@ pub fn project_kind(manifest: &str) -> ProjectKind {
 #[must_use]
 pub fn repair_project_schema(
     existing: Option<&str>,
-    layer: DataLayer,
     modules: &[String],
     split: &[String],
 ) -> (String, Vec<String>) {
@@ -2058,11 +2046,7 @@ pub fn repair_project_schema(
                 .lines()
                 .any(|l| url_value(l).is_some()) =>
         {
-            let env = if layer == DataLayer::Dorm {
-                DORM_DSN_ENV
-            } else {
-                PROJECT_DATABASE_ENV
-            };
+            let env = PROJECT_DATABASE_ENV;
             out = insert_in_block(&out, db, &format!("  url      = env(\"{env}\")\n"));
             changes.push(format!(
                 "`datasource db` names its database: url = env(\"{env}\")"
@@ -2093,76 +2077,6 @@ pub fn repair_project_schema(
         }
     }
     (out, changes)
-}
-
-/// The DSN to export as `DELONIX_ORM_DSN` to a DORM tool Seiva spawns, so DORM
-/// reaches the database the project schema names (ADR 0055). DORM reads only
-/// `DELONIX_ORM_DSN`; the schema's `datasource db` says which variable holds the
-/// project's database. When it names another variable and that variable is
-/// set, its value is the DSN — the schema decides. `None` leaves DORM to its
-/// own lookup: no schema, a schema without a `url` (before ADR 0055: DORM's
-/// `DELONIX_ORM_DSN` is the fallback), one that names `DELONIX_ORM_DSN` itself,
-/// or a named variable that is unset. `var` reads the environment. Pure.
-pub fn dorm_dsn_bridge(
-    project_schema: Option<&str>,
-    var: impl Fn(&str) -> Option<String>,
-) -> Option<String> {
-    let name = schema_datasource_env(project_schema?, "db")?;
-    if name == DORM_DSN_ENV {
-        return None;
-    }
-    var(&name)
-}
-
-/// Adapts the Seiva project schema (`schema/<project>.schema`) into a schema the
-/// DORM data layer migrates from (`data/dorm.schema`). The two share a DSL — DORM
-/// supports `namespace` blocks natively (that is how it imposes the module
-/// boundary) — so the module `namespace`s and their models pass through verbatim.
-/// The adjustments that make it a valid DORM schema for the monolith:
-///
-/// 1. **One datasource: `db`.** The project schema also describes each split
-///    module's own database (`datasource <module>`, ADR 0055); DORM's parser
-///    keeps a single datasource (the last one wins), and the monolith's data
-///    layer is `db`, so every other datasource is dropped. (A split service has
-///    no DORM sync of its own yet; when it does, it takes its `datasource
-///    <module>` and its namespace only.)
-/// 2. **The datasource URL.** A schema written before ADR 0055 has no `url`; for
-///    it `url = env("DELONIX_ORM_DSN")` is injected, what the absence meant. A
-///    `url` the schema gives is kept. (DORM itself reads its DSN only from
-///    `DELONIX_ORM_DSN`; `seiva db` exports it from the variable the schema
-///    names — see [`dorm_dsn_bridge`].)
-/// 3. **`@version`.** The scaffold marks the optimistic-concurrency column with
-///    `@version`, which this DORM's schema parser does not accept yet; it is
-///    dropped so the schema parses. The `version` column itself stays — only the
-///    attribute is removed (the concurrency enforcement is a runtime concern).
-/// 4. **The datasource provider.** Set to `provider` (`"postgresql"`, `"mysql"`,
-///    `"sqlite"`) so DORM compiles the right dialect for the chosen backend.
-///
-/// Pure, so `seiva db init`/`dev` can write the result and the transform is tested
-/// without a database.
-#[must_use]
-pub fn dorm_schema_from_project(project_schema: &str, provider: &str) -> String {
-    let mut out = project_schema.to_owned();
-    while let Some(other) = schema_blocks(&out)
-        .into_iter()
-        .find(|b| b.keyword == "datasource" && b.name != "db")
-    {
-        out = remove_block(&out, &other);
-    }
-    // The project schema is authored for `postgresql`; retarget the datasource.
-    out = out.replace(
-        "provider = \"postgresql\"",
-        &format!("provider = \"{provider}\""),
-    );
-    if let Some(db) = find_block(&schema_blocks(&out), "datasource", "db") {
-        if !out[db.body_start..db.body_end]
-            .lines()
-            .any(|l| url_value(l).is_some())
-        {
-            out = insert_in_block(&out, db, &format!("  url      = env(\"{DORM_DSN_ENV}\")\n"));
-        }
-    }
-    out.replace("@version", "")
 }
 
 // --- templates ---------------------------------------------------------------
@@ -2247,11 +2161,11 @@ fn bin_cargo_toml(app: &str, kind: ProjectKind) -> String {
         ),
         ProjectKind::Event => format!(
             "# An event-processor: the worker-host loop drains the in-process event\n\
-             # bus each pass. No HTTP surface. Wire real brokers via the DORM outbox.\n\
+             # bus each pass. No HTTP surface. Wire real brokers via the sqlx outbox.\n\
              # `testing` is the DEV-ONLY in-memory outbox: drop it with the outbox.\n\
              seiva = {{ version = \"{FRAMEWORK_VERSION}\", features = [\"events\", \"testing\"] }}\n\
              # DEV-ONLY in-memory consume-once dedup (the inbox). Replace with the\n\
-             # DORM-backed durable inbox in production so a restart does not replay.\n\
+             # sqlx-backed durable inbox in production so a restart does not replay.\n\
              # The `testing` feature goes with it.\n\
              seiva-core = {{ version = \"{FRAMEWORK_VERSION}\", features = [\"testing\"] }}\n\
              async-trait = \"0.1\"\n\
@@ -2524,14 +2438,14 @@ fn gateway_main_rs(name: &str) -> String {
 /// The `event` composition root: an event-processor (ADR 0024). A worker that
 /// drains the in-process event bus each pass and dispatches to registered
 /// subscribers (choreography). The in-memory outbox/inbox are the dev default;
-/// swap them for the DORM transactional outbox + a durable inbox in production.
+/// swap them for the transactional outbox of sqlx + a durable inbox in production.
 fn event_main_rs(name: &str) -> String {
     format!(
         "//! Composition root for `{name}`: an EVENT-PROCESSOR (kind `event`, ADR 0024).\n\
          //! A worker that drains the in-process event bus each pass and dispatches to\n\
          //! the registered subscribers — the same choreography a monolith runs. The\n\
          //! in-memory outbox/inbox are the DEV default; in production swap them for\n\
-         //! the DORM transactional outbox and a durable inbox.\n\n\
+         //! the transactional outbox of sqlx and a durable inbox.\n\n\
          use std::process::ExitCode;\n\
          use std::sync::Arc;\n\
          use std::time::Duration;\n\n\
@@ -2542,7 +2456,7 @@ fn event_main_rs(name: &str) -> String {
          use seiva::messaging::CloudEvent;\n\
          use seiva_core::ports::PortResult;\n\
          use seiva::server::{{observability, shutdown_signal}};\n\
-         // DEV-ONLY in-memory consume-once dedup. Replace with the DORM-backed inbox\n\
+         // DEV-ONLY in-memory consume-once dedup. Replace with the sqlx-backed inbox\n\
          // (a durable `IdempotencyStore`) in production so a restart does not replay.\n\
          use seiva_core::testing::InMemoryIdempotencyStore;\n\n\
          /// An example subscriber: it reacts to one event type. Register one per\n\
@@ -2573,7 +2487,7 @@ fn event_main_rs(name: &str) -> String {
          \x20   tracing::info!(env = %env.as_str(), \"{name} event-processor starting\");\n\n\
          \x20   // The event bus: an outbox to read from, an inbox to dedup, and the\n\
          \x20   // routing table of subscribers. Your ingestion publishes into `outbox`\n\
-         \x20   // (or, with DORM, a use case writes it transactionally); each pass drains.\n\
+         \x20   // (or, over a database, a use case writes it transactionally); each pass drains.\n\
          \x20   let outbox = Arc::new(InMemoryOutbox::new());\n\
          \x20   let inbox = Arc::new(InMemoryIdempotencyStore::new());\n\
          \x20   let mut registry = SubscriberRegistry::new();\n\
@@ -3032,7 +2946,7 @@ fn domain_lib() -> String {
      //! puts the repository interface in the domain (its ubiquitous language), framed\n\
      //! in a DOMAIN error, not the framework's (ADR 0003). The application adapts it\n\
      //! to the cross-cutting `seiva-core`. Must NOT depend on any other layer, the\n\
-     //! framework or DORM.\n\n\
+     //! framework or an ORM.\n\n\
      use std::future::Future;\n\n\
      /// A record. Construct it through [`Record::new`] so the rule is enforced.\n\
      #[derive(Debug, Clone, PartialEq, Eq)]\n\
@@ -3068,7 +2982,7 @@ fn application_lib(snake: &str, pascal: &str) -> String {
          //! (`UnitOfWork`, `IdGenerator`, `EventPublisher`).\n\
          //!\n\
          //! Depends on `domain`, this module's `facade` (DTOs + trait) and\n\
-         //! `seiva-core`. It names NO transport, framework-runtime or DORM item —\n\
+         //! `seiva-core`. It names NO transport, framework-runtime or ORM item —\n\
          //! the HTTP coupling lives in `interface`, the persistence in\n\
          //! `infrastructure`. This is what keeps the use case independently testable.\n\
          //!\n\
@@ -3095,7 +3009,7 @@ fn application_lib(snake: &str, pascal: &str) -> String {
          /// `EventPublisher`), so it unit-tests with the `seiva-core` doubles.\n\
          pub struct RecordService<R, G, U, E> {{\n    /// The outbound persistence port.\n    pub repository: R,\n    /// The framework id generator.\n    pub ids: G,\n    /// The unit of work: one transaction per use case.\n    pub uow: U,\n    /// The domain-event publisher (the transactional outbox, with DORM).\n    pub events: E,\n}}\n\n\
          impl<R, G, U, E> RecordService<R, G, U, E>\n\
-         where\n    R: RecordRepository + Sync,\n    G: IdGenerator,\n    U: UnitOfWork,\n    E: EventPublisher,\n{{\n    async fn create_record(&self, cmd: CreateRecord) -> PortResult<RecordDto> {{\n        // Validate in the domain first — no point opening a transaction for a\n        // command the rule will reject.\n        let id = u128::from_be_bytes(self.ids.new_id().0);\n        let record = Record::new(id, cmd.title).map_err(BoxError::from)?;\n\n        // The event payload is a JSON envelope — the DORM gateway's outbox\n        // publisher parses the bytes as JSON before persisting them, so a\n        // non-JSON payload would fail against the real data layer. A typed\n        // struct serialises straight to bytes, with no intermediate `json!` value.\n        let event = serde_json::to_vec(&RecordCreated {{\n            id: record.id.to_string(),\n            title: &record.title,\n        }})\n        .map_err(BoxError::from)?;\n\n        // One transaction per use case (ADR 0021): the save AND the event publish\n        // run inside it, so data and event commit atomically with the DORM gateway.\n        // A module reacts to another's event in the composition root, never by a\n        // direct call — which is what keeps `seiva module split` a composition change.\n        // A new module is single-tenant, so its records are global. Once it\n        // serves several tenants, take the tenant `Scope` from `&Ctx` instead\n        // (ADR 0029); `seiva lint` refuses a literal `Scope::Global` without the\n        // reviewed marker below.\n        self.uow\n            // seiva:allow-global — single-tenant scaffold default (see above)\n            .transaction(Scope::Global, || async {{\n                self.repository.save(&record).await?;\n                self.events.publish(\"{snake}.record.created\", &event).await\n            }})\n            .await?;\n\n        Ok(RecordDto {{\n            id: record.id.into(),\n            title: record.title,\n        }})\n    }}\n}}\n\n\
+         where\n    R: RecordRepository + Sync,\n    G: IdGenerator,\n    U: UnitOfWork,\n    E: EventPublisher,\n{{\n    async fn create_record(&self, cmd: CreateRecord) -> PortResult<RecordDto> {{\n        // Validate in the domain first — no point opening a transaction for a\n        // command the rule will reject.\n        let id = u128::from_be_bytes(self.ids.new_id().0);\n        let record = Record::new(id, cmd.title).map_err(BoxError::from)?;\n\n        // The event payload is a JSON envelope — the outbox relay\n        // parses the bytes as JSON, so a non-JSON payload would never be\n        // delivered. A typed\n        // struct serialises straight to bytes, with no intermediate `json!` value.\n        let event = serde_json::to_vec(&RecordCreated {{\n            id: record.id.to_string(),\n            title: &record.title,\n        }})\n        .map_err(BoxError::from)?;\n\n        // One transaction per use case (ADR 0021): the save AND the event publish\n        // run inside it, so data and event commit atomically with the sqlx layer.\n        // A module reacts to another's event in the composition root, never by a\n        // direct call — which is what keeps `seiva module split` a composition change.\n        // A new module is single-tenant, so its records are global. Once it\n        // serves several tenants, take the tenant `Scope` from `&Ctx` instead\n        // (ADR 0029); `seiva lint` refuses a literal `Scope::Global` without the\n        // reviewed marker below.\n        self.uow\n            // seiva:allow-global — single-tenant scaffold default (see above)\n            .transaction(Scope::Global, || async {{\n                self.repository.save(&record).await?;\n                self.events.publish(\"{snake}.record.created\", &event).await\n            }})\n            .await?;\n\n        Ok(RecordDto {{\n            id: record.id.into(),\n            title: record.title,\n        }})\n    }}\n}}\n\n\
          impl<R, G, U, E> {pascal} for RecordService<R, G, U, E>\n\
          where\n    R: RecordRepository + Sync,\n    G: IdGenerator,\n    U: UnitOfWork,\n    E: EventPublisher,\n{{\n    async fn create(&self, cmd: CreateRecord) -> Result<RecordDto, RecordError> {{\n        // Map the internal error to the contract's error type BY TYPE: a broken\n        // domain rule keeps its message (422), anything else is logged and\n        // becomes a detail-free `Internal` (500), so no infrastructure detail\n        // crosses the module boundary.\n        self.create_record(cmd).await.map_err(to_record_error)\n    }}\n\n    async fn list(&self) -> Result<RecordList, RecordError> {{\n        // A read: no transaction needed. Map the domain entities to the wire DTO\n        // at the boundary, never leaking a domain type across it.\n        let records = self\n            .repository\n            .list()\n            .await\n            .map_err(|err| to_record_error(err.into()))?;\n        Ok(RecordList {{\n            items: records\n                .into_iter()\n                .map(|record| RecordDto {{ id: record.id.into(), title: record.title }})\n                .collect(),\n        }})\n    }}\n}}\n\n\
          /// Maps a use case's port error to the contract's [`RecordError`], by type:\n\
@@ -3255,7 +3169,7 @@ fn interface_lib(snake: &str, pascal: &str, admin: bool) -> String {
          // because it only holds an `Arc`; the derive would wrongly demand each port\n\
          // be `Clone`.\n\
          impl<R, G, U, E> Clone for {pascal}Controller<R, G, U, E> {{\n    fn clone(&self) -> Self {{\n        Self(Arc::clone(&self.0))\n    }}\n}}\n\n\
-         impl<R, G, U, E> {pascal}Controller<R, G, U, E> {{\n    /// Builds the controller over the given ports (repository, id generator, unit\n    /// of work, event publisher). The composition root in `apps/` chooses them\n    /// (the in-memory adapters, or DORM-backed ones); the interface never names a\n    /// concrete adapter.\n    pub fn new(repository: R, ids: G, uow: U, events: E) -> Self {{\n        {pascal}Controller(Arc::new(RecordService {{\n            repository,\n            ids,\n            uow,\n            events,\n        }}))\n    }}\n}}\n\n\
+         impl<R, G, U, E> {pascal}Controller<R, G, U, E> {{\n    /// Builds the controller over the given ports (repository, id generator, unit\n    /// of work, event publisher). The composition root in `apps/` chooses them\n    /// (the in-memory adapters, or sqlx-backed ones); the interface never names a\n    /// concrete adapter.\n    pub fn new(repository: R, ids: G, uow: U, events: E) -> Self {{\n        {pascal}Controller(Arc::new(RecordService {{\n            repository,\n            ids,\n            uow,\n            events,\n        }}))\n    }}\n}}\n\n\
          #[controller]\n\
          impl<R, G, U, E> {pascal} for {pascal}Controller<R, G, U, E>\n\
          where\n    R: RecordRepository + Send + Sync + 'static,\n    G: IdGenerator + Send + Sync + 'static,\n    U: UnitOfWork + Send + Sync + 'static,\n    E: EventPublisher + Send + Sync + 'static,\n{{\n    async fn create(&self, cmd: CreateRecord) -> Result<RecordDto, RecordError> {{\n        self.0.create(cmd).await\n    }}\n\n    async fn list(&self) -> Result<RecordList, RecordError> {{\n        self.0.list().await\n    }}\n}}\n\n\
@@ -3299,7 +3213,7 @@ fn domain_cargo_toml(module: &str) -> String {
     format!(
         "[package]\nname = \"{module}-domain\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
          # The domain depends on nothing but the standard library (and, as the\n\
-         # module grows, `shared/kernel`). No framework, no DORM.\n\
+         # module grows, `shared/kernel`). No framework, no ORM.\n\
          [dependencies]\n"
     )
 }
@@ -3311,11 +3225,11 @@ fn application_cargo_toml(module: &str) -> String {
          {module}-domain = {{ path = \"../domain\" }}\n\
          {module}-facade = {{ path = \"../facade\" }}\n\
          # The trait-only cross-cutting ports. The application codes against these,\n\
-         # NEVER against `seiva` or DORM — that is what keeps\n\
+         # NEVER against `seiva` or an ORM — that is what keeps\n\
          # it transport- and data-layer-independent.\n\
          seiva-core = \"{FRAMEWORK_VERSION}\"\n\
          # The domain event is a JSON envelope the use case serialises inside the\n\
-         # transaction (the DORM outbox parses it as JSON), from a typed payload.\n\
+         # transaction (the outbox relay parses it as JSON), from a typed payload.\n\
          serde = {{ version = \"1\", features = [\"derive\"] }}\n\
          serde_json = \"1\"\n\
          # An infrastructure failure is logged here and surfaces as a detail-free\n\
@@ -4163,7 +4077,7 @@ mod tests {
     }
 
     #[test]
-    fn generated_infrastructure_is_in_memory_and_dorm_free() {
+    fn generated_infrastructure_is_in_memory_and_pulls_in_no_database() {
         let files = module_files("notes", false).unwrap();
         let infra = contents(&files, "modules/notes/infrastructure/src/lib.rs");
         assert!(infra.contains("pub struct InMemoryRecordRepository"));
@@ -4519,12 +4433,12 @@ mod tests {
     }
 
     #[test]
-    fn no_generated_file_pulls_in_dorm() {
+    fn no_generated_file_depends_on_the_unpublished_layers() {
         let files = module_files("notes", false).unwrap();
         for file in &files {
             assert!(
                 !file.contents.contains("seiva-persistence = "),
-                "`{}` must not depend on the DORM gateway",
+                "`{}` must not depend on `seiva-persistence`",
                 file.path
             );
         }
@@ -4876,7 +4790,7 @@ mod tests {
         assert!(out.contains("[modules.notes]"));
         assert!(out.contains("data = \"dorm\""));
         assert!(register_module_in_seiva_toml(&out, "notes", DataLayer::Dorm).is_err());
-        // A non-DORM module records its own adapter.
+        // A module on another layer records its own adapter.
         let sqlx = register_module_in_seiva_toml(&seiva, "orders", DataLayer::Sqlx).unwrap();
         assert!(sqlx.contains("[modules.orders]") && sqlx.contains("data = \"sqlx\""));
     }
@@ -4905,7 +4819,7 @@ mod tests {
         assert!(switched.contains("layer = \"sqlx\""));
         assert!(!switched.contains("layer = \"dorm\""));
         assert_eq!(project_data_layer(&switched), DataLayer::Sqlx);
-        // An unknown/absent layer is a pre-sqlx-default manifest: DORM, never a
+        // An unknown/absent layer is a pre-sqlx-default manifest: `dorm`, never a
         // silent switch, never a panic.
         assert_eq!(
             project_data_layer("[project]\nname = \"x\"\n"),
@@ -4931,13 +4845,6 @@ mod tests {
         assert!(append_namespace_block(&out, "notes").is_err());
     }
 
-    /// The project schema as `seiva project new` wrote it before ADR 0055: a
-    /// `datasource db` without a `url`.
-    const SCHEMA_BEFORE_0055: &str =
-        "// Project schema: one `namespace` block per in-process module, added by\n\
-         // `seiva module new`. Generated blocks are edited by their module owners only.\n\
-         datasource db {\n  provider = \"postgresql\"\n}\n";
-
     /// The shape of a real consumer's schema (device-sentinel): leading
     /// comments, no `url`, namespaces with models and namespaces holding only
     /// comments — one of which mentions braces.
@@ -4947,73 +4854,6 @@ mod tests {
          datasource db {\n  provider = \"postgresql\"\n}\n\n\
          namespace devices {\n  model Device {\n    id       Uuid     @id\n    hostname String\n    platform String    // windows | linux\n  }\n}\n\n\
          namespace events {\n  // Lê a linha do tempo { telemetry, commands } das tabelas do backend.\n}\n";
-
-    #[test]
-    fn dorm_schema_adapts_the_project_schema() {
-        // A schema from before ADR 0055 (no `url`), with a module namespace and
-        // the scaffold's `@version`.
-        let project = append_namespace_block(SCHEMA_BEFORE_0055, "notes").unwrap();
-        let dorm = dorm_schema_from_project(&project, "postgresql");
-        // The datasource gains the URL that absence meant: DORM's own variable.
-        assert!(dorm.contains("url      = env(\"DELONIX_ORM_DSN\")"));
-        // The module namespace and its model pass through (shared DSL).
-        assert!(dorm.contains("namespace notes {"));
-        assert!(dorm.contains("model NotesRecord {"));
-        assert!(dorm.contains("id      Uuid   @id"));
-        // `@version` is dropped (DORM's parser rejects it); the column remains.
-        assert!(!dorm.contains("@version"));
-        assert!(dorm.contains("version Int"));
-        // Idempotent on the URL: running it again does not add a second one.
-        let twice = dorm_schema_from_project(&dorm, "postgresql");
-        assert_eq!(twice.matches("DELONIX_ORM_DSN").count(), 1);
-
-        // A non-PG backend retargets the datasource provider.
-        let my = dorm_schema_from_project(&project, "mysql");
-        assert!(my.contains("provider = \"mysql\""));
-        assert!(!my.contains("provider = \"postgresql\""));
-    }
-
-    #[test]
-    fn dorm_schema_keeps_the_url_the_project_schema_gives() {
-        let project = append_namespace_block(&project_schema(), "notes").unwrap();
-        let dorm = dorm_schema_from_project(&project, "postgresql");
-        assert!(dorm.contains("url      = env(\"DATABASE_URL\")"), "{dorm}");
-        assert!(!dorm.contains("DELONIX_ORM_DSN"), "{dorm}");
-        assert_eq!(dorm.matches("url ").count(), 1, "{dorm}");
-    }
-
-    #[test]
-    fn dorm_schema_carries_exactly_the_monolith_datasource() {
-        // Two split modules: the project schema describes three databases.
-        let mut project = project_schema();
-        for module in ["orders", "billing"] {
-            project = append_namespace_block(&project, module).unwrap();
-        }
-        let project = add_service_datasource(&project, "orders").unwrap();
-        let project = add_service_datasource(&project, "billing").unwrap();
-        let count = |s: &str| {
-            schema_blocks(s)
-                .iter()
-                .filter(|b| b.keyword == "datasource")
-                .count()
-        };
-        assert_eq!(count(&project), 3, "{project}");
-
-        let dorm = dorm_schema_from_project(&project, "sqlite");
-        let datasources: Vec<String> = schema_blocks(&dorm)
-            .into_iter()
-            .filter(|b| b.keyword == "datasource")
-            .map(|b| b.name)
-            .collect();
-        // DORM's parser keeps one datasource (the last wins): it must be `db`.
-        assert_eq!(datasources, ["db"], "{dorm}");
-        assert!(!dorm.contains("ORDERS_DATABASE_URL") && !dorm.contains("BILLING_DATABASE_URL"));
-        assert!(dorm.contains("url      = env(\"DATABASE_URL\")"));
-        assert!(dorm.contains("provider = \"sqlite\""));
-        // The monolith still serves every module, split or not.
-        assert!(dorm.contains("namespace orders {") && dorm.contains("namespace billing {"));
-        assert!(!dorm.contains("@version"));
-    }
 
     #[test]
     fn a_new_project_schema_names_its_database_whatever_the_layer() {
@@ -5123,7 +4963,7 @@ mod tests {
     fn repair_creates_the_missing_schema_from_the_manifests() {
         let modules = ["billing", "files", "tenancy"].map(str::to_owned);
         let split = ["billing", "files"].map(str::to_owned);
-        let (schema, changes) = repair_project_schema(None, DataLayer::Sqlx, &modules, &split);
+        let (schema, changes) = repair_project_schema(None, &modules, &split);
         assert_eq!(changes[0], "created (it was missing)");
         assert_eq!(changes.len(), 1 + 3 + 2, "{changes:?}");
         assert_eq!(
@@ -5148,37 +4988,17 @@ mod tests {
         // No placeholder model: a repaired namespace's real models are unknown.
         assert!(!schema.contains("model "), "{schema}");
         // Idempotent: its own output is already current.
-        let (again, none) = repair_project_schema(Some(&schema), DataLayer::Sqlx, &modules, &split);
+        let (again, none) = repair_project_schema(Some(&schema), &modules, &split);
         assert_eq!(again, schema);
         assert!(none.is_empty(), "{none:?}");
-        // And DORM still gets a single, parseable datasource from it.
-        let dorm = dorm_schema_from_project(&schema, "postgresql");
-        let datasources = schema_blocks(&dorm)
-            .into_iter()
-            .filter(|b| b.keyword == "datasource")
-            .count();
-        assert_eq!(datasources, 1, "{dorm}");
     }
 
     #[test]
     fn repair_makes_an_old_schema_explicit_without_changing_what_it_meant() {
-        // A DORM project's old schema meant DORM's variable.
-        let (dorm, changes) =
-            repair_project_schema(Some(SCHEMA_BEFORE_0055), DataLayer::Dorm, &[], &[]);
-        assert_eq!(
-            schema_datasource_env(&dorm, "db").as_deref(),
-            Some("DELONIX_ORM_DSN")
-        );
-        assert_eq!(changes.len(), 1, "{changes:?}");
-        // The DORM transform then leaves it alone: one url, the same variable.
-        let derived = dorm_schema_from_project(&dorm, "postgresql");
-        assert_eq!(derived.matches("DELONIX_ORM_DSN").count(), 1);
-
         // A sqlx project's (device-sentinel's shape): DATABASE_URL, and nothing
         // else moves — its comments and namespaces are kept byte for byte.
         let modules = ["devices", "events"].map(str::to_owned);
-        let (sqlx, changes) =
-            repair_project_schema(Some(SENTINEL_LIKE), DataLayer::Sqlx, &modules, &[]);
+        let (sqlx, changes) = repair_project_schema(Some(SENTINEL_LIKE), &modules, &[]);
         assert_eq!(
             changes,
             ["`datasource db` names its database: url = env(\"DATABASE_URL\")"]
@@ -5192,14 +5012,12 @@ mod tests {
         );
         // A module the schema lacks gets an empty namespace; nothing is removed.
         let more = ["devices", "events", "network"].map(str::to_owned);
-        let (with_network, changes) =
-            repair_project_schema(Some(&sqlx), DataLayer::Sqlx, &more, &[]);
+        let (with_network, changes) = repair_project_schema(Some(&sqlx), &more, &[]);
         assert_eq!(changes, ["`namespace network` added (empty)"]);
         assert!(with_network.starts_with(&sqlx));
 
         // No `datasource db` at all: the block is added ahead of the namespaces.
-        let (added, _) =
-            repair_project_schema(Some("namespace a {\n}\n"), DataLayer::Sqlx, &[], &[]);
+        let (added, _) = repair_project_schema(Some("namespace a {\n}\n"), &[], &[]);
         assert!(added.starts_with("datasource db {"), "{added}");
         assert!(added.ends_with("namespace a {\n}\n"));
     }
@@ -5225,48 +5043,6 @@ mod tests {
         assert_eq!(
             project_kind(&seiva_toml("w", ProjectKind::Worker)),
             ProjectKind::Worker
-        );
-    }
-
-    #[test]
-    fn dorm_is_handed_the_database_the_schema_names() {
-        let env = |pairs: &'static [(&'static str, &'static str)]| {
-            move |name: &str| {
-                pairs
-                    .iter()
-                    .find(|(k, _)| *k == name)
-                    .map(|(_, v)| (*v).to_owned())
-            }
-        };
-        let schema = project_schema();
-        // The schema names DATABASE_URL: DORM gets it as DELONIX_ORM_DSN...
-        assert_eq!(
-            dorm_dsn_bridge(Some(&schema), env(&[("DATABASE_URL", "postgres://a")])).as_deref(),
-            Some("postgres://a")
-        );
-        // ...even over a stale DELONIX_ORM_DSN: the schema decides.
-        assert_eq!(
-            dorm_dsn_bridge(
-                Some(&schema),
-                env(&[
-                    ("DATABASE_URL", "postgres://a"),
-                    ("DELONIX_ORM_DSN", "postgres://old")
-                ])
-            )
-            .as_deref(),
-            Some("postgres://a")
-        );
-        // Unset, or an old schema with no url, or no schema: DORM's own lookup.
-        assert_eq!(dorm_dsn_bridge(Some(&schema), env(&[])), None);
-        assert_eq!(
-            dorm_dsn_bridge(Some(SCHEMA_BEFORE_0055), env(&[("DATABASE_URL", "x")])),
-            None
-        );
-        assert_eq!(dorm_dsn_bridge(None, env(&[("DATABASE_URL", "x")])), None);
-        let explicit = "datasource db {\n  url = env(\"DELONIX_ORM_DSN\")\n}\n";
-        assert_eq!(
-            dorm_dsn_bridge(Some(explicit), env(&[("DELONIX_ORM_DSN", "x")])),
-            None
         );
     }
 

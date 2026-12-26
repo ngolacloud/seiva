@@ -122,7 +122,6 @@ wildcards = "warn"
 allow-wildcard-paths = true
 
 [sources]
-# Only crates.io by default. The DORM-git-coupled crates are EXCLUDED from the
-# public workspace, so no git source should appear here; a new one is a mistake.
+# Only crates.io by default. No git source should appear here; a new one is a mistake.
 unknown-registry = "deny"
 unknown-git = "deny"

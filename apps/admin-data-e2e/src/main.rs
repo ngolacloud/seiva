@@ -1,56 +1,40 @@
 //! Runnable composition root for the data-layer admin proof: the `Catalog` CRUD
-//! module (over real PostgreSQL via DORM) + the console, behind a token
+//! module (over real PostgreSQL via `seiva::orm`) + the console, behind a token
 //! authenticator. A browser (or `curl`) drives row CRUD through the console at
-//! `/admin`. DSN from `ADMIN_DATA_E2E_DSN` (or `SEIVA_DORM_TEST_DSN`); bind from
+//! `/admin`. DSN from `ADMIN_DATA_E2E_DSN` (or `SEIVA_SQLX_TEST_DSN`); bind from
 //! `ADMIN_DATA_E2E_ADDR` (default `127.0.0.1:8098`). `clerk-token` holds every
 //! `catalog.*` permission.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use admin_data_e2e::{catalog_router, catalog_table_ddl, CatalogController};
+use admin_data_e2e::{catalog_router, create_tables, CatalogController};
 use seiva::http::{
     router_with_modules, router_with_modules_distributed, Authenticator, DistributedRateLimit,
     Health, HttpSecurity, Principal, RateLimit, TokenAuthenticator,
 };
+use seiva::persistence::sqlx::{connect, SqlxConfig, SqlxIdempotencyStore, SqlxUnitOfWork};
 use seiva::ratelimit::RedisRateLimitStore;
 use seiva::server::serve_router;
-use seiva_core::ports::{BoxError, Scope, UnitOfWork};
-use seiva_persistence::dorm::{
-    connect, idempotency_migrations, DormConfig, DormIdempotencyStore, DormUnitOfWork,
-};
+use seiva_core::ports::BoxError;
 
 #[tokio::main]
 async fn main() -> Result<(), BoxError> {
     let dsn = std::env::var("ADMIN_DATA_E2E_DSN")
-        .or_else(|_| std::env::var("SEIVA_DORM_TEST_DSN"))
-        .map_err(|_| "set ADMIN_DATA_E2E_DSN (or SEIVA_DORM_TEST_DSN) to a Postgres DSN")?;
+        .or_else(|_| std::env::var("SEIVA_SQLX_TEST_DSN"))
+        .map_err(|_| "set ADMIN_DATA_E2E_DSN (or SEIVA_SQLX_TEST_DSN) to a Postgres DSN")?;
 
-    let uow = Arc::new(DormUnitOfWork::new(connect(&DormConfig {
-        dsn,
-        replicas: vec![],
-        read_only: false,
-        schema: None,
-        pool_max: 8,
-        cursor_key: b"admin-data-e2e-secret".to_vec(),
-    })?));
+    let pool = connect(&SqlxConfig { dsn, pool_max: 8 }).await?;
 
     // Create the demo table + the idempotency table (both idempotent DDL) before
     // serving. In the containerised multi-replica deployment these are pre-created
     // by the PostgreSQL init script, so this is a no-op there.
-    let mut ddl = vec![catalog_table_ddl().to_owned()];
-    ddl.extend(idempotency_migrations());
-    uow.transaction(Scope::Global, move || async move {
-        for stmt in &ddl {
-            dorm_core::db::execute(stmt, &[])
-                .await
-                .map_err(|e| Box::new(e) as BoxError)?;
-        }
-        Ok(())
-    })
-    .await?;
+    create_tables(&pool).await?;
 
-    let modules = catalog_router(CatalogController::new(uow, Arc::new(DormIdempotencyStore)));
+    let modules = catalog_router(CatalogController::new(
+        Arc::new(SqlxUnitOfWork::new(pool.clone())),
+        Arc::new(SqlxIdempotencyStore::new(pool)),
+    ));
     let modules = seiva::console_admin::mount(modules);
 
     let health = Health::starting();

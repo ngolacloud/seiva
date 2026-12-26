@@ -20,15 +20,18 @@ While the project is pre-1.0, the public API may change in a minor release.
   share the database, the outbox and the migrations. `examples/books` is a complete one.
 - **One suite of tests for every data layer** (ADR 0062): `seiva_core::testing::persistence`
   holds what `UnitOfWork`, `EventPublisher`, `IdempotencyStore`, `AuditSink` and `AuditLog`
-  promise, as functions an adapter runs against its database. sqlx, SeaORM and DORM pass it.
+  promise, as functions an adapter runs against its database. sqlx and SeaORM pass it.
 - **`seiva service add <module> --data <layer>`** (ADR 0062) puts a service on a data layer of
   its own. For a module created with `--persist`, `seaorm` writes the service a SeaORM
   repository and `dorm` one on `seiva::orm`, and the module and the monolith stay on sqlx. With
   `seaorm` the project has to take the framework from git, because `seiva-persistence` is not on
   crates.io.
+- **`SqlxDeliveryLedger`** (ADR 0033), in `seiva::persistence::sqlx` with the feature
+  `webhook-delivery`, keeps the webhook deliveries in PostgreSQL, for any number of replicas. It uses
+  the table `seiva_webhook_deliveries`, as the ledger of the published DORM did.
 - **An index that follows the outbox** (ADR 0062): `seiva::rag::IndexSubscriber`, with the
-  features `rag` and `events`, refreshes a document when an event says it changed, over sqlx,
-  SeaORM or DORM. A module implements `DocumentSource`. `Ingestor::refresh` embeds only text
+  features `rag` and `events`, refreshes a document when an event says it changed, over sqlx
+  or SeaORM. A module implements `DocumentSource`. `Ingestor::refresh` embeds only text
   the index does not have, and `Ingestor::pin_upstream` refuses the vectors of another model.
 - The SeaORM layer delivers its events: `outbox_relay` is the relay of the sqlx layer over the
   SeaORM connection, and `pg_pool` gives that pool to the job queue and the vector index. Run
@@ -48,9 +51,7 @@ While the project is pre-1.0, the public API may change in a minor release.
 ### Changed
 
 - **`--data dorm` no longer means the published DORM** (ADR 0063). `seiva db init` creates the
-  database, and lost `--dir` and `--backend`; a new service does not get `DELONIX_ORM_DSN`. A project
-  that has `data/dorm.schema` keeps the `dorm` command under `seiva db`, and `--data dorm` is refused
-  there: see `docs/howto/switch-to-dorm.md`.
+  database, and lost `--dir` and `--backend`; a new service does not get `DELONIX_ORM_DSN`.
 - **The sample model of a new module is `<Module>Record`**, on the table `<module>_records`. It was
   `Record` in every module, so two modules clashed.
 - **The unpublished crates have role names and a folder of their own, `adapters/`** (ADR 0062).
@@ -59,8 +60,6 @@ While the project is pre-1.0, the public API may change in a minor release.
 
   | Before | Now |
   | --- | --- |
-  | `seiva-data-dorm` | `seiva-persistence`, feature `dorm`: `seiva_persistence::dorm` |
-  | `seiva-outbox-relay` | the same feature: `seiva_persistence::dorm::relay` |
   | `seiva-data-seaorm` | `seiva-persistence`, feature `seaorm`: `seiva_persistence::seaorm` |
   | `seiva-duckdb` | `seiva-analytics` |
   | `seiva-auth-webauthn` | `seiva-passkeys` |
@@ -78,16 +77,22 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Removed
 
+- **The published DORM** (ADR 0063). Its native successor is `seiva::orm`. A project with
+  `data/dorm.schema` is refused by `seiva db` and `seiva schema`, and the steps to move it are in
+  `docs/howto/switch-to-dorm.md`. What went:
+  - `seiva-data-dorm` and `seiva-outbox-relay`, which were never on crates.io;
+  - the feature `dorm` of `seiva` and of `seiva-cli`, and `seiva::DORM_ENABLED`. The feature compiled
+    nothing: delete it from your manifest;
+  - `seiva db studio`, and `seiva db pull` on that layer;
+  - `SEIVA_DORM_BIN`, `DELONIX_ORM_DSN`, and `dorm_linked` in `seiva version --json`.
 - **`seiva-rag-worker` and `seiva-mcp`** (ADR 0062). They were never on crates.io and served
   DORM only. Index with `seiva::rag::IndexSubscriber`, and serve MCP with `seiva::mcp_server`,
-  whose tools are your facades. The DORM tools for database models stay in DORM, over stdio.
+  whose tools are your facades. The DORM tools for database models have no successor.
 
 ### Fixed
 
 - `seiva db dev`, right after several `seiva module new --persist`, could give the new migration a
   number that was taken, and `seiva db migrate` then failed.
-- `DormIdempotencyStore::abort` releases the claim. It did nothing, so an effect that failed was
-  skipped on every redelivery until the key's ttl passed.
 - `InMemoryIdempotencyStore::purge_expired` removes the keys whose ttl has passed. It removed
   none, and a key never expired in a test.
 

@@ -3,7 +3,7 @@
 //!
 //! This is the framework half of the boundary the brief draws (Parte B / the ORM
 //! boundary): the **one-pass** functions belong to the data layer — the outbox
-//! relay's `forward`/`drain`, RAG's `run_once`, a `dorm-jobs` lease pass — each
+//! relay's `forward`/`drain`, RAG's `run_once`, a job queue's lease pass — each
 //! does one pass and returns how many items it handled; the **loop** that repeats
 //! them, with timing, shutdown and metrics, is the framework's. [`run_worker`]
 //! is that loop, generic over any such pass, so it is data-layer-free and

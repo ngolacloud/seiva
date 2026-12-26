@@ -1,6 +1,6 @@
 # Domain layer of the `accounts` example: entities and rules. Depends on nothing
 # but shared/kernel — the crate graph forbids any other layer, the framework or
-# DORM (ADR 0003). In particular it must NOT hash a password: hashing is
+# an ORM (ADR 0003). In particular it must NOT hash a password: hashing is
 # the application layer's concern; the domain only accepts an already-hashed
 # credential.
 [package]

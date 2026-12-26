@@ -2,14 +2,14 @@
 //! module's outbound ports.
 //!
 //! Depends on `domain` (the repository port is the domain's — classic DDD, ADR
-//! 0003) and std. In a real module this is the DORM-backed (or external)
+//! 0003) and std. In a real module this is the sqlx-backed (or external)
 //! repository; here it is an in-memory adapter so the wiring is provable without a
 //! database.
 
 use notes_domain::{Note, NoteRepository, RepositoryError};
 use std::sync::Mutex;
 
-/// An in-memory [`NoteRepository`]. Replace with the DORM-backed adapter.
+/// An in-memory [`NoteRepository`]. Replace with the sqlx-backed adapter.
 #[derive(Default)]
 pub struct InMemoryNoteRepository {
     saved: Mutex<Vec<Note>>,

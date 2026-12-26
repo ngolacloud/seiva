@@ -10,8 +10,7 @@
 //! application codes against are re-exported here from [`seiva_core::ports`] so
 //! downstream code has a single import.
 //!
-//! The core never depends on DORM: the ORM enters only through the
-//! `seiva-persistence` gateway behind the `dorm` feature (ADR 0001, decision 5).
+//! The data layer is behind features: `sqlx`, and [`orm`] over it (ADR 0062, 0063).
 
 #![forbid(unsafe_code)]
 
@@ -144,15 +143,3 @@ pub use seiva_macros::tools;
 
 /// The framework version, surfaced to the CLI and to `health` endpoints.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-
-/// Whether the `dorm` cargo feature is on in this build.
-///
-/// It reports the **flag**, not a linked data layer, and the difference matters:
-/// this crate has no dependency on DORM and never will (ADR 0001, decision 5).
-/// DORM enters a project only through the separate `seiva-persistence` gateway,
-/// which is excluded from the workspace and unpublished, and which a project
-/// depends on directly. So the feature marks the boundary — code behind it is
-/// compiled — while no DORM code is linked into a binary by this crate on
-/// either setting. A project's actual data layer is the `[data] layer` key of
-/// its `seiva.toml`, which is what `seiva doctor` reports under `project`.
-pub const DORM_ENABLED: bool = cfg!(feature = "dorm");

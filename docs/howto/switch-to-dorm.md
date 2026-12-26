@@ -43,9 +43,16 @@ Follow [a module that already exists](persist-a-module.md#a-module-that-already-
 
 ## From the published DORM
 
-A project with the file `data/dorm.schema` uses the DORM that was a separate product. `seiva db` still
-works there, and `seiva module new --data dorm` is refused, because the two keep separate histories of
-migrations. No command moves one to the other. By hand:
+A project with the file `data/dorm.schema` uses the DORM that was a separate product. Seiva no longer
+has a layer for it, so `seiva db`, `seiva schema` and `seiva module new --data dorm` refuse to run there.
+Until you move, two things keep it working:
+
+- **the migrations**: its own command, `dorm migrate`, inside `data/`, with the database in
+  `DELONIX_ORM_DSN`;
+- **the code**: `seiva_persistence::dorm` from the last revision that has it. In `Cargo.toml`, take the
+  framework from git with `rev = "6019baf"`.
+
+The two keep separate histories of migrations, and no command moves one to the other. By hand:
 
 1. Read the tables as they are, with `pg_dump --schema-only`.
 2. Make `schema/<project>.schema` describe them, and move `data/` out of the project.

@@ -70,7 +70,7 @@ impl std::error::Error for RepositoryError {}
 
 /// Outbound port: persistence of products, in the domain's language (classic DDD
 /// — the repository interface lives in the domain, ADR 0003). Implemented in
-/// `infrastructure` (over DORM or an external library); the application adapts
+/// `infrastructure` (over sqlx, say); the application adapts
 /// its [`RepositoryError`] to the framework's `PortResult`. Each future is `Send`
 /// so a use case can `.await` it inside a `UnitOfWork::transaction` on a
 /// multi-threaded runtime.

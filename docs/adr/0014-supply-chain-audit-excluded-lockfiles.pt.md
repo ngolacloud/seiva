@@ -138,3 +138,9 @@ em silêncio.
 Licenças e bans ficam fora do âmbito para os benchmarks, pela razão que este ADR
 já deu para a árvore do DORM: uma framework de terceiros que este repositório não
 distribui precisaria da sua própria curadoria de allow-list. Avisos primeiro.
+
+## Emenda (2026-12-26) — a árvore do DORM saiu
+
+A ADR 0063 retirou os crates que dependiam do DORM, e o `deny.excluded.toml` com as suas quatro excepções.
+Cada crate fora do workspace é agora verificado com o `deny.toml` estrito, pelo job que o compila.
+Os benchmarks ficam com o `deny.benchmarks.toml`.

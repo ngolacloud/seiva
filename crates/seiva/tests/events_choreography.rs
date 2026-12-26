@@ -1,5 +1,5 @@
 //! Proof of the choreography `orders.placed → inventory.reserved`, fully offline
-//! (ADR 0021, Fase 2): no broker, no DORM, no database.
+//! (ADR 0021, Fase 2): no broker, no database.
 //!
 //! The `orders` module publishes an `orders.placed` event into an in-memory outbox
 //! ([`InMemoryOutbox`]); a locally-registered `inventory` subscriber "reserves
@@ -35,8 +35,8 @@ use seiva_core::ports::PortResult;
 use seiva_core::testing::InMemoryIdempotencyStore;
 
 /// A fast, deterministic policy for the failure tests: no backoff sleeps, a small
-/// retry budget. Mirrors `dorm_outbox::RelayConfig` field-for-field — the point of
-/// D-2 is that in-process and broker share **one** policy type.
+/// retry budget. The point of D-2 is that the in-process driver and the relay over
+/// the database share **one** policy type.
 fn fast_policy(max_attempts: u32) -> RelayPolicy {
     RelayPolicy {
         max_attempts,
@@ -138,8 +138,7 @@ async fn orders_placed_reserves_inventory_exactly_once_across_redelivery() {
 async fn a_persistently_failing_subscriber_is_dead_lettered_and_the_cursor_advances() {
     // (c) / D-2: a subscriber that fails *persistently* must not block the head of
     // the line forever. After `max_attempts` the driver dead-letters the event and
-    // advances the cursor past it — the SAME policy `dorm_outbox::relay` applies on
-    // the broker path, so `module split` does not change the delivery semantics. A
+    // advances the cursor past it — the SAME policy the relay over the database applies, so `module split` does not change the delivery semantics. A
     // second, healthy event sits BEHIND the poison pill to prove the dead-letter
     // UNBLOCKS the line (under the old head-of-line behaviour it would starve
     // forever).

@@ -28,9 +28,9 @@
 //! # What stays out
 //!
 //! This module links **no HTTP client and no data layer**. The real
-//! [`HttpSender`] adapter (reqwest/TLS) and a DORM-backed [`DeliveryLedger`] are
-//! heavier, so they live in the crates excluded from the default workspace. This
-//! module is DORM-free and fully offline-testable: its own tests prove the enqueue side through the real [`seiva::events::dispatch`] path
+//! [`HttpSender`] adapter (reqwest/TLS) and the durable [`DeliveryLedger`]
+//! (`SqlxDeliveryLedger`) are behind features of their own. This
+//! module is fully offline-testable: its own tests prove the enqueue side through the real [`seiva::events::dispatch`] path
 //! with an in-memory ledger and inbox.
 
 use std::future::Future;
@@ -97,7 +97,7 @@ pub fn delivery_id(subscription: &str, event_id: &str) -> DeliveryId {
 ///
 /// Generic over its two ports — the [`DeliveryLedger`] it writes to and the
 /// [`Subscriptions`] it resolves against — so a test binds in-memory doubles and a
-/// product binds a DORM-backed ledger plus its own catalogue, with no `dyn`
+/// product binds `SqlxDeliveryLedger` plus its own catalogue, with no `dyn`
 /// indirection inside the subscriber.
 pub struct DeliverySubscriber<L, S> {
     id: String,

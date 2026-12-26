@@ -42,7 +42,7 @@ recusa enviá-los:
 
 | Crate | Porquê |
 | --- | --- |
-| `seiva-persistence` | `publish = false`: a fronteira do DORM ([ADR 0004](adr/0004-dorm-data-layer-gateway.md)) e a camada SeaORM. O `--data seaorm` regista a camada e o projecto compila, mas o adaptador não se instala a partir do registo, ao contrário do irmão de sqlx |
+| `seiva-persistence` | `publish = false`: a camada SeaORM. O `--data seaorm` regista a camada e o projecto compila, mas o adaptador não se instala a partir do registo, ao contrário do irmão de sqlx |
 | `seiva-passkeys`, `seiva-analytics` | `publish = false`: nunca publicados. O primeiro precisa do Rust 1.89 e de uma dependência MPL-2.0, o segundo compila uma biblioteca em C++ |
 
 O `seiva-core` é novo na `0.6.0`. Substitui o `seiva-ports`, o
@@ -84,7 +84,7 @@ Um bump não é só o campo `version`:
 
 - **Os dez lockfiles fora da raiz.** Cada crate e cada app excluídos do
   workspace têm o seu `Cargo.lock`, e os jobs de CI que os compilam correm com
-  `--locked`: `apps/ai-gateway`, `apps/admin-data-e2e`, `apps/dorm-e2e`,
+  `--locked`: `apps/ai-gateway`, `apps/admin-data-e2e`, `examples/books`,
   `apps/webhook-delivery-service`, `apps/webhook-delivery-e2e`, `benchmarks/hot-path`,
   `adapters/seiva-passkeys`, `adapters/seiva-persistence`,
   `adapters/seiva-analytics` e `benchmarks/rust-frameworks/seiva`. Deixa o cargo reconciliar cada um

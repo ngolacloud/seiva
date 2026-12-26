@@ -30,7 +30,7 @@ pub trait DocumentSource: Send + Sync {
 }
 
 /// Refreshes the index when a document changes: an [`EventSubscriber`], so whatever relay
-/// delivers the events of the service feeds it, over sqlx, SeaORM or DORM.
+/// delivers the events of the service feeds it, over sqlx or SeaORM.
 ///
 /// The event only says **which** document changed. A relay may deliver an event twice, or
 /// after a later one, so the text comes from [`DocumentSource::load`], which is read again

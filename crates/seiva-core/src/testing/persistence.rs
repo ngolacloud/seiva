@@ -1,8 +1,8 @@
 //! The behaviour every data layer owes the persistence ports, as one suite (ADR 0062).
 //!
 //! A module is written against [`UnitOfWork`], [`EventPublisher`], [`IdempotencyStore`],
-//! [`AuditSink`] and [`AuditLog`], and the composition root picks sqlx, SeaORM or DORM.
-//! That choice is free only if the three behave alike, so each adapter runs **these**
+//! [`AuditSink`] and [`AuditLog`], and the composition root picks sqlx or SeaORM.
+//! That choice is free only if they behave alike, so each adapter runs **these**
 //! functions against its own database instead of a copy of them. An adapter outside this
 //! repository can run them too.
 //!

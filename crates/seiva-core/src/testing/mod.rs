@@ -177,7 +177,7 @@ pub enum TxOutcome {
 
 /// A scope-based [`UnitOfWork`] that records each transaction's outcome: the
 /// work body committing (`Ok`) or rolling back (`Err`), mirroring the guarantee
-/// the DORM-backed one keeps. It also records the [`Scope`] each transaction was
+/// the real one keeps. It also records the [`Scope`] each transaction was
 /// run under (SG1), so a test can assert a handler scoped its work to the right
 /// tenant. Hold a clone, pass one into the handler, then read
 /// [`outcomes`](Self::outcomes) / [`scopes`](Self::scopes) back after the use case runs.
@@ -245,7 +245,7 @@ impl UnitOfWork for InMemoryUnitOfWork {
 /// to a second claim, and a completed key answers [`Replay`](IdempotencyOutcome::Replay).
 /// It does **not** prove the *distributed, durable* guarantee — a Mutex is not a
 /// cross-replica CAS and nothing survives a restart. The real guarantee is proved
-/// against a live database with the DORM-backed store (ADR 0011); use this only
+/// against a live database with `SqlxIdempotencyStore` (ADR 0011); use this only
 /// for logic tests.
 #[derive(Clone, Default)]
 pub struct InMemoryIdempotencyStore {

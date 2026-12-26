@@ -1,4 +1,4 @@
-//! Live end-to-end proof that the [`webhook_delivery_service`] composition root drains the DORM
+//! Live end-to-end proof that the [`webhook_delivery_service`] composition root drains the
 //! delivery ledger **on its own**: a backlog of N owed deliveries is enqueued, the
 //! worker is started once via [`webhook_delivery_service::run_delivery`], and all N rows reach
 //! `Delivered` — recorded in PostgreSQL and verified over real HTTPS by the
@@ -6,12 +6,11 @@
 //! [`run_delivery_worker`](seiva::webhooks::delivery::run_delivery_worker) loop, not a
 //! sequence of `delivery_tick` calls.
 //!
-//! This is the behaviour the existing single-tick proofs cannot show: the
-//! `apps/webhook-delivery-e2e` and `seiva-persistence` tests each call `delivery_tick`
-//! by hand once; here the composition root's worker claims, delivers and records in
+//! This is the behaviour a single-tick proof cannot show: the
+//! `apps/webhook-delivery-e2e` test calls `delivery_tick` by hand once; here the composition root's worker claims, delivers and records in
 //! a loop until the whole backlog is empty, fast-draining between passes.
 //!
-//! Gated on `SEIVA_DORM_TEST_DSN` (a libpq DSN); skips cleanly when it is unset so
+//! Gated on `SEIVA_SQLX_TEST_DSN`; skips cleanly when it is unset so
 //! the offline build stays green.
 //!
 //! The engine's egress guard blocks loopback/`localhost`, so the destination uses a
@@ -31,19 +30,20 @@ use seiva::egress::resolve::StaticResolver;
 use seiva::egress::EgressPolicy;
 use seiva::events::{dispatch, SubscriberRegistry};
 use seiva::messaging::CloudEvent;
+use seiva::persistence::sqlx::{
+    idempotency_migrations, SqlxDeliveryLedger, SqlxIdempotencyStore, SqlxUnitOfWork,
+};
 use seiva::webhooks::delivery::{
     delivery_id, DeliverySubscriber, InMemorySubscriptions, Subscription,
 };
 use seiva::webhooks::delivery::{DeliveryConfig, DeliveryLedger, DeliveryStatus, SigningSecrets};
 use seiva::webhooks::{SignedHeaders, Webhook, DEFAULT_TOLERANCE};
-use seiva_core::ports::{BoxError, Scope, UnitOfWork};
-use seiva_persistence::dorm::{
-    connect, delivery_migrations, idempotency_migrations, DormConfig, DormDeliveryLedger,
-    DormIdempotencyStore, DormUnitOfWork,
-};
+use seiva_core::ports::{Scope, UnitOfWork};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use sqlx::{AssertSqlSafe, PgPool};
 use tokio::sync::oneshot;
 use webhook_delivery_service::{
-    delivery_client_builder, run_delivery, DeliverySettings, ReqwestSender,
+    delivery_client_builder, ensure_schema, run_delivery, DeliverySettings, ReqwestSender,
 };
 
 const SECRET: &str = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
@@ -136,6 +136,7 @@ async fn start_counting_https_server(expected: usize) -> (u16, Vec<u8>, oneshot:
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {
         axum_server::from_tcp_rustls(listener, tls)
+            .expect("wrap the bound listener in the rustls acceptor")
             .serve(app.into_make_service())
             .await
             .unwrap();
@@ -144,16 +145,27 @@ async fn start_counting_https_server(expected: usize) -> (u16, Vec<u8>, oneshot:
     (port, pem, rx)
 }
 
-/// A DORM config for the test database from the gating DSN.
-fn config(dsn: String) -> DormConfig {
-    DormConfig {
-        dsn,
-        replicas: vec![],
-        read_only: false,
-        schema: None,
-        pool_max: 8,
-        cursor_key: b"webhook-delivery-drain-secret".to_vec(),
+/// A pool on a new schema of this test alone, with the tables: the worker claims
+/// whatever is due in its table.
+async fn database(dsn: &str) -> PgPool {
+    let options: PgConnectOptions = dsn.parse().expect("SEIVA_SQLX_TEST_DSN is a URL");
+    let pool = PgPoolOptions::new()
+        .max_connections(8)
+        .connect_with(options.options([("search_path", "webhook_drain")]))
+        .await
+        .expect("connect to the test database");
+    let reset = [
+        "DROP SCHEMA IF EXISTS webhook_drain CASCADE".to_owned(),
+        "CREATE SCHEMA webhook_drain".to_owned(),
+    ];
+    for sql in reset.into_iter().chain(idempotency_migrations()) {
+        sqlx::query(AssertSqlSafe(sql))
+            .execute(&pool)
+            .await
+            .expect("DDL applies");
     }
+    ensure_schema(&pool).await.expect("the delivery table");
+    pool
 }
 
 /// A CloudEvent for the given id — the body the subscriber signs and POSTs.
@@ -173,8 +185,8 @@ fn backlog_event_ids() -> Vec<String> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_worker_drains_a_backlog_on_its_own() {
-    let Ok(dsn) = std::env::var("SEIVA_DORM_TEST_DSN") else {
-        eprintln!("skipping: set SEIVA_DORM_TEST_DSN to run the live drain e2e");
+    let Ok(dsn) = std::env::var("SEIVA_SQLX_TEST_DSN") else {
+        eprintln!("skipping: set SEIVA_SQLX_TEST_DSN to run the live drain e2e");
         return;
     };
 
@@ -195,27 +207,14 @@ async fn the_worker_drains_a_backlog_on_its_own() {
     .build()
     .unwrap();
 
-    // --- the DORM boundary: one unit of work for the enqueue/setup transactions,
-    // one ledger handle shared by the subscriber, the read-backs, and the worker.
-    let uow = DormUnitOfWork::new(connect(&config(dsn.clone())).expect("connect uow"));
-    let ledger = DormDeliveryLedger::new(connect(&config(dsn)).expect("connect ledger"));
+    // --- one unit of work for the enqueue, one ledger shared by the subscriber, the
+    // read-backs and the worker.
+    let pool = database(&dsn).await;
+    let uow = SqlxUnitOfWork::new(pool.clone());
+    let inbox = SqlxIdempotencyStore::new(pool.clone());
+    let ledger = SqlxDeliveryLedger::new(pool);
 
-    // --- schema + a clean slate for this run.
-    uow.transaction(Scope::Global, || async {
-        for stmt in idempotency_migrations()
-            .iter()
-            .chain(&delivery_migrations())
-        {
-            dorm_core::db::run(stmt, &[])
-                .await
-                .map_err(|e| Box::new(e) as BoxError)?;
-        }
-        clean_slate().await
-    })
-    .await
-    .expect("setup commits");
-
-    // --- the enqueue side: one subscriber over the DORM ledger, resolving the one
+    // --- the enqueue side: one subscriber over the ledger, resolving the one
     // subscription for `acme` to the local endpoint.
     let mut subscriptions = InMemorySubscriptions::new();
     subscriptions.register(
@@ -235,7 +234,7 @@ async fn the_worker_drains_a_backlog_on_its_own() {
     let ids = backlog_event_ids();
     uow.transaction(Scope::Global, || async {
         for id in &ids {
-            dispatch(&event(id), &registry, &DormIdempotencyStore).await?;
+            dispatch(&event(id), &registry, &inbox).await?;
         }
         Ok(())
     })
@@ -288,7 +287,7 @@ async fn the_worker_drains_a_backlog_on_its_own() {
         .expect("the worker delivered the whole backlog within the timeout")
         .expect("the all-delivered signal fired");
 
-    // The DORM ledger records every row terminal-success, read back from Postgres.
+    // The ledger records every row terminal-success, read back from Postgres.
     // The receiver's signal fires the instant the last POST is VERIFIED, a moment
     // before the worker's `record(Delivered)` lands — so poll each row to its
     // terminal state (eventually consistent within a few ms) rather than racing it.
@@ -324,27 +323,4 @@ async fn the_worker_drains_a_backlog_on_its_own() {
         "the worker claimed at least the whole backlog ({} >= {BACKLOG})",
         report.processed,
     );
-
-    // --- cleanup (best effort).
-    let _ = uow
-        .transaction(Scope::Global, || async { clean_slate().await })
-        .await;
-}
-
-/// Delete this run's delivery rows and inbox marks (used for setup and teardown).
-/// Runs on the ambient transaction opened by the caller.
-async fn clean_slate() -> Result<(), BoxError> {
-    dorm_core::db::run(
-        "DELETE FROM seiva_webhook_deliveries WHERE subscription = $1",
-        &[dorm_core::value::Value::Text(SUBSCRIPTION.to_owned())],
-    )
-    .await
-    .map_err(|e| Box::new(e) as BoxError)?;
-    dorm_core::db::run(
-        "DELETE FROM dorm_idempotency WHERE key LIKE 'inbox:webhooks:evt-drain-%'",
-        &[],
-    )
-    .await
-    .map_err(|e| Box::new(e) as BoxError)?;
-    Ok(())
 }

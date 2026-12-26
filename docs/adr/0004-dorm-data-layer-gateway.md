@@ -1,6 +1,6 @@
 # ADR 0004 — The DORM data-layer gateway
 
-- Status: Accepted
+- Status: Superseded (2026-12-26, by ADR 0063: the gateway was removed, and DORM is the module `seiva::orm`)
 - Date: 2026-11-03
 - Deciders: NgolaCloud
 - Follows: ADR 0001, ADR 0002, ADR 0003

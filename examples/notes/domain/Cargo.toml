@@ -1,6 +1,6 @@
 # Domain layer of the `notes` example: entities and rules. Depends on nothing
 # but shared/kernel — the crate graph forbids any other layer, the framework or
-# DORM (ADR 0003).
+# an ORM (ADR 0003).
 [package]
 name = "notes-domain"
 version.workspace = true
