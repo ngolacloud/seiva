@@ -474,6 +474,32 @@ ou via `SEIVA_DORM_BIN`; o `seiva db init --backend mysql | sqlite` é só do DO
 Ver [Migrações](../topics/data-layer/migrations.md) e
 [Fazer consultas](../topics/data-layer/queries.md).
 
+### A estrutura das tabelas — `seiva schema`
+
+Para módulos criados com `--persist` (ADR 0064). O `schema/<project>.schema` e as structs `*Row`
+do `model.rs` do módulo dizem o mesmo; muda qualquer um deles, e o `sync` leva a mudança ao outro
+e escreve a migração. Nunca toca numa base de dados.
+
+```console
+$ seiva schema sync --dry-run                          # aonde leva uma mudança
+$ seiva schema sync --name add_color                   # escreve-a
+$ seiva schema sync --rename orders.Record.title=name  # a mesma coluna, com os seus dados
+$ seiva schema sync --allow-drop                       # aceita que uma coluna saia, com os seus dados
+$ seiva schema check                                   # sai com 1 quando um sync tem que fazer
+```
+
+| num `model` | o que diz |
+| --- | --- |
+| `String` `Boolean` `Int` `BigInt` `Float` `Uuid` `Bytes` | um tipo; junta `?` quando pode faltar |
+| `DateTime` `Decimal` `Json` | o mesmo, só com `@ignore` |
+| `@id` `@unique` `@default(...)` | a chave, a unicidade, e um número, `true`, `"text"`, `now()` ou `uuid()` |
+| `@ignore` | a base de dados tem a coluna e a linha em Rust não |
+| `@@index([a, b])` `@@unique([a, b])` `@@map("table")` | um índice, e outro nome para a tabela |
+
+O `schema/<project>.lock` é aquilo em que os dois lados concordaram pela última vez. Põe-no no git
+e não o edites. Quando dois ramos derem conflito nele, resolve o esquema e o `model.rs`, fica com
+o lock do ramo de destino e corre o `sync` outra vez.
+
 ## 7. Dar a um módulo o seu próprio serviço — `seiva service add` / `remove`
 
 Dá a um módulo o seu próprio serviço sem mudar o seu código: o `add` escreve um
@@ -502,6 +528,19 @@ DORM recebe também `DELONIX_ORM_DSN`). O `remove` retira o bloco. O serviço
 gerado arranca sobre os adaptadores em memória, como um módulo novo, ou sobre a sua
 própria base de dados quando o módulo foi criado com `--persist`. O `--dry-run` lista
 a edição do esquema com os ficheiros.
+
+A pasta do serviço tem o que ele precisa para correr e ser publicado sozinho (ADR 0064): o
+`Delonixfile`, o `compose.yaml`, os manifestos de Kubernetes em `k8s/` e um `Makefile` sobre eles.
+Corre `make` lá dentro para veres os alvos:
+
+```console
+$ make up                                                  # o serviço e a sua base de dados, em contentores
+$ POLLS_DATABASE_URL=postgres://... make secret            # uma vez por cluster
+$ make push deploy IMAGE=registry.example.com/polls TAG=1.2.0
+```
+
+Um serviço cujo módulo persiste leva as migrações desse módulo, e o `polls-service migrate`
+aplica-as; o compose e o Kubernetes correm-no antes de o serviço arrancar.
 
 Cada serviço recebe a sua própria porta: a primeira livre acima da do
 monólito (8081, 8082, …; uma porta libertada pelo `remove` é reutilizada). Fica

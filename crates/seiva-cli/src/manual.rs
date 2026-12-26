@@ -417,6 +417,43 @@ pub static ENTRIES: &[Entry] = &[
         see_also: &["start", "check"],
     },
     Entry {
+        path: "schema",
+        group: "Development",
+        examples: &[(
+            "after changing a column in the schema, or a field of a row in Rust",
+            "seiva schema sync",
+        )],
+        see_also: &["schema sync", "schema check", "db"],
+    },
+    Entry {
+        path: "schema sync",
+        group: "Migration",
+        examples: &[
+            (
+                "see what a change leads to before writing it",
+                "seiva schema sync --dry-run",
+            ),
+            (
+                "write it, with a name for the migration",
+                "seiva schema sync --name add_color",
+            ),
+            (
+                "a column that changed name keeps its data",
+                "seiva schema sync --rename orders.Record.title=name",
+            ),
+        ],
+        see_also: &["schema check", "db migrate", "module new"],
+    },
+    Entry {
+        path: "schema check",
+        group: "Migration",
+        examples: &[(
+            "in CI: fail when a change was not taken to the other side",
+            "seiva schema check",
+        )],
+        see_also: &["schema sync", "check"],
+    },
+    Entry {
         path: "db",
         group: "Development",
         examples: &[

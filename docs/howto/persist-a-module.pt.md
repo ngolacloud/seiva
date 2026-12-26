@@ -62,14 +62,34 @@ comando criou, como em [Mensageria e eventos](../topics/messaging-and-events.md)
 
 ## 4. Muda a tabela
 
-Uma coluna nova é uma migração nova e uma edição do código:
+A estrutura da tabela está escrita em dois sítios, e mudas o que é teu:
 
-```console
-$ seiva db dev add_tags_note
+- **o esquema,** `namespace tags` em `schema/shop.schema`, para colunas, valores por omissão e
+  índices;
+- **a linha,** `RecordRow` em `modules/tags/infrastructure/src/model.rs`, para um campo de que o
+  código precisa.
+
+Acrescenta uma coluna ao esquema, e um índice:
+
+```text
+note    String?
+@@index([title])
 ```
 
-Preenche os dois ficheiros e acrescenta o campo aos DTOs, ao `Record`, e ao `INSERT`, ao
-`SELECT` e à função `record_from` do repositório. Aplica-a com `seiva db migrate`.
+Depois leva-a ao outro lado:
+
+```console
+$ seiva schema sync --name add_note
+```
+
+O comando escreve a migração, de ida e de volta, e a linha. Lê o SQL e aplica-o com
+`seiva db migrate`. O `cargo check` pára agora em `row_from`: diz aí de onde vem a `note`, e
+acrescenta-a ao `Record` e aos DTOs só se quem chama a deve ver.
+
+O `seiva schema sync` recusa o que perderia dados ou pede uma decisão, e diz o que fazer. O
+`seiva schema check` falha enquanto os dois lados forem diferentes; o `seiva check` corre-o. A
+[referência](../reference/cli.md#a-estrutura-das-tabelas-seiva-schema) lista o que o esquema sabe
+dizer. Para o resto, escreve uma migração à mão com `seiva db dev <name>`.
 
 Mantém duas regras quando escreveres as tuas consultas. As escritas passam por
 `seiva::sqlx::with_current_tx`, que entra na transacção do caso de uso e recusa correr

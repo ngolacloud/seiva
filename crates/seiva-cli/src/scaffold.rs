@@ -56,14 +56,17 @@ pub enum ScaffoldError {
 
 mod former;
 pub use former::{former, Former, Home, FORMER_CRATES};
+mod deploy;
 mod fields;
 pub use fields::{parse_fields, schema_with_fields, with_fields, Field};
 mod manifest_check;
 pub use manifest_check::{check_manifest, find_project_root};
 mod persist;
+pub mod structure;
 pub use persist::{
-    check_columns, is_persisted, persist_in_app_manifest, persist_in_main, persist_module,
-    persist_service, persisted_service_note, persistence_migrations, FRAMEWORK_TABLES,
+    check_columns, is_persisted, migration_marker, migrations_of, persist_in_app_manifest,
+    persist_in_main, persist_module, persist_service, persisted_service_note,
+    persistence_migrations, rust_model_path, FRAMEWORK_TABLES,
 };
 mod names;
 pub use names::{validate_new_module_name, validate_operation_name};
@@ -1242,7 +1245,7 @@ pub fn service_files_for_shape(
     let app = format!("{module}-service");
     let base = format!("apps/{app}");
     let file = |path: String, contents: String| GeneratedFile { path, contents };
-    Ok(vec![
+    let mut files = vec![
         file(
             format!("{base}/Cargo.toml"),
             for_shape(&service_cargo_toml(module), module, shape),
@@ -1256,13 +1259,15 @@ pub fn service_files_for_shape(
             format!("{base}/Delonixfile"),
             delonixfile(&app, ProjectKind::Api, port),
         ),
-        // Database-per-service: this service owns its data, never the monolith's.
-        file(
-            format!("{base}/compose.yaml"),
-            service_compose_yaml(module, port, layer),
-        ),
         file(format!("{base}/README.md"), service_readme(module, layer)),
-    ])
+    ];
+    // Its own database, never the monolith's, and what deploys it alone (ADR 0064).
+    files.extend(deploy::packaging(
+        module,
+        port,
+        deploy::Database::Unused(layer),
+    ));
+    Ok(files)
 }
 
 /// How a split service of a project on `layer` persists to its own database:
@@ -1293,59 +1298,6 @@ pub fn service_data_note(module: &str, layer: DataLayer) -> String {
     }
 }
 
-/// The split service's `compose.yaml`: the service plus the database **it alone
-/// owns** (F5 — microservices decentralized data management). The service reads
-/// it from `<MODULE>_DATABASE_URL`, the name the project schema's
-/// `datasource <module>` gives it; a DORM service gets `DELONIX_ORM_DSN` too.
-fn service_compose_yaml(module: &str, port: u16, layer: DataLayer) -> String {
-    let env = module_database_env(module);
-    let dsn = format!("postgres://{module}:{module}@{module}-db:5432/{module}");
-    let dorm = if layer == DataLayer::Dorm {
-        format!(
-            "\x20     # DORM's runtime reads only DELONIX_ORM_DSN: the same database.\n\
-             \x20     {DORM_DSN_ENV}: {dsn}\n"
-        )
-    } else {
-        String::new()
-    };
-    format!(
-        "# `{module}` service — run with `delonix stack up` (or `docker compose up`)\n\
-         # from this directory. This service OWNS its data: its OWN database, never\n\
-         # the monolith's and never another service's (decentralized data).\n\
-         services:\n\
-         \x20 {module}-service:\n\
-         \x20   build:\n\
-         \x20     # The service crate depends on the module crates by path, so the\n\
-         \x20     # build context is the project root (two levels up).\n\
-         \x20     context: ../..\n\
-         \x20     dockerfile: apps/{module}-service/Delonixfile\n\
-         \x20   image: {module}-service:dev\n\
-         \x20   ports:\n\
-         \x20     # Its own port (`port` in modules/{module}/module.toml), so it runs\n\
-         \x20     # next to the monolith and the other services without a clash.\n\
-         \x20     - \"{port}:{port}\"\n\
-         \x20   environment:\n\
-         \x20     APP_ENV: production\n\
-         \x20     SEIVA_HTTP_ADDR: 0.0.0.0:{port}\n\
-         \x20     # The service's OWN database — `datasource {module}` in the project\n\
-         \x20     # schema names it {env}. A separate database from every other\n\
-         \x20     # service; the default in-memory adapter ignores it.\n\
-         \x20     {env}: {dsn}\n\
-         {dorm}\
-         \x20   depends_on:\n\
-         \x20     - {module}-db\n\
-         \x20   restart: unless-stopped\n\
-         \x20 # The database this service alone owns. No other service connects here.\n\
-         \x20 {module}-db:\n\
-         \x20   image: postgres:17\n\
-         \x20   environment:\n\
-         \x20     POSTGRES_USER: {module}\n\
-         \x20     POSTGRES_PASSWORD: {module}\n\
-         \x20     POSTGRES_DB: {module}\n\
-         \x20   restart: unless-stopped\n"
-    )
-}
-
 /// The split service's README, spelling out that it owns its own data.
 fn service_readme(module: &str, layer: DataLayer) -> String {
     let env = module_database_env(module);
@@ -1359,7 +1311,9 @@ fn service_readme(module: &str, layer: DataLayer) -> String {
          `datasource {module}`, read from `{env}`, and the `compose.yaml` here brings\n\
          this service up with its own `{module}-db`.\n\n\
          {note}\n\n\
-         Run with `delonix stack up` from this directory. The module's `seed/`\n\
+         Everything it needs to run alone is in this directory: `make up` starts it with\n\
+         its database in containers, `make deploy` applies `k8s/` to the current Kubernetes\n\
+         context, and `make` lists the other targets. The module's `seed/`\n\
          reference data loads into THIS service's store on boot, and `demo/` in dev\n\
          (ADR 0022).\n\n\
          `seiva module merge {module}` removes this service, and its datasource from\n\
