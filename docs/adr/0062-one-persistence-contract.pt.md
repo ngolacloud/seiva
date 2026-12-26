@@ -132,7 +132,6 @@ serviço SeaORM entrega os seus eventos.
   repositório no serviço, sobre as tabelas das migrações do módulo; o módulo e o monólito não
   mudam. O `service_data.rs` gera um projecto, compila-o, e corre o monólito em sqlx e o serviço
   em SeaORM ao mesmo tempo, cada um com a sua base de dados.
-
 - **Fatia 4.** O `seiva::rag::IndexSubscriber` mantém um índice em dia a partir do outbox. É um
   `EventSubscriber`, por isso os relays das três camadas alimentam-no, e não há um worker
   próprio. O evento diz qual é o documento; o texto é lido do módulo depois do evento e outra
@@ -145,6 +144,7 @@ serviço SeaORM entrega os seus eventos.
   servidas por HTTP; o `seiva::mcp_server` serve fachadas. O `DormRagIndex` decidia o acesso
   juntando as linhas do modelo, por isso uma permissão perdida ou um apagamento valiam logo. O
   índice geral guarda o acesso ao lado do pedaço, e a mudança vale quando o evento é tratado.
+
 ### Não construído
 
 - O `--data dorm` num módulo que persiste é recusado. O DORM está a ser refeito sobre o

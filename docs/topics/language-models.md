@@ -223,6 +223,10 @@ The client sends a **route** as `model` and a **gateway key** — never a provid
 area. Provider keys stay in the gateway's environment. A coding agent (Claude Code, an
 IDE) offers the tools it runs itself: give its key the gateway's `any_tool` permission.
 
+An address that presents 300 wrong keys in a minute gets a `429` until the minute ends.
+Behind a proxy, set `trust_forwarded_for = true` under `[limits]`, or every client shares
+the proxy's count.
+
 In the TOML file a route says `kind = "embedding"` (or `"chat+embedding"`); OpenAI,
 Gemini and OpenAI-compatible providers serve both kinds, Anthropic only chat. Any OpenAI
 embeddings client works against `/v1/embeddings` — `seiva::llm`'s own

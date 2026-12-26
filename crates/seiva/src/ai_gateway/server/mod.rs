@@ -24,11 +24,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::http::auth_failures::guard_handlers;
+use crate::http::AuthFailures;
 use crate::identity::AuthError;
 use crate::llm::{ChatRequest, LlmError};
 use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, State};
+use axum::extract::{DefaultBodyLimit, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::middleware::{from_fn_with_state, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -73,6 +76,7 @@ pub struct ServerState {
     gateway: Gateway,
     keys: Arc<GatewayKeys>,
     options: ServerOptions,
+    failures: AuthFailures,
 }
 
 impl ServerState {
@@ -82,6 +86,7 @@ impl ServerState {
             gateway,
             keys: Arc::new(keys),
             options: ServerOptions::default(),
+            failures: AuthFailures::default(),
         }
     }
 
@@ -89,6 +94,15 @@ impl ServerState {
     #[must_use]
     pub fn with_options(mut self, options: ServerOptions) -> Self {
         self.options = options;
+        self
+    }
+
+    /// The limit on refused keys per client address (300 a minute by default). Behind a
+    /// proxy, pass one that
+    /// [trusts its `X-Forwarded-For`](AuthFailures::trusting_forwarded_for).
+    #[must_use]
+    pub fn with_auth_failures(mut self, failures: AuthFailures) -> Self {
+        self.failures = failures;
         self
     }
 }
@@ -103,6 +117,7 @@ pub fn router(state: ServerState) -> axum::Router {
         .route("/v1/embeddings", post(openai_embeddings))
         .route("/v1/models", get(models))
         .layer(DefaultBodyLimit::max(limit))
+        .layer(from_fn_with_state(state.clone(), limit_auth_failures))
         .with_state(state)
 }
 
@@ -287,6 +302,36 @@ fn authenticate(
         caller = caller.in_area(area);
     }
     Ok(caller)
+}
+
+/// Refuses a client that keeps presenting wrong keys, in the shape of its API.
+async fn limit_auth_failures(
+    State(state): State<ServerState>,
+    request: Request,
+    next: Next,
+) -> Response {
+    guard_handlers(&state.failures, request, next, |request, wait| {
+        let headers = request.headers();
+        let anthropic = request.uri().path().starts_with("/v1/messages")
+            || headers.contains_key("anthropic-version");
+        let error = ApiError {
+            status: StatusCode::TOO_MANY_REQUESTS,
+            kind: "rate_limit_error",
+            message: "too many refused keys from this address".into(),
+        };
+        let shape = if anthropic {
+            Shape::Anthropic
+        } else {
+            Shape::OpenAi
+        };
+        let mut response = error.render(shape, &request_id(headers));
+        let seconds = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
+        response
+            .headers_mut()
+            .insert("retry-after", HeaderValue::from(seconds));
+        response
+    })
+    .await
 }
 
 fn read_json(body: &Bytes) -> Result<Value, ApiError> {

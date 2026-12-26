@@ -130,7 +130,6 @@ SeaORM service delivers its events.
   repository in the service, over the tables of the module's migrations; the module and the
   monolith do not change. `service_data.rs` generates a project, builds it, and runs the
   monolith on sqlx and the service on SeaORM at the same time, each with its own database.
-
 - **Slice 4.** `seiva::rag::IndexSubscriber` keeps an index current from the outbox. It is an
   `EventSubscriber`, so the relays of the three layers feed it, and there is no worker of its
   own. The event names the document; the text is read from the module after the event and
@@ -143,6 +142,7 @@ SeaORM service delivers its events.
   `seiva::mcp_server` serves facades. `DormRagIndex` decided access by joining the model's
   rows, so a lost permission or a deletion took effect at once. The general index keeps the
   access beside the chunk, and it takes effect when the event is handled.
+
 ### Not built
 
 - `--data dorm` for a module that persists is refused. DORM is being rebuilt over

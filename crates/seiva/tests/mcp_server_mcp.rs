@@ -574,3 +574,23 @@ async fn the_transport_rules_hold() {
     let (s, _, _) = send(&f.app, "GET", "/mcp", Some(ANA), None).await;
     assert_eq!(s, StatusCode::METHOD_NOT_ALLOWED);
 }
+
+#[tokio::test]
+async fn guessing_a_token_runs_out_of_attempts() {
+    let f = fixture_with(|b| b);
+    let ping = || Some(json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}));
+    for _ in 0..300 {
+        let (status, _, _) = send(&f.app, "POST", "/mcp", Some("guess"), ping()).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+    // Whichever route it tries, and with the right token too.
+    for (method, path, token) in [
+        ("POST", "/mcp", "guess"),
+        ("GET", "/mcp/approvals/x", "guess"),
+        ("POST", "/mcp", ANA),
+    ] {
+        let (status, _, headers) = send(&f.app, method, path, Some(token), ping()).await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{path}");
+        assert!(headers.contains_key("retry-after"));
+    }
+}

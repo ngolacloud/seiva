@@ -26,21 +26,21 @@ While the project is pre-1.0, the public API may change in a minor release.
   its own. For a module created with `--persist`, `seaorm` writes the service a SeaORM
   repository and leaves the module and the monolith on sqlx; `dorm` is refused for now. The
   project has to take the framework from git, because `seiva-persistence` is not on crates.io.
+- **An index that follows the outbox** (ADR 0062): `seiva::rag::IndexSubscriber`, with the
+  features `rag` and `events`, refreshes a document when an event says it changed, over sqlx,
+  SeaORM or DORM. A module implements `DocumentSource`. `Ingestor::refresh` embeds only text
+  the index does not have, and `Ingestor::pin_upstream` refuses the vectors of another model.
 - The SeaORM layer delivers its events: `outbox_relay` is the relay of `seiva::sqlx` over the
   SeaORM connection, and `pg_pool` gives that pool to the job queue and the vector index. Run
   `outbox_migrations()` again: it adds the columns the relay needs.
 
 ### Changed
 
+- **The sample model of a new module is `<Module>Record`**, on the table `<module>_records`. It was
+  `Record` in every module, so two modules clashed.
 - **The unpublished crates have role names and a folder of their own, `adapters/`** (ADR 0062).
   They were never on crates.io, so this concerns only a project that takes them from git or
   from a path. The lint knows the new name.
-- **An index that follows the outbox** (ADR 0062): `seiva::rag::IndexSubscriber`, with the
-- **The sample model of a new module is `<Module>Record`**, on the table `<module>_records`. It was
-  `Record` in every module, so two modules clashed.
-  features `rag` and `events`, refreshes a document when an event says it changed, over sqlx,
-  SeaORM or DORM. A module implements `DocumentSource`. `Ingestor::refresh` embeds only text
-  the index does not have, and `Ingestor::pin_upstream` refuses the vectors of another model.
 
   | Before | Now |
   | --- | --- |
@@ -50,6 +50,12 @@ While the project is pre-1.0, the public API may change in a minor release.
   | `seiva-duckdb` | `seiva-analytics` |
   | `seiva-auth-webauthn` | `seiva-passkeys` |
 
+### Removed
+
+- **`seiva-rag-worker` and `seiva-mcp`** (ADR 0062). They were never on crates.io and served
+  DORM only. Index with `seiva::rag::IndexSubscriber`, and serve MCP with `seiva::mcp_server`,
+  whose tools are your facades. The DORM tools for database models stay in DORM, over stdio.
+
 ### Fixed
 
 - `DormIdempotencyStore::abort` releases the claim. It did nothing, so an effect that failed was
@@ -57,16 +63,29 @@ While the project is pre-1.0, the public API may change in a minor release.
 - `InMemoryIdempotencyStore::purge_expired` removes the keys whose ttl has passed. It removed
   none, and a key never expired in a test.
 
+### Security
+
+- **Guessing a credential is limited.** A refused bearer token or API key never reached the rate
+  limiter, so an address could try without end. The refusals are now counted per address, with
+  the numbers of the rate limit; past them the answer is `429` and nothing is verified until the
+  window ends. The MCP server and the AI gateway do the same, with 300 a minute:
+  `McpServerBuilder::auth_failures` and `ServerState::with_auth_failures` change it. Serve them
+  with the peer address, as `seiva::server` does, and behind a proxy turn on
+  `trusting_forwarded_for`, or every client shares one count.
+- **`seiva::egress` refuses more addresses**: an IPv4 address inside an IPv6 one is judged as
+  IPv4 (NAT64 `64:ff9b::/96`, 6to4), so `64:ff9b::a9fe:a9fe` no longer reaches the metadata
+  service. Multicast, reserved, benchmarking, site-local, Teredo and the other special-purpose
+  ranges are blocked. `permit_blocked_cidr` still opens a range you need.
+- **A document title cannot leave `<untrusted_data>`** in the prompt of `seiva::rag`, and a
+  closing tag is escaped in any case or spacing, in documents and in tool results.
+- **A refused credential is logged**: a `WARN` on the target `seiva::auth` with the address, the
+  path and the request id, never the credential. `seiva_http_requests_rejected_total` counts
+  `401` too.
+
 ## [0.6.0] - 2026-12-25
 
 One framework, four crates: `seiva`, `seiva-core`, `seiva-macros` and `seiva-cli` (ADR 0061).
 The other `seiva-*` crates are modules of `seiva` behind a feature, and `seiva upgrade` moves a
-### Removed
-
-- **`seiva-rag-worker` and `seiva-mcp`** (ADR 0062). They were never on crates.io and served
-  DORM only. Index with `seiva::rag::IndexSubscriber`, and serve MCP with `seiva::mcp_server`,
-  whose tools are your facades. The DORM tools for database models stay in DORM, over stdio.
-
 project to them. Coming from 0.4.0, read the 0.5.0 section too: 0.5 was never on crates.io.
 
 ### Upgrading
