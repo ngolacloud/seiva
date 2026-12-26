@@ -62,7 +62,6 @@ pub use fields::{parse_fields, schema_with_fields, with_fields, Field};
 mod manifest_check;
 pub use manifest_check::{check_manifest, find_project_root};
 mod persist;
-pub mod structure;
 pub use persist::{
     check_columns, is_persisted, migration_marker, migrations_of, persist_in_app_manifest,
     persist_in_main, persist_in_schema, persist_module, persist_service, persisted_service_note,
@@ -1758,17 +1757,17 @@ pub fn module_database_env(module: &str) -> String {
 
 /// A top-level `keyword name { … }` block of a schema file.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct SchemaBlock {
-    keyword: String,
-    name: String,
+pub(crate) struct SchemaBlock {
+    pub(crate) keyword: String,
+    pub(crate) name: String,
     /// Where the block's first line starts (its indentation included).
-    start: usize,
+    pub(crate) start: usize,
     /// Just past the closing `}` and the line break that ends it.
-    end: usize,
+    pub(crate) end: usize,
     /// Just past the opening `{`.
-    body_start: usize,
+    pub(crate) body_start: usize,
     /// At the closing `}`.
-    body_end: usize,
+    pub(crate) body_end: usize,
 }
 
 /// Byte offset just past the identifier starting at `i` (`i` itself if none).
@@ -1840,7 +1839,7 @@ fn matching_brace(bytes: &[u8], open: usize) -> Option<usize> {
 /// The top-level blocks of a schema, in order. Comments and anything that is
 /// not `keyword name { … }` are skipped, so a hand-edited schema (leading
 /// comments, empty namespaces, one-line blocks) is read as DORM reads it.
-fn schema_blocks(schema: &str) -> Vec<SchemaBlock> {
+pub(crate) fn schema_blocks(schema: &str) -> Vec<SchemaBlock> {
     let bytes = schema.as_bytes();
     let mut blocks = Vec::new();
     let mut i = 0;
@@ -1891,7 +1890,11 @@ fn schema_blocks(schema: &str) -> Vec<SchemaBlock> {
     blocks
 }
 
-fn find_block<'a>(blocks: &'a [SchemaBlock], keyword: &str, name: &str) -> Option<&'a SchemaBlock> {
+pub(crate) fn find_block<'a>(
+    blocks: &'a [SchemaBlock],
+    keyword: &str,
+    name: &str,
+) -> Option<&'a SchemaBlock> {
     blocks
         .iter()
         .find(|b| b.keyword == keyword && b.name == name)
@@ -1919,7 +1922,7 @@ fn remove_block(schema: &str, block: &SchemaBlock) -> String {
 
 /// Inserts `line` (which ends in `\n`) as the last line of `block`'s body, just
 /// before its closing `}`.
-fn insert_in_block(schema: &str, block: &SchemaBlock, line: &str) -> String {
+pub(crate) fn insert_in_block(schema: &str, block: &SchemaBlock, line: &str) -> String {
     let line_start = schema[..block.body_end].rfind('\n').map_or(0, |p| p + 1);
     let (at, lead) =
         if line_start > block.body_start && schema[line_start..block.body_end].trim().is_empty() {

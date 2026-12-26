@@ -452,7 +452,6 @@ Uma escolha já feita (membro do workspace, outro driver) é mantida.
 $ export DATABASE_URL=postgres://me@localhost/polls
 $ seiva db init                       # cria a base de dados
 $ seiva db dev initial                # escreve a próxima migração
-$ seiva db dev initial --from-schema  # o mesmo, com o SQL escrito a partir do esquema (sqlx)
 $ seiva db migrate                    # aplica as migrações pendentes
 $ seiva db status                     # aplicadas vs pendentes
 $ seiva db rollback                   # desfaz a última migração
@@ -477,25 +476,30 @@ Ver [Migrações](../topics/data-layer/migrations.md) e
 
 ### A estrutura das tabelas — `seiva schema`
 
-Para módulos criados com `--persist` (ADR 0064). O `schema/<project>.schema` e as structs `*Row`
-do `model.rs` do módulo dizem o mesmo; muda qualquer um deles, e o `sync` leva a mudança ao outro
-e escreve a migração. Nunca toca numa base de dados.
+Para módulos em sqlx (ADR 0063 e 0064). Escreve o SQL de uma migração a partir do que mudou no
+`schema/<project>.schema`, e nunca toca numa base de dados. Num módulo criado com `--persist`, as
+structs `*Row` do seu `model.rs` dizem o mesmo que o esquema: muda qualquer um deles, e o `sync`
+leva a mudança ao outro. Num módulo com a feature `orm` do `seiva`, o `sync` escreve as structs do
+ORM em `models.rs`, que seguem o esquema.
 
 ```console
 $ seiva schema sync --dry-run                          # aonde leva uma mudança
 $ seiva schema sync --name add_color                   # escreve-a
-$ seiva schema sync --rename orders.Record.title=name  # a mesma coluna, com os seus dados
+$ seiva schema sync --rename orders_records.title=name # a mesma coluna, com os seus dados
+$ seiva schema sync --rename orders=purchases          # a mesma tabela, com os seus dados
 $ seiva schema sync --allow-drop                       # aceita que uma coluna saia, com os seus dados
+$ seiva schema sync --module orders                    # cria as tabelas de um módulo em memória
+$ seiva schema sync --baseline                         # as tabelas já existem: só as regista
+$ seiva schema sync --overwrite-rust                   # reescreve um ficheiro gerado que foi editado
 $ seiva schema check                                   # sai com 1 quando um sync tem que fazer
 ```
 
 | num `model` | o que diz |
 | --- | --- |
 | `String` `Boolean` `Int` `BigInt` `Float` `Uuid` `Bytes` | um tipo; junta `?` quando pode faltar |
-| `DateTime` `Decimal` `Json` | o mesmo, só com `@ignore` |
-| `@id` `@unique` `@default(...)` | a chave, a unicidade, e um número, `true`, `"text"`, `now()` ou `uuid()` |
-| `@ignore` | a base de dados tem a coluna e a linha em Rust não |
-| `@@index([a, b])` `@@unique([a, b])` `@@map("table")` | um índice, e outro nome para a tabela |
+| `DateTime` `Decimal` `Json`, um `enum` | o mesmo. Uma `*Row` deixa-os de fora, por isso aí precisam de `?` ou de um `@default` |
+| `@ignore` | a base de dados tem a coluna e o Rust não |
+| tudo o resto | [Modelos e esquema](../topics/data-layer/models.md#em-sqlx-a-partir-do-esquema) |
 
 O `schema/<project>.lock` é aquilo em que os dois lados concordaram pela última vez. Põe-no no git
 e não o edites. Quando dois ramos derem conflito nele, resolve o esquema e o `model.rs`, fica com

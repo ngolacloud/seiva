@@ -15,7 +15,7 @@ transactions, backends, the tooling, and exactly how Seiva wires it in.
 !!! note "Where this is going"
     [ADR 0063](../adr/0063-native-orm-over-sqlx.md) makes DORM the native ORM of Seiva,
     `seiva::orm`, over sqlx. The query API is built, behind the feature `orm`, and
-    [`seiva db dev --from-schema`](../topics/data-layer/migrations.md#from-the-schema) writes its
+    [`seiva schema sync`](../topics/data-layer/migrations.md#from-the-schema) writes its
     migrations and models. `--data dorm` still gives the separate product, which is the one this
     section describes.
 

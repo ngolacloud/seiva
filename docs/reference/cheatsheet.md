@@ -56,7 +56,8 @@ $ seiva check                         # before a pull request
 |---|---|
 | `seiva db init` | Set up the data layer, once per project |
 | `seiva db dev <name>` | Author the next migration (DORM also applies it) |
-| `seiva db dev <name> --from-schema` | The same on sqlx, with the SQL written from the schema |
+| `seiva schema sync --name <name>` | On sqlx, write it from what changed in the schema or in the rows |
+| `seiva schema check` | Fail when a sync has something to do, for CI |
 | `seiva db migrate` | Apply the migrations |
 | `seiva db status` | Show which migrations are applied |
 | `seiva db rollback` | Undo the last migration (sqlx, SeaORM) |

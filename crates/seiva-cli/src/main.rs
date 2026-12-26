@@ -94,7 +94,6 @@ mod demo;
 
 mod client_ts;
 mod complete;
-mod db_schema;
 mod dev_token;
 mod dsn;
 mod help;
@@ -711,11 +710,12 @@ enum ClientAction {
 enum SchemaAction {
     /// Take a change of structure to the other side, and write its migration.
     ///
-    /// Change a column in `schema/<project>.schema`, or a field of a `*Row` struct in a
+    /// Change a model in `schema/<project>.schema`, or a field of a `*Row` struct in a
     /// module's `model.rs`, and run this. It compares both with `schema/<project>.lock`,
     /// where they last agreed, brings each up to date with the other, and writes the SQL
     /// migration, up and down. When both changed the same column in different ways it says
-    /// so and writes nothing. It never touches a database: `seiva db migrate` does.
+    /// so and writes nothing. A module with the feature `orm` of `seiva` gets the structs,
+    /// in `models.rs`. It never touches a database: `seiva db migrate` does.
     Sync {
         /// Print what it would do, and write nothing.
         #[arg(long)]
@@ -723,18 +723,24 @@ enum SchemaAction {
         /// Accept a migration that drops a column or a table, and its data.
         #[arg(long)]
         allow_drop: bool,
-        /// A column that only changed name, so its data stays:
-        /// `<module>.<Model>.<old>=<new>`. Repeat it for each one.
-        #[arg(long = "rename", value_name = "COLUMN=NEW")]
+        /// A table or a column that only changed name, so its data stays: `<table>=<new>`
+        /// or `<table>.<column>=<new>`. Repeat it for each one.
+        #[arg(long = "rename", value_name = "TABLE[.COLUMN]=NEW")]
         renames: Vec<String>,
+        /// Take the schema as what the database already has: record it, and write no SQL.
+        #[arg(long, conflicts_with = "renames")]
+        baseline: bool,
+        /// Create the tables of a module that is still in memory. Once is enough.
+        #[arg(long = "module", value_name = "MODULE")]
+        modules: Vec<String>,
         /// The name of the migration (default `schema`).
         #[arg(long)]
         name: Option<String>,
-        /// Write `model.rs` again although it was changed outside its structs.
+        /// Write the Rust side again although it was changed where it is generated.
         #[arg(long)]
         overwrite_rust: bool,
     },
-    /// Fail when the schema, the Rust rows and the migrations do not agree.
+    /// Fail when the schema, the Rust side and the migrations do not agree.
     ///
     /// For CI: it writes nothing and exits 1 when `seiva schema sync` has something to do.
     /// `seiva check` runs it too.
@@ -766,23 +772,12 @@ enum DbAction {
     /// authors the migration from the schema AND applies it (`dorm migrate dev`,
     /// like `prisma migrate dev`).
     ///
-    /// With `--from-schema`, on sqlx, the pair is written from what changed in
-    /// `schema/<project>.schema` since the last time, for you to read and commit. It
-    /// reaches no database. A module that takes the feature `orm` of `seiva` also gets
-    /// the structs, in `models.rs`.
+    /// On sqlx, `seiva schema sync` writes the SQL from what changed in the schema: this
+    /// is for the migration you write by hand.
     Dev {
         /// A short name for the migration (e.g. `add_price`).
         #[arg(default_value = "migration")]
         name: String,
-        /// sqlx: write the SQL from the changes to the project's schema.
-        #[arg(long)]
-        from_schema: bool,
-        /// A table or a column with a new name, so that it keeps its data. Repeatable.
-        #[arg(long, value_name = "TABLE[.COLUMN]=NEW", requires = "from_schema")]
-        rename: Vec<String>,
-        /// Take the schema as what the database already has: record it, and write no SQL.
-        #[arg(long, requires = "from_schema", conflicts_with = "rename")]
-        baseline: bool,
     },
     /// Apply the recorded migration chain (deploy time).
     ///
@@ -5670,11 +5665,15 @@ fn main() -> ExitCode {
                 renames,
                 name,
                 overwrite_rust,
+                baseline,
+                modules,
             } => schema_sync::sync(&schema_sync::Options {
                 dry_run,
                 allow_drop,
                 overwrite_rust,
+                baseline,
                 renames,
+                modules,
                 name,
             }),
             SchemaAction::Check => {
@@ -5687,13 +5686,7 @@ fn main() -> ExitCode {
         },
         Command::Db { action } => match action {
             DbAction::Init { dir, backend } => db_init(dir, backend),
-            DbAction::Dev {
-                name,
-                from_schema: true,
-                rename,
-                baseline,
-            } => db_schema::dev(&name, &rename, baseline),
-            DbAction::Dev { name, .. } => db_dev(&name),
+            DbAction::Dev { name } => db_dev(&name),
             DbAction::Migrate => db_migrate(),
             DbAction::Status => db_status(),
             DbAction::Rollback { to } => db_rollback(to.as_deref()),

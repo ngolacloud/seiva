@@ -445,7 +445,15 @@ pub static ENTRIES: &[Entry] = &[
             ),
             (
                 "a column that changed name keeps its data",
-                "seiva schema sync --rename orders.Record.title=name",
+                "seiva schema sync --rename orders_records.title=name",
+            ),
+            (
+                "create the tables of a module that is in memory",
+                "seiva schema sync --module orders",
+            ),
+            (
+                "an older project: the tables are already there, only record them",
+                "seiva schema sync --baseline",
             ),
         ],
         see_also: &["schema check", "db migrate", "module new"],
@@ -506,14 +514,6 @@ pub static ENTRIES: &[Entry] = &[
             (
                 "the same, with a name for the migration",
                 "seiva db dev add_price",
-            ),
-            (
-                "sqlx: write the SQL from what changed in the schema",
-                "seiva db dev add_price --from-schema",
-            ),
-            (
-                "the same, for a column that has a new name",
-                "seiva db dev call_it_total --from-schema --rename orders.amount=total",
             ),
         ],
         see_also: &["db migrate", "db status", "db init"],

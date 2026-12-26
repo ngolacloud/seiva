@@ -15,7 +15,7 @@ autoria e de implantação do DORM.
 
 ```console
 $ seiva db init                 # scaffold data/ (dorm.schema, migrations/, the lanes)
-$ seiva module new notes        # adds a `namespace notes { model Record … }`
+$ seiva module new notes        # adds a `namespace notes { model NotesRecord … }`
 $ seiva db dev add_notes        # sync schema → generate → author + apply a migration
 $ seiva db migrate              # deploy: apply the recorded chain (idempotent)
 ```

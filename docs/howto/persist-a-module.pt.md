@@ -66,7 +66,7 @@ A estrutura da tabela está escrita em dois sítios, e mudas o que é teu:
 
 - **o esquema,** `namespace tags` em `schema/shop.schema`, para colunas, valores por omissão e
   índices;
-- **a linha,** `RecordRow` em `modules/tags/infrastructure/src/model.rs`, para um campo de que o
+- **a linha,** `TagsRecordRow` em `modules/tags/infrastructure/src/model.rs`, para um campo de que o
   código precisa.
 
 Acrescenta uma coluna ao esquema, e um índice:

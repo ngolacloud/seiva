@@ -39,10 +39,14 @@ namespace notes {
 
 ## Em sqlx: a partir do esquema
 
-O `seiva db dev <name> --from-schema` escreve a migração a partir do que mudou no esquema
-([Migrações](migrations.md#a-partir-do-esquema)). Se a dependência `seiva` do módulo tiver a
-feature `orm`, também escreve as structs do `seiva::orm` em `models.rs`, ao lado do
-repositório; o `mod models;` és tu que o acrescentas.
+O `seiva schema sync` escreve a migração a partir do que mudou no esquema
+([Migrações](migrations.md#a-partir-do-esquema)), e o lado em Rust do módulo:
+
+- **criado com `--persist`,** uma struct `*Row` para cada modelo, em `model.rs`. Muda lá um
+  campo e o esquema acompanha;
+- **com a feature `orm` na sua dependência `seiva`,** as structs do `seiva::orm`, em
+  `models.rs` ao lado do repositório. Seguem o esquema e não se editam. O `mod models;` és tu
+  que o acrescentas.
 
 ```
 namespace orders {
@@ -72,8 +76,10 @@ namespace orders {
 ```
 
 - Os campos aceitam `@id`, `@default(…)`, `@unique`, `@index`, `@updatedAt`, `@version`,
-  `@map("column")`, `@db.VarChar(n)` e `@relation(onDelete: …)`. Os modelos aceitam `@@map`,
-  `@@id`, `@@unique`, `@@index`, `@@check`, `@@tenantScoped` e `@@softDelete`.
+  `@ignore`, `@map("column")`, `@db.VarChar(n)` e `@relation(onDelete: …)`. Os modelos aceitam
+  `@@map`, `@@id`, `@@unique`, `@@index`, `@@check`, `@@tenantScoped` e `@@softDelete`.
+- **O `@ignore` deixa uma coluna só na base de dados.** O Rust não a vê, por isso tem de ser
+  opcional ou ter um valor por omissão.
 - Tudo o resto é um erro com a sua linha. Nada é saltado em silêncio.
 - **Os nomes dos modelos e das tabelas são únicos no projecto**, entre módulos.
 - **Uma relação não sai do seu módulo.** Para apontar para outro módulo, guarda o id num
@@ -81,8 +87,8 @@ namespace orders {
 
 ## Em sqlx: à mão
 
-Sem o `--from-schema`, o esquema é só uma descrição: nada verifica se concorda com as
-tabelas. Escreve a tabela numa [migração](migrations.md):
+Enquanto não correres o `seiva schema sync` num módulo, o seu esquema é só uma descrição:
+nada verifica se concorda com as tabelas. Escreve a tabela numa [migração](migrations.md):
 
 ```sql
 CREATE TABLE notes_records (

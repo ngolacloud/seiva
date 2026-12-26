@@ -38,19 +38,23 @@ Instead of filling in the pair, let the schema write it. Change
 `schema/<project>.schema` ([Models and schema](models.md)), and then:
 
 ```console
-$ seiva db dev add_total --from-schema   # the pair, from what changed in the schema
-$ seiva db migrate                       # after you read it
+$ seiva schema sync --name add_total   # the pair, from what changed in the schema
+$ seiva db migrate                     # after you read it
 ```
 
-The command reaches no database. It compares the schema with
-`schema/<project>.snapshot.json`, which holds the schema as it was the last time; commit
-that file with the migration.
+The command reaches no database. It compares the schema with `schema/<project>.lock`, which
+holds the schema as it was the last time; commit that file with the migration. Each module
+that changed gets a pair of its own, and the service of a module gets a copy. A change to a
+field of a `*Row` struct in Rust is taken to the schema too:
+[How to persist a module](../../howto/persist-a-module.md#4-change-the-table).
 
 | When | What to do |
 |---|---|
-| The tables already exist, as after `module new --persist` | `seiva db dev --from-schema --baseline` records the schema and writes no SQL |
+| The module is still in memory | `seiva schema sync --module notes` creates its tables, once |
+| The tables already exist, in a project with no `.lock` | `seiva schema sync --baseline` records the schema and writes no SQL |
 | A table or a column has a new name | `--rename orders=purchases`, `--rename purchases.amount=total`. A change that looks like a rename is refused without it |
-| Data would be lost | The migration says so at the top, and its `down` fails and explains why |
+| Data would be lost | It is refused without `--allow-drop`. The migration then says so at the top, and its `down` fails and explains why |
+| A new column is required | It is refused: the rows already there have no value for it. Give it a `@default`, or make it optional |
 | The key of a table changes, or an enum loses a label | It is refused: write that migration by hand, then use `--baseline` |
 | The table is large | Move `CREATE INDEX` to a pair of its own that starts with `-- no-transaction`, and make it `CONCURRENTLY` |
 
@@ -97,7 +101,7 @@ $ seiva db rollback --to 20261208120000   # undo down to a version, and keep it
 | | sqlx | SeaORM | DORM |
 |---|---|---|---|
 | `db init` | Creates the database | Creates the migration crate | Creates `data/` |
-| `db dev` | Writes an empty pair, or with `--from-schema` a full one | Writes a migration file | Writes the migration from the schema, and applies it |
+| `db dev` | Writes an empty pair; `seiva schema sync` writes a full one | Writes a migration file | Writes the migration from the schema, and applies it |
 | `db rollback` | The last, or `--to` | The last | Only with `--to` |
 
 DORM's details are in [its migrations page](../../dorm/migrations.md).

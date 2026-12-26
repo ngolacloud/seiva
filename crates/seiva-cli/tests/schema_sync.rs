@@ -3,7 +3,7 @@
 //! No database here: what is proved is that a change on either side reaches the other and
 //! the migrations, the service's copy included, that what cannot be decided is refused with
 //! the project untouched, and that the result builds. The pure rules are tested where they
-//! are (`scaffold::structure`).
+//! are (`schema::rows`, `schema::migration`).
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -114,9 +114,9 @@ fn both_sides_change_and_meet_in_one_migration_that_builds() {
     seiva(&root, &["schema", "check"]);
     let up = migration(&root, "migrations", "_orders_details.up.sql");
     for sql in [
-        "ADD COLUMN \"placed\" timestamptz DEFAULT now() NOT NULL;",
+        "ADD COLUMN \"placed\" timestamp with time zone NOT NULL DEFAULT now();",
         "ADD COLUMN \"color\" text;",
-        "CREATE INDEX orders_records_title_idx ON orders_records (\"title\");",
+        "CREATE INDEX \"orders_records_title_idx\" ON \"orders_records\" (\"title\");",
     ] {
         assert!(up.contains(sql), "{sql}\n{up}");
     }
@@ -129,7 +129,7 @@ fn both_sides_change_and_meet_in_one_migration_that_builds() {
     assert!(read(&root, "schema/shop.schema").contains("color   String?\n"));
     let rows = read(&root, ROWS);
     assert!(
-        rows.contains(".bind(self.color)") && !rows.contains("placed"),
+        rows.contains(".bind(self.color)") && !rows.contains("\"placed\""),
         "{rows}"
     );
 
@@ -172,14 +172,14 @@ fn what_it_cannot_decide_is_refused_and_nothing_changes() {
     refused("new and required");
     schema(&format!("{title}    n Int?\n"));
     rust(&format!("{field}    pub n: Option<String>,\n"));
-    refused("Record.n: the schema has Int?, Rust has String?");
+    refused("OrdersRecord.n: the schema has Int?, Rust has String?");
     rust(&format!("{field}    pub n: u32,\n"));
     refused("is not the type of a column");
     edit(&root, ROWS, "ORDER BY", "WHERE true ORDER BY");
     refused("changed outside its structs");
 
     // Said out loud, a rename keeps the data and a drop goes through.
-    let rename = "orders.Record.title=name";
+    let rename = "orders_records.title=name";
     seiva(
         &root,
         &["schema", "sync", "--name", "named", "--rename", rename],

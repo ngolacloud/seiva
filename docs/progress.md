@@ -9,8 +9,8 @@
 A [ADR 0063](adr/0063-native-orm-over-sqlx.md) decide que o DORM passa a `seiva::orm`: a API do
 Django, com o sqlx como motor, na transacção do `SqlxUnitOfWork`. Construídas a fatia 1 (consultas,
 relações, bloqueios, versões e transacções aninhadas, com provas de concorrência contra o
-PostgreSQL) e a fatia 2: o `seiva db dev --from-schema` escreve as migrações do sqlx e as structs a
-partir do esquema do projecto. Faltam o `--data dorm` e a retirada do DORM publicado.
+PostgreSQL) e a fatia 2: as migrações do sqlx e as structs escritas a partir do esquema do projecto,
+hoje no `seiva schema sync` da ADR 0064. Faltam o `--data dorm` e a retirada do DORM publicado.
 
 ## Estado (2026-12-26) — um só contrato de persistência (ADR 0062)
 
@@ -30,7 +30,8 @@ de qualquer camada (`IndexSubscriber`), e retirou o `seiva-rag-worker` e o `seiv
 
 Branch `feat/service-isolation-schema-sync`. A [ADR 0064](adr/0064-one-structure-two-sides.md)
 junta o esquema, as linhas em Rust e as migrações: o `seiva schema sync` leva uma mudança de um
-lado ao outro, e o `seiva schema check` é o portão. O `seiva service add` passa a gerar `k8s/`,
+lado ao outro, e o `seiva schema check` é o portão. É o único comando e o único registo
+(`schema/<projecto>.lock`), também para o ORM da ADR 0063. O `seiva service add` passa a gerar `k8s/`,
 `Makefile` e as migrações do módulo, que o `<module>-service migrate` aplica. Falta: aplicar os
 manifestos a um cluster, o SeaORM, e o empacotamento do monólito.
 

@@ -8,57 +8,44 @@
 //! carries it along. That is what lets a later migration drop it by name.
 
 use super::{Field, Filled, Kind, Model, OnDelete, Scalar, Schema};
-use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 /// The tables and types of a schema, as PostgreSQL has them.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Snapshot {
     enums: Vec<EnumType>,
     tables: Vec<Table>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct EnumType {
     name: String,
     labels: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Table {
     name: String,
     columns: Vec<Column>,
     primary_key: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     uniques: Vec<Vec<String>>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     checks: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     indexes: Vec<Vec<String>>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     foreign_keys: Vec<ForeignKey>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Column {
     name: String,
     /// As `format_type` prints it.
     ty: String,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     nullable: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     default: Option<String>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     identity: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct ForeignKey {
     column: String,
     table: String,
@@ -167,7 +154,7 @@ fn column(schema: &Schema, field: &Field) -> Column {
 }
 
 /// The type of a column. A relation has the one of the key it holds.
-fn sql_type(schema: &Schema, field: &Field) -> String {
+pub(super) fn sql_type(schema: &Schema, field: &Field) -> String {
     let scalar = match &field.kind {
         Kind::Scalar(scalar) => scalar,
         Kind::Enum(name) => return super::snake(name),
@@ -280,6 +267,8 @@ pub struct Migration {
     pub one_way: Vec<String>,
     /// The tables it creates.
     pub creates: Vec<String>,
+    /// The new columns that the rows already there have no value for.
+    pub unfilled: Vec<String>,
     /// What may stop it, or stop others, on a table with rows.
     pub warnings: Vec<String>,
 }
@@ -294,8 +283,7 @@ impl Migration {
     /// The two files of the pair, up and down.
     #[must_use]
     pub fn files(&self) -> (String, String) {
-        let mut up =
-            "-- Written by `seiva db dev --from-schema`. Read it before you apply it.\n".to_owned();
+        let mut up = "-- Written by `seiva schema sync`. Read it before you apply it.\n".to_owned();
         for loss in &self.losses {
             let _ = writeln!(up, "-- LOSES DATA: {loss}.");
         }
@@ -403,7 +391,7 @@ fn one_way_unchecked(
         if a.primary_key != b.primary_key {
             return Err(format!(
                 "the key of `{}` changes from ({}) to ({}): write that migration by hand with \
-                 `seiva db dev`, and then record it with `--baseline`",
+                 `seiva db dev`, and then record it with `seiva schema sync --baseline`",
                 b.name,
                 a.primary_key.join(", "),
                 b.primary_key.join(", ")
@@ -480,7 +468,7 @@ fn enums(old: &Snapshot, new: &Snapshot, out: &mut Migration) -> Result<(), Stri
             return Err(format!(
                 "the enum `{}` loses a label or changes their order, and PostgreSQL has no \
                  statement for that: write the migration by hand with `seiva db dev`, and then \
-                 record it with `--baseline`",
+                 record it with `seiva schema sync --baseline`",
                 e.name
             ));
         }
@@ -677,10 +665,7 @@ fn columns_of(a: &Table, b: &Table, out: &mut Migration) {
         let Some(old) = a.columns.iter().find(|o| o.name == c.name) else {
             out.up.push(alter(format!("ADD COLUMN {}", definition(c))));
             if !c.nullable && c.default.is_none() && !c.identity {
-                out.warnings.push(format!(
-                    "`{}.{}` has no default, so adding it stops if the table has rows",
-                    b.name, c.name
-                ));
+                out.unfilled.push(format!("{}.{}", b.name, c.name));
             }
             continue;
         };
@@ -1027,14 +1012,5 @@ mod tests {
         assert_eq!((x.len(), y.len()), (63, 63));
         assert!(x != y && x.ends_with("_idx"));
         assert_eq!(named(&["t", "c", "key"]), "t_c_key");
-    }
-
-    #[test]
-    fn a_snapshot_survives_its_file() {
-        let s = state(
-            "enum E { a } model A { id Int @id @default(autoincrement())\n e E? @default(a) }",
-        );
-        let json = serde_json::to_string(&s).unwrap();
-        assert_eq!(serde_json::from_str::<Snapshot>(&json).unwrap(), s);
     }
 }

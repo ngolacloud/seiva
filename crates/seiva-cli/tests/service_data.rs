@@ -123,7 +123,7 @@ fn a_renamed_column_is_not_left_to_fail_when_the_service_runs() {
     seiva(&root, &["module", "new", "orders", "--persist"]);
     let add = ["service", "add", "orders", "--data", "seaorm"];
     seiva(&root, &add);
-    let rename = ["schema", "sync", "--rename", "orders.Record.title=name"];
+    let rename = ["schema", "sync", "--rename", "orders_records.title=name"];
     let out = run(&root, &rename);
     let notes = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{notes}");
@@ -315,7 +315,11 @@ impl Drop for Running {
 fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
     let start = Instant::now();
     while !done() {
-        assert!(start.elapsed() < Duration::from_secs(30), "waiting: {what}");
+        // Long, because `seiva start` waits for whoever else holds the target directory.
+        assert!(
+            start.elapsed() < Duration::from_secs(120),
+            "waiting: {what}"
+        );
         std::thread::sleep(Duration::from_millis(100));
     }
 }

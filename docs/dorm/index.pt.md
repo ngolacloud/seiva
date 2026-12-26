@@ -17,7 +17,7 @@ Seiva o liga.
 !!! note "Para onde isto vai"
     O [ADR 0063](../adr/0063-native-orm-over-sqlx.md) faz do DORM o ORM nativo do Seiva,
     `seiva::orm`, sobre sqlx. A API de consultas está construída, atrás da feature `orm`, e o
-    [`seiva db dev --from-schema`](../topics/data-layer/migrations.md#a-partir-do-esquema)
+    [`seiva schema sync`](../topics/data-layer/migrations.md#a-partir-do-esquema)
     escreve as suas migrações e os seus modelos. O `--data dorm` ainda dá o produto separado, que
     é o que esta secção descreve.
 

@@ -443,7 +443,6 @@ commented out. A choice you already made (a member, another driver) is kept.
 $ export DATABASE_URL=postgres://me@localhost/polls
 $ seiva db init                       # create the database
 $ seiva db dev initial                # author the next migration
-$ seiva db dev initial --from-schema  # the same, with the SQL written from the schema (sqlx)
 $ seiva db migrate                    # apply pending migrations
 $ seiva db status                     # applied vs pending
 $ seiva db rollback                   # undo the last migration
@@ -466,25 +465,30 @@ See [Migrations](../topics/data-layer/migrations.md) and
 
 ### The structure of the tables — `seiva schema`
 
-For modules created with `--persist` (ADR 0064). `schema/<project>.schema` and the `*Row` structs
-in the module's `model.rs` say the same thing; change either one, and `sync` takes the change to
-the other and writes the migration. It never touches a database.
+For modules on sqlx (ADR 0063 and 0064). It writes the SQL of a migration from what changed in
+`schema/<project>.schema`, and never touches a database. In a module created with `--persist`,
+the `*Row` structs of its `model.rs` say the same thing as the schema: change either one, and
+`sync` takes the change to the other. In a module with the feature `orm` of `seiva`, `sync`
+writes the structs of the ORM to `models.rs`, which follow the schema.
 
 ```console
 $ seiva schema sync --dry-run                          # what a change leads to
 $ seiva schema sync --name add_color                   # write it
-$ seiva schema sync --rename orders.Record.title=name  # the same column, with its data
+$ seiva schema sync --rename orders_records.title=name # the same column, with its data
+$ seiva schema sync --rename orders=purchases          # the same table, with its data
 $ seiva schema sync --allow-drop                       # accept that a column goes, with its data
+$ seiva schema sync --module orders                    # create the tables of a module in memory
+$ seiva schema sync --baseline                         # the tables are there: only record them
+$ seiva schema sync --overwrite-rust                   # write again a generated file that was edited
 $ seiva schema check                                   # exit 1 when a sync has something to do
 ```
 
 | in a `model` | what it says |
 | --- | --- |
 | `String` `Boolean` `Int` `BigInt` `Float` `Uuid` `Bytes` | a type; add `?` when it may be absent |
-| `DateTime` `Decimal` `Json` | the same, only with `@ignore` |
-| `@id` `@unique` `@default(...)` | the key, uniqueness, and a number, `true`, `"text"`, `now()` or `uuid()` |
-| `@ignore` | the database has the column and the Rust row does not |
-| `@@index([a, b])` `@@unique([a, b])` `@@map("table")` | an index, and another name for the table |
+| `DateTime` `Decimal` `Json`, an `enum` | the same. A `*Row` leaves them out, so there they need `?` or a `@default` |
+| `@ignore` | the database has the column and Rust does not |
+| everything else | [Models and schema](../topics/data-layer/models.md#on-sqlx-from-the-schema) |
 
 `schema/<project>.lock` is what both sides last agreed on. Commit it, and do not edit it. When
 two branches conflict in it, resolve the schema and `model.rs`, keep the lock of the target

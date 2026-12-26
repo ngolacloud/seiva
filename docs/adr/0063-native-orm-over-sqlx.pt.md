@@ -57,8 +57,8 @@ que o `seiva::sqlx` abre.**
    `on_writer` é para a leitura que não pode vir atrasada. Uma transacção nunca sai do escritor.
 8. **O isolamento entre inquilinos falha fechado.** O âmbito da unidade de trabalho filtra cada
    modelo `tenant_scoped`, e uma consulta sem âmbito é um erro.
-9. **As migrações são do sqlx, e é o esquema que as escreve.** O `seiva db dev --from-schema`
-   compara o esquema do projecto com uma cópia dele, e escreve um par de ficheiros SQL. Não há um
+9. **As migrações são do sqlx, e é o esquema que as escreve.** O `seiva schema sync` (ADR 0064)
+   compara o esquema do projecto com um registo dele, e escreve um par de ficheiros SQL. Não há um
    segundo migrador nem um segundo registo: o do DORM não dava por uma migração aplicada que fosse
    editada depois, e o sqlx dá. O comando não compila nada e não toca em nenhuma base de dados.
 10. **Só PostgreSQL, por agora.** O DORM também compila para SQLite e MySQL. Esse código não veio,
@@ -116,9 +116,13 @@ ORM. Um módulo passa de um para o outro consulta a consulta. O que o sqlx ganha
   prefetch, muitos-para-muitos, remoção lógica e versões.
 - **SQL compilado.** Vieram do DORM 43 resultados esperados. Só mudaram, de propósito, os cinco
   que actualizam ou removem linhas.
-- **Fatia 2.** O `seiva db dev --from-schema`, com `--rename` e `--baseline`. O esquema é lido com
+- **Fatia 2.** A migração a partir do esquema, com `--rename` e `--baseline`. O esquema é lido com
   rigor: um atributo desconhecido é um erro. Também escreve as structs do ORM para um módulo que
   tenha a feature `orm`.
+- **Um só comando (2026-12-26).** Esta fatia foi primeiro o `seiva db dev --from-schema`, com uma
+  cópia em JSON. A ADR 0064 tinha construído ao mesmo tempo o `seiva schema sync`, com um leitor, um
+  escritor de SQL e um lock próprios. Antes de qualquer deles ser publicado passaram a um só: o
+  leitor e o SQL desta ADR, com o comando e o lock daquela.
 - **Migrações, em PostgreSQL.** Mudar passo a passo dá o mesmo catálogo que criar o último esquema
   de uma vez, nomes incluídos, e o caminho de volta dá o primeiro. Outros testes cobrem etiquetas de
   um enum, uma falha a meio, uma migração editada, um esquema que não é o `public`, seis execuções

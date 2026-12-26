@@ -66,7 +66,7 @@ the command created, as in [Messaging and events](../topics/messaging-and-events
 The structure of the table is written in two places, and you change the one that is yours:
 
 - **the schema,** `namespace tags` in `schema/shop.schema`, for columns, defaults and indexes;
-- **the row,** `RecordRow` in `modules/tags/infrastructure/src/model.rs`, for a field the code
+- **the row,** `TagsRecordRow` in `modules/tags/infrastructure/src/model.rs`, for a field the code
   needs.
 
 Add a column to the schema, and an index:

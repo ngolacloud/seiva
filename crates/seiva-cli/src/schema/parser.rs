@@ -341,6 +341,7 @@ impl Parser {
             index: false,
             max_length: None,
             version: false,
+            ignore: false,
             default: None,
             line,
         };
@@ -367,6 +368,10 @@ impl Parser {
             }
             "index" => {
                 field.index = true;
+                None
+            }
+            "ignore" => {
+                field.ignore = true;
                 None
             }
             "version" => {
@@ -407,8 +412,8 @@ impl Parser {
                     line,
                     format!(
                         "unknown attribute `@{other}`; there are `@id`, `@unique`, `@index`, \
-                         `@default`, `@updatedAt`, `@version`, `@map`, `@relation`, `@db.Text` \
-                         and `@db.VarChar`"
+                         `@default`, `@updatedAt`, `@version`, `@ignore`, `@map`, `@relation`, \
+                         `@db.Text` and `@db.VarChar`"
                     ),
                 )
             }
@@ -673,6 +678,17 @@ fn check_field(schema: &Schema, model: &Model, field: &Field) -> Result<()> {
     if model.is_key(field) && field.nullable {
         return refuse(format!("`{name}` is a key, so it cannot be `?`"));
     }
+    if field.ignore && (model.is_key(field) || matches!(field.kind, Kind::Many { .. })) {
+        return refuse(format!(
+            "`{name}`: `@ignore` is for a column that is not the key"
+        ));
+    }
+    if field.ignore && !field.nullable && field.default.is_none() {
+        return refuse(format!(
+            "`{name}` is `@ignore` and required, so every INSERT would fail: make it optional, \
+             or give it a `@default`"
+        ));
+    }
     if field.max_length.is_some() && field.kind != Kind::Scalar(Scalar::String) {
         return refuse(format!("`{name}`: only a `String` has a `@db.VarChar`"));
     }
@@ -819,6 +835,10 @@ mod tests {
             ),
             ("model A { id Uuid @id\n b Bee }", "`Bee` is neither"),
             ("model A { x Int }", "has no key"),
+            (
+                "model A { id Uuid @id\n x Int @ignore }",
+                "every INSERT would fail",
+            ),
             ("model A { id Int @id }", "add `@default(autoincrement())`"),
             (
                 "model A { id Uuid @id\n n Int @default(\"x\") }",

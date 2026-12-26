@@ -1,4 +1,4 @@
-//! `seiva db dev --from-schema` (ADR 0063), through the real binary. The tests that need
+//! `seiva schema sync` on whole schemas (ADR 0063 and 0064), through the real binary. The tests that need
 //! PostgreSQL read `SEIVA_SERVICE_TEST_DSN`, the address of a server, and use `psql` and the
 //! `sqlx` command.
 
@@ -77,31 +77,41 @@ fn migrations(root: &Path) -> Vec<String> {
     names
 }
 
-const DEV: [&str; 4] = ["db", "dev", "step", "--from-schema"];
+/// `orders` is in memory in most of these projects, so it is named to get its tables.
+const SYNC: [&str; 6] = ["schema", "sync", "--name", "step", "--module", "orders"];
 
 #[test]
 fn a_fresh_project_and_a_persisted_one_can_both_start_from_the_schema() {
     // Two modules: the sample model of each has a name and a table of its own.
     let root = project("fresh", &[&["orders"], &["notes", "--shape", "lite"]]);
-    let said = seiva(&root, &DEV);
-    assert!(said.contains("no structs for `notes`, `orders`"), "{said}");
-    assert_eq!(migrations(&root).len(), 2, "one pair");
-    let again = seiva(&root, &DEV);
-    assert!(again.contains("has not changed"), "{again}");
-    assert_eq!(migrations(&root).len(), 2, "and no empty one");
+    let said = seiva(&root, &["schema", "sync"]);
+    assert!(said.contains("in memory, so with no table"), "{said}");
+    assert!(migrations(&root).is_empty(), "nobody asked for tables");
+    let said = seiva(&root, &[&SYNC[..], &["--module", "notes"]].concat());
+    assert!(said.contains("`notes` has no Rust side to write"), "{said}");
+    let made = migrations(&root);
+    assert_eq!(made.len(), 4, "a pair for each module: {made:?}");
+    let again = seiva(&root, &["schema", "sync"]);
+    assert!(again.contains("Nothing to do"), "{again}");
+    assert_eq!(migrations(&root), made, "and no empty one");
 
-    // `--persist` already wrote the table. The schema has to describe the same one.
+    // `--persist` wrote the table and the record of it. Without the record, the schema has
+    // to say first that it describes the table that is there.
     let root = project("persisted", &[&["orders", "--persist"]]);
     let before = migrations(&root);
-    refused(&root, &DEV, "--baseline");
-    assert!(!root.join("schema/shop.snapshot.json").exists());
-    seiva(&root, &["db", "dev", "--from-schema", "--baseline"]);
+    let lock = root.join("schema/shop.lock");
+    let record = std::fs::read_to_string(&lock).expect("the record");
+    std::fs::remove_file(&lock).expect("an older project has none");
+    refused(&root, &SYNC, "--baseline");
+    assert!(!lock.exists());
+    seiva(&root, &["schema", "sync", "--baseline"]);
     assert_eq!(migrations(&root), before);
+    assert_eq!(std::fs::read_to_string(&lock).expect("the record"), record);
     let file = root.join("schema/shop.schema");
     let schema = std::fs::read_to_string(&file).expect("the schema");
     let more = schema.replace("title   String\n", "title   String\n    note    String?\n");
     std::fs::write(&file, more).expect("written");
-    seiva(&root, &DEV);
+    seiva(&root, &SYNC);
     let last = migrations(&root).pop().expect("a migration");
     let sql = std::fs::read_to_string(root.join("migrations").join(last)).expect("the sql");
     assert!(
@@ -117,15 +127,15 @@ fn a_mistake_changes_nothing_and_says_where() {
         &root,
         "  model A {\n    id Uuid @id\n    x String @uniqe\n  }",
     );
-    refused(&root, &DEV, "unknown attribute `@uniqe`");
+    refused(&root, &SYNC, "unknown attribute `@uniqe`");
     describe(&root, "  model A { id Uuid @id }");
     refused(
         &root,
-        &["db", "dev", "../x", "--from-schema"],
-        "name of a file",
+        &["schema", "sync", "--name", "../x"],
+        "is not a valid name",
     );
-    std::fs::write(root.join("schema/shop.snapshot.json"), "<<<<<<< HEAD\n{}\n").expect("written");
-    refused(&root, &DEV, "is not as it was written");
+    std::fs::write(root.join("schema/shop.lock"), "<<<<<<< HEAD\n").expect("written");
+    refused(&root, &SYNC, "is not as it was written");
     assert!(migrations(&root).is_empty());
 }
 
@@ -261,7 +271,7 @@ fn step_by_step_or_all_at_once_the_database_is_the_same() {
     let root = project("steps", &[&["orders"]]);
     let dsn = database(&server, "from_schema_steps");
     describe(&root, FIRST);
-    seiva(&root, &DEV);
+    seiva(&root, &SYNC);
     migrate(&root, &dsn);
     let first = catalogue(&dsn);
     psql(
@@ -278,14 +288,14 @@ fn step_by_step_or_all_at_once_the_database_is_the_same() {
     );
     let second = second.replace("enum Kind", "enum Status { open paid }\n  enum Kind");
     describe(&root, &second);
-    refused(&root, &DEV, "--rename orders");
+    refused(&root, &SYNC, "--rename orders");
     let renames = [
         "--rename",
         "orders=purchases",
         "--rename",
         "purchases.amount=total",
     ];
-    seiva(&root, &[&DEV[..], &renames[..]].concat());
+    seiva(&root, &[&SYNC[..], &renames[..]].concat());
     migrate(&root, &dsn);
     let stepped = catalogue(&dsn);
     assert_eq!(
@@ -297,7 +307,7 @@ fn step_by_step_or_all_at_once_the_database_is_the_same() {
     let whole = project("whole", &[&["orders"]]);
     let fresh = database(&server, "from_schema_whole");
     describe(&whole, &second);
-    seiva(&whole, &DEV);
+    seiva(&whole, &SYNC);
     migrate(&whole, &fresh);
     assert_eq!(stepped, catalogue(&fresh), "two ways to one schema");
 
@@ -308,7 +318,8 @@ fn step_by_step_or_all_at_once_the_database_is_the_same() {
     migrate(&root, &dsn);
 
     describe(&root, SECOND);
-    let said = seiva(&root, &DEV);
+    refused(&root, &SYNC, "--allow-drop");
+    let said = seiva(&root, &[&SYNC[..], &["--allow-drop"]].concat());
     assert!(
         said.contains("LOSES DATA: changes `purchases.status`"),
         "{said}"
@@ -334,14 +345,14 @@ fn a_label_is_added_in_its_place_to_a_table_in_use() {
         format!("enum Status {{ {labels} }}\n model Order {{ id Uuid @id\n status Status }}")
     };
     describe(&root, &with("open paid"));
-    seiva(&root, &DEV);
+    seiva(&root, &SYNC);
     migrate(&root, &dsn);
     psql(
         &dsn,
         "INSERT INTO orders VALUES (gen_random_uuid(), 'paid')",
     );
     describe(&root, &with("draft open packed sent paid"));
-    seiva(&root, &DEV);
+    seiva(&root, &SYNC);
     migrate(&root, &dsn);
     assert_eq!(
         psql(
@@ -351,7 +362,7 @@ fn a_label_is_added_in_its_place_to_a_table_in_use() {
         "draft open packed sent paid"
     );
     describe(&root, &with("open"));
-    refused(&root, &DEV, "loses a label");
+    refused(&root, &SYNC, "loses a label");
 }
 
 #[test]
@@ -363,7 +374,7 @@ fn migrations_that_race_apply_once_and_a_failure_leaves_nothing() {
     psql(&plain, "CREATE SCHEMA app");
     let dsn = format!("{plain}?options=-csearch_path%3Dapp");
     describe(&root, FIRST);
-    seiva(&root, &DEV);
+    seiva(&root, &SYNC);
     let running: Vec<_> = (0..6)
         .map(|_| {
             command(&root, &["db", "migrate"])
@@ -405,7 +416,7 @@ fn migrations_that_race_apply_once_and_a_failure_leaves_nothing() {
         "@@index([tenant, createdAt])\n    @@index([amount])\n    @@check(\"code <> 'y'\")",
     );
     describe(&root, &stricter);
-    seiva(&root, &DEV);
+    seiva(&root, &SYNC);
     let out = db(&root, &dsn, &["migrate"]);
     assert!(!out.status.success(), "{}", text(&out));
     assert_eq!(
@@ -509,7 +520,6 @@ const EVERYTHING: &str = r#"
 #[test]
 fn the_structs_compile_and_fit_the_tables() {
     let root = project("structs", &[&["orders", "--persist"]]);
-    std::fs::remove_dir_all(root.join("migrations")).expect("only the schema's own");
     let infrastructure = root.join("modules/orders/infrastructure");
     let manifest = infrastructure.join("Cargo.toml");
     let text = std::fs::read_to_string(&manifest).expect("the manifest");
@@ -520,10 +530,24 @@ fn the_structs_compile_and_fit_the_tables() {
         format!("{with_orm}\n[dev-dependencies]\ntokio = {{ version = \"1\", features = [\"full\"] }}\n"),
     )
     .expect("written");
-    describe(&root, EVERYTHING);
-    let said = seiva(&root, &DEV);
+    // The model the module came with stays: its row, in `model.rs`, is still in use.
+    let schema = std::fs::read_to_string(root.join("schema/shop.schema")).expect("the schema");
+    let sample = &schema[schema.find("model OrdersRecord").expect("the sample")..];
+    let sample = &sample[..sample.find("\n  }").expect("its end") + 4];
+    describe(&root, &format!("{EVERYTHING}\n  {sample}"));
+    let said = seiva(&root, &SYNC);
     let models = infrastructure.join("src/models.rs");
     assert!(said.contains("infrastructure/src/models.rs"), "{said}");
+    // They have one side: an edit by hand is refused, not lost.
+    let written = std::fs::read_to_string(&models).expect("the structs");
+    std::fs::write(&models, format!("{written}// mine\n")).expect("written");
+    refused(&root, &SYNC, "it was changed by hand");
+    seiva(&root, &[&SYNC[..], &["--overwrite-rust"]].concat());
+    assert_eq!(
+        std::fs::read_to_string(&models).expect("the structs"),
+        written
+    );
+    seiva(&root, &["schema", "check"]);
     let example = infrastructure.join("examples/models.rs");
     std::fs::create_dir_all(example.parent().expect("a folder")).expect("made");
     std::fs::write(&example, PROGRAM).expect("written");

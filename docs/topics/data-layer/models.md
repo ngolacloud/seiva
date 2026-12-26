@@ -38,10 +38,14 @@ namespace notes {
 
 ## On sqlx: from the schema
 
-`seiva db dev <name> --from-schema` writes the migration from what changed in the schema
-([Migrations](migrations.md#from-the-schema)). If the module's `seiva` dependency has the
-feature `orm`, it also writes the structs of `seiva::orm` to `models.rs`, beside the
-repository; add `mod models;` yourself.
+`seiva schema sync` writes the migration from what changed in the schema
+([Migrations](migrations.md#from-the-schema)), and the Rust side of the module:
+
+- **created with `--persist`,** a `*Row` struct for each model, in `model.rs`. Change a field
+  there and the schema follows;
+- **with the feature `orm` in its `seiva` dependency,** the structs of `seiva::orm`, in
+  `models.rs` beside the repository. They follow the schema and are not edited. Add
+  `mod models;` yourself.
 
 ```
 namespace orders {
@@ -71,8 +75,10 @@ namespace orders {
 ```
 
 - Fields take `@id`, `@default(…)`, `@unique`, `@index`, `@updatedAt`, `@version`,
-  `@map("column")`, `@db.VarChar(n)` and `@relation(onDelete: …)`. Models take `@@map`,
-  `@@id`, `@@unique`, `@@index`, `@@check`, `@@tenantScoped` and `@@softDelete`.
+  `@ignore`, `@map("column")`, `@db.VarChar(n)` and `@relation(onDelete: …)`. Models take
+  `@@map`, `@@id`, `@@unique`, `@@index`, `@@check`, `@@tenantScoped` and `@@softDelete`.
+- **`@ignore` keeps a column in the database only.** Rust does not see it, so it has to be
+  optional or have a default.
 - Anything else is an error with its line. Nothing is skipped in silence.
 - **The names of models and tables are unique in the project**, across modules.
 - **A relation stays in its module.** To point at another module, keep the id in a plain
@@ -80,8 +86,8 @@ namespace orders {
 
 ## On sqlx: by hand
 
-Without `--from-schema` the schema is only a description: nothing checks that it agrees
-with the tables. Write the table in a [migration](migrations.md):
+Until you run `seiva schema sync` on a module, its schema is only a description: nothing
+checks that it agrees with the tables. Write the table in a [migration](migrations.md):
 
 ```sql
 CREATE TABLE notes_records (

@@ -9,9 +9,10 @@
 
 use super::fields::{self, Field, Kind};
 use super::{
-    deploy, for_shape, parse_fields, structure, turn_on_seiva_feature, GeneratedFile, ModuleShape,
+    deploy, for_shape, parse_fields, turn_on_seiva_feature, GeneratedFile, ModuleShape,
     ScaffoldError, FRAMEWORK_VERSION,
 };
+use crate::schema::{parse, rows, Schema};
 
 /// Columns every PostgreSQL table already has.
 const SYSTEM_COLUMNS: [&str; 6] = ["tableoid", "xmin", "cmin", "xmax", "cmax", "ctid"];
@@ -218,7 +219,7 @@ pub(super) fn narrow(field: &Field, value: &str) -> String {
 
 const ADAPTER: &str = r##"
 pub mod model;
-use model::RecordRow;
+use model::@Row@;
 
 /// The PostgreSQL [`RecordRepository`], over the table `@module@_records`.
 #[derive(Clone)]
@@ -248,15 +249,15 @@ fn failed(error: impl std::fmt::Display) -> RepositoryError {
 
 /// The row that keeps `record`. A column added to the schema is a field missing here: say
 /// where its value comes from.
-fn row_from(record: Record) -> PortResult<RecordRow> {
-    Ok(RecordRow {
+fn row_from(record: Record) -> PortResult<@Row@> {
+    Ok(@Row@ {
         id: uuid::Uuid::from_u128(record.id),
         @sets@
     })
 }
 
 /// A row, through the domain's own constructor.
-fn record_from(row: RecordRow) -> PortResult<Record> {
+fn record_from(row: @Row@) -> PortResult<Record> {
     let id = row.id.as_u128();
     Ok(Record::new(id, @read@)?)
 }
@@ -275,12 +276,12 @@ impl RecordRepository for SqlxRecordRepository {
     }
 
     async fn list(&self) -> Result<Vec<Record>, RepositoryError> {
-        let rows = sqlx::query(RecordRow::SELECT)
+        let rows = sqlx::query(@Row@::SELECT)
             .fetch_all(&self.pool)
             .await
             .map_err(failed)?;
         rows.iter()
-            .map(|row| record_from(RecordRow::read(row).map_err(failed)?).map_err(failed))
+            .map(|row| record_from(@Row@::read(row).map_err(failed)?).map_err(failed))
             .collect()
     }
 }
@@ -311,6 +312,10 @@ pub fn persist_module(
     let names = |make: &dyn Fn(&Field) -> String| fields::each(&fields, ", ", make);
     let adapter = ADAPTER
         .replace("@module@", module)
+        .replace(
+            "@Row@",
+            &format!("{}RecordRow", super::to_pascal_case(module)),
+        )
         .replace("@read@", &names(&read))
         .replace(
             "@sets@",
@@ -391,9 +396,20 @@ pub fn persist_module(
     };
     files.push(GeneratedFile {
         path: rust_model_path(module, shape),
-        contents: structure::render_rust(module, &[structure::record_model(&fields)]),
+        contents: rows::render(&described(module, &fields)?, module, &|_| true),
     });
     Ok(files)
+}
+
+/// The schema of a module that persists, as [`persist_in_schema`] leaves it.
+fn described(module: &str, fields: &[Field]) -> Result<Schema, ScaffoldError> {
+    let text = super::append_namespace_block("", module)
+        .and_then(|s| super::schema_with_fields(&s, module, fields))
+        .and_then(|s| persist_in_schema(&s, module))?;
+    parse(&text).map_err(|error| ScaffoldError::MissingAnchor {
+        anchor: error.to_string(),
+        what: format!("the model of `{module}`"),
+    })
 }
 
 fn replace(file: &mut GeneratedFile, from: &str, to: &str) -> Result<(), ScaffoldError> {

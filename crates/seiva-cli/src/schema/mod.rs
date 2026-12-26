@@ -27,7 +27,8 @@
 //! ```
 //!
 //! [`parse`] reads and checks it, [`migration::diff`] turns two states of it into SQL, and
-//! [`rust::models`] writes the structs of `seiva::orm`. All three are pure: no file, no
+//! [`rust::models`] writes the structs of `seiva::orm`, and [`rows`] is the Rust side of a
+//! module on plain sqlx. All of it is pure: no file, no
 //! database, and no build of the project.
 //!
 //! What the parser does not understand is an error with its line. An attribute skipped in
@@ -35,6 +36,7 @@
 
 pub mod migration;
 mod parser;
+pub mod rows;
 pub mod rust;
 
 pub use parser::parse;
@@ -59,6 +61,21 @@ pub struct Schema {
 }
 
 impl Schema {
+    /// What it says of one module, with no trace of where it is written: two of them are
+    /// equal when they mean the same.
+    #[must_use]
+    pub fn of_module(&self, module: &str) -> Self {
+        let mut out = self.clone();
+        out.models.retain(|m| m.namespace == module);
+        out.enums.retain(|e| e.namespace == module);
+        for model in &mut out.models {
+            model.line = 0;
+            model.fields.iter_mut().for_each(|f| f.line = 0);
+        }
+        out.enums.iter_mut().for_each(|e| e.line = 0);
+        out
+    }
+
     /// The model called `name`. [`parse`] has checked that every relation finds one.
     #[must_use]
     pub fn model(&self, name: &str) -> Option<&Model> {
@@ -152,6 +169,8 @@ pub struct Field {
     pub max_length: Option<u32>,
     /// `@version`: counts the saves of the row.
     pub version: bool,
+    /// `@ignore`: the database has it, and the Rust side does not.
+    pub ignore: bool,
     /// Who fills it when the insert does not.
     pub default: Option<Filled>,
     line: usize,

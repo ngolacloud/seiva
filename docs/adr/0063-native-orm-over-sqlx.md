@@ -57,8 +57,8 @@ transaction that `seiva::sqlx` opens.**
    is for the read that cannot be behind. A transaction never leaves the writer.
 8. **Tenancy fails closed.** The scope of the unit of work filters each `tenant_scoped` model,
    and a query with no scope is an error.
-9. **Migrations are sqlx's, and the schema writes them.** `seiva db dev --from-schema` compares
-   the project schema with a snapshot of it, and writes a pair of SQL files. There is no second
+9. **Migrations are sqlx's, and the schema writes them.** `seiva schema sync` (ADR 0064) compares
+   the project schema with a record of it, and writes a pair of SQL files. There is no second
    migrator and no second ledger: DORM's did not notice an applied migration that was edited
    later, and sqlx does. The command compiles nothing and reaches no database.
 10. **PostgreSQL only, for now.** DORM also compiles for SQLite and MySQL. That code is not
@@ -116,9 +116,13 @@ the ORM. A module goes from one to the other query by query. What sqlx gains, th
   many-to-many, soft delete and versions.
 - **Compiled SQL.** 43 expected results came from DORM. Only the five that update or delete
   changed, on purpose.
-- **Slice 2.** `seiva db dev --from-schema`, with `--rename` and `--baseline`. The schema is read
+- **Slice 2.** The migration from the schema, with `--rename` and `--baseline`. The schema is read
   strictly: an attribute that is not known is an error. It also writes the structs of the ORM for
   a module that has the feature `orm`.
+- **One command (2026-12-26).** This slice was first `seiva db dev --from-schema`, with a snapshot
+  in JSON. ADR 0064 had built `seiva schema sync` at the same time, with a parser, an SQL writer and
+  a lock of its own. Before either was released they became one: the parser and the SQL of this
+  ADR, under the command and the lock of that one.
 - **Migrations, on PostgreSQL.** Changing step by step gives the same catalogue as creating the
   last schema at once, names included, and the way back gives the first one. Other tests cover
   labels of an enum, a failure halfway, an edited migration, a schema other than `public`, six
