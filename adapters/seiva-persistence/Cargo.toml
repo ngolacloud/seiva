@@ -1,0 +1,79 @@
+# seiva-persistence — the data layers Seiva does not publish, one feature each (ADR 0062).
+#
+# Every one implements the ports of `seiva-core` and passes the same suite,
+# `seiva_core::testing::persistence`. The default layer, sqlx, is in `seiva` itself
+# (feature `sqlx`).
+#
+# NOT a member of the workspace (`exclude` in the root manifest): the default build links no
+# ORM (ADR 0004, ADR 0030). The `adapters` CI job builds each feature alone, and both at once.
+[package]
+name = "seiva-persistence"
+version = "0.6.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[features]
+# None by default: the composition root of a service says which layer it runs on.
+default = []
+# DORM, from crates.io: the ports, the webhook ledger, and the relay of its outbox.
+dorm = [
+    "dep:chrono",
+    "dep:dorm-core",
+    "dep:dorm-outbox",
+    "dep:tracing",
+    "dep:uuid",
+    "seiva/events",
+    "seiva/webhook-delivery",
+    "seiva/worker",
+]
+# SeaORM 2, over its PostgreSQL backend. `seiva/sqlx` brings the outbox table and its relay,
+# which serve SeaORM over its own pool: the two have to agree on the sqlx version.
+seaorm = ["dep:sea-orm", "dep:tokio", "seiva/sqlx"]
+
+[dependencies]
+seiva-core = { path = "../../crates/seiva-core" }
+# Without `tracing` the trace-context facade (ADR 0027) is a no-op: a service turns it on.
+seiva = { path = "../../crates/seiva", default-features = false }
+async-trait = "0.1"
+serde_json = "1"
+
+# --- dorm
+dorm-core = { version = "0.6", optional = true }
+dorm-outbox = { version = "0.1", optional = true }
+uuid = { version = "1", features = ["v4"], optional = true }
+# DORM binds `TIMESTAMPTZ` as `chrono::DateTime<Utc>`; the same major as dorm-core's.
+chrono = { version = "0.4", default-features = false, features = ["std"], optional = true }
+# A span around each handled event. The facade only: no subscriber, no runtime.
+tracing = { version = "0.1", optional = true }
+
+# --- seaorm
+# No `macros` (no derived entities: the adapter speaks SQL through `Statement`), and JSON is
+# cast in SQL (`$7::jsonb`), so no `with-json` either.
+sea-orm = { version = "2.0", default-features = false, features = [
+    "sqlx-postgres",
+    "runtime-tokio-rustls",
+], optional = true }
+tokio = { version = "1", features = ["sync", "rt", "macros"], optional = true }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
+seiva-core = { path = "../../crates/seiva-core", features = ["testing"] }
+# `tracing-otlp` turns the trace-context facade on, for the propagation proof; `rag` is the
+# index that each layer feeds.
+seiva = { path = "../../crates/seiva", default-features = false, features = ["rag", "testing", "tracing-otlp"] }
+# SeaORM: a use case of a real module, over the adapter.
+notes-domain = { path = "../../examples/notes/domain" }
+notes-facade = { path = "../../examples/notes/facade" }
+notes-application = { path = "../../examples/notes/application" }
+# DORM: the webhook ledger, delivering to a local HTTPS server with a certificate of its own.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+axum = "0.7"
+axum-server = { version = "0.7", features = ["tls-rustls"] }
+rcgen = "0.13"
+rustls = { version = "0.23", features = ["ring"] }
+# DORM: the spans of the relay, exported to memory. The versions `seiva::observability` pins.
+opentelemetry = "0.32"
+opentelemetry_sdk = { version = "0.32", features = ["testing"] }
+tracing-opentelemetry = "0.33"
+tracing-subscriber = "0.3"

@@ -1,14 +1,18 @@
-//! `seiva schema sync` and `seiva schema check` (ADR 0064): the structure of the tables,
-//! kept the same in the schema, in Rust and in the migrations.
+//! `seiva schema sync` and `seiva schema check` (ADR 0063 and ADR 0064): the structure of
+//! the tables, kept the same in the schema, in Rust and in the migrations.
 //!
-//! A change is made on one side, by whoever owns it: a column in
-//! `schema/<project>.schema`, or a field of a `*Row` struct in the module's `model.rs`.
-//! `sync` takes it to the other and writes the migration. It never touches a database.
+//! A change is made on one side, by whoever owns it: in `schema/<project>.schema`, or, in a
+//! module on plain sqlx, in a field of a `*Row` struct of its `model.rs`. `sync` takes it to
+//! the other and writes the migration. A module on `seiva::orm` gets its `models.rs`, which
+//! follows the schema and is not edited. It never touches a database.
 
-use std::path::{Path, PathBuf};
+use std::collections::BTreeSet;
+use std::path::Path;
 use std::process::ExitCode;
 
-use seiva_cli::scaffold::{self, structure, DataLayer, GeneratedFile};
+use seiva_cli::scaffold::{self, DataLayer, GeneratedFile, ModuleShape};
+use seiva_cli::schema::migration::{diff, Migration, Rename, Snapshot};
+use seiva_cli::schema::{parse, rows, rust, Schema};
 
 use crate::staged::Staged;
 
@@ -18,29 +22,33 @@ pub struct Options {
     pub dry_run: bool,
     pub allow_drop: bool,
     pub overwrite_rust: bool,
+    pub baseline: bool,
     pub renames: Vec<String>,
+    pub modules: Vec<String>,
     pub name: Option<String>,
 }
 
-/// What is left to do in one module.
-struct ModulePlan {
-    name: String,
-    steps: Vec<String>,
-    losses: Vec<String>,
-    /// The file where the domain meets the row, when the row changes.
-    mapping: Option<String>,
-}
-
 /// Everything a sync does, computed before a file is written.
+#[derive(Default)]
 struct Plan {
     changes: Staged,
     /// The paths in `changes`, for the report.
     files: Vec<String>,
-    modules: Vec<ModulePlan>,
+    /// Each module with SQL to run.
+    migrations: Vec<(String, Migration)>,
+    /// The files where the domain meets a row that changed.
+    mappings: Vec<String>,
     notes: Vec<String>,
 }
 
-/// Exit codes: 64 for what the caller must change, 1 for the rest.
+impl Plan {
+    fn write(&mut self, root: &Path, path: String, text: String) {
+        self.changes.write(root.join(&path), text);
+        self.files.push(path);
+    }
+}
+
+/// Exit code 64: what the caller must change.
 fn refuse(why: &str) -> ExitCode {
     eprintln!("seiva: {why}\n\x20 nothing was changed");
     ExitCode::from(64)
@@ -56,53 +64,56 @@ pub fn sync(options: &Options) -> ExitCode {
         eprintln!("note: {note}");
     }
     if plan.files.is_empty() {
-        println!("The schema, the Rust rows and the migrations agree. Nothing to do.");
+        println!("The schema, the Rust side and the migrations agree. Nothing to do.");
         return ExitCode::SUCCESS;
     }
     report(&plan);
     let losses: Vec<&str> = plan
-        .modules
+        .migrations
         .iter()
-        .flat_map(|m| m.losses.iter().map(String::as_str))
+        .flat_map(|(_, m)| m.losses.iter().map(String::as_str))
         .collect();
-    if !losses.is_empty() && !options.allow_drop && !options.dry_run {
-        return refuse(&format!(
-            "this deletes data: {}. Say so with --allow-drop, or, if it only changed name, \
-             with --rename <module>.<Model>.<old>=<new>",
-            losses.join(", ")
-        ));
-    }
     if options.dry_run {
-        println!("Dry run — nothing written.");
+        for (module, migration) in &plan.migrations {
+            println!("\n-- {module}\n{};", migration.up.join(";\n"));
+        }
+        println!("\nDry run — nothing written.");
         return ExitCode::SUCCESS;
+    }
+    if !losses.is_empty() && !options.allow_drop {
+        return refuse(&format!(
+            "this loses data: it {}. Say so with --allow-drop, or, if something only changed \
+             name, with --rename <table>.<old>=<new>",
+            losses.join("; it ")
+        ));
     }
     if let Err(why) = plan.changes.commit() {
         eprintln!("seiva: {why}");
         return ExitCode::FAILURE;
     }
-    if plan.modules.iter().any(|m| !m.steps.is_empty()) {
+    if !plan.migrations.is_empty() {
         println!("Read the migration, then apply it with `seiva db migrate`.");
     }
-    for module in &plan.modules {
-        if let Some(file) = &module.mapping {
-            println!(
-                "The rows of `{}` changed: `row_from` and `record_from` in {file} are where they \
-                 meet the domain, and `cargo check` names what is missing.",
-                module.name
-            );
-        }
+    for file in &plan.mappings {
+        println!(
+            "A row changed: `row_from` and `record_from` in {file} are where it meets the domain, \
+             and `cargo check` names what is missing."
+        );
     }
     ExitCode::SUCCESS
 }
 
 fn report(plan: &Plan) {
-    for module in &plan.modules {
-        println!("{}:", module.name);
-        for step in &module.steps {
-            println!("  {step}");
+    for (module, migration) in &plan.migrations {
+        println!("{module}: {} statement(s)", migration.up.len());
+        for loss in &migration.losses {
+            println!("  LOSES DATA: {loss}");
         }
-        if module.steps.is_empty() {
-            println!("  no change to the database");
+        for step in &migration.one_way {
+            println!("  no way back: {step}");
+        }
+        for warning in &migration.warnings {
+            println!("  note: {warning}");
         }
     }
     for file in &plan.files {
@@ -114,7 +125,7 @@ fn report(plan: &Plan) {
 pub fn check() -> bool {
     match plan(Path::new("."), &Options::default()) {
         Ok(plan) if plan.files.is_empty() => {
-            println!("seiva schema: the schema, the Rust rows and the migrations agree.");
+            println!("seiva schema: the schema, the Rust side and the migrations agree.");
             true
         }
         Ok(plan) => {
@@ -131,28 +142,29 @@ pub fn check() -> bool {
 
 /// Whether this project has a structure to check.
 pub fn is_tracked(root: &Path, manifest: &str) -> bool {
-    lock_path(root, manifest).is_some_and(|path| path.is_file())
+    lock_path(manifest).is_some_and(|path| root.join(path).is_file())
 }
 
-fn lock_path(root: &Path, manifest: &str) -> Option<PathBuf> {
+fn lock_path(manifest: &str) -> Option<String> {
     let project = scaffold::project_name(manifest)?;
-    Some(root.join(format!("schema/{project}.lock")))
+    Some(format!("schema/{project}.lock"))
 }
 
-/// The structure of a module that has just been staged with `--persist`: the schema and the
-/// lock start out equal to its first migration.
+/// The structure of a module that has just been staged with its first migration: the record
+/// starts out equal to the schema of that module, and to what it had of the others.
 pub fn start_tracking(changes: &mut Staged, root: &Path, module: &str) -> Result<(), String> {
     let manifest = changes.read(&root.join("seiva.toml"))?;
-    let lock_path = lock_path(root, &manifest).ok_or("could not read [project] name")?;
-    let schema_path = lock_path.with_extension("schema");
-    let schema = structure::without_version(&changes.read(&schema_path)?, module);
-    let models = structure::parse_models(&schema, module)?.unwrap_or_default();
-    let lock = std::fs::read_to_string(&lock_path).ok();
-    changes.write(schema_path, schema);
-    changes.write(
-        lock_path,
-        structure::lock_with(lock.as_deref(), module, &models),
-    );
+    let path = lock_path(&manifest).ok_or("could not read [project] name")?;
+    let schema = changes.read(&root.join(&path).with_extension("schema"))?;
+    let new = rows::lock(&schema, &[module.to_owned()]);
+    let lock = match std::fs::read_to_string(root.join(&path)) {
+        Ok(old) => {
+            let block = new.split_once("\n\n").map_or("", |(_, block)| block);
+            format!("{old}\n{block}")
+        }
+        Err(_) => new,
+    };
+    changes.write(root.join(path), lock);
     Ok(())
 }
 
@@ -179,6 +191,68 @@ pub fn migrations_in(dir: &Path) -> Result<Vec<(String, String)>, String> {
     Ok(out)
 }
 
+/// Where a module keeps its Rust side, and what is there.
+struct Module {
+    name: String,
+    shape: ModuleShape,
+    /// It takes the feature `orm` of `seiva`.
+    orm: bool,
+    /// `model.rs`: the rows, when it has them.
+    rows: Option<String>,
+    /// The record already has it.
+    tracked: bool,
+}
+
+impl Module {
+    fn read(root: &Path, name: &str, tracked: bool) -> Self {
+        let dir = root.join("modules").join(name);
+        let text = |file: &str| std::fs::read_to_string(dir.join(file)).ok();
+        let shape = text("module.toml")
+            .map(|toml| scaffold::module_shape(&toml))
+            .unwrap_or_default();
+        let manifest = match shape {
+            ModuleShape::Layered => "infrastructure/Cargo.toml",
+            ModuleShape::Lite => "Cargo.toml",
+        };
+        let rows = scaffold::rust_model_path(name, shape);
+        Self {
+            name: name.to_owned(),
+            shape,
+            orm: text(manifest).is_some_and(|text| takes_orm(&text)),
+            rows: std::fs::read_to_string(root.join(rows)).ok(),
+            tracked,
+        }
+    }
+
+    fn rows_path(&self) -> String {
+        scaffold::rust_model_path(&self.name, self.shape)
+    }
+
+    fn models_path(&self) -> String {
+        self.rows_path().replace("/model.rs", "/models.rs")
+    }
+
+    /// The file above `model.rs`.
+    fn adapter_path(&self) -> String {
+        let end = match self.shape {
+            ModuleShape::Layered => "infrastructure/src/lib.rs",
+            ModuleShape::Lite => "src/infrastructure.rs",
+        };
+        format!("modules/{}/{end}", self.name)
+    }
+}
+
+/// Whether a manifest turns on the feature `orm` of `seiva`.
+fn takes_orm(manifest: &str) -> bool {
+    let features = |table: &toml::Table| {
+        let seiva = table.get("dependencies")?.get("seiva")?;
+        let features = seiva.get("features")?.as_array()?;
+        Some(features.iter().any(|f| f.as_str() == Some("orm")))
+    };
+    let table = manifest.parse::<toml::Table>().ok();
+    table.as_ref().and_then(features).unwrap_or(false)
+}
+
 fn plan(root: &Path, options: &Options) -> Result<Plan, String> {
     let manifest = std::fs::read_to_string(root.join("seiva.toml")).map_err(|_| {
         "no seiva.toml here — run this inside a project (see `seiva project new`)".to_owned()
@@ -190,205 +264,413 @@ fn plan(root: &Path, options: &Options) -> Result<Plan, String> {
                                 run `seiva db dev <name>`"
                 .to_owned(),
             other => format!(
-                "`seiva schema` writes sqlx migrations and rows, and this project's data layer is \
-                 {}",
+                "`seiva schema` writes migrations for sqlx, and this project's data layer is {}",
                 other.as_str()
             ),
         });
     }
-    let lock_path = lock_path(root, &manifest).ok_or("could not read [project] name")?;
-    let schema_path = lock_path.with_extension("schema");
-    let original = std::fs::read_to_string(&schema_path).map_err(|error| {
-        format!(
-            "reading {}: {error} (`seiva upgrade` writes a missing one)",
-            schema_path.display()
-        )
+    let lock_file = lock_path(&manifest).ok_or("could not read [project] name")?;
+    let schema_file = lock_file.replace(".lock", ".schema");
+    let original = std::fs::read_to_string(root.join(&schema_file)).map_err(|error| {
+        format!("reading {schema_file}: {error} (`seiva upgrade` writes a missing one)")
     })?;
-    let original_lock = std::fs::read_to_string(&lock_path).ok();
-    let renames: Vec<structure::Rename> = options
+    let in_schema = |why: String| format!("{schema_file}: {why}");
+    let read = |text: &str| parse(text).map_err(|e| in_schema(e.to_string()));
+    let old_lock = std::fs::read_to_string(root.join(&lock_file)).unwrap_or_default();
+    let old = parse(&old_lock).map_err(|error| {
+        format!("{lock_file} is not as it was written ({error}): bring it back from git")
+    })?;
+    let what = options.name.as_deref().unwrap_or("schema");
+    scaffold::validate_name(what).map_err(|e| e.to_string())?;
+    let renames: Vec<Rename> = options
         .renames
         .iter()
-        .map(|text| structure::Rename::parse(text))
-        .collect::<Result<_, _>>()?;
-    if let Some(name) = &options.name {
-        scaffold::validate_name(name).map_err(|e| e.to_string())?;
-    }
-    let modules = scaffold::registered_modules(&manifest);
-    if let Some(unknown) = renames.iter().find(|r| !modules.contains(&r.module)) {
-        return Err(format!("there is no module `{}`", unknown.module));
-    }
+        .map(|text| text.parse().map_err(|e| format!("--rename: {e}")))
+        .collect::<Result<_, String>>()?;
 
-    let mut out = Plan {
-        changes: Staged::default(),
-        files: Vec::new(),
-        modules: Vec::new(),
-        notes: Vec::new(),
-    };
-    let write = |out: &mut Plan, path: PathBuf, text: String| {
-        let shown = path.strip_prefix(root).unwrap_or(&path).display();
-        out.files.push(shown.to_string());
-        out.changes.write(path, text);
-    };
-    let (mut schema, mut lock) = (original.clone(), original_lock.clone());
-    let (mut version, _) = crate::next_migration(root);
-
+    let mut plan = Plan::default();
+    let mut source = original.clone();
+    let modules = modules(
+        root,
+        &manifest,
+        &read(&source)?,
+        &old_lock,
+        options,
+        &mut plan,
+    )?;
+    for rename in &renames {
+        source = rows::rename_in_schema(&source, rename)?;
+    }
     for module in &modules {
-        let module_toml = root.join(format!("modules/{module}/module.toml"));
-        let shape = std::fs::read_to_string(module_toml)
-            .map(|toml| scaffold::module_shape(&toml))
-            .unwrap_or_default();
-        let rust_path = root.join(scaffold::rust_model_path(module, shape));
-        let rust = std::fs::read_to_string(&rust_path).ok();
-        let tracked = match &lock {
-            Some(lock) => structure::parse_models(lock, module)
-                .map_err(|why| format!("{}: {why}", lock_path.display()))?,
-            None => None,
-        };
-        if tracked.is_none() && rust.is_none() && !crate::module_persists(root, module) {
-            continue; // In memory: it has no table.
-        }
-        let in_schema = |why| format!("{}: {why}", schema_path.display());
-        let current = structure::parse_models(&schema, module)
-            .map_err(in_schema)?
-            .ok_or_else(|| in_schema(format!("there is no `namespace {module}`")))?;
-        let Some(base) = tracked else {
-            if rust.is_some() {
-                return Err(format!(
-                    "{} says nothing about `{module}`, which has a model.rs: bring the file back \
-                     from git",
-                    lock_path.display()
-                ));
-            }
-            // From before ADR 0064. What its tables are is not written anywhere it can read.
-            out.notes.push(format!(
-                "`{module}` was not tracked: its tables are taken to be what the schema says \
-                 now, with no migration. If one is not, write that difference by hand \
-                 (`seiva db dev`)."
-            ));
-            lock = Some(structure::lock_with(lock.as_deref(), module, &current));
-            out.modules.push(ModulePlan {
-                name: module.clone(),
-                steps: Vec::new(),
-                losses: Vec::new(),
-                mapping: None,
-            });
-            continue;
-        };
+        source = from_rust(module, source, &old, &renames, options).map_err(|why| match why {
+            Side::Schema(why) => in_schema(why),
+            Side::Rust(why) => format!("{}: {why}", module.rows_path()),
+            Side::Both(why) => why,
+        })?;
+    }
+    let new = read(&source)?;
 
-        let in_rust = |why| format!("{}: {why}", rust_path.display());
-        let mut rows = rust
-            .as_deref()
-            .map(structure::parse_rust)
-            .transpose()
-            .map_err(in_rust)?;
-        if let (Some(source), Some(rows)) = (&rust, &rows) {
-            if !options.overwrite_rust && !structure::is_generated(source, rows, module, &base) {
-                return Err(in_rust(
-                    "it was changed outside its structs, and is about to be written again. Move \
-                     what you added to the file above it. If you added nothing, an older CLI \
-                     wrote it: pass --overwrite-rust"
-                        .to_owned(),
-                ));
-            }
-        }
-        let mine: Vec<structure::Rename> = renames
+    let history = migrations_in(&root.join("migrations"))?;
+    let mut tables = BTreeSet::new();
+    for (_, sql) in history.iter().filter(|(n, _)| !n.ends_with(".down.sql")) {
+        follow_tables(sql, &mut tables);
+    }
+    let (mut version, _) = crate::next_migration(root);
+    let mut changed = false;
+    let mut left: Vec<&Rename> = renames.iter().collect();
+    for module in &modules {
+        let name = &module.name;
+        let (before, after) = (old.of_module(name), new.of_module(name));
+        let mine: Vec<Rename> = renames
             .iter()
-            .filter(|r| r.module == *module)
+            .filter(|r| after.models.iter().any(|m| m.table == *table_of(r)))
             .cloned()
             .collect();
-        let (mut renamed, mut wanted) = (base.clone(), current.clone());
-        for rename in &mine {
-            rename.in_models(&mut renamed);
-            rename.in_models(&mut wanted);
-            if let Some(rows) = &mut rows {
-                rename.in_rows(rows);
+        left.retain(|r| !mine.contains(r));
+        changed |= before != after || !module.tracked;
+        if crate::module_persists(root, name) {
+            known_table(name, &after, &tables).map_err(in_schema)?;
+        }
+        if !options.baseline {
+            let migration = diff(&Snapshot::of(&before), &Snapshot::of(&after), &mine)?;
+            if let Some(files) = files_of(name, what, version, &migration, &tables)? {
+                for (path, text) in files {
+                    plan.write(root, path, text);
+                }
+                version += 1;
+                note_hand_written(root, module, &mut plan);
+                plan.migrations.push((name.clone(), migration));
             }
         }
-        let target = structure::merge(&renamed, &wanted, rows.as_deref()).map_err(|clashes| {
-            format!(
-                "the schema and Rust changed the same thing in different ways:\n\x20 {}\n\x20 \
-                 make one side say what you want, or put it back as it was",
-                clashes.join("\n\x20 ")
-            )
-        })?;
-        structure::check(module, &target)?;
-        let change = structure::migration(module, &base, &target, &mine)
-            .map_err(|why| why.join("\n\x20 "))?;
+        to_rust(root, module, &old, &new, options, &mut plan)?;
+    }
+    if let Some(rename) = left.first() {
+        return Err(format!(
+            "--rename: there is no table `{}`",
+            table_of(rename)
+        ));
+    }
+    if source != original {
+        plan.write(root, schema_file.clone(), source.clone());
+    }
+    if changed {
+        let names: Vec<String> = modules.iter().map(|m| m.name.clone()).collect();
+        let lock = rows::lock(&source, &names);
+        let same = |m: &Module| {
+            parse(&lock).is_ok_and(|lock| lock.of_module(&m.name) == new.of_module(&m.name))
+        };
+        if !modules.iter().all(same) {
+            return Err(in_schema(
+                "put each `namespace`, `model`, column and `}` on a line of its own".to_owned(),
+            ));
+        }
+        plan.write(root, lock_file, lock);
+    }
+    to_services(root, &modules, &mut plan)?;
+    Ok(plan)
+}
 
-        let before = out.files.len();
-        for rename in &mine {
-            schema = structure::rename_in_schema(&schema, rename);
-        }
-        schema = structure::schema_with(&schema, module, &wanted, &target);
-        if structure::parse_models(&schema, module).as_ref() != Ok(&Some(target.clone())) {
+fn table_of(rename: &Rename) -> &String {
+    match rename {
+        Rename::Table { to, .. } => to,
+        Rename::Column { table, .. } => table,
+    }
+}
+
+/// The modules whose tables this looks after: those it already did, those that persist, and
+/// those the caller names. One in memory has a model in the schema and no table.
+fn modules(
+    root: &Path,
+    manifest: &str,
+    schema: &Schema,
+    lock: &str,
+    options: &Options,
+    plan: &mut Plan,
+) -> Result<Vec<Module>, String> {
+    let recorded = rows::namespaces(lock);
+    let mut names = scaffold::registered_modules(manifest);
+    let with_models = rust::namespaces(schema);
+    for unknown in &with_models {
+        if !names.iter().any(|n| n == unknown) {
             return Err(format!(
-                "`namespace {module}` is written in a way this cannot edit: put each `model`, \
-                 column and `}}` on a line of its own"
+                "the schema has a `namespace {unknown}` with models and there is no module \
+                 `{unknown}`: create it with `seiva module new {unknown}`"
             ));
         }
-        let mut mapping = None;
-        if let (Some(source), Some(rows)) = (&rust, &rows) {
-            let text = crate::rustfmt_text(&structure::render_rust(module, &target));
-            if !structure::is_mirror(&target, rows)
-                || !structure::is_generated(source, rows, module, &target)
-            {
-                write(&mut out, rust_path.clone(), text);
-            }
-            if !structure::same_rows(&base, &target) {
-                let above = match shape {
-                    scaffold::ModuleShape::Layered => "infrastructure/src/lib.rs",
-                    scaffold::ModuleShape::Lite => "src/infrastructure.rs",
-                };
-                mapping = Some(format!("modules/{module}/{above}"));
-            }
-        } else if !change.steps.is_empty() {
-            out.notes.push(format!(
-                "`{module}` has no model.rs, so its queries are yours to change by hand."
-            ));
-        }
-        if !change.steps.is_empty() {
-            let what = options.name.as_deref().unwrap_or("schema");
-            let marker = scaffold::migration_marker(module);
-            for (direction, sql) in [("up", &change.up), ("down", &change.down)] {
-                let name = format!("{version}_{module}_{what}.{direction}.sql");
-                let text = format!("{marker}{sql}");
-                write(&mut out, root.join("migrations").join(name), text);
-            }
-            version += 1;
-        }
-        let changed = base != target;
-        if changed {
-            lock = Some(structure::lock_with(lock.as_deref(), module, &target));
-        }
-        if changed || out.files.len() > before {
-            out.modules.push(ModulePlan {
-                name: module.clone(),
-                steps: change.steps,
-                losses: change.losses,
-                mapping,
-            });
+    }
+    if let Some(unknown) = options.modules.iter().find(|m| !names.contains(m)) {
+        return Err(format!("--module: there is no module `{unknown}`"));
+    }
+    // One that left the project still has its tables.
+    for gone in &recorded {
+        if !names.contains(gone) {
+            names.push(gone.clone());
         }
     }
-    if schema != original {
-        write(&mut out, schema_path, schema);
+    let mut in_memory = Vec::new();
+    let mut out = Vec::new();
+    for name in names {
+        let module = Module::read(root, &name, recorded.contains(&name));
+        let persists = module.orm || module.rows.is_some() || crate::module_persists(root, &name);
+        if module.tracked || persists || options.modules.contains(&name) {
+            out.push(module);
+        } else if with_models.contains(&name.as_str()) {
+            in_memory.push(format!("`{name}`"));
+        }
     }
-    if lock != original_lock {
-        write(&mut out, lock_path, lock.unwrap_or_default());
+    if !in_memory.is_empty() {
+        plan.notes.push(format!(
+            "in memory, so with no table: {}. `--module <name>` creates the tables of one.",
+            in_memory.join(", ")
+        ));
     }
-    to_services(root, &modules, &mut out)?;
     Ok(out)
+}
+
+/// Which file a problem is in.
+enum Side {
+    Schema(String),
+    Rust(String),
+    Both(String),
+}
+
+/// Whether `model` has a row in `rows`, or should. A module on the ORM keeps only the rows
+/// it has: its other models are structs of the ORM.
+fn keeps_row<'a>(module: &'a Module, rows: &'a [rows::Row]) -> impl Fn(&str) -> bool + 'a {
+    move |model| !module.orm || rows.iter().any(|r| r.model == model)
+}
+
+/// `source`, the schema, with what changed in the `model.rs` of `module`.
+fn from_rust(
+    module: &Module,
+    source: String,
+    old: &Schema,
+    renames: &[Rename],
+    options: &Options,
+) -> Result<String, Side> {
+    let Some(rust) = &module.rows else {
+        return Ok(source);
+    };
+    let name = &module.name;
+    let schema = parse(&source).map_err(|e| Side::Schema(e.to_string()))?;
+    let mut rows = rows::parse_rust(rust).map_err(Side::Rust)?;
+    let there = rows.clone();
+    let mut base = if module.tracked {
+        rows::rows_of(old, name, &keeps_row(module, &there))
+    } else {
+        rows::rows_of(&schema, name, &keeps_row(module, &there))
+    };
+    let was = if module.tracked { old } else { &schema };
+    let kept = |model: &str| there.iter().any(|r| r.model == model);
+    if !options.overwrite_rust
+        && !rows::same_outside_structs(rust, &rows::render(was, name, &kept))
+        && !rows::same_outside_structs(rust, &rows::render(&schema, name, &kept))
+    {
+        return Err(Side::Rust(
+            "it was changed outside its structs, and is about to be written again. Move what you \
+             added to the file above it. If you added nothing, an older CLI wrote it: pass \
+             --overwrite-rust"
+                .to_owned(),
+        ));
+    }
+    for rename in renames {
+        rows::rename_in_rows(&mut base, rename, old, &schema);
+        rows::rename_in_rows(&mut rows, rename, old, &schema);
+    }
+    let wanted = rows::rows_of(&schema, name, &keeps_row(module, &rows));
+    let clash = |clashes: Vec<String>| {
+        Side::Both(format!(
+            "the schema and Rust changed the same thing in different ways:\n\x20 {}\n\x20 make one \
+             side say what you want, or put it back as it was",
+            clashes.join("\n\x20 ")
+        ))
+    };
+    let edits = rows::merge(&base, &wanted, &rows).map_err(clash)?;
+    let source = if edits.is_empty() {
+        source
+    } else {
+        let edited = rows::apply(&source, name, &edits).map_err(Side::Schema)?;
+        let now = parse(&edited).map_err(|e| Side::Schema(e.to_string()))?;
+        let wanted = rows::rows_of(&now, name, &keeps_row(module, &rows));
+        if rows::merge(&base, &wanted, &rows) != Ok(Vec::new()) {
+            return Err(Side::Schema(format!(
+                "`namespace {name}` is written in a way this cannot edit: put each `model`, \
+                 column and `}}` on a line of its own"
+            )));
+        }
+        edited
+    };
+    let now = parse(&source).map_err(|e| Side::Schema(e.to_string()))?;
+    rows::check(&now, name, &keeps_row(module, &rows)).map_err(Side::Schema)?;
+    Ok(source)
+}
+
+/// Writes the Rust side of `module` from the new schema.
+fn to_rust(
+    root: &Path,
+    module: &Module,
+    old: &Schema,
+    new: &Schema,
+    options: &Options,
+    plan: &mut Plan,
+) -> Result<(), String> {
+    let name = &module.name;
+    if let Some(source) = &module.rows {
+        let there = rows::parse_rust(source)?;
+        let keep = keeps_row(module, &there);
+        let target = rows::rows_of(new, name, &keep);
+        let text = rows::render(new, name, &keep);
+        if there != target || !rows::same_outside_structs(source, &text) {
+            plan.write(root, module.rows_path(), crate::rustfmt_text(&text));
+        }
+        if module.tracked && rows::rows_of(old, name, &keep) != target {
+            plan.mappings.push(module.adapter_path());
+        }
+    }
+    if module.orm {
+        let path = module.models_path();
+        let there = std::fs::read_to_string(root.join(&path)).ok();
+        let format = |schema: &Schema| crate::rustfmt_text(&rust::models(schema, name));
+        let text = format(new);
+        if there.as_ref() != Some(&text) {
+            let edited = there.is_some_and(|there| there != format(old));
+            if edited && !options.overwrite_rust {
+                return Err(format!(
+                    "{path}: it was changed by hand, and is about to be written again from the \
+                     schema. Make the change there. If you changed nothing, an older CLI wrote \
+                     it: pass --overwrite-rust"
+                ));
+            }
+            plan.write(root, path, text);
+        }
+    }
+    Ok(())
+}
+
+/// Queries that this does not write, over a table that changes.
+fn note_hand_written(root: &Path, module: &Module, plan: &mut Plan) {
+    let name = &module.name;
+    if module.rows.is_none() && !module.orm {
+        plan.notes.push(format!(
+            "`{name}` has no Rust side to write: to use `seiva::orm` there, add `orm` to the \
+             features of `seiva` in its manifest. Queries of your own are yours to change."
+        ));
+    }
+    let toml = std::fs::read_to_string(root.join(format!("modules/{name}/module.toml")));
+    if toml.is_ok_and(|toml| scaffold::service_data_layer(&toml) == Some(DataLayer::SeaOrm)) {
+        plan.notes.push(format!(
+            "the service of `{name}` is on SeaORM: its queries, in {}/src/repository.rs, are \
+             yours to change by hand.",
+            scaffold::service_member_path(name)
+        ));
+    }
+}
+
+/// The pair of files of `migration`, or `None` when it has nothing to run.
+#[allow(clippy::type_complexity)]
+fn files_of(
+    module: &str,
+    what: &str,
+    version: u64,
+    migration: &Migration,
+    tables: &BTreeSet<String>,
+) -> Result<Option<[(String, String); 2]>, String> {
+    if migration.is_empty() {
+        return Ok(None);
+    }
+    // A table that a migration already creates is one the schema describes and did not make.
+    let twice: Vec<&str> = migration
+        .creates
+        .iter()
+        .filter(|table| tables.contains(*table))
+        .map(String::as_str)
+        .collect();
+    if !twice.is_empty() {
+        return Err(format!(
+            "the migrations of the project already create `{}`. If the schema describes the \
+             database as it is now, record that first: `seiva schema sync --baseline`. Then \
+             change the schema",
+            twice.join("`, `")
+        ));
+    }
+    if !migration.unfilled.is_empty() {
+        return Err(format!(
+            "`{}` is new and required, and the rows already there have no value for it. In the \
+             schema, make it optional or give it a `@default(...)`",
+            migration.unfilled.join("`, `")
+        ));
+    }
+    let marker = scaffold::migration_marker(module);
+    let (up, down) = migration.files();
+    let path = |way: &str| format!("migrations/{version}_{module}_{what}.{way}.sql");
+    Ok(Some([
+        (path("up"), format!("{marker}{up}")),
+        (path("down"), format!("{marker}{down}")),
+    ]))
+}
+
+/// A module made by an older CLI has a `model Record`, which names another table than the
+/// one its migration created.
+fn known_table(module: &str, schema: &Schema, tables: &BTreeSet<String>) -> Result<(), String> {
+    let table = format!("{module}_records");
+    let Some(model) = schema.models.iter().find(|m| m.name == "Record") else {
+        return Ok(());
+    };
+    if model.table == table || !tables.contains(&table) || tables.contains(&model.table) {
+        return Ok(());
+    }
+    Err(format!(
+        "`model Record` of `{module}` is the table `{}`, and the migrations create `{table}`: \
+         add `@@map(\"{table}\")` to it",
+        model.table
+    ))
+}
+
+/// The tables there are after `sql`, of the ones there were before.
+fn follow_tables(sql: &str, tables: &mut BTreeSet<String>) {
+    let code: String = sql
+        .lines()
+        .map(|line| line.split("--").next().unwrap_or_default())
+        .collect::<Vec<_>>()
+        .join("\n");
+    for statement in code.split(';') {
+        let lower = statement.to_lowercase();
+        let words: Vec<&str> = lower
+            .split(|c: char| c.is_whitespace() || c == ',' || c == '(')
+            .map(|w| {
+                w.trim_matches('"')
+                    .trim_start_matches("public.")
+                    .trim_matches('"')
+            })
+            .filter(|w| !matches!(*w, "" | "if" | "not" | "exists" | "only"))
+            .collect();
+        match words.as_slice() {
+            ["create", "table", name, ..] | ["create", "unlogged", "table", name, ..] => {
+                tables.insert((*name).to_owned());
+            }
+            ["drop", "table", names @ ..] => {
+                for name in names {
+                    tables.remove(*name);
+                }
+            }
+            ["alter", "table", from, "rename", "to", to, ..] if tables.remove(*from) => {
+                tables.insert((*to).to_owned());
+            }
+            _ => {}
+        }
+    }
 }
 
 /// A service carries the migrations of its module, those this plan writes included. A
 /// migration already there is never changed: a database may have applied it.
-fn to_services(root: &Path, modules: &[String], out: &mut Plan) -> Result<(), String> {
+fn to_services(root: &Path, modules: &[Module], plan: &mut Plan) -> Result<(), String> {
     let mut all = migrations_in(&root.join("migrations"))?;
-    for file in &out.files {
+    for file in &plan.files {
         if let Some(name) = file.strip_prefix("migrations/") {
-            all.push((name.to_owned(), out.changes.read(&root.join(file))?));
+            all.push((name.to_owned(), plan.changes.read(&root.join(file))?));
         }
     }
-    for module in modules {
+    for Module { name: module, .. } in modules {
         let dir = format!("{}/migrations", scaffold::service_member_path(module));
         if !root.join(&dir).is_dir() {
             continue;
@@ -396,11 +678,7 @@ fn to_services(root: &Path, modules: &[String], out: &mut Plan) -> Result<(), St
         let there = migrations_in(&root.join(&dir))?;
         for (name, sql) in scaffold::migrations_of(module, &all) {
             match there.iter().find(|(n, _)| *n == name) {
-                None => {
-                    let path = format!("{dir}/{name}");
-                    out.changes.write(root.join(&path), sql);
-                    out.files.push(path);
-                }
+                None => plan.write(root, format!("{dir}/{name}"), sql),
                 Some((_, text)) if *text != sql => {
                     return Err(format!(
                         "{dir}/{name} is not the migration of that name in migrations/: make \
@@ -412,6 +690,47 @@ fn to_services(root: &Path, modules: &[String], out: &mut Plan) -> Result<(), St
         }
     }
     Ok(())
+}
+
+/// Whether a repository written from the `fields` of the module's `Record` fits its table:
+/// a column renamed since, or a new one the database cannot fill, fails only when it runs.
+///
+/// # Errors
+///
+/// A message naming the columns that do not match.
+pub fn record_fits_table(
+    root: &Path,
+    module: &str,
+    fields: &[scaffold::Field],
+) -> Result<(), String> {
+    let manifest = std::fs::read_to_string(root.join("seiva.toml")).unwrap_or_default();
+    let lock = lock_path(&manifest).and_then(|path| std::fs::read_to_string(root.join(path)).ok());
+    let lock = lock.filter(|lock| rows::namespaces(lock).iter().any(|n| n == module));
+    let Some(lock) = lock else {
+        return Ok(()); // Not tracked: there is nothing to compare with.
+    };
+    let lock = parse(&lock).map_err(|e| e.to_string())?;
+    let table = format!("{module}_records");
+    let model = lock.models.iter().find(|m| m.table == table);
+    let model = model.ok_or_else(|| format!("the schema has no table `{table}`"))?;
+    let gone = fields
+        .iter()
+        .map(scaffold::Field::name)
+        .filter(|name| !model.fields.iter().any(|c| c.column == *name));
+    let unfilled = model
+        .fields
+        .iter()
+        .filter(|c| c.is_column() && !model.is_key(c) && !c.nullable && c.default.is_none())
+        .map(|c| c.column.as_str())
+        .filter(|name| !fields.iter().any(|f| f.name() == *name));
+    let odd: Vec<&str> = gone.chain(unfilled).collect();
+    if odd.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "`Record` and its table no longer have the same columns ({})",
+        odd.join(", ")
+    ))
 }
 
 /// The migrations the service of `module` carries, as files of the service.
@@ -426,4 +745,22 @@ pub fn service_migrations(root: &Path, module: &str) -> Result<Vec<GeneratedFile
             contents,
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_tables_of_a_history_are_followed() {
+        let mut tables = BTreeSet::new();
+        follow_tables(
+            "-- CREATE TABLE no (x int);\nCREATE TABLE IF NOT EXISTS a(id int);\n\
+             create table \"b\" (id int); CREATE TABLE public.c (id int); CREATE TABLE d ();\n\
+             CREATE INDEX i ON a (id); ALTER TABLE a RENAME TO z; ALTER TABLE b ADD x int;",
+            &mut tables,
+        );
+        follow_tables("DROP TABLE \"c\", \"d\"", &mut tables);
+        assert_eq!(tables.into_iter().collect::<Vec<_>>(), ["b", "z"]);
+    }
 }

@@ -8,7 +8,7 @@
 //!
 //! This reads the crate table in `docs/reference/crates/index.md` (and its
 //! Portuguese sibling) and asserts every crate it names is a real directory under
-//! `crates/` with that `name` in its manifest.
+//! `crates/` or `adapters/` with that `name` in its manifest.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -17,11 +17,13 @@ fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// Every crate name declared by a manifest under `crates/`.
+/// Every crate name declared by a manifest under `crates/` or `adapters/` (ADR 0062).
 fn workspace_crate_names() -> BTreeSet<String> {
     let mut names = BTreeSet::new();
-    let dir = repo_root().join("crates");
-    for entry in std::fs::read_dir(&dir).expect("read crates/") {
+    let entries = ["crates", "adapters"]
+        .into_iter()
+        .flat_map(|dir| std::fs::read_dir(repo_root().join(dir)).expect("read a crate folder"));
+    for entry in entries {
         let manifest = entry.expect("dir entry").path().join("Cargo.toml");
         let Ok(text) = std::fs::read_to_string(&manifest) else {
             continue;
@@ -56,7 +58,7 @@ fn table_crate_names(page: &Path) -> BTreeSet<String> {
 fn the_reference_tables_name_crates_that_exist() {
     let real = workspace_crate_names();
     assert!(
-        real.len() >= 10,
+        real.len() >= 7,
         "expected to read the workspace's crate manifests, found {}: {:?}",
         real.len(),
         real
@@ -85,7 +87,9 @@ fn the_reference_tables_name_crates_that_exist() {
                 }
                 continue;
             }
-            if !real.contains(name) {
+            // `seiva_persistence::seaorm` is a module of an unpublished crate (ADR 0062).
+            let krate = name.split("::").next().unwrap_or(name).replace('_', "-");
+            if !real.contains(&krate) {
                 problems.push(format!(
                     "{page}: names `{name}`, which is not a crate in this workspace. \
                      A renamed crate whose old name is still published (as `delonix-seiva` \

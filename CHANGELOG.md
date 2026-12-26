@@ -10,9 +10,31 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Added
 
-- **`seiva schema sync` and `seiva schema check`** (ADR 0064). For a module created with
-  `--persist`, a change to a column in `schema/<project>.schema` reaches the Rust rows, a change
-  to a field of a row reaches the schema, and either one writes the migration.
+- **A native ORM, `seiva::orm`, behind the feature `orm`** (ADR 0063). It is DORM's typed,
+  Django-like query API, over sqlx and PostgreSQL. It runs in the transaction of
+  `SqlxUnitOfWork`, with the same outbox, and filters by the tenant of the scope. For concurrent
+  writers it has `F`, `#[field(version)]`, `select_for_update` and `serializable`. A column with a
+  SQL default is an `Option` when a row is created.
+- **One suite of tests for every data layer** (ADR 0062): `seiva_core::testing::persistence`
+  holds what `UnitOfWork`, `EventPublisher`, `IdempotencyStore`, `AuditSink` and `AuditLog`
+  promise, as functions an adapter runs against its database. sqlx, SeaORM and DORM pass it.
+- **`seiva service add <module> --data <layer>`** (ADR 0062) puts a service on a data layer of
+  its own. For a module created with `--persist`, `seaorm` writes the service a SeaORM
+  repository and leaves the module and the monolith on sqlx; `dorm` is refused for now. The
+  project has to take the framework from git, because `seiva-persistence` is not on crates.io.
+- **An index that follows the outbox** (ADR 0062): `seiva::rag::IndexSubscriber`, with the
+  features `rag` and `events`, refreshes a document when an event says it changed, over sqlx,
+  SeaORM or DORM. A module implements `DocumentSource`. `Ingestor::refresh` embeds only text
+  the index does not have, and `Ingestor::pin_upstream` refuses the vectors of another model.
+- The SeaORM layer delivers its events: `outbox_relay` is the relay of the sqlx layer over the
+  SeaORM connection, and `pg_pool` gives that pool to the job queue and the vector index. Run
+  `outbox_migrations()` again: it adds the columns the relay needs.
+- **`seiva schema sync` and `seiva schema check`** (ADR 0063 and 0064), on sqlx. A change in
+  `schema/<project>.schema` writes the next migration of the module, up and down, and its Rust
+  side: the rows of a module created with `--persist`, or the structs of `seiva::orm` for one with
+  that feature. A change to a field of a row reaches the schema the same way. `--rename` keeps the
+  data of what has a new name, `--allow-drop` accepts a loss, and `--baseline` starts from a
+  database that already has the tables. An unknown attribute in the schema is an error.
   `schema/<project>.lock` is new: commit it. `seiva check` runs `schema check`.
 - **A service made by `seiva service add` has `k8s/` and a `Makefile`,** besides its
   `compose.yaml`. One whose module persists carries its own migrations, and
@@ -20,10 +42,43 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Changed
 
-- A module created with `--persist` keeps its columns in `model.rs`, as `RecordRow`, and the
-  repository converts it to the domain's `Record`. Its `namespace` has no `version` column,
+- **The sample model of a new module is `<Module>Record`**, on the table `<module>_records`. It was
+  `Record` in every module, so two modules clashed.
+- **The unpublished crates have role names and a folder of their own, `adapters/`** (ADR 0062).
+  They were never on crates.io, so this concerns only a project that takes them from git or
+  from a path. The lint knows the new name.
+
+  | Before | Now |
+  | --- | --- |
+  | `seiva-data-dorm` | `seiva-persistence`, feature `dorm`: `seiva_persistence::dorm` |
+  | `seiva-outbox-relay` | the same feature: `seiva_persistence::dorm::relay` |
+  | `seiva-data-seaorm` | `seiva-persistence`, feature `seaorm`: `seiva_persistence::seaorm` |
+  | `seiva-duckdb` | `seiva-analytics` |
+  | `seiva-auth-webauthn` | `seiva-passkeys` |
+
+- A module created with `--persist` keeps its columns in `model.rs`, as `<Module>RecordRow`, and
+  the repository converts it to the domain's `Record`. Its `namespace` has no `version` column,
   because the table never had one.
 - The database in a service's `compose.yaml` has a volume and a health check.
+
+### Deprecated
+
+- **`seiva::sqlx` is `seiva::persistence::sqlx`** (ADR 0062). The old path still compiles, with a
+  warning, and goes in the release after 0.7. `seiva upgrade` rewrites it, except inside a
+  `use seiva::{…}` group. The feature is still `sqlx`.
+
+### Removed
+
+- **`seiva-rag-worker` and `seiva-mcp`** (ADR 0062). They were never on crates.io and served
+  DORM only. Index with `seiva::rag::IndexSubscriber`, and serve MCP with `seiva::mcp_server`,
+  whose tools are your facades. The DORM tools for database models stay in DORM, over stdio.
+
+### Fixed
+
+- `DormIdempotencyStore::abort` releases the claim. It did nothing, so an effect that failed was
+  skipped on every redelivery until the key's ttl passed.
+- `InMemoryIdempotencyStore::purge_expired` removes the keys whose ttl has passed. It removed
+  none, and a key never expired in a test.
 
 ### Security
 

@@ -4,9 +4,7 @@
 - Date: 2026-12-26
 - Deciders: NgolaCloud
 - Amends: ADR 0060 (a later change to a field is no longer made by hand)
-- Follows: ADR 0055 (the project schema), ADR 0060 (generated persistence)
-
-> Numbering note: 0063 is taken by the native ORM, which is being written.
+- Follows: ADR 0055 (the project schema), ADR 0060 (generated persistence), ADR 0063 (the native ORM, whose schema language and SQL this uses)
 
 ## Context
 
@@ -43,12 +41,13 @@ be changed, and `seiva schema sync` takes the change to the other and writes the
 3. **The contract does not follow the table.** A new column changes the row, not the DTO nor
    the domain's `Record`. The build then fails in `row_from`, where the two meet, and a person
    decides. A column marked `@ignore` stays in the database only, so it can be created before
-   any code knows it.
+   any code knows it. A module on `seiva::orm` (ADR 0063) has one side: its `models.rs` is
+   written from the schema, and an edit to it by hand is refused.
 4. **It writes SQL and never runs it.** A sync writes an ordinary migration, up and down.
    `seiva db migrate` applies it, after someone has read it.
 5. **It does not guess about data.** Dropping a column needs `--allow-drop`, and a renamed one
    needs `--rename`. A new required column needs a default. A change of type that may lose
-   values is written by hand.
+   values needs `--allow-drop` too.
 6. **`seiva schema check` is the gate.** It fails when a sync would write something, and
    `seiva check` runs it.
 7. **A service is a whole.** `apps/<module>-service` has its `compose.yaml`, its `k8s/` and a
@@ -82,10 +81,10 @@ times: in the schema, in Rust and in SQL. A service goes to a cluster with `make
 - **There is one more file to commit.** Two branches that change the same module may conflict
   in the lock. Resolve the schema and `model.rs`, take the lock of the target branch, and run
   the sync again.
-- **The schema says less than SQL.** There are no foreign keys, `CHECK`s, partial indexes or
-  views. They go in a migration by hand (`seiva db dev`), and the sync leaves them alone.
-- **Some types stay out of the rows.** `DateTime`, `Decimal` and `Json` need crates the module
-  does not have, so they are `@ignore` columns that a query of your own reads.
+- **The schema says less than SQL.** There are no partial indexes, views or triggers. They go in
+  a migration by hand (`seiva db dev`), and the sync leaves them alone.
+- **Some types stay out of the rows.** `DateTime`, `Decimal`, `Json` and enums need crates the
+  module does not have. The row leaves them out and says so, and a query of your own reads them.
 - **A service's migrations are copies** of the ones in `migrations/`. The sync writes both and
   refuses when they differ.
 - **The init container migrates with the service's own credentials.** To give the service a
@@ -97,9 +96,14 @@ times: in the schema, in Rust and in SQL. A service goes to a cluster with `make
 
 ### Built
 
-- `seiva schema sync` and `check`, for modules on sqlx created with `--persist`
-  (`crates/seiva-cli/src/scaffold/structure.rs`, `crates/seiva-cli/src/schema_sync.rs`), with
-  tests of the rules and of the binary (`crates/seiva-cli/tests/schema_sync.rs`).
+- `seiva schema sync` and `check`, for modules on sqlx (`crates/seiva-cli/src/schema_sync.rs`,
+  `crates/seiva-cli/src/schema/`), with tests of the rules and of the binary
+  (`crates/seiva-cli/tests/schema_sync.rs`), and on PostgreSQL
+  (`crates/seiva-cli/tests/from_schema.rs`).
+- **One command and one record (2026-12-26).** ADR 0063 had built `seiva db dev --from-schema` at
+  the same time, with a snapshot in JSON. They are now this command and this lock, with the parser
+  and the SQL of that ADR: foreign keys, `CHECK`s and enums came with them, and each module gets a
+  migration of its own.
 - The packaging of a service (`crates/seiva-cli/src/scaffold/deploy.rs`).
 - Measured by hand with Docker and PostgreSQL 17: `make up` on a generated service, with a
   migration that joined a change from each side; the service ready, with only its own tables;
@@ -113,7 +117,8 @@ times: in the schema, in Rust and in SQL. A service goes to a cluster with `make
 - SeaORM is refused. DORM keeps its own way, `seiva db dev`, which reads the same schema.
 - The monolith, and the `worker`, `gateway` and `event` projects, have a compose file and an
   image, and no `k8s/` or `Makefile`.
-- A module persisted before this ADR has no `model.rs`. The first sync records its schema as
-  it is, and after that writes its migrations and leaves its queries to you.
+- A module persisted before this ADR has no `model.rs`. `seiva schema sync --baseline`
+  records its schema as it is. After that a sync writes its migrations and leaves its queries to
+  you.
 - A service created before this ADR gets nothing new. `seiva service remove` and `add` again
   bring it up to date.

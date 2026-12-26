@@ -129,6 +129,23 @@ fn lint_fails_when_application_names_a_seiva_data_adapter() {
 }
 
 #[test]
+fn lint_fails_when_application_names_the_persistence_crate() {
+    let scratch = Scratch::new("persistence");
+    // ADR 0062 gave the adapters one crate, whose name the old prefix does not match.
+    write_module(&scratch, "catalog", "seiva-persistence");
+
+    let report = lint_project(Path::new(&scratch.0)).expect("lint scan must not error");
+    assert!(
+        report
+            .violations
+            .iter()
+            .any(|v| v.rule == "data-layer-neutrality" && v.module == "catalog::application"),
+        "naming `seiva-persistence` in `application` must fail the lint: {:#?}",
+        report.violations
+    );
+}
+
+#[test]
 fn lint_passes_for_a_pure_module_in_the_same_shape() {
     let scratch = Scratch::new("pure");
     // Same shape, but the application names only the ports crate — clean.

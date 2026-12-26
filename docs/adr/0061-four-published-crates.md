@@ -4,6 +4,7 @@
 - Date: 2026-12-23
 - Deciders: NgolaCloud
 - Amends: ADR 0056 (D1's `seiva-orm*` family and D5's git adapter become modules and features, not published crates)
+- Amended by: [ADR 0062](0062-one-persistence-contract.md) (2026-12-26; decision 4: the names and the folder of the unpublished crates)
 - Follows: ADR 0003 (the layer rule), ADR 0056 (`seiva-core` and the no-I/O rule), ADR 0058 (the layer rule read from the source)
 
 ## Context

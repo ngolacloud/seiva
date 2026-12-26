@@ -24,7 +24,7 @@ outbound HTTP client and no message broker. Each capability is a feature:
 
 | for | features |
 | --- | --- |
-| data and events | `sqlx`, `events`, `messaging-nats`, `messaging-amqp`, `messaging-kafka`, `jobs`, `webhooks`, `realtime` |
+| data and events | `sqlx`, `orm`, `events`, `messaging-nats`, `messaging-amqp`, `messaging-kafka`, `jobs`, `webhooks`, `realtime` |
 | identity and secrets | `auth`, `mfa`, `oauth`, `scim`, `kms`, `egress` |
 | mail and notifications | `mail`, `mail-smtp`, `mail-templates`, `notifications` |
 | AI | `llm`, `ai-gateway`, `agent`, `rag`, `mcp-server` |

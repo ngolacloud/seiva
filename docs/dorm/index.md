@@ -13,9 +13,11 @@ transactions, backends, the tooling, and exactly how Seiva wires it in.
 > goes one level deeper, into DORM itself.
 
 !!! note "Where this is going"
-    [ADR 0056](../adr/0056-cloud-native-platform-framework.md) decided to bring DORM into
-    Seiva as its native ORM, `seiva-orm`. None of that is built: this section describes
-    DORM as the separate, optional product it is today.
+    [ADR 0063](../adr/0063-native-orm-over-sqlx.md) makes DORM the native ORM of Seiva,
+    `seiva::orm`, over sqlx. The query API is built, behind the feature `orm`, and
+    [`seiva schema sync`](../topics/data-layer/migrations.md#from-the-schema) writes its
+    migrations and models. `--data dorm` still gives the separate product, which is the one this
+    section describes.
 
 ## What DORM is
 
@@ -63,7 +65,7 @@ rather than a framework it is fused to.
 ## Where DORM sits under Seiva
 
 Seiva's core **never depends on DORM**. The coupling lives in exactly one place —
-the `seiva-data-dorm` gateway, compiled only when you turn on the `dorm` feature.
+the `seiva-persistence` gateway, compiled only when you turn on the `dorm` feature.
 A module's application layer codes against trait-only *ports* (`UnitOfWork`,
 `EventPublisher`, `Clock`, `IdGenerator`, and its own repository trait); the
 gateway is the adapter that satisfies those ports with DORM.

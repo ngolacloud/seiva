@@ -171,11 +171,12 @@ fn is_dorm(dep: &str) -> bool {
     dep == "dorm" || dep.starts_with("dorm-")
 }
 
-/// Whether a dependency is a Seiva data-adapter crate (`seiva-data-dorm`,
-/// `seiva-data-seaorm`, …; the sqlx one was `seiva-data-sqlx`). These bind the ports to a concrete
-/// backend and belong in `infrastructure`, never in `application`/`domain`.
+/// Whether a dependency is a Seiva data-adapter crate: `seiva-persistence` (ADR 0062), or
+/// one of the `seiva-data-*` it replaces, which a project may still have. They bind the
+/// ports to a concrete backend and belong in `infrastructure`, never in
+/// `application`/`domain`.
 fn is_data_adapter(dep: &str) -> bool {
-    dep.starts_with("seiva-data-")
+    dep == "seiva-persistence" || dep.starts_with("seiva-data-")
 }
 
 /// Whether a dependency is a known ORM or raw SQL-driver crate — a data-layer
@@ -217,8 +218,9 @@ fn is_transport_dep(dep: &str) -> bool {
 
 /// The modules of `seiva` that are the data layer: `infrastructure` binds them, and no
 /// other layer names one (ADR 0061, decision 5). `seiva_modules_are_classified` fails
-/// when `seiva` gains a module nobody has placed on one side or the other.
-pub const DATA_MODULES: [&str; 3] = ["sqlx", "ambient_tx", "orm"];
+/// when `seiva` gains a module nobody has placed on one side or the other. `sqlx` is the
+/// deprecated path of `persistence::sqlx`.
+pub const DATA_MODULES: [&str; 4] = ["persistence", "sqlx", "ambient_tx", "orm"];
 
 /// The layers that depend on `seiva`, so that only their source says which part of it
 /// they use.
@@ -339,7 +341,7 @@ const NEUTRALITY_SCANNED_LAYERS: [&str; 3] = ["application", "domain", "facade"]
 
 /// Checks the data-layer neutrality rule (ADR 0030): an `application`, `domain` or
 /// `facade` crate must name no data-layer crate — not a Seiva data adapter
-/// (`seiva-data-*`) and not an ORM/driver (`sqlx`, `sea-orm`, `diesel`,
+/// (`seiva-persistence`) and not an ORM/driver (`sqlx`, `sea-orm`, `diesel`,
 /// `tokio-postgres`, …). The pure layers code against the ports in `seiva-core` and
 /// their own repository port, and the contract is expressed in wire DTOs — never a
 /// concrete backend. Pure; deterministic. The DORM-specific edge is also caught by
@@ -900,7 +902,7 @@ impl CratePublication {
 ///
 /// A path dependency is resolved by matching its trailing component against the
 /// other crates' names, which is what this workspace's layout guarantees
-/// (`crates/<name>`); an unresolvable path is reported rather than ignored, since
+/// (`crates/<name>`, `adapters/<name>`); an unresolvable path is reported rather than ignored, since
 /// a gate that silently skips what it cannot resolve is a gate that stops working
 /// the first time someone reorganises a directory.
 #[must_use]
@@ -1991,6 +1993,14 @@ mod tests {
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].0, "notes::interface");
         assert!(found[0].1.contains("`seiva::sqlx`"), "{found:?}");
+
+        write(
+            "notes/interface/src/routes/list.rs",
+            "use seiva::{http::Valid, persistence::sqlx::PgPool};\n",
+        );
+        let found = flagged();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].1.contains("`seiva::persistence`"), "{found:?}");
         std::fs::remove_dir_all(&root).expect("clean up");
     }
 
@@ -2032,7 +2042,7 @@ mod tests {
                         "orders-domain",
                         "orders-facade",
                         "sqlx",
-                        "seiva-data-seaorm",
+                        "seiva-persistence",
                     ],
                 ),
             ],
@@ -2051,6 +2061,7 @@ mod tests {
         assert!(super::is_orm_crate("sea-orm"));
         assert!(super::is_orm_crate("sea-orm-migration"));
         assert!(super::is_orm_crate("diesel_migrations"));
+        assert!(super::is_data_adapter("seiva-persistence"));
         assert!(super::is_data_adapter("seiva-data-dorm"));
         // Not ORMs: a lookalike name that is not part of a known family.
         assert!(!super::is_orm_crate("my-sql-builder")); // not the `mysql` family

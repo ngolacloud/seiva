@@ -4,7 +4,7 @@
 //!
 //! The default adapters are in-memory, so a scaffolded project compiles and
 //! runs with NO database. A DORM-backed repository arrives via the `dorm`
-//! feature (the `seiva-data-dorm` gateway) — swap this type for it in the
+//! feature (the `seiva-persistence` gateway) — swap this type for it in the
 //! composition root when you turn the feature on. The adapters are `Clone`
 //! (state behind an `Arc`) so the transport can hold the service as axum
 //! state.

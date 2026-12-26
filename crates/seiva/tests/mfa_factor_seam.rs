@@ -1,7 +1,7 @@
 //! Where ADR 0037's passkey meets ADR 0036's step-up and mandatory policy.
 //!
 //! The two crates could not meet before this slice, and not by oversight:
-//! `seiva-auth-webauthn` is outside the workspace (Rust 1.89, MPL-2.0), so the
+//! `seiva-passkeys` is outside the workspace (Rust 1.89, MPL-2.0), so the
 //! dependency can only run passkeys → this crate. These tests drive the side
 //! that lives here, with a stand-in for the far side, and they are mostly about
 //! the ways a seam like this is dangerous rather than the way it works: a proof

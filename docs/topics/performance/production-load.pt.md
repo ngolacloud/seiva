@@ -86,7 +86,7 @@ Uma réplica, medida a partir do `VmRSS` de `/proc/<pid>/status`:
   nesta corrida.
 - **A idempotência não está no caminho quente deste serviço.** O armazenamento
   durável de idempotência (ADR 0012) está provado pelo teste ao vivo multi-processo
-  do `seiva-data-dorm`; este caminho de escrita do `Catalog` não anexa uma
+  do `seiva-persistence`; este caminho de escrita do `Catalog` não anexa uma
   `Idempotency-Key`, por isso estes números de escrita são o custo cru do INSERT,
   não o custo de escrita de-duplicada.
 - **Isto não é o microbenchmark de overhead.** A nota do perfil de build desliga

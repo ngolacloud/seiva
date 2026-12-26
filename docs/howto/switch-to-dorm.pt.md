@@ -34,10 +34,10 @@ tipadas e migrações geradas a partir do esquema, e aceitares que ainda está a
 3. **Escreve o repositório e liga-o.** O scaffold continua a gerar o que está em memória:
    implementa o `RecordRepository` sobre os modelos gerados, em `infrastructure`. Na raiz
    de composição, põe-no no lugar do `InMemoryRecordRepository`, e tira do
-   `seiva-data-dorm` a unidade de trabalho, os ids e o publicador de eventos
+   `seiva-persistence` a unidade de trabalho, os ids e o publicador de eventos
    (`DormUnitOfWork`, `UuidIdGenerator`, `DormOutboxPublisher`).
 
-4. **Corre o relay do DORM**, o `seiva-outbox-relay`, para entregar os eventos. O
+4. **Corre o relay do DORM**, o `seiva_persistence::dorm::relay`, para entregar os eventos. O
    `SqlxOutboxRelay` não lê a outbox do DORM.
 
 A fachada, o domínio e o caso de uso não mudam: programam contra as portas.

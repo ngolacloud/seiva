@@ -1,7 +1,7 @@
 //! `seiva module new <name> --persist` (ADR 0060): the module keeps its records in
 //! PostgreSQL through sqlx from the first run.
 //!
-//! What a project otherwise writes by hand over `seiva::sqlx::with_current_tx`: the
+//! What a project otherwise writes by hand over `seiva::persistence::sqlx::with_current_tx`: the
 //! migration, the repository, an id generator that survives a restart, and the pool,
 //! unit of work and outbox relay in the composition root. The module is generated as
 //! usual and these functions edit it, so the facade, domain, application and interface
@@ -9,9 +9,10 @@
 
 use super::fields::{self, Field, Kind};
 use super::{
-    deploy, for_shape, parse_fields, structure, turn_on_seiva_feature, GeneratedFile, ModuleShape,
+    deploy, for_shape, parse_fields, turn_on_seiva_feature, GeneratedFile, ModuleShape,
     ScaffoldError, FRAMEWORK_VERSION,
 };
+use crate::schema::{parse, rows, Schema};
 
 /// Columns every PostgreSQL table already has.
 const SYSTEM_COLUMNS: [&str; 6] = ["tableoid", "xmin", "cmin", "xmax", "cmax", "ctid"];
@@ -129,7 +130,29 @@ pub fn persistence_migrations(
     out
 }
 
-/// The tables of `seiva::sqlx::outbox_migrations` and `idempotency_migrations`; a
+/// The project schema with the model of `module` as the migration above creates it, which
+/// has no version.
+///
+/// # Errors
+///
+/// [`ScaffoldError::MissingAnchor`] when the namespace is not as it was just written.
+pub fn persist_in_schema(schema: &str, module: &str) -> Result<String, ScaffoldError> {
+    const VERSION: &str = "    version Int    @version\n";
+    let at = schema
+        .find(&format!("namespace {module} {{"))
+        .and_then(|start| Some(start + schema[start..].find(VERSION)?))
+        .ok_or_else(|| ScaffoldError::MissingAnchor {
+            anchor: format!("namespace {module}"),
+            what: "the project schema".to_owned(),
+        })?;
+    Ok(format!(
+        "{}{}",
+        &schema[..at],
+        &schema[at + VERSION.len()..]
+    ))
+}
+
+/// The tables of `seiva::persistence::sqlx::outbox_migrations` and `idempotency_migrations`; a
 /// test of the CLI compares them.
 pub const FRAMEWORK_TABLES: &str = "\
 -- The events use cases leave to be delivered (see `SqlxOutboxRelay`).
@@ -167,7 +190,7 @@ fn column_type(field: &Field) -> &'static str {
 }
 
 /// The value bound to a column. PostgreSQL has no unsigned type, so those widen.
-fn bind(field: &Field) -> String {
+pub(super) fn bind(field: &Field) -> String {
     let value = format!("record.{}", field.name());
     match (field.kind(), field.is_optional()) {
         (Kind::U32, false) => format!("i64::from({value})"),
@@ -180,19 +203,23 @@ fn bind(field: &Field) -> String {
 
 /// The argument of `Record::new` taken from the row.
 fn read(field: &Field) -> String {
-    let value = format!("row.{}", field.name());
+    narrow(field, &format!("row.{}", field.name()))
+}
+
+/// `value`, a column as PostgreSQL gives it, as the type of the field: [`bind`] undone.
+pub(super) fn narrow(field: &Field, value: &str) -> String {
     match (field.kind(), field.is_optional()) {
         (Kind::U32, false) => format!("u32::try_from({value})?"),
         (Kind::U64, false) => format!("u64::try_from({value})?"),
         (Kind::U32, true) => format!("{value}.map(u32::try_from).transpose()?"),
         (Kind::U64, true) => format!("{value}.map(u64::try_from).transpose()?"),
-        _ => value,
+        _ => value.to_owned(),
     }
 }
 
 const ADAPTER: &str = r##"
 pub mod model;
-use model::RecordRow;
+use model::@Row@;
 
 /// The PostgreSQL [`RecordRepository`], over the table `@module@_records`.
 #[derive(Clone)]
@@ -222,15 +249,15 @@ fn failed(error: impl std::fmt::Display) -> RepositoryError {
 
 /// The row that keeps `record`. A column added to the schema is a field missing here: say
 /// where its value comes from.
-fn row_from(record: Record) -> PortResult<RecordRow> {
-    Ok(RecordRow {
+fn row_from(record: Record) -> PortResult<@Row@> {
+    Ok(@Row@ {
         id: uuid::Uuid::from_u128(record.id),
         @sets@
     })
 }
 
 /// A row, through the domain's own constructor.
-fn record_from(row: RecordRow) -> PortResult<Record> {
+fn record_from(row: @Row@) -> PortResult<Record> {
     let id = row.id.as_u128();
     Ok(Record::new(id, @read@)?)
 }
@@ -238,7 +265,7 @@ fn record_from(row: RecordRow) -> PortResult<Record> {
 impl RecordRepository for SqlxRecordRepository {
     async fn save(&self, record: &Record) -> Result<(), RepositoryError> {
         let row = row_from(record.clone()).map_err(failed)?;
-        seiva::sqlx::with_current_tx(move |tx| {
+        seiva::persistence::sqlx::with_current_tx(move |tx| {
             Box::pin(async move {
                 row.upsert().execute(&mut **tx).await?;
                 Ok(())
@@ -249,12 +276,12 @@ impl RecordRepository for SqlxRecordRepository {
     }
 
     async fn list(&self) -> Result<Vec<Record>, RepositoryError> {
-        let rows = sqlx::query(RecordRow::SELECT)
+        let rows = sqlx::query(@Row@::SELECT)
             .fetch_all(&self.pool)
             .await
             .map_err(failed)?;
         rows.iter()
-            .map(|row| record_from(RecordRow::read(row).map_err(failed)?).map_err(failed))
+            .map(|row| record_from(@Row@::read(row).map_err(failed)?).map_err(failed))
             .collect()
     }
 }
@@ -285,6 +312,10 @@ pub fn persist_module(
     let names = |make: &dyn Fn(&Field) -> String| fields::each(&fields, ", ", make);
     let adapter = ADAPTER
         .replace("@module@", module)
+        .replace(
+            "@Row@",
+            &format!("{}RecordRow", super::to_pascal_case(module)),
+        )
         .replace("@read@", &names(&read))
         .replace(
             "@sets@",
@@ -365,9 +396,20 @@ pub fn persist_module(
     };
     files.push(GeneratedFile {
         path: rust_model_path(module, shape),
-        contents: structure::render_rust(module, &[structure::record_model(&fields)]),
+        contents: rows::render(&described(module, &fields)?, module, &|_| true),
     });
     Ok(files)
+}
+
+/// The schema of a module that persists, as [`persist_in_schema`] leaves it.
+fn described(module: &str, fields: &[Field]) -> Result<Schema, ScaffoldError> {
+    let text = super::append_namespace_block("", module)
+        .and_then(|s| super::schema_with_fields(&s, module, fields))
+        .and_then(|s| persist_in_schema(&s, module))?;
+    parse(&text).map_err(|error| ScaffoldError::MissingAnchor {
+        anchor: error.to_string(),
+        what: format!("the model of `{module}`"),
+    })
 }
 
 fn replace(file: &mut GeneratedFile, from: &str, to: &str) -> Result<(), ScaffoldError> {
@@ -375,7 +417,12 @@ fn replace(file: &mut GeneratedFile, from: &str, to: &str) -> Result<(), Scaffol
     Ok(())
 }
 
-fn replaced(text: &str, from: &str, to: &str, what: &str) -> Result<String, ScaffoldError> {
+pub(super) fn replaced(
+    text: &str,
+    from: &str,
+    to: &str,
+    what: &str,
+) -> Result<String, ScaffoldError> {
     if !text.contains(from) {
         return Err(ScaffoldError::MissingAnchor {
             anchor: from.to_owned(),
@@ -416,8 +463,8 @@ const POOL: &str = r##"    // The database of the modules that persist (ADR 0060
         return ExitCode::FAILURE;
     };
     tracing::info!("connecting to the database");
-    let database = seiva::sqlx::SqlxConfig { dsn, pool_max: 10 };
-    let pool = match seiva::sqlx::connect(&database).await {
+    let database = seiva::persistence::sqlx::SqlxConfig { dsn, pool_max: 10 };
+    let pool = match seiva::persistence::sqlx::connect(&database).await {
         Ok(pool) => pool,
         Err(error) => {
             tracing::error!(%error, "cannot reach the database");
@@ -427,7 +474,7 @@ const POOL: &str = r##"    // The database of the modules that persist (ADR 0060
     // Delivers the events the use cases leave in the outbox. Register here what reacts
     // to one; an event nobody reacts to is marked as delivered.
     let subscribers = seiva::events::SubscriberRegistry::new();
-    let relay = seiva::sqlx::SqlxOutboxRelay::new(
+    let relay = seiva::persistence::sqlx::SqlxOutboxRelay::new(
         pool.clone(),
         env!("CARGO_PKG_NAME"),
         subscribers,
@@ -447,7 +494,7 @@ const POOL: &str = r##"    // The database of the modules that persist (ADR 0060
 
 const SEEDED: &str = r##"    let @module@_repo = @module@_infrastructure::SqlxRecordRepository::new(pool.clone());
     let @module@_seeded = seiva_core::ports::UnitOfWork::transaction(
-        &seiva::sqlx::SqlxUnitOfWork::new(pool.clone()),
+        &seiva::persistence::sqlx::SqlxUnitOfWork::new(pool.clone()),
         // seiva:allow-global — reference data, the same for every tenant
         seiva_core::ports::Scope::Global,
         || async { Ok(@module@_infrastructure::load_seed(&@module@_repo).await?) },
@@ -477,7 +524,8 @@ pub fn persist_in_main(
     let what = "the composition root's main.rs";
     let own = |text: &str| for_shape(&text.replace("@module@", module), module, shape);
     let mut seeded = own(SEEDED);
-    if !main_rs.contains("seiva::sqlx::connect(") {
+    // Under the path of 0.6 too, `seiva::sqlx`: a second pool would not compile.
+    if !main_rs.contains("sqlx::connect(") {
         seeded = format!("{}{seeded}", POOL.replace("@env@", env));
     }
     let mut out = main_rs.to_owned();
@@ -488,7 +536,7 @@ pub fn persist_in_main(
         ),
         (
             "        @module@_infrastructure::CounterIdGenerator::default(),\n        @module@_infrastructure::DirectUnitOfWork,\n        @module@_infrastructure::LoggingEventPublisher,\n",
-            &own("        @module@_infrastructure::UuidGenerator,\n        seiva::sqlx::SqlxUnitOfWork::new(pool.clone()),\n        seiva::sqlx::SqlxOutboxPublisher,\n"),
+            &own("        @module@_infrastructure::UuidGenerator,\n        seiva::persistence::sqlx::SqlxUnitOfWork::new(pool.clone()),\n        seiva::persistence::sqlx::SqlxOutboxPublisher,\n"),
         ),
         // The demo goes through the use case, which gives it new ids: once is enough.
         (
@@ -585,7 +633,7 @@ pub fn persisted_service_note(module: &str) -> String {
 mod tests {
     use super::*;
 
-    /// The composition root names `seiva::sqlx` and `seiva::events`, so its manifest has
+    /// The composition root names `seiva::persistence::sqlx` and `seiva::events`, so its manifest has
     /// to turn on `sqlx`, which brings the other, however the line was written.
     #[test]
     fn the_root_manifest_turns_on_the_sqlx_feature() {
@@ -610,6 +658,32 @@ mod tests {
         for odd in ["seiva = {", "seiva.workspace = true"] {
             let manifest = format!("[dependencies]\n{odd}\nserde_json = \"1\"\n");
             assert!(persist_in_app_manifest(&manifest).is_err(), "{odd}");
+        }
+    }
+
+    /// A project whose first module was persisted by 0.6 has the pool under that path.
+    #[test]
+    fn a_pool_opened_under_the_path_of_0_6_is_not_opened_again() {
+        let wired = "    let notes_repo = notes_infrastructure::InMemoryRecordRepository::new();
+    let _ = notes_infrastructure::load_seed(&notes_repo).await;
+        notes_infrastructure::CounterIdGenerator::default(),
+        notes_infrastructure::DirectUnitOfWork,
+        notes_infrastructure::LoggingEventPublisher,
+    if load_demo {
+        let _ = notes_interface::load_demo(";
+        let pools = |main: &str| {
+            persist_in_main(main, "notes", ModuleShape::Layered, "DATABASE_URL")
+                .expect("wired as generated")
+                .matches("sqlx::connect(")
+                .count()
+        };
+        assert_eq!(pools(wired), 1);
+        for path in ["seiva::sqlx", "seiva::persistence::sqlx"] {
+            let opened = format!(
+                "    let pool = match {path}::connect(&database).await {{
+"
+            );
+            assert_eq!(pools(&format!("{opened}{wired}")), 1, "{path}");
         }
     }
 }

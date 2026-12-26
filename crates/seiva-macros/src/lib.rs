@@ -5,12 +5,24 @@
 //! generated items; everything it generates has a documented hand-written
 //! equivalent, shown in `seiva`'s `contract` module docs.
 
+mod model;
+
 use proc_macro::TokenStream;
 use quote::{format_ident, quote};
 use syn::{
     Data, DeriveInput, Fields, FnArg, GenericArgument, ImplItem, ItemImpl, ItemTrait, LitStr, Pat,
     PathArguments, ReturnType, TraitItem, Type,
 };
+
+/// Makes a struct a model of `seiva::orm`: its metadata, its row decoder, the typed field
+/// handles and the insert shape. See the module docs of `seiva::orm`.
+#[proc_macro_derive(Model, attributes(model, field, m2m))]
+pub fn derive_model(input: TokenStream) -> TokenStream {
+    let ast = syn::parse_macro_input!(input as DeriveInput);
+    model::expand(&ast)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
 
 /// A method parameter captured from the trait: its name and canonical type.
 struct ParamInfo {

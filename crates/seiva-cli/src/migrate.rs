@@ -1,5 +1,6 @@
-//! What `seiva upgrade` does about the crates that became modules (ADR 0061): the
-//! dependency lines of a manifest and the paths of its sources.
+//! What `seiva upgrade` does about the crates that became modules (ADR 0061), and the
+//! module that moved after them (ADR 0062): the dependency lines of a manifest and the
+//! paths of its sources.
 //!
 //! Everything here is pure. It edits the entries it understands and reports the rest,
 //! because a manifest or a source changed on a guess is worse than one left alone.
@@ -45,6 +46,9 @@ pub fn source(text: &str, pure: bool) -> String {
         paths.push(("seiva_http".to_owned(), "seiva_core::wire"));
     }
     paths.extend(FORMER_CRATES.iter().map(|f| (f.ident(), f.path)));
+    // The path of 0.6 (ADR 0062). A `use seiva::{…}` group that has it stays as it is, and
+    // the compiler warns of it.
+    paths.push(("seiva::sqlx".to_owned(), "seiva::persistence::sqlx"));
     for (from, to) in paths {
         out = replace_path(&out, &format!("::{from}"), &format!("::{to}"));
         out = replace_path(&out, &from, to);
@@ -490,6 +494,22 @@ mod tests {
     fn a_group_with_something_only_seiva_has_is_left_whole() {
         let text = "use seiva::{facade, controller};\n";
         assert_eq!(source(text, true), text);
+    }
+
+    #[test]
+    fn the_sqlx_layer_ends_on_its_new_path_from_either_release() {
+        let new = "use seiva::persistence::sqlx::{jobs::PgJobQueue, PgPool};\n\
+                   let pool = ::seiva::persistence::sqlx::connect(&config);\n\
+                   let mine = my::seiva::sqlx::X; let text = \"seiva::sqlx\";\n";
+        let from_06 = "use seiva::sqlx::{jobs::PgJobQueue, PgPool};\n\
+                       let pool = ::seiva::sqlx::connect(&config);\n\
+                       let mine = my::seiva::sqlx::X; let text = \"seiva::sqlx\";\n";
+        assert_eq!(source(from_06, false), new);
+        assert_eq!(source(new, false), new, "twice changes nothing");
+        assert_eq!(
+            source("use seiva_jobs_sqlx::PgJobQueue;\n", false),
+            "use seiva::persistence::sqlx::jobs::PgJobQueue;\n"
+        );
     }
 
     #[test]

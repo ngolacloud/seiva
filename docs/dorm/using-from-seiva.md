@@ -22,7 +22,7 @@ gateway crate*.
 
 ## The `dorm` feature and the gateway
 
-All coupling to DORM lives in one crate — the `seiva-data-dorm` gateway —
+All coupling to DORM lives in one crate — the `seiva-persistence` gateway —
 compiled only when you enable the `dorm` feature. The rest of Seiva depends only
 on the trait-only ports in `seiva-core`. A module's `infrastructure` layer uses
 the gateway to build its DORM handle and to satisfy the ports its `application`
@@ -31,7 +31,7 @@ declared.
 ```
 application  ──(ports: UnitOfWork, EventPublisher, Clock, IdGenerator, RecordRepository)──▶
                                                                                       infrastructure
-                                                                                        └─ seiva-data-dorm (feature = "dorm")
+                                                                                        └─ seiva-persistence (feature = "dorm")
 ```
 
 The gateway depends on DORM by published crate version and implements the four
@@ -60,7 +60,7 @@ two boundary invariants a framework must not forget:
   programmatically, so pagination cursors cannot be forged.
 
 ```rust
-use seiva_data_dorm::{connect, DormConfig};
+use seiva_persistence::dorm::{connect, DormConfig};
 
 let db = connect(&DormConfig {
     dsn: module_dsn,
@@ -76,7 +76,7 @@ for the CLI lane below and for a standalone DORM program.)
 ## The outbox relay
 
 The DORM-backed `EventPublisher` only writes to the outbox; something has to
-forward those rows to the broker. That is the `seiva-outbox-relay` worker. One
+forward those rows to the broker. That is the `seiva_persistence::dorm::relay` worker. One
 pass drains a batch from the in-database outbox and publishes each event through a
 messaging `Publisher`, **at-least-once**: the cursor advances only after a
 successful publish, so a failed publish retries, and after a cap the event

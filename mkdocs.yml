@@ -395,6 +395,8 @@ nav:
           - 0059 · A development token: adr/0059-development-token.md
           - 0060 · Generated persistence: adr/0060-generated-persistence.md
           - 0061 · Four published crates: adr/0061-four-published-crates.md
+          - 0062 · One persistence contract: adr/0062-one-persistence-contract.md
+          - 0063 · Native ORM over sqlx: adr/0063-native-orm-over-sqlx.md
           - 0064 · One structure, two sides: adr/0064-one-structure-two-sides.md
   - API reference: https://ngolacloud.github.io/seiva/api/
 

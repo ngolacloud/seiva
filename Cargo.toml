@@ -2,7 +2,7 @@
 #
 # Seiva is the SERVICE, DISTRIBUTION and DOMAIN layer around a data source. The
 # data source by default is DORM (the Delonix ORM, an independent product), wired
-# in only through the optional `seiva-data-dorm` gateway behind the `dorm`
+# in only through the optional `seiva-persistence` gateway behind the `dorm`
 # feature. The framework CORE never depends on DORM: a project whose every module
 # uses an external data layer pulls in no ORM at all.
 #
@@ -15,18 +15,12 @@ resolver = "2"
 # the `dorm-gateway` CI job to prove the boundary crossing until the `dorm`
 # feature wires it in.
 exclude = [
-    # Passkeys (ADR 0037): webauthn-rs is MPL-2.0 and asks Rust 1.89, above the
-    # workspace MSRV, so the crate is built by its own CI job via `--manifest-path`.
-    "crates/seiva-auth-webauthn",
-    "crates/seiva-data-dorm",
-    # The SeaORM reference adapter (ADR 0030). DORM-free, but kept OUT of the default
-    # members so that no build here pulls SeaORM. It is built in the `adapters` CI
-    # matrix job. The sqlx layer is the feature `sqlx` of `seiva` (ADR 0061).
-    "crates/seiva-data-seaorm",
-    "crates/seiva-outbox-relay",
-    # RAG worker and the MCP-over-HTTP endpoint are DORM-git-coupled too.
-    "crates/seiva-rag-worker",
-    "crates/seiva-mcp",
+    # The crates that are not published (ADR 0062): the DORM and SeaORM data layers, DuckDB,
+    # passkeys, and the DORM-only RAG worker and MCP endpoint. Each has its own lockfile and
+    # its own CI job via `--manifest-path`, because each brings what the default build must
+    # not: an ORM, a C++ library that takes minutes to compile (ADR 0057), or a dependency
+    # that is MPL-2.0 and asks Rust 1.89 (ADR 0037).
+    "adapters",
     # The DORM end-to-end proof: the real "main" composing the gateway, the
     # outbox relay and the server over real DORM. Built by the `dorm-e2e` CI job.
     "apps/dorm-e2e",
@@ -52,14 +46,6 @@ exclude = [
     # reqwest. Excluded for the same reason (reqwest + rustls); its own
     # CI job builds and tests it end to end over real HTTP.
     "apps/ai-gateway",
-    # The native DuckDB surfaces (ADR 0057). `duckdb` with `bundled` compiles the
-    # DuckDB C++ amalgamation: measured from cold on a 22-core machine with
-    # `-j 4`, 24 min 24 s of wall clock, ~47 CPU-minutes and 7.0 GB peak RSS. That
-    # is the dominant cost of having DuckDB at all, so the crate is kept out of
-    # every default build and gets its own CI job via `--manifest-path`. Its own
-    # job asserts the other half: with no features it pulls in no `duckdb` and no
-    # `libduckdb-sys` at all, only `thiserror`.
-    "crates/seiva-duckdb",
 ]
 members = [
     # The nucleus a module's `facade` and `application` are written against (ADR
@@ -153,7 +139,7 @@ homepage = "https://github.com/ngolacloud/seiva"
 # floor turns that job red: bump this value, the README badge and CONTRIBUTING
 # together. Exceptions above it: `seiva`'s `kms-aws` feature and its tests (the
 # AWS SDK, 1.94.1), its `sqlx` feature (sqlx, 1.94), and
-# `seiva-auth-webauthn` (`webauthn-rs` 0.6, 1.89).
+# `seiva-passkeys` (`webauthn-rs` 0.6, 1.89).
 rust-version = "1.88"
 
 [workspace.dependencies]

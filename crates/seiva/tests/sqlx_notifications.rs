@@ -10,7 +10,7 @@ use seiva::notifications::{
     resolve_channels, Channel, ChannelDefaults, InboxQuery, NewNotification, Notification,
     NotificationPreferences, NotificationStore,
 };
-use seiva::sqlx::{
+use seiva::persistence::sqlx::{
     connect, notification_migrations, SqlxConfig, SqlxNotificationPreferences,
     SqlxNotificationStore,
 };

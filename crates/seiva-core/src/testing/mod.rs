@@ -8,6 +8,7 @@
 //! back what happened.
 
 mod analytics;
+pub mod persistence;
 pub use analytics::ScriptedAnalytics;
 
 use crate::ports::{
@@ -255,6 +256,8 @@ pub struct InMemoryIdempotencyStore {
 struct IdemRecord {
     fingerprint: String,
     response: Option<Vec<u8>>,
+    /// `None` for a ttl too long to represent: such a key never expires.
+    expires_at: Option<Instant>,
 }
 
 impl InMemoryIdempotencyStore {
@@ -286,7 +289,7 @@ impl IdempotencyStore for InMemoryIdempotencyStore {
         &self,
         scoped_key: &str,
         fingerprint: &str,
-        _ttl: Duration,
+        ttl: Duration,
     ) -> PortResult<IdempotencyOutcome> {
         let mut keys = self.keys.lock().expect("idempotency store poisoned");
         match keys.get(scoped_key) {
@@ -296,6 +299,7 @@ impl IdempotencyStore for InMemoryIdempotencyStore {
                     IdemRecord {
                         fingerprint: fingerprint.to_owned(),
                         response: None,
+                        expires_at: Instant::now().checked_add(ttl),
                     },
                 );
                 Ok(IdempotencyOutcome::Fresh)
@@ -329,6 +333,14 @@ impl IdempotencyStore for InMemoryIdempotencyStore {
         // cancelled in-process dispatch (it cannot `.await`): same in-flight
         // release, no IO.
         self.release_in_flight(scoped_key);
+    }
+
+    async fn purge_expired(&self) -> PortResult<u64> {
+        let now = Instant::now();
+        let mut keys = self.keys.lock().expect("idempotency store poisoned");
+        let before = keys.len();
+        keys.retain(|_, record| record.expires_at.is_none_or(|at| at > now));
+        Ok((before - keys.len()) as u64)
     }
 }
 

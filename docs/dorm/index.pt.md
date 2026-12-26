@@ -15,9 +15,11 @@ Seiva o liga.
 > Esta secção desce um nível mais fundo, até ao próprio DORM.
 
 !!! note "Para onde isto vai"
-    O [ADR 0056](../adr/0056-cloud-native-platform-framework.md) decidiu trazer o DORM para
-    dentro do Seiva como o seu ORM nativo, `seiva-orm`. Nada disso está construído: esta
-    secção descreve o DORM como o produto separado e opcional que é hoje.
+    O [ADR 0063](../adr/0063-native-orm-over-sqlx.md) faz do DORM o ORM nativo do Seiva,
+    `seiva::orm`, sobre sqlx. A API de consultas está construída, atrás da feature `orm`, e o
+    [`seiva schema sync`](../topics/data-layer/migrations.md#a-partir-do-esquema)
+    escreve as suas migrações e os seus modelos. O `--data dorm` ainda dá o produto separado, que
+    é o que esta secção descreve.
 
 ## O que é o DORM
 
@@ -68,7 +70,7 @@ camada de fonte de dados substituível, em vez de um framework a que está fundi
 ## Onde o DORM assenta sob o Seiva
 
 O núcleo do Seiva **nunca depende do DORM**. O acoplamento vive num único sítio —
-o gateway `seiva-data-dorm`, compilado só quando ligas a funcionalidade `dorm`. A
+o gateway `seiva-persistence`, compilado só quando ligas a funcionalidade `dorm`. A
 camada de aplicação de um módulo programa contra *portas* só-trait (`UnitOfWork`,
 `EventPublisher`, `Clock`, `IdGenerator`, e o seu próprio trait de repositório);
 o gateway é o adaptador que satisfaz essas portas com o DORM.

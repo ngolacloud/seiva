@@ -1,7 +1,7 @@
 # dorm-e2e — the end-to-end proof of Seiva's `dorm` feature path.
 #
-# This crate composes the REAL DORM gateway (`seiva-data-dorm`), the
-# transactional-outbox → broker relay worker (`seiva-outbox-relay`) and the HTTP
+# This crate composes the REAL DORM gateway (`seiva-persistence`), the
+# transactional-outbox → broker relay worker (`seiva_persistence::dorm::relay`) and the HTTP
 # server (`seiva::server`) into one runnable `main`, proving the whole write →
 # outbox → relay path links and runs against the real `dorm-core`/`dorm-outbox`
 # (published on crates.io).
@@ -11,7 +11,7 @@
 # it against public DORM; no secret is needed. The `[workspace]` table at the
 # bottom is TEMPORARY: it lets the crate build standalone today. The orchestrator removes it and instead
 # lists this crate in the repo-root `exclude`, exactly like the other DORM-coupled
-# siblings (`seiva-data-dorm`, `seiva-outbox-relay`), which carry no `[workspace]`
+# sibling `seiva-persistence`, which carries no `[workspace]`
 # table of their own.
 [package]
 name = "dorm-e2e"
@@ -27,9 +27,8 @@ path = "src/main.rs"
 [dependencies]
 # The DORM gateway: connect + the four ports (Clock, IdGenerator, UnitOfWork,
 # EventPublisher) and DormConfig. All DORM coupling for the ports lives here.
-seiva-data-dorm = { path = "../../crates/seiva-data-dorm" }
+seiva-persistence = { path = "../../adapters/seiva-persistence", features = ["dorm"] }
 # The transactional-outbox → broker relay worker (the headline path).
-seiva-outbox-relay = { path = "../../crates/seiva-outbox-relay" }
 # The DORM-free HTTP server (health endpoints, graceful drain).
 seiva = { path = "../../crates/seiva", default-features = false, features = ["server", "auth", "messaging"] }
 # The framework's worker runtime (WorkerConfig/WorkerReport). Data-layer-free,

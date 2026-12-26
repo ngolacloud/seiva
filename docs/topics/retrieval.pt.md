@@ -1,7 +1,7 @@
 # Recuperação (RAG)
 
 > **Estado: fases G6 e G7 do [ADR 0048](../adr/0048-ai-gateway-and-llm-harness.md)**, no
-> `seiva::rag` (feature `rag`) e no `seiva::sqlx::pgvector`
+> `seiva::rag` (feature `rag`) e no `seiva::persistence::sqlx::pgvector`
 > (também com a feature `sqlx`).
 
 A geração aumentada por recuperação responde a partir dos documentos da própria
@@ -34,6 +34,51 @@ o número), por isso uma pesquisa pelo valor exacto de um identificador mascarad
 encontra; onde isso importe, faz os embeddings numa rota `in_country` com o mascaramento no
 país desligado.
 
+## Manter o índice em dia
+
+Com a feature `events`, o `IndexSubscriber` actualiza um documento quando o outbox diz que ele
+mudou. O mesmo subscritor serve um serviço em sqlx, SeaORM ou DORM, porque o relay de cada
+camada lhe entrega os eventos:
+
+```rust
+struct ArticleSource { pool: PgPool }
+
+#[async_trait]
+impl DocumentSource for ArticleSource {
+    fn changed(&self, event: &CloudEvent) -> PortResult<Vec<String>> {
+        Ok(vec![event.data["id"].as_str().ok_or("the event has no id")?.to_owned()])
+    }
+    async fn load(&self, id: &str) -> PortResult<Option<Document>> {
+        // SELECT … WHERE id = $1, with the tenant and the permission of the row in `access`
+    }
+}
+
+let ingestor = Ingestor::new(embedder, "embed-model", index).pin_upstream("provider/model");
+let subscriber = IndexSubscriber::new("articles-index", ingestor, ArticleSource { pool });
+registry.register("articles.changed.v1", Arc::new(subscriber));   // the registry of the outbox relay
+```
+
+- **O evento diz qual é o documento, nunca o que ele diz.** Os eventos podem chegar duas vezes
+  ou fora de ordem, por isso o texto é lido das tabelas do módulo, e lido outra vez depois de
+  escrever o índice. Réplicas que tratam duas mudanças do mesmo documento ao mesmo tempo
+  acabam ambas na última.
+- **Um documento que desapareceu, ou que não tem texto, sai do índice.** Por isso publica um
+  evento quando apagas.
+- **Só o texto novo passa pelo modelo.** Mudar o título, o tenant ou a permissão não chama
+  modelo nenhum. Depois de apontar o mesmo nome a outro modelo, chama o `ingest` para cada
+  documento.
+- **O `pin_upstream` recusa vectores de outro modelo**, para uma rota que tenha alternativas.
+- **Uma falha é repetida** com a espera do relay, e posta de lado depois da última tentativa.
+
+O índice anda atrás da base de dados até o evento ser tratado. Durante esse tempo uma pesquisa
+ainda encontra o texto antigo, **para os leitores antigos**: não o uses para retirar acesso de
+imediato.
+
+Fazer embeddings chama um modelo, e em sqlx e SeaORM o relay mantém uma transacção aberta
+enquanto um subscritor corre. Regista o índice em último lugar no seu evento e, onde o modelo é
+lento, põe na fila um [job](durable-jobs.md) que chame `subscriber.refresh(id)`. O mesmo
+método, uma vez por documento, enche um índice novo.
+
 ## Pesquisar como o leitor
 
 ```rust
@@ -51,7 +96,7 @@ os documentos partilhados.
 ## Em Postgres: pgvector
 
 ```rust
-use seiva::sqlx::{pgvector::{AnnIndex, PgVectorConfig, PgVectorIndex}, PgPool};
+use seiva::persistence::sqlx::{pgvector::{AnnIndex, PgVectorConfig, PgVectorIndex}, PgPool};
 
 let pool = PgPool::connect(&database_url).await?;
 let index = PgVectorIndex::new(pool, PgVectorConfig::new(1024)?);   // HNSW, cosseno
@@ -59,7 +104,7 @@ index.migrate().await?;   // CREATE EXTENSION IF NOT EXISTS vector, a tabela, os
 let index: Arc<dyn VectorIndex> = Arc::new(index);
 ```
 
-O `seiva::sqlx::pgvector` guarda os pedaços numa tabela (colunas de proveniência `NOT NULL`, a
+O `seiva::persistence::sqlx::pgvector` guarda os pedaços numa tabela (colunas de proveniência `NOT NULL`, a
 dimensão da coluna verificada em cada escrita e consulta) e põe o filtro do leitor no
 `WHERE` do SQL, antes do `ORDER BY embedding <=> $query LIMIT k`. Com um índice aproximado
 liga as pesquisas iterativas de índice do pgvector (pgvector 0.8 ou mais recente), para que

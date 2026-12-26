@@ -1,0 +1,34 @@
+### Count
+SELECT COUNT("deployments"."replicas") AS "value" FROM "deployments"
+
+-- no parameters
+-- result columns:
+--   value : I64
+
+### Sum
+SELECT SUM("deployments"."replicas") AS "value" FROM "deployments"
+
+-- no parameters
+-- result columns:
+--   value : Decimal
+
+### Avg
+SELECT AVG("deployments"."replicas") AS "value" FROM "deployments"
+
+-- no parameters
+-- result columns:
+--   value : Decimal
+
+### Min
+SELECT MIN("deployments"."replicas") AS "value" FROM "deployments"
+
+-- no parameters
+-- result columns:
+--   value : I64
+
+### Max
+SELECT MAX("deployments"."replicas") AS "value" FROM "deployments"
+
+-- no parameters
+-- result columns:
+--   value : I64

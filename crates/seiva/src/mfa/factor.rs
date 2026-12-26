@@ -1,6 +1,6 @@
 //! Where a second factor verified **elsewhere** meets this one (ADR 0036/0037).
 //!
-//! ADR 0037's passkey factor lives in `seiva-auth-webauthn`, which is **outside
+//! ADR 0037's passkey factor lives in `seiva-passkeys`, which is **outside
 //! the workspace**: `webauthn-rs` asks Rust 1.89, above the workspace MSRV, and
 //! is MPL-2.0. So `seiva::mfa` cannot depend on it, and the two crates can
 //! only meet one way round — the passkey crate depending on this one. This module

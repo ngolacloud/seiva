@@ -75,21 +75,19 @@ the guarantees above.
 `seiva project new` scaffolds **sqlx** unless you ask for something else, which
 is the production-proven path.
 
-**Seven of the eleven crates in the tree have never been published** (tree and
-registry measured 2026-12-25), and they carry no compatibility promise at all.
+**Three of the seven crates in the tree have never been published**. They are the ones in
+`adapters/`, and they carry no compatibility promise at all.
 [ADR 0061](adr/0061-four-published-crates.md) adds no new name to crates.io, so none of
 them will be published under its own:
 
-- `seiva-mcp` and `seiva-rag-worker` depend on DORM by **git revision**, which
-  crates.io refuses outright.
-- `seiva-data-dorm`, `seiva-outbox-relay` and `seiva-data-seaorm` carry
-  `publish = false`. The first two are the DORM boundary.
-- `seiva-duckdb` and `seiva-auth-webauthn` stay in the repository: the first compiles a C++
+- `seiva-persistence` carries `publish = false`. It holds the DORM boundary and the SeaORM
+  layer ([ADR 0062](adr/0062-one-persistence-contract.md)).
+- `seiva-analytics` and `seiva-passkeys` stay in the repository: the first compiles a C++
   library, the second needs Rust 1.89 and an MPL-2.0 dependency.
 
 One consequence is worth spelling out. `seiva project new --data seaorm` works
 and the project builds, because the scaffold only records the layer in
-`seiva.toml` — but the reference SeaORM adapter, `seiva-data-seaorm`, cannot be
+`seiva.toml` — but the reference SeaORM adapter, in `seiva-persistence`, cannot be
 installed from crates.io, while its sqlx sibling is part of `seiva`. Until
 that changes, "first-class" in [ADR 0030](adr/0030-pluggable-data-layer.md) means
 *in the tree and under CI*, not *on crates.io*.
@@ -110,7 +108,7 @@ request, so the declared number cannot drift from the real one.
 - Raising it is never a patch release, and never silent.
 - Known exceptions above the floor, because of their own dependencies:
   the `kms-aws` feature of `seiva` and its tests (1.94.1), its `sqlx`
-  feature (1.94), and `seiva-auth-webauthn` (1.89).
+  feature (1.94), and `seiva-passkeys` (1.89).
 
 Seiva tracks stable Rust. There is no commitment to a fixed number of releases
 behind the current stable, because the floor follows the ecosystem rather than a

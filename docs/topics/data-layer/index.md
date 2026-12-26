@@ -25,12 +25,16 @@ and the `seiva db` commands drive that layer's own tool.
 
 | Layer | What it is | Adapter | `seiva db` drives |
 |---|---|---|---|
-| `sqlx` (default) | SQL you write, on PostgreSQL | `seiva::sqlx` | `sqlx` |
-| `seaorm` | An ORM; a reference adapter, not published, with no outbox relay | `seiva-data-seaorm` | `sea-orm-cli` |
-| `dorm` | The Delonix ORM; experimental | `seiva-data-dorm` | `dorm` |
+| `sqlx` (default) | SQL you write, on PostgreSQL | `seiva::persistence::sqlx` | `sqlx` |
+| `seaorm` | An ORM; a reference adapter, not published | `seiva_persistence::seaorm` | `sea-orm-cli` |
+| `dorm` | The Delonix ORM; experimental | `seiva_persistence::dorm` | `dorm` |
 | `external` | You bring the persistence | yours | nothing |
 
-## What `seiva::sqlx` gives you
+All of them implement the same ports, and pass the same suite of tests
+([ADR 0062](../../adr/0062-one-persistence-contract.md)). Two services of one system may use
+different layers: see [multiple databases](multiple-databases.md#a-data-layer-per-service).
+
+## What `seiva::persistence::sqlx` gives you
 
 | Piece | What it does |
 |---|---|
@@ -44,7 +48,7 @@ and the `seiva db` commands drive that layer's own tool.
 | `rls` | Row-level security, as a second barrier between tenants |
 
 Turn it on with the feature `sqlx` of `seiva`. It targets PostgreSQL and needs Rust 1.94
-or later.
+or later. In 0.6 the path is `seiva::sqlx`; `seiva upgrade` rewrites it.
 
 !!! warning "The tenant filter is yours to write"
     The adapter does not add a tenant condition to your queries. Filter by tenant in
@@ -63,7 +67,7 @@ or later.
 ## DORM
 
 [DORM](../../dorm/index.md) is a separate product. It enters only through
-`seiva-data-dorm`, which is outside the default build: a project on another layer
+`seiva-persistence`, which is outside the default build: a project on another layer
 links none of it. ADR 0056 decides to bring it into Seiva as `seiva-orm`; that part
 is not built yet. To use it today, see
 [how to switch a module to DORM](../../howto/switch-to-dorm.md).

@@ -66,7 +66,7 @@ A estrutura da tabela está escrita em dois sítios, e mudas o que é teu:
 
 - **o esquema,** `namespace tags` em `schema/shop.schema`, para colunas, valores por omissão e
   índices;
-- **a linha,** `RecordRow` em `modules/tags/infrastructure/src/model.rs`, para um campo de que o
+- **a linha,** `TagsRecordRow` em `modules/tags/infrastructure/src/model.rs`, para um campo de que o
   código precisa.
 
 Acrescenta uma coluna ao esquema, e um índice:
@@ -92,7 +92,7 @@ O `seiva schema sync` recusa o que perderia dados ou pede uma decisão, e diz o 
 dizer. Para o resto, escreve uma migração à mão com `seiva db dev <name>`.
 
 Mantém duas regras quando escreveres as tuas consultas. As escritas passam por
-`seiva::sqlx::with_current_tx`, que entra na transacção do caso de uso e recusa correr
+`seiva::persistence::sqlx::with_current_tx`, que entra na transacção do caso de uso e recusa correr
 fora de uma. As leituras usam a pool.
 
 ## Um módulo que já existe

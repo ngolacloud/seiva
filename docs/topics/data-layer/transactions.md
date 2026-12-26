@@ -49,7 +49,7 @@ A forgotten `WHERE tenant_id` shows one tenant's rows to another. PostgreSQL can
 refuse that itself:
 
 ```rust
-use seiva::sqlx::rls::{tenant_policy_sql, BypassAccess, RlsConfig, RlsUnitOfWork};
+use seiva::persistence::sqlx::rls::{tenant_policy_sql, BypassAccess, RlsConfig, RlsUnitOfWork};
 
 let config = RlsConfig::new();
 // paste these statements into a migration

@@ -3,7 +3,7 @@
 A job is work you do not want inside a request: a transcode, a report, a mail. The queue
 is a PostgreSQL table, so a job survives a restart and needs no other server.
 
-`seiva::jobs` (feature `jobs`) has the types and the loop; `seiva::sqlx::jobs` (feature
+`seiva::jobs` (feature `jobs`) has the types and the loop; `seiva::persistence::sqlx::jobs` (feature
 `sqlx` too) has the PostgreSQL queue.
 
 ## Enqueue

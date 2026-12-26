@@ -34,10 +34,10 @@ and migrations generated from the schema, and accept that it is still changing.
 3. **Write the repository and connect it.** The scaffold still generates the in-memory
    one: implement `RecordRepository` over the generated models in `infrastructure`. In
    the composition root, use it in place of `InMemoryRecordRepository`, and take the unit of
-   work, the ids and the event publisher from `seiva-data-dorm`
+   work, the ids and the event publisher from `seiva-persistence`
    (`DormUnitOfWork`, `UuidIdGenerator`, `DormOutboxPublisher`).
 
-4. **Run DORM's relay**, `seiva-outbox-relay`, to deliver the events.
+4. **Run DORM's relay**, `seiva_persistence::dorm::relay`, to deliver the events.
    `SqlxOutboxRelay` does not read DORM's outbox.
 
 The facade, the domain and the use case do not change: they code against the ports.

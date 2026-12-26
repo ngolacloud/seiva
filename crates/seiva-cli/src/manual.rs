@@ -280,13 +280,19 @@ pub static ENTRIES: &[Entry] = &[
     Entry {
         path: "service add",
         group: "Topology",
-        examples: &[(
-            "add an apps/orders-service binary that mounts only `orders`, on the next \
-             free port above the monolith's (8081, 8082, …), recorded in its module.toml; \
-             its own database becomes `datasource orders` (ORDERS_DATABASE_URL) in the \
-             project schema",
-            "seiva service add orders",
-        )],
+        examples: &[
+            (
+                "add an apps/orders-service binary that mounts only `orders`, on the next \
+                 free port above the monolith's (8081, 8082, …), recorded in its module.toml; \
+                 its own database becomes `datasource orders` (ORDERS_DATABASE_URL) in the \
+                 project schema",
+                "seiva service add orders",
+            ),
+            (
+                "the same service on SeaORM, while the monolith stays on the project's layer",
+                "seiva service add orders --data seaorm",
+            ),
+        ],
         see_also: &["service remove", "module new", "start"],
     },
     Entry {
@@ -439,7 +445,15 @@ pub static ENTRIES: &[Entry] = &[
             ),
             (
                 "a column that changed name keeps its data",
-                "seiva schema sync --rename orders.Record.title=name",
+                "seiva schema sync --rename orders_records.title=name",
+            ),
+            (
+                "create the tables of a module that is in memory",
+                "seiva schema sync --module orders",
+            ),
+            (
+                "an older project: the tables are already there, only record them",
+                "seiva schema sync --baseline",
             ),
         ],
         see_also: &["schema check", "db migrate", "module new"],

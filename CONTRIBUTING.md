@@ -14,7 +14,7 @@ change is ready; everything below just helps you get there.
   or public contract, we write an [ADR](docs/adr/) first (see the
   `seiva-community-adr` discipline) — propose it in the issue.
 - Keep the DORM boundary intact in a change made today: the framework core never
-  depends on DORM, which enters only through the `seiva-data-dorm` gateway behind the
+  depends on DORM, which enters only through the `seiva-persistence` gateway behind the
   `dorm` feature. [ADR 0056](docs/adr/0056-cloud-native-platform-framework.md) redraws
   this boundary, and that part is not built yet. See [CLAUDE.md](CLAUDE.md) and the
   architecture guide.

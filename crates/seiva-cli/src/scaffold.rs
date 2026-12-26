@@ -62,12 +62,13 @@ pub use fields::{parse_fields, schema_with_fields, with_fields, Field};
 mod manifest_check;
 pub use manifest_check::{check_manifest, find_project_root};
 mod persist;
-pub mod structure;
 pub use persist::{
     check_columns, is_persisted, migration_marker, migrations_of, persist_in_app_manifest,
-    persist_in_main, persist_module, persist_service, persisted_service_note,
+    persist_in_main, persist_in_schema, persist_module, persist_service, persisted_service_note,
     persistence_migrations, rust_model_path, FRAMEWORK_TABLES,
 };
+mod seaorm_service;
+pub use seaorm_service::{record_fields, retarget_adapter, seaorm_service, AdapterSource};
 mod names;
 pub use names::{validate_new_module_name, validate_operation_name};
 pub mod operation;
@@ -412,6 +413,46 @@ pub fn module_port(module_toml: &str) -> Option<u16> {
         .and_then(|v| v.get("module")?.get("port")?.as_integer())
         .and_then(|n| u16::try_from(n).ok())
         .filter(|&n| n != 0)
+}
+
+/// The data layer a module's service was created with, when `seiva service add` was given
+/// one (`service_data` in `module.toml`, ADR 0062). Pure.
+#[must_use]
+pub fn service_data_layer(module_toml: &str) -> Option<DataLayer> {
+    let toml = toml::from_str::<toml::Value>(module_toml).ok()?;
+    DataLayer::parse(toml.get("module")?.get("service_data")?.as_str()?).ok()
+}
+
+/// Records it, or removes the record. Pure.
+///
+/// # Errors
+///
+/// [`ScaffoldError::MissingAnchor`] when there is no `[module]` table to hold it.
+pub fn set_service_data_layer(
+    module_toml: &str,
+    layer: Option<DataLayer>,
+) -> Result<String, ScaffoldError> {
+    const COMMENT: &str =
+        "# The data layer of this module's service; the monolith keeps the project's.";
+    let without: String = module_toml
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("service_data =") && l.trim() != COMMENT)
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let Some(layer) = layer else {
+        return Ok(without);
+    };
+    if !without.lines().any(|l| l == "[module]") {
+        return Err(ScaffoldError::MissingAnchor {
+            anchor: "[module]".to_owned(),
+            what: "module.toml".to_owned(),
+        });
+    }
+    let line = format!(
+        "[module]\n{COMMENT}\nservice_data = \"{}\"\n",
+        layer.as_str()
+    );
+    Ok(without.replacen("[module]\n", &line, 1))
 }
 
 /// Sets (`Some`) or removes (`None`) the `port = N` line under `[module]` in a
@@ -1678,7 +1719,8 @@ pub fn append_namespace_block(schema: &str, module: &str) -> Result<String, Scaf
     }
     let sep = if schema.ends_with('\n') { "" } else { "\n" };
     Ok(format!(
-        "{schema}{sep}\nnamespace {module} {{\n  // Models owned by the `{module}` module. Only identifiers cross module\n  // boundaries: no relation to another namespace's models.\n  model Record {{\n    id      Uuid   @id\n    title   String\n    version Int    @version\n  }}\n}}\n"
+        "{schema}{sep}\nnamespace {module} {{\n  // Models owned by the `{module}` module. Only identifiers cross module\n  // boundaries: no relation to another namespace's models.\n  model {}Record {{\n    id      Uuid   @id\n    title   String\n    version Int    @version\n\n    @@map(\"{module}_records\")\n  }}\n}}\n",
+        to_pascal_case(module)
     ))
 }
 
@@ -1715,17 +1757,17 @@ pub fn module_database_env(module: &str) -> String {
 
 /// A top-level `keyword name { … }` block of a schema file.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct SchemaBlock {
-    keyword: String,
-    name: String,
+pub(crate) struct SchemaBlock {
+    pub(crate) keyword: String,
+    pub(crate) name: String,
     /// Where the block's first line starts (its indentation included).
-    start: usize,
+    pub(crate) start: usize,
     /// Just past the closing `}` and the line break that ends it.
-    end: usize,
+    pub(crate) end: usize,
     /// Just past the opening `{`.
-    body_start: usize,
+    pub(crate) body_start: usize,
     /// At the closing `}`.
-    body_end: usize,
+    pub(crate) body_end: usize,
 }
 
 /// Byte offset just past the identifier starting at `i` (`i` itself if none).
@@ -1797,7 +1839,7 @@ fn matching_brace(bytes: &[u8], open: usize) -> Option<usize> {
 /// The top-level blocks of a schema, in order. Comments and anything that is
 /// not `keyword name { … }` are skipped, so a hand-edited schema (leading
 /// comments, empty namespaces, one-line blocks) is read as DORM reads it.
-fn schema_blocks(schema: &str) -> Vec<SchemaBlock> {
+pub(crate) fn schema_blocks(schema: &str) -> Vec<SchemaBlock> {
     let bytes = schema.as_bytes();
     let mut blocks = Vec::new();
     let mut i = 0;
@@ -1848,7 +1890,11 @@ fn schema_blocks(schema: &str) -> Vec<SchemaBlock> {
     blocks
 }
 
-fn find_block<'a>(blocks: &'a [SchemaBlock], keyword: &str, name: &str) -> Option<&'a SchemaBlock> {
+pub(crate) fn find_block<'a>(
+    blocks: &'a [SchemaBlock],
+    keyword: &str,
+    name: &str,
+) -> Option<&'a SchemaBlock> {
     blocks
         .iter()
         .find(|b| b.keyword == keyword && b.name == name)
@@ -1876,7 +1922,7 @@ fn remove_block(schema: &str, block: &SchemaBlock) -> String {
 
 /// Inserts `line` (which ends in `\n`) as the last line of `block`'s body, just
 /// before its closing `}`.
-fn insert_in_block(schema: &str, block: &SchemaBlock, line: &str) -> String {
+pub(crate) fn insert_in_block(schema: &str, block: &SchemaBlock, line: &str) -> String {
     let line_start = schema[..block.body_end].rfind('\n').map_or(0, |p| p + 1);
     let (at, lead) =
         if line_start > block.body_start && schema[line_start..block.body_end].trim().is_empty() {
@@ -3136,7 +3182,7 @@ fn infrastructure_lib(snake: &str) -> String {
          //!\n\
          //! The default adapters are in-memory, so a scaffolded project compiles and\n\
          //! runs with NO database. A DORM-backed repository arrives via the `dorm`\n\
-         //! feature (the `seiva-data-dorm` gateway) — swap this type for it in the\n\
+         //! feature (the `seiva-persistence` gateway) — swap this type for it in the\n\
          //! composition root when you turn the feature on. The adapters are `Clone`\n\
          //! (state behind an `Arc`) so the transport can hold the service as axum\n\
          //! state.\n\
@@ -3363,7 +3409,7 @@ fn infrastructure_cargo_toml(module: &str) -> String {
          # dev run shows the emitted event. Both drop out with the DORM gateway.\n\
          async-trait = \"0.1\"\n\
          tracing = \"0.1\"\n\
-         # A DORM-backed repository arrives through the `seiva-data-dorm` gateway\n\
+         # A DORM-backed repository arrives through the `seiva-persistence` gateway\n\
          # behind a `dorm` feature; the default in-memory adapter pulls in no ORM.\n"
     )
 }
@@ -3378,7 +3424,7 @@ fn infrastructure_cargo_toml(module: &str) -> String {
 /// (`objects().create(...)`), never hand-written SQL. The composition root swaps
 /// `InMemoryRecordRepository` for `dorm_adapter::DormRecordRepository` once it wires
 /// a database (connect + `DormUnitOfWork`/`DormOutboxPublisher` from
-/// `seiva-data-dorm`).
+/// `seiva-persistence`).
 fn infrastructure_dorm_adapter(snake: &str) -> String {
     format!(
         "\n\
@@ -3410,7 +3456,7 @@ fn infrastructure_dorm_features() -> String {
      # Optional ORM deps, pulled in ONLY by the `dorm` feature below, so the\n\
      # default build stays in-memory and DORM-free (the gateway boundary). The\n\
      # typed adapter uses the DORM model derive and the QuerySet directly; the\n\
-     # `seiva-data-dorm` gateway (UnitOfWork/outbox) is wired in the composition\n\
+     # `seiva-persistence` gateway (UnitOfWork/outbox) is wired in the composition\n\
      # root, not here.\n\
      dorm-core = { version = \"0.6\", optional = true }\n\
      dorm-derive = { version = \"0.3\", optional = true }\n\n\
@@ -4695,7 +4741,7 @@ mod tests {
         let files = module_files("notes", false).unwrap();
         for file in &files {
             assert!(
-                !file.contents.contains("seiva-data-dorm = "),
+                !file.contents.contains("seiva-persistence = "),
                 "`{}` must not depend on the DORM gateway",
                 file.path
             );
@@ -5130,7 +5176,7 @@ mod tests {
         assert!(dorm.contains("url      = env(\"DELONIX_ORM_DSN\")"));
         // The module namespace and its model pass through (shared DSL).
         assert!(dorm.contains("namespace notes {"));
-        assert!(dorm.contains("model Record {"));
+        assert!(dorm.contains("model NotesRecord {"));
         assert!(dorm.contains("id      Uuid   @id"));
         // `@version` is dropped (DORM's parser rejects it); the column remains.
         assert!(!dorm.contains("@version"));

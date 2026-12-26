@@ -45,12 +45,11 @@ O sqlx é o predefinido. Os adaptadores marcados *não publicado* só se compila
 
 | Crate | Detém |
 | --- | --- |
-| `seiva::sqlx` | A camada predefinida, sobre Postgres (feature `sqlx`; precisa do Rust 1.94): unit of work, outbox e o seu relay, idempotência, auditoria, refresh tokens, segurança ao nível da linha, notificações (feature `notifications`). |
+| `seiva::persistence::sqlx` | A camada predefinida, sobre Postgres (feature `sqlx`; precisa do Rust 1.94): unit of work, outbox e o seu relay, idempotência, auditoria, refresh tokens, segurança ao nível da linha, notificações (feature `notifications`). |
 | `seiva::ambient_tx` | A transacção a que um repositório se junta sem a receber; partilhada pelos adaptadores SQL (feature `ambient-tx`, ligada com a `sqlx`). |
-| `seiva-data-seaorm` | O adaptador de referência SeaORM. Não tem relay da outbox. *Não publicado.* |
-| `seiva-data-dorm` | O adaptador DORM, experimental (feature `dorm`). *Não publicado.* |
-| `seiva-outbox-relay` | O relay da outbox do DORM para um broker. *Não publicado.* |
-| `seiva-duckdb` | Exportação e importação de Parquet e CSV através do DuckDB, e análise só de leitura. *Não publicado.* |
+| `seiva_persistence::seaorm` | A camada SeaORM (feature `seaorm`). O relay do `seiva::persistence::sqlx` entrega os seus eventos. *Não publicado.* |
+| `seiva_persistence::dorm` | A camada DORM, experimental (feature `dorm`), com o relay da sua outbox em `dorm::relay`. *Não publicado.* |
+| `seiva-analytics` | Exportação e importação de Parquet e CSV através do DuckDB, e análise só de leitura. *Não publicado.* |
 
 ## Eventos, jobs e entrega
 
@@ -59,7 +58,7 @@ O sqlx é o predefinido. Os adaptadores marcados *não publicado* só se compila
 | `seiva::events` | O bus em processo: subscritores, e um despachante que salta eventos já tratados. |
 | `seiva::messaging` | O envelope CloudEvents e os brokers: NATS, AMQP e Kafka (features `messaging-nats`, `messaging-amqp`, `messaging-kafka`). |
 | `seiva::jobs` | A porta da fila de jobs duráveis: leases, novas tentativas, dead letters. |
-| `seiva::sqlx::jobs` | A fila de jobs sobre Postgres (features `sqlx` e `jobs`). |
+| `seiva::persistence::sqlx::jobs` | A fila de jobs sobre Postgres (features `sqlx` e `jobs`). |
 | `seiva::webhooks` | Assinar e verificar webhooks (Standard Webhooks). |
 | `seiva::webhooks::delivery` | Entregar webhooks a subscritores, com novas tentativas (feature `webhook-delivery`). |
 | `seiva::egress` | A guarda das chamadas de saída: bloqueia endereços privados e hosts fora da lista (cliente na feature `egress-client`). |
@@ -83,7 +82,7 @@ O sqlx é o predefinido. Os adaptadores marcados *não publicado* só se compila
 | `seiva::identity` | Quem está a chamar: autenticadores de JWT e de chaves de API, rotação de JWKS, tokens de acesso e refresh tokens. |
 | `seiva::auth` | Hashing de palavras-passe (Argon2id). |
 | `seiva::mfa` | Códigos TOTP, códigos de recuperação e step-up. |
-| `seiva-auth-webauthn` | Passkeys. *Não publicado.* |
+| `seiva-passkeys` | Passkeys. *Não publicado.* |
 | `seiva::oauth` | A lógica de um servidor de autorização OAuth 2.1, sem os endpoints HTTP. |
 | `seiva::scim` | Aprovisionamento de utilizadores e grupos por SCIM 2.0 (rotas com a feature `http` também). |
 | `seiva::kms` | Cifra de segredos guardados, com chaves no Vault, num KMS de cloud ou num ficheiro local. |
@@ -97,10 +96,8 @@ O sqlx é o predefinido. Os adaptadores marcados *não publicado* só se compila
 | `seiva::ai_gateway` | Identidade, orçamento, máscara, guardrails e auditoria à volta de cada chamada ao modelo (feature `ai-gateway`; os seus endpoints são a `ai-gateway-server`). |
 | `seiva::agent` | Um ciclo de agente com limites, com aprovação para escritas. |
 | `seiva::mcp_server` | As tuas fachadas como ferramentas MCP, com as permissões de quem chama. |
-| `seiva-mcp` | O servidor MCP do DORM sobre HTTP. *Não publicado.* |
-| `seiva::rag` | Recuperação que filtra por tenant e permissão, com fontes citadas. |
-| `seiva::sqlx::pgvector` | O índice vectorial sobre Postgres (features `sqlx` e `rag`). |
-| `seiva-rag-worker` | Indexação de modelos do DORM. *Não publicado.* |
+| `seiva::rag` | Recuperação que filtra por tenant e permissão, com fontes citadas, e um índice que segue o outbox. |
+| `seiva::persistence::sqlx::pgvector` | O índice vectorial sobre Postgres (features `sqlx` e `rag`). |
 
 ## Ferramentas e testes
 

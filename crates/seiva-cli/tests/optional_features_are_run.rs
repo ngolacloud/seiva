@@ -38,7 +38,7 @@ fn members() -> Vec<(String, String)> {
         .map(str::to_owned)
         .collect();
     assert!(
-        excluded.len() > 10,
+        excluded.len() > 5,
         "the exclude list is read, not guessed: {excluded:?}"
     );
 
@@ -329,7 +329,7 @@ fn a_multi_line_arrow_still_covers_what_it_points_at() {
 
 #[test]
 fn a_comment_inside_the_features_table_is_not_a_feature() {
-    // `seiva-scim` and `seiva-duckdb` document each feature with a comment above
+    // `seiva-analytics` documents each feature with a comment above
     // it, some of them several lines long and carrying `=` and quotes.
     let manifest = "[package]\nname = \"thing\"\n\n[features]\n# The bulk engine: `COPY TO` = the write half, \"and\" the read one.\nbulk = [\"dep:duckdb\"]\n";
     assert_eq!(non_default_features(manifest), vec!["bulk".to_owned()]);

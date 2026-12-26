@@ -78,22 +78,19 @@ esquema e as migrações como sujeitas a mudar sem as garantias acima.
 O `seiva project new` gera **sqlx** a não ser que peça outra coisa, que é o
 caminho provado em produção.
 
-**Sete dos onze crates da árvore nunca foram publicados** (árvore e
-registo medidos a 2026-12-25), e não carregam promessa nenhuma de compatibilidade. A
+**Três dos sete crates da árvore nunca foram publicados**. São os de `adapters/`, e não carregam promessa nenhuma de compatibilidade. A
 [ADR 0061](adr/0061-four-published-crates.md) não acrescenta nomes ao crates.io, por isso
 nenhum deles será publicado com o seu:
 
-- O `seiva-mcp` e o `seiva-rag-worker` dependem do DORM por **revisão de git**, e
-  o crates.io recusa isso à partida.
-- O `seiva-data-dorm`, o `seiva-outbox-relay` e o `seiva-data-seaorm` trazem
-  `publish = false`. Os dois primeiros são a fronteira do DORM.
-- O `seiva-duckdb` e o `seiva-auth-webauthn` ficam no repositório: o primeiro compila uma
+- O `seiva-persistence` traz `publish = false`. Guarda a fronteira do DORM e a camada
+  SeaORM ([ADR 0062](adr/0062-one-persistence-contract.md)).
+- O `seiva-analytics` e o `seiva-passkeys` ficam no repositório: o primeiro compila uma
   biblioteca em C++, o segundo exige Rust 1.89 e uma dependência MPL-2.0.
 
 Há uma consequência que vale a pena dizer por extenso. O
 `seiva project new --data seaorm` funciona e o projecto compila, porque o
 scaffold só regista a camada no `seiva.toml` — mas o adaptador de referência do
-SeaORM, o `seiva-data-seaorm`, não se instala a partir do crates.io, enquanto o
+SeaORM, no `seiva-persistence`, não se instala a partir do crates.io, enquanto o
 irmão de sqlx faz parte do `seiva`. Até isso mudar, «primeira classe» no
 [ADR 0030](adr/0030-pluggable-data-layer.md) quer dizer *na árvore e sob CI*,
 não *no crates.io*.
@@ -114,7 +111,7 @@ integração, para que o número declarado não possa divergir do verdadeiro.
 - Subi-lo nunca é uma release de patch, e nunca é silencioso.
 - Excepções conhecidas acima do piso, por causa das dependências delas próprias:
   a característica `kms-aws` do `seiva` e os seus testes (1.94.1), a
-  característica `sqlx` (1.94), e o `seiva-auth-webauthn` (1.89).
+  característica `sqlx` (1.94), e o `seiva-passkeys` (1.89).
 
 O Seiva segue o Rust estável. Não há compromisso com um número fixo de releases
 atrás do estável actual, porque o piso segue o ecossistema e não um calendário.

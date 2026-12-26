@@ -476,25 +476,30 @@ Ver [Migrações](../topics/data-layer/migrations.md) e
 
 ### A estrutura das tabelas — `seiva schema`
 
-Para módulos criados com `--persist` (ADR 0064). O `schema/<project>.schema` e as structs `*Row`
-do `model.rs` do módulo dizem o mesmo; muda qualquer um deles, e o `sync` leva a mudança ao outro
-e escreve a migração. Nunca toca numa base de dados.
+Para módulos em sqlx (ADR 0063 e 0064). Escreve o SQL de uma migração a partir do que mudou no
+`schema/<project>.schema`, e nunca toca numa base de dados. Num módulo criado com `--persist`, as
+structs `*Row` do seu `model.rs` dizem o mesmo que o esquema: muda qualquer um deles, e o `sync`
+leva a mudança ao outro. Num módulo com a feature `orm` do `seiva`, o `sync` escreve as structs do
+ORM em `models.rs`, que seguem o esquema.
 
 ```console
 $ seiva schema sync --dry-run                          # aonde leva uma mudança
 $ seiva schema sync --name add_color                   # escreve-a
-$ seiva schema sync --rename orders.Record.title=name  # a mesma coluna, com os seus dados
+$ seiva schema sync --rename orders_records.title=name # a mesma coluna, com os seus dados
+$ seiva schema sync --rename orders=purchases          # a mesma tabela, com os seus dados
 $ seiva schema sync --allow-drop                       # aceita que uma coluna saia, com os seus dados
+$ seiva schema sync --module orders                    # cria as tabelas de um módulo em memória
+$ seiva schema sync --baseline                         # as tabelas já existem: só as regista
+$ seiva schema sync --overwrite-rust                   # reescreve um ficheiro gerado que foi editado
 $ seiva schema check                                   # sai com 1 quando um sync tem que fazer
 ```
 
 | num `model` | o que diz |
 | --- | --- |
 | `String` `Boolean` `Int` `BigInt` `Float` `Uuid` `Bytes` | um tipo; junta `?` quando pode faltar |
-| `DateTime` `Decimal` `Json` | o mesmo, só com `@ignore` |
-| `@id` `@unique` `@default(...)` | a chave, a unicidade, e um número, `true`, `"text"`, `now()` ou `uuid()` |
-| `@ignore` | a base de dados tem a coluna e a linha em Rust não |
-| `@@index([a, b])` `@@unique([a, b])` `@@map("table")` | um índice, e outro nome para a tabela |
+| `DateTime` `Decimal` `Json`, um `enum` | o mesmo. Uma `*Row` deixa-os de fora, por isso aí precisam de `?` ou de um `@default` |
+| `@ignore` | a base de dados tem a coluna e o Rust não |
+| tudo o resto | [Modelos e esquema](../topics/data-layer/models.md#em-sqlx-a-partir-do-esquema) |
 
 O `schema/<project>.lock` é aquilo em que os dois lados concordaram pela última vez. Põe-no no git
 e não o edites. Quando dois ramos derem conflito nele, resolve o esquema e o `model.rs`, fica com
@@ -528,6 +533,11 @@ DORM recebe também `DELONIX_ORM_DSN`). O `remove` retira o bloco. O serviço
 gerado arranca sobre os adaptadores em memória, como um módulo novo, ou sobre a sua
 própria base de dados quando o módulo foi criado com `--persist`. O `--dry-run` lista
 a edição do esquema com os ficheiros.
+
+O `--data <layer>` põe o serviço numa camada de dados diferente da do projecto, e regista-a
+como `service_data` no `module.toml`. Com `--data seaorm`, o serviço de um módulo criado com
+`--persist` recebe o seu próprio repositório SeaORM; vê
+[uma camada de dados por serviço](../topics/data-layer/multiple-databases.md#uma-camada-de-dados-por-servico).
 
 A pasta do serviço tem o que ele precisa para correr e ser publicado sozinho (ADR 0064): o
 `Delonixfile`, o `compose.yaml`, os manifestos de Kubernetes em `k8s/` e um `Makefile` sobre eles.

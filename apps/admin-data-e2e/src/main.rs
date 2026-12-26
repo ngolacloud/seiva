@@ -16,7 +16,7 @@ use seiva::http::{
 use seiva::ratelimit::RedisRateLimitStore;
 use seiva::server::serve_router;
 use seiva_core::ports::{BoxError, Scope, UnitOfWork};
-use seiva_data_dorm::{
+use seiva_persistence::dorm::{
     connect, idempotency_migrations, DormConfig, DormIdempotencyStore, DormUnitOfWork,
 };
 

@@ -66,7 +66,7 @@ the command created, as in [Messaging and events](../topics/messaging-and-events
 The structure of the table is written in two places, and you change the one that is yours:
 
 - **the schema,** `namespace tags` in `schema/shop.schema`, for columns, defaults and indexes;
-- **the row,** `RecordRow` in `modules/tags/infrastructure/src/model.rs`, for a field the code
+- **the row,** `TagsRecordRow` in `modules/tags/infrastructure/src/model.rs`, for a field the code
   needs.
 
 Add a column to the schema, and an index:
@@ -92,7 +92,7 @@ and add it to `Record` and to the DTOs only if callers should see it.
 can say. For the rest, write a migration by hand with `seiva db dev <name>`.
 
 Keep two rules when you write your own queries. Writes go through
-`seiva::sqlx::with_current_tx`, which joins the transaction of the use case and refuses
+`seiva::persistence::sqlx::with_current_tx`, which joins the transaction of the use case and refuses
 to run outside one. Reads use the pool.
 
 ## A module that already exists

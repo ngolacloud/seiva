@@ -82,7 +82,10 @@ fn a_persisted_module_and_its_service_build_in_both_shapes() {
         ]
     );
     let main = std::fs::read_to_string(root.join("apps/shop-api/src/main.rs")).expect("main.rs");
-    assert_eq!(main.matches("seiva::sqlx::connect(").count(), 1);
+    assert_eq!(
+        main.matches("seiva::persistence::sqlx::connect(").count(),
+        1
+    );
     assert_eq!(main.matches("SqlxRecordRepository::new(").count(), 3);
     assert_eq!(main.matches("InMemoryRecordRepository::new(").count(), 1);
     let service = root.join("apps/products-service/src/main.rs");
@@ -121,7 +124,7 @@ fn persist_refuses_what_it_cannot_write() {
 /// behind a feature this crate does not turn on, so its source is read.
 #[test]
 fn the_generated_framework_tables_are_those_of_the_adapter() {
-    let adapter = framework_root().join("crates/seiva/src/sqlx/adapter.rs");
+    let adapter = framework_root().join("crates/seiva/src/persistence/sqlx/adapter.rs");
     let adapter = std::fs::read_to_string(adapter).expect("the adapter");
     let body = |function: &str| {
         let from = adapter.split_once(function).expect(function).1;

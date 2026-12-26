@@ -7,7 +7,7 @@
 //! sequence of `delivery_tick` calls.
 //!
 //! This is the behaviour the existing single-tick proofs cannot show: the
-//! `apps/webhook-delivery-e2e` and `seiva-data-dorm` tests each call `delivery_tick`
+//! `apps/webhook-delivery-e2e` and `seiva-persistence` tests each call `delivery_tick`
 //! by hand once; here the composition root's worker claims, delivers and records in
 //! a loop until the whole backlog is empty, fast-draining between passes.
 //!
@@ -37,7 +37,7 @@ use seiva::webhooks::delivery::{
 use seiva::webhooks::delivery::{DeliveryConfig, DeliveryLedger, DeliveryStatus, SigningSecrets};
 use seiva::webhooks::{SignedHeaders, Webhook, DEFAULT_TOLERANCE};
 use seiva_core::ports::{BoxError, Scope, UnitOfWork};
-use seiva_data_dorm::{
+use seiva_persistence::dorm::{
     connect, delivery_migrations, idempotency_migrations, DormConfig, DormDeliveryLedger,
     DormIdempotencyStore, DormUnitOfWork,
 };

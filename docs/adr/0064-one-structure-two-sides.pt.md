@@ -4,9 +4,7 @@
 - Data: 2026-12-26
 - Decisores: NgolaCloud
 - Altera: ADR 0060 (uma mudança posterior a um campo deixa de ser feita à mão)
-- Segue: ADR 0055 (o esquema do projecto), ADR 0060 (persistência gerada)
-
-> Nota de numeração: a 0063 é do ORM nativo, que está a ser escrito.
+- Segue: ADR 0055 (o esquema do projecto), ADR 0060 (persistência gerada), ADR 0063 (o ORM nativo, de que esta usa a linguagem do esquema e o SQL)
 
 ## Contexto
 
@@ -45,12 +43,13 @@ mudar, e o `seiva schema sync` leva a mudança ao outro e escreve a migração. 
 3. **O contrato não segue a tabela.** Uma coluna nova muda a linha, não o DTO nem o `Record` do
    domínio. A compilação falha então em `row_from`, onde os dois se encontram, e uma pessoa
    decide. Uma coluna marcada com `@ignore` fica só na base de dados, e pode ser criada antes
-   de algum código a conhecer.
+   de algum código a conhecer. Um módulo em `seiva::orm` (ADR 0063) tem um só lado: o seu
+   `models.rs` é escrito a partir do esquema, e uma edição à mão é recusada.
 4. **Escreve SQL e nunca o corre.** Um sync escreve uma migração normal, de ida e de volta. O
    `seiva db migrate` aplica-a, depois de alguém a ler.
 5. **Não adivinha sobre dados.** Apagar uma coluna pede `--allow-drop`, e mudar-lhe o nome pede
    `--rename`. Uma coluna nova e obrigatória pede um valor por omissão. Uma mudança de tipo que
-   possa perder valores escreve-se à mão.
+   possa perder valores também pede `--allow-drop`.
 6. **O `seiva schema check` é o portão.** Falha quando um sync escreveria alguma coisa, e o
    `seiva check` corre-o.
 7. **Um serviço é um todo.** A pasta `apps/<module>-service` tem o seu `compose.yaml`, o seu
@@ -85,10 +84,10 @@ três vezes: no esquema, em Rust e em SQL. Um serviço vai para um cluster com `
 - **Há mais um ficheiro para o git.** Dois ramos que mudam o mesmo módulo podem dar conflito no
   lock. Resolve o esquema e o `model.rs`, fica com o lock do ramo de destino e corre o sync
   outra vez.
-- **O esquema diz menos do que o SQL.** Não há chaves estrangeiras, `CHECK`, índices parciais
-  nem vistas. Escrevem-se numa migração à mão (`seiva db dev`), e o sync não lhes toca.
-- **Alguns tipos ficam fora das linhas.** `DateTime`, `Decimal` e `Json` precisam de crates que
-  o módulo não tem, por isso são colunas `@ignore` que uma consulta tua lê.
+- **O esquema diz menos do que o SQL.** Não há índices parciais, vistas nem triggers.
+  Escrevem-se numa migração à mão (`seiva db dev`), e o sync não lhes toca.
+- **Alguns tipos ficam fora das linhas.** `DateTime`, `Decimal`, `Json` e os enums precisam de
+  crates que o módulo não tem. A linha deixa-os de fora e di-lo, e uma consulta tua lê-os.
 - **As migrações de um serviço são cópias** das que estão em `migrations/`. O sync escreve as
   duas e recusa quando diferem.
 - **O init container migra com as credenciais do próprio serviço.** Para dar ao serviço um papel
@@ -100,9 +99,14 @@ três vezes: no esquema, em Rust e em SQL. Um serviço vai para um cluster com `
 
 ### Construído
 
-- O `seiva schema sync` e o `check`, para módulos em sqlx criados com `--persist`
-  (`crates/seiva-cli/src/scaffold/structure.rs`, `crates/seiva-cli/src/schema_sync.rs`), com
-  testes das regras e do binário (`crates/seiva-cli/tests/schema_sync.rs`).
+- O `seiva schema sync` e o `check`, para módulos em sqlx (`crates/seiva-cli/src/schema_sync.rs`,
+  `crates/seiva-cli/src/schema/`), com testes das regras e do binário
+  (`crates/seiva-cli/tests/schema_sync.rs`), e em PostgreSQL
+  (`crates/seiva-cli/tests/from_schema.rs`).
+- **Um só comando e um só registo (2026-12-26).** A ADR 0063 tinha construído ao mesmo tempo o
+  `seiva db dev --from-schema`, com uma cópia em JSON. São agora este comando e este lock, com o
+  leitor e o SQL daquela ADR: com eles vieram as chaves estrangeiras, os `CHECK` e os enums, e cada
+  módulo recebe uma migração só sua.
 - Os ficheiros de publicação de um serviço (`crates/seiva-cli/src/scaffold/deploy.rs`).
 - Medido à mão com Docker e PostgreSQL 17: o `make up` num serviço gerado, com uma migração que
   juntou uma mudança de cada lado; o serviço pronto, só com as suas tabelas; o `migrate` uma
@@ -116,7 +120,8 @@ três vezes: no esquema, em Rust e em SQL. Um serviço vai para um cluster com `
 - O SeaORM é recusado. O DORM mantém o seu caminho, `seiva db dev`, que lê o mesmo esquema.
 - O monólito, e os projectos `worker`, `gateway` e `event`, têm ficheiro compose e imagem, e
   não têm `k8s/` nem `Makefile`.
-- Um módulo persistido antes desta ADR não tem `model.rs`. O primeiro sync regista o esquema tal
-  como está, e a partir daí escreve as migrações e deixa-te as consultas.
+- Um módulo persistido antes desta ADR não tem `model.rs`. O
+  `seiva schema sync --baseline` regista o esquema tal como está. A partir daí um sync escreve as
+  migrações e deixa-te as consultas.
 - Um serviço criado antes desta ADR não recebe nada de novo. O `seiva service remove` e o `add`
   outra vez põem-no em dia.

@@ -39,7 +39,7 @@ do crate só-de-traits `seiva-core`:
   `seiva-core`). Sem transporte e sem camada de dados — não nomeia `axum`, nem SQL,
   nem DORM.
 - **`infrastructure`** — adaptadores concretos para essas portas (o repositório). Um
-  módulo novo começa em memória; com sqlx, o `seiva::sqlx` dá a unidade de
+  módulo novo começa em memória; com sqlx, o `seiva::persistence::sqlx` dá a unidade de
   trabalho, a outbox e a transacção a que o teu repositório se junta.
 - **`interface`** — ligação do transporte (o `#[seiva::controller]` vive aqui).
   Depende da `application` e da `facade` — nunca da `infrastructure` nem do
@@ -123,7 +123,7 @@ memória):
 - `Scope` — o inquilino para o qual uma transacção corre, ou `Scope::Global`, que o
   `seiva lint` recusa sem um marcador revisto.
 - `UnitOfWork` — **por escopo**: `transaction(scope, || async { ... })` corre o
-  corpo numa só transacção. Com o `seiva::sqlx`, o `EventPublisher` escreve para a
+  corpo numa só transacção. Com o `seiva::persistence::sqlx`, o `EventPublisher` escreve para a
   **outbox transaccional** na *mesma* transacção, por isso a mudança de negócio e o
   evento fazem commit juntos; o `SqlxOutboxRelay` entrega-o depois aos subscritores.
 
@@ -166,7 +166,7 @@ Todos são por adesão, e [os crates](reference/crates/index.md) lista-os todos:
 - **Eventos e trabalho** — `seiva::events`, `seiva::messaging` (NATS, AMQP, Kafka),
   `seiva::worker`, `seiva::jobs`.
 - **Identidade** — `seiva::identity`, `seiva::auth` (Argon2id), `seiva::mfa`,
-  `seiva-auth-webauthn`, `seiva::oauth`, `seiva::scim`.
+  `seiva-passkeys`, `seiva::oauth`, `seiva::scim`.
 - **Chegar às pessoas** — `seiva::mail`, `seiva::notifications`, `seiva::realtime`.
 - **Ficheiros e chamadas de saída** — `seiva::storage`, `seiva::egress`, `seiva::webhooks`,
   `seiva::webhooks::delivery`.
@@ -198,15 +198,13 @@ trazido para dentro como ORM nativo, `seiva-orm`, e o exemplo
 ## DORM: experimental, opcional e isolado
 
 O DORM é uma camada de dados experimental (o scaffold usa o sqlx por omissão) e entra através de exactamente um crate,
-`seiva-data-dorm` (o padrão Gateway), por trás da feature `dorm`. Desligar a camada
+`seiva-persistence` (o padrão Gateway), por trás da feature `dorm`. Desligar a camada
 de dados é simplesmente não compilar esse crate. Para que o build por omissão não
-puxe ORM nenhum, o gateway e os seus companheiros (`seiva-outbox-relay`,
-`seiva-rag-worker`, `seiva-mcp`) são **excluídos do workspace por omissão**.
+puxe ORM nenhum, o gateway é **excluído do workspace por omissão**.
 
 O DORM é público ([ngolacloud/dorm](https://github.com/ngolacloud/dorm),
-Apache-2.0): o gateway depende do `dorm-core`/`dorm-outbox` publicados no crates.io,
-e o `seiva-rag-worker`/`seiva-mcp` fixam uma revisão git pública. Jobs de CI
-dedicados (`dorm-gateway`, `rag-worker`, `dorm-e2e`) compilam e testam esses crates
+Apache-2.0): o gateway depende do `dorm-core`/`dorm-outbox` publicados no crates.io.
+Jobs de CI dedicados (`adapter (dorm)`, `dorm-gateway`, `dorm-e2e`) compilam-no e testam-no
 sem segredo nenhum. A feature `dorm` continua por ligar no build por omissão: o job
 de lint corre `cargo clippy --all-features`, por isso ligá-la puxaria o DORM para o
 build por omissão. Isso já não é um problema de credenciais, só uma decisão sobre o

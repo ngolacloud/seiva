@@ -79,7 +79,7 @@ One replica, measured from `/proc/<pid>/status` `VmRSS`:
   (`seiva::ratelimit`, ADR 0014) is what makes the per-IP budget hold *across*
   replicas; it is proved by its own live test, not exercised in this run.
 - **Idempotency not on the hot path of this service.** The durable idempotency
-  store (ADR 0012) is proved by `seiva-data-dorm`'s multi-process live test; this
+  store (ADR 0012) is proved by `seiva-persistence`'s multi-process live test; this
   `Catalog` write path does not attach an `Idempotency-Key`, so these write numbers
   are the raw INSERT cost, not the de-duplicated-write cost.
 - **This is not the overhead microbenchmark.** The build-profile note deliberately

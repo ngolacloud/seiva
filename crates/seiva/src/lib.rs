@@ -11,7 +11,7 @@
 //! downstream code has a single import.
 //!
 //! The core never depends on DORM: the ORM enters only through the
-//! `seiva-data-dorm` gateway behind the `dorm` feature (ADR 0001, decision 5).
+//! `seiva-persistence` gateway behind the `dorm` feature (ADR 0001, decision 5).
 
 #![forbid(unsafe_code)]
 
@@ -67,6 +67,10 @@ pub mod notifications;
 pub mod oauth;
 pub mod observability;
 pub mod openapi;
+#[cfg(feature = "orm")]
+pub mod orm;
+#[cfg(feature = "sqlx")]
+pub mod persistence;
 #[cfg(feature = "rag")]
 pub mod rag;
 #[cfg(feature = "ratelimit-redis")]
@@ -80,8 +84,15 @@ pub mod scim;
 pub mod seed;
 #[cfg(feature = "server")]
 pub mod server;
+/// The former path of [`persistence::sqlx`] (ADR 0062). It goes in the release after 0.7.
 #[cfg(feature = "sqlx")]
-pub mod sqlx;
+#[deprecated(
+    since = "0.7.0",
+    note = "use `seiva::persistence::sqlx`; `seiva upgrade` rewrites a project"
+)]
+pub mod sqlx {
+    pub use crate::persistence::sqlx::*;
+}
 #[cfg(feature = "storage")]
 pub mod storage;
 #[cfg(feature = "webhooks")]
@@ -138,7 +149,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 ///
 /// It reports the **flag**, not a linked data layer, and the difference matters:
 /// this crate has no dependency on DORM and never will (ADR 0001, decision 5).
-/// DORM enters a project only through the separate `seiva-data-dorm` gateway,
+/// DORM enters a project only through the separate `seiva-persistence` gateway,
 /// which is excluded from the workspace and unpublished, and which a project
 /// depends on directly. So the feature marks the boundary — code behind it is
 /// compiled — while no DORM code is linked into a binary by this crate on

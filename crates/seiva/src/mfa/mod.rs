@@ -341,7 +341,7 @@ impl StepUpChallenge {
 
     /// Satisfies this challenge with a factor verified somewhere else.
     ///
-    /// This is the seam ADR 0037's passkey factor crosses: `seiva-auth-webauthn`
+    /// This is the seam ADR 0037's passkey factor crosses: `seiva-passkeys`
     /// finishes its own ceremony, against its own origin and counter, and hands
     /// the result here to become the same [`StepUpProof`] a code would have
     /// produced — one that remembers it came from a passkey.

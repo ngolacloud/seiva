@@ -2,7 +2,7 @@
 #
 # The public entrypoint of Delonix Seiva. Each capability is a module behind a
 # feature (ADR 0061), and `seiva-core` is re-exported. The DORM data layer is NOT a
-# dependency here: it enters only through the separate `seiva-data-dorm` gateway
+# dependency here: it enters only through the separate `seiva-persistence` gateway
 # behind the `dorm` feature (ADR 0001, decision 5).
 [package]
 name = "seiva"
@@ -234,10 +234,16 @@ mail-templates = ["mail", "dep:minijinja"]
 # `seiva::notifications`: the inbox and the fan-out (ADR 0042). Its email channel comes with
 # `mail`, and the push to open pages with `realtime`.
 notifications = ["jobs"]
-# `seiva::sqlx`: the PostgreSQL data layer (ADR 0030): unit of work, outbox and relay,
+# `seiva::persistence::sqlx`: the PostgreSQL data layer (ADR 0030): unit of work, outbox and relay,
 # idempotency, audit, sessions and row-level security. With `jobs` it has the queue, with
 # `notifications` the inbox, and with `rag` the pgvector index. It needs Rust 1.94.
-sqlx = ["ambient-tx", "events", "dep:chrono", "dep:getrandom", "dep:sqlx"]
+sqlx = ["ambient-tx", "events", "dep:chrono", "dep:getrandom", "dep:sqlx", "dep:thiserror"]
+# `seiva::orm`: DORM, the native ORM (ADR 0063), over `sqlx` and in its transactions.
+orm = [
+    "sqlx", "dep:base64", "dep:futures-util", "dep:hmac", "dep:sha2", "dep:thiserror",
+    "dep:tracing", "tokio/rt", "tokio/sync", "tokio/time",
+    "sqlx/ipnet", "sqlx/mac_address", "sqlx/rust_decimal", "sqlx/uuid",
+]
 # `seiva::ambient_tx`: the transaction a repository joins without being handed it. For
 # writing an adapter over another SQL library.
 ambient-tx = ["dep:tokio", "tokio/rt", "tokio/sync"]
