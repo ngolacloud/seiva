@@ -20,6 +20,13 @@ While the project is pre-1.0, the public API may change in a minor release.
 - The SeaORM layer delivers its events: `outbox_relay` is the relay of `seiva::sqlx` over the
   SeaORM connection, and `pg_pool` gives that pool to the job queue and the vector index. Run
   `outbox_migrations()` again: it adds the columns the relay needs.
+- **`seiva schema sync` and `seiva schema check`** (ADR 0064). For a module created with
+  `--persist`, a change to a column in `schema/<project>.schema` reaches the Rust rows, a change
+  to a field of a row reaches the schema, and either one writes the migration.
+  `schema/<project>.lock` is new: commit it. `seiva check` runs `schema check`.
+- **A service made by `seiva service add` has `k8s/` and a `Makefile`,** besides its
+  `compose.yaml`. One whose module persists carries its own migrations, and
+  `<module>-service migrate` applies them; compose runs it before the service starts.
 
 ### Changed
 
@@ -34,6 +41,11 @@ While the project is pre-1.0, the public API may change in a minor release.
   | `seiva-data-seaorm` | `seiva-persistence`, feature `seaorm`: `seiva_persistence::seaorm` |
   | `seiva-duckdb` | `seiva-analytics` |
   | `seiva-auth-webauthn` | `seiva-passkeys` |
+
+- A module created with `--persist` keeps its columns in `model.rs`, as `RecordRow`, and the
+  repository converts it to the domain's `Record`. Its `namespace` has no `version` column,
+  because the table never had one.
+- The database in a service's `compose.yaml` has a volume and a health check.
 
 ### Fixed
 

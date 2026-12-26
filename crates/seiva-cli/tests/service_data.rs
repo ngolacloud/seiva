@@ -71,6 +71,12 @@ fn a_service_on_another_layer_comes_and_goes_without_touching_the_module() {
     seiva(&root, &add);
     let main = read(&root, "apps/orders-service/src/main.rs");
     assert!(!main.contains("seiva::sqlx"), "a leftover of sqlx:\n{main}");
+    assert!(
+        main.contains("sqlx::migrate!()"),
+        "it applies its own migrations"
+    );
+    let own = std::fs::read_dir(root.join("apps/orders-service/migrations"));
+    assert_eq!(own.expect("its migrations").count(), 4);
     assert!(read(&root, "modules/orders/module.toml").contains("service_data = \"seaorm\""));
     let monolith = read(&root, "apps/shop-api/src/main.rs");
     assert!(monolith.contains("SqlxRecordRepository"));
@@ -108,6 +114,33 @@ fn it_refuses_what_it_cannot_write_and_changes_nothing() {
     let published = manifest.split("# Local framework checkout").next();
     std::fs::write(root.join("Cargo.toml"), published.expect("a manifest")).expect("written");
     refused("seaorm", "cargo install --git");
+}
+
+/// `repository.rs` names the columns, and `schema sync` does not write it (ADR 0064).
+#[test]
+fn a_renamed_column_is_not_left_to_fail_when_the_service_runs() {
+    let root = project("renamed");
+    seiva(&root, &["module", "new", "orders", "--persist"]);
+    let add = ["service", "add", "orders", "--data", "seaorm"];
+    seiva(&root, &add);
+    let rename = ["schema", "sync", "--rename", "orders.Record.title=name"];
+    let out = run(&root, &rename);
+    let notes = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{notes}");
+    assert!(
+        notes.contains("apps/orders-service/src/repository.rs"),
+        "{notes}"
+    );
+
+    let root = project("renamed-before");
+    seiva(&root, &["module", "new", "orders", "--persist"]);
+    seiva(&root, &rename);
+    let before = tree(&root);
+    let out = run(&root, &add);
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(64), "{error}");
+    assert!(error.contains("(title, name)"), "{error}");
+    assert_eq!(tree(&root), before);
 }
 
 #[test]

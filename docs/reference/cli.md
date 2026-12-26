@@ -463,6 +463,32 @@ or via `SEIVA_DORM_BIN`; `seiva db init --backend mysql | sqlite` is DORM-only.
 See [Migrations](../topics/data-layer/migrations.md) and
 [Making queries](../topics/data-layer/queries.md).
 
+### The structure of the tables — `seiva schema`
+
+For modules created with `--persist` (ADR 0064). `schema/<project>.schema` and the `*Row` structs
+in the module's `model.rs` say the same thing; change either one, and `sync` takes the change to
+the other and writes the migration. It never touches a database.
+
+```console
+$ seiva schema sync --dry-run                          # what a change leads to
+$ seiva schema sync --name add_color                   # write it
+$ seiva schema sync --rename orders.Record.title=name  # the same column, with its data
+$ seiva schema sync --allow-drop                       # accept that a column goes, with its data
+$ seiva schema check                                   # exit 1 when a sync has something to do
+```
+
+| in a `model` | what it says |
+| --- | --- |
+| `String` `Boolean` `Int` `BigInt` `Float` `Uuid` `Bytes` | a type; add `?` when it may be absent |
+| `DateTime` `Decimal` `Json` | the same, only with `@ignore` |
+| `@id` `@unique` `@default(...)` | the key, uniqueness, and a number, `true`, `"text"`, `now()` or `uuid()` |
+| `@ignore` | the database has the column and the Rust row does not |
+| `@@index([a, b])` `@@unique([a, b])` `@@map("table")` | an index, and another name for the table |
+
+`schema/<project>.lock` is what both sides last agreed on. Commit it, and do not edit it. When
+two branches conflict in it, resolve the schema and `model.rs`, keep the lock of the target
+branch and run `sync` again.
+
 ## 7. Give a module its own service — `seiva service add` / `remove`
 
 Give a module its own service without changing its code: `add` writes a
@@ -495,6 +521,19 @@ does, or on its own database when the module was created with `--persist`. `--dr
 `service_data` in `module.toml`. With `--data seaorm`, the service of a module created with
 `--persist` gets a SeaORM repository of its own; see
 [a data layer per service](../topics/data-layer/multiple-databases.md#a-data-layer-per-service).
+
+The service's directory has what it needs to run and be deployed alone (ADR 0064): the
+`Delonixfile`, the `compose.yaml`, the Kubernetes manifests in `k8s/` and a `Makefile` over them.
+Run `make` there to list the targets:
+
+```console
+$ make up                                                  # the service and its database, in containers
+$ POLLS_DATABASE_URL=postgres://... make secret            # once for each cluster
+$ make push deploy IMAGE=registry.example.com/polls TAG=1.2.0
+```
+
+A service whose module persists carries that module's migrations, and `polls-service migrate`
+applies them; compose and Kubernetes run it before the service starts.
 
 Each service gets its own port: the first free one above the monolith's
 (8081, 8082, …; a port freed by `remove` is reused). It is written to the module's

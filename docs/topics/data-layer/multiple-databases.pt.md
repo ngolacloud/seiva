@@ -48,8 +48,9 @@ O monólito fica com a camada do projecto. O que o serviço recebe depende do m�
 | qualquer outro | em memória | em memória | em memória | em memória |
 
 O repositório SeaORM é o `apps/orders-service/src/repository.rs`. Usa as tabelas que as
-migrações do módulo criam, por isso continuas a criá-las com o `seiva db migrate`. É escrito a
-partir dos campos do `Record`: quando acrescentares um, muda os dois repositórios.
+migrações do módulo criam. O serviço leva essas migrações, e o `orders-service migrate`
+aplica-as. O repositório é escrito a partir dos campos do `Record`: quando acrescentares um, muda
+os dois repositórios. O `seiva schema sync` não escreve este, e avisa quando uma coluna muda.
 
 O `seiva-persistence`, que tem a camada SeaORM, não está no crates.io. O projecto tem de tirar
 o framework do git, o que acontece quando o `seiva` foi instalado com `cargo install --git`.

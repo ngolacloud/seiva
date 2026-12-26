@@ -17,6 +17,14 @@ serviço de um módulo com `--persist` pode correr em SeaORM enquanto o monólit
 em DORM é recusado até ao ORM nativo. Faltam o worker do índice sem DORM e o
 `seiva::persistence::sqlx`.
 
+## Estado (2026-12-26) — uma estrutura, dois lados, e serviços publicáveis sozinhos (ADR 0064)
+
+Branch `feat/service-isolation-schema-sync`. A [ADR 0064](adr/0064-one-structure-two-sides.md)
+junta o esquema, as linhas em Rust e as migrações: o `seiva schema sync` leva uma mudança de um
+lado ao outro, e o `seiva schema check` é o portão. O `seiva service add` passa a gerar `k8s/`,
+`Makefile` e as migrações do módulo, que o `<module>-service migrate` aplica. Falta: aplicar os
+manifestos a um cluster, o SeaORM, e o empacotamento do monólito.
+
 ## Estado (2026-12-23) — quatro crates publicados (ADR 0061)
 
 A [ADR 0061](adr/0061-four-published-crates.md) decide publicar só `seiva`, `seiva-core`,

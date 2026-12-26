@@ -5,8 +5,8 @@
 //! service itself, over the tables the module's migrations already create, so
 //! `seiva service remove` takes all of it away again.
 
-use super::fields::{self, Field};
-use super::persist::{bind, read_with, replaced, SEAORM_COLUMN};
+use super::fields::{self, Field, Kind};
+use super::persist::{bind, narrow, replaced};
 use super::{parse_fields, turn_on_seiva_feature, GeneratedFile, ModuleShape, ScaffoldError};
 
 /// The fields of the module's `Record`, in the order `Record::new` takes them, read from
@@ -171,6 +171,23 @@ impl RecordRepository for SeaOrmRecordRepository {
 }
 "##;
 
+/// The argument of `Record::new` read from `row`, through SeaORM.
+fn read(field: &Field) -> String {
+    let ty = match field.kind() {
+        Kind::String => "String",
+        Kind::Bool => "bool",
+        Kind::I32 => "i32",
+        Kind::I64 | Kind::U32 | Kind::U64 => "i64",
+    };
+    let ty = if field.is_optional() {
+        format!("Option<{ty}>")
+    } else {
+        ty.to_owned()
+    };
+    let value = format!("row.try_get::<{ty}>(\"\", \"{}\")?", field.name());
+    narrow(field, &value)
+}
+
 fn repository(module: &str, fields: &[Field], shape: ModuleShape) -> String {
     let names = |make: &dyn Fn(&Field) -> String| fields::each(fields, ", ", make);
     let domain = match shape {
@@ -180,7 +197,7 @@ fn repository(module: &str, fields: &[Field], shape: ModuleShape) -> String {
     REPOSITORY
         .replace("@domain@", &domain)
         .replace("@module@", module)
-        .replace("@read@", &names(&|f| read_with(f, SEAORM_COLUMN)))
+        .replace("@read@", &names(&read))
         .replace("@columns@", &names(&|f| format!("\"{}\"", f.name())))
         .replace(
             "@places@",
@@ -237,6 +254,11 @@ pub fn seaorm_service(
             swap(
                 "    let relay = seiva::sqlx::SqlxOutboxRelay::new(\n        pool.clone(),\n        env!(\"CARGO_PKG_NAME\"),\n        subscribers,\n        seiva::events::RelayPolicy::default(),\n    );\n",
                 "    let relay = match seaorm::outbox_relay(\n        &connection,\n        env!(\"CARGO_PKG_NAME\"),\n        subscribers,\n        seiva::events::RelayPolicy::default(),\n    ) {\n        Ok(relay) => relay,\n        Err(error) => {\n            tracing::error!(%error, \"cannot read the outbox\");\n            return ExitCode::FAILURE;\n        }\n    };\n",
+            )?;
+            // `migrate` runs over the pool that SeaORM holds.
+            swap(
+                "        return match sqlx::migrate!().run(&pool).await {\n",
+                "        let pool = match seaorm::pg_pool(&connection) {\n            Ok(pool) => pool,\n            Err(error) => {\n                tracing::error!(%error, \"cannot migrate the database\");\n                return ExitCode::FAILURE;\n            }\n        };\n        return match sqlx::migrate!().run(pool).await {\n",
             )?;
             swap(
                 &format!("{infrastructure}::SqlxRecordRepository::new(pool.clone())"),

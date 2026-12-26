@@ -85,7 +85,9 @@ fn parse_field(spec: &str) -> Result<Field, String> {
 }
 
 impl Field {
-    pub(super) fn name(&self) -> &str {
+    /// The name, as the domain and the table write it.
+    #[must_use]
+    pub fn name(&self) -> &str {
         &self.name
     }
 
@@ -118,7 +120,7 @@ impl Field {
 
     /// The type in `schema/<project>.schema`. An unsigned number takes the next wider
     /// one, because no database column is unsigned everywhere.
-    fn schema_type(&self) -> String {
+    pub(super) fn schema_type(&self) -> String {
         let base = match self.kind {
             Kind::String => "String",
             Kind::Bool => "Boolean",

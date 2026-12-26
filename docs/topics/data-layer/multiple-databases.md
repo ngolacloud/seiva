@@ -47,8 +47,9 @@ The monolith keeps the project's layer. What the service gets depends on the mod
 | any other | in memory | in memory | in memory | in memory |
 
 The SeaORM repository is `apps/orders-service/src/repository.rs`. It uses the tables that the
-module's migrations create, so `seiva db migrate` stays the way to create them. It is written
-from the fields of `Record`: when you add one, change both repositories.
+module's migrations create. The service carries those migrations, and `orders-service migrate`
+applies them. The repository is written from the fields of `Record`: when you add one, change
+both repositories. `seiva schema sync` does not write this one, and says so when a column changes.
 
 `seiva-persistence`, which holds the SeaORM layer, is not on crates.io. The project has to
 take the framework from git, which it does when `seiva` was installed with
