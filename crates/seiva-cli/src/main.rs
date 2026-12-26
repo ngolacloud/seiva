@@ -101,6 +101,7 @@ mod manual;
 mod migrate;
 mod proto;
 mod reshape;
+mod schema_sync;
 mod seaorm;
 mod staged;
 
@@ -290,6 +291,11 @@ enum Command {
     Db {
         #[command(subcommand)]
         action: DbAction,
+    },
+    /// The structure of the tables: the schema, the Rust rows and the migrations as one.
+    Schema {
+        #[command(subcommand)]
+        action: SchemaAction,
     },
     /// Manage user credential records.
     User {
@@ -686,6 +692,40 @@ enum ClientAction {
         #[arg(long, value_name = "MODULE")]
         service: Option<String>,
     },
+}
+
+#[derive(Subcommand)]
+enum SchemaAction {
+    /// Take a change of structure to the other side, and write its migration.
+    ///
+    /// Change a column in `schema/<project>.schema`, or a field of a `*Row` struct in a
+    /// module's `model.rs`, and run this. It compares both with `schema/<project>.lock`,
+    /// where they last agreed, brings each up to date with the other, and writes the SQL
+    /// migration, up and down. When both changed the same column in different ways it says
+    /// so and writes nothing. It never touches a database: `seiva db migrate` does.
+    Sync {
+        /// Print what it would do, and write nothing.
+        #[arg(long)]
+        dry_run: bool,
+        /// Accept a migration that drops a column or a table, and its data.
+        #[arg(long)]
+        allow_drop: bool,
+        /// A column that only changed name, so its data stays:
+        /// `<module>.<Model>.<old>=<new>`. Repeat it for each one.
+        #[arg(long = "rename", value_name = "COLUMN=NEW")]
+        renames: Vec<String>,
+        /// The name of the migration (default `schema`).
+        #[arg(long)]
+        name: Option<String>,
+        /// Write `model.rs` again although it was changed outside its structs.
+        #[arg(long)]
+        overwrite_rust: bool,
+    },
+    /// Fail when the schema, the Rust rows and the migrations do not agree.
+    ///
+    /// For CI: it writes nothing and exits 1 when `seiva schema sync` has something to do.
+    /// `seiva check` runs it too.
+    Check,
 }
 
 #[derive(Subcommand)]
@@ -1249,7 +1289,8 @@ fn module_new(new: &NewModule<'_>, dry_run: bool) -> ExitCode {
         .and_then(|()| register_module(&mut changes, root, name, data, shape, &fields))
         .and_then(|()| {
             if persist {
-                persist_in_root(&mut changes, root, name, shape)
+                persist_in_root(&mut changes, root, name, shape)?;
+                schema_sync::start_tracking(&mut changes, root, name)
             } else {
                 Ok(())
             }
@@ -1423,10 +1464,15 @@ fn service_files(
     name: &str,
     port: u16,
     shape: scaffold::ModuleShape,
-) -> Result<Vec<scaffold::GeneratedFile>, scaffold::ScaffoldError> {
-    let files = scaffold::service_files_for_shape(name, port, project_layer(), shape)?;
+) -> Result<Vec<scaffold::GeneratedFile>, String> {
+    let files = scaffold::service_files_for_shape(name, port, project_layer(), shape)
+        .map_err(|err| err.to_string())?;
     if module_persists(root, name) {
-        scaffold::persist_service(files, name, shape)
+        let mut files =
+            scaffold::persist_service(files, name, shape).map_err(|err| err.to_string())?;
+        // It carries its module's migrations, and no other's (ADR 0064).
+        files.extend(schema_sync::service_migrations(root, name)?);
+        Ok(files)
     } else {
         Ok(files)
     }
@@ -2572,12 +2618,19 @@ enum CheckStep {
     Cargo(&'static str, Vec<&'static str>),
     /// The architecture lint (`seiva lint`).
     Lint,
+    /// The schema against the Rust rows and the migrations (`seiva schema check`).
+    Schema,
     /// The committed `openapi.json` against what the binary emits now.
     OpenapiDrift,
 }
 
 /// The steps `seiva check` runs, in order. Pure, so the plan is tested.
-fn check_plan(no_test: bool, fix: bool, has_openapi_snapshot: bool) -> Vec<CheckStep> {
+fn check_plan(
+    no_test: bool,
+    fix: bool,
+    has_openapi_snapshot: bool,
+    has_structure: bool,
+) -> Vec<CheckStep> {
     let mut steps = vec![
         if fix {
             CheckStep::Cargo("fmt", vec!["fmt", "--all"])
@@ -2597,6 +2650,9 @@ fn check_plan(no_test: bool, fix: bool, has_openapi_snapshot: bool) -> Vec<Check
         ),
         CheckStep::Lint,
     ];
+    if has_structure {
+        steps.push(CheckStep::Schema);
+    }
     if has_openapi_snapshot {
         steps.push(CheckStep::OpenapiDrift);
     }
@@ -2647,7 +2703,12 @@ fn check(no_test: bool, fix: bool) -> ExitCode {
         }
     };
     let app = scaffold::project_name(&manifest).map(|n| format!("{n}-api"));
-    let steps = check_plan(no_test, fix, Path::new("openapi.json").is_file());
+    let steps = check_plan(
+        no_test,
+        fix,
+        Path::new("openapi.json").is_file(),
+        schema_sync::is_tracked(Path::new("."), &manifest),
+    );
     let mut results: Vec<(String, bool)> = Vec::new();
     for step in &steps {
         let (label, ok) = match step {
@@ -2661,6 +2722,7 @@ fn check(no_test: bool, fix: bool) -> ExitCode {
                 ((*label).to_owned(), ok)
             }
             CheckStep::Lint => ("lint".to_owned(), run_lint()),
+            CheckStep::Schema => ("schema".to_owned(), schema_sync::check()),
             CheckStep::OpenapiDrift => (
                 "openapi".to_owned(),
                 app.as_deref().is_some_and(openapi_is_current),
@@ -5484,6 +5546,28 @@ fn main() -> ExitCode {
             service,
         } => token(permissions, &subject, tenant.as_deref(), service.as_deref()),
         Command::Task { name, args } => task(name.as_deref(), &args),
+        Command::Schema { action } => match action {
+            SchemaAction::Sync {
+                dry_run,
+                allow_drop,
+                renames,
+                name,
+                overwrite_rust,
+            } => schema_sync::sync(&schema_sync::Options {
+                dry_run,
+                allow_drop,
+                overwrite_rust,
+                renames,
+                name,
+            }),
+            SchemaAction::Check => {
+                if schema_sync::check() {
+                    ExitCode::SUCCESS
+                } else {
+                    ExitCode::FAILURE
+                }
+            }
+        },
         Command::Db { action } => match action {
             DbAction::Init { dir, backend } => db_init(dir, backend),
             DbAction::Dev { name } => db_dev(&name),
@@ -5669,12 +5753,13 @@ mod tests {
                 .map(|s| match s {
                     CheckStep::Cargo(label, args) => format!("{label}:{}", args.join(" ")),
                     CheckStep::Lint => "lint".to_owned(),
+                    CheckStep::Schema => "schema".to_owned(),
                     CheckStep::OpenapiDrift => "openapi".to_owned(),
                 })
                 .collect()
         };
         assert_eq!(
-            labels(check_plan(false, false, false)),
+            labels(check_plan(false, false, false, false)),
             [
                 "fmt:fmt --all --check",
                 "clippy:clippy --workspace --all-targets -- -D warnings",
@@ -5683,11 +5768,12 @@ mod tests {
             ]
         );
         assert_eq!(
-            labels(check_plan(true, true, true)),
+            labels(check_plan(true, true, true, true)),
             [
                 "fmt:fmt --all",
                 "clippy:clippy --workspace --all-targets -- -D warnings",
                 "lint",
+                "schema",
                 "openapi",
             ]
         );

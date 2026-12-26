@@ -8,6 +8,23 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ## [Unreleased]
 
+### Added
+
+- **`seiva schema sync` and `seiva schema check`** (ADR 0064). For a module created with
+  `--persist`, a change to a column in `schema/<project>.schema` reaches the Rust rows, a change
+  to a field of a row reaches the schema, and either one writes the migration.
+  `schema/<project>.lock` is new: commit it. `seiva check` runs `schema check`.
+- **A service made by `seiva service add` has `k8s/` and a `Makefile`,** besides its
+  `compose.yaml`. One whose module persists carries its own migrations, and
+  `<module>-service migrate` applies them; compose runs it before the service starts.
+
+### Changed
+
+- A module created with `--persist` keeps its columns in `model.rs`, as `RecordRow`, and the
+  repository converts it to the domain's `Record`. Its `namespace` has no `version` column,
+  because the table never had one.
+- The database in a service's `compose.yaml` has a volume and a health check.
+
 ## [0.6.0] - 2026-12-25
 
 One framework, four crates: `seiva`, `seiva-core`, `seiva-macros` and `seiva-cli` (ADR 0061).

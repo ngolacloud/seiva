@@ -118,7 +118,7 @@ impl Field {
 
     /// The type in `schema/<project>.schema`. An unsigned number takes the next wider
     /// one, because no database column is unsigned everywhere.
-    fn schema_type(&self) -> String {
+    pub(super) fn schema_type(&self) -> String {
         let base = match self.kind {
             Kind::String => "String",
             Kind::Bool => "Boolean",

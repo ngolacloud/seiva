@@ -9,8 +9,8 @@
 
 use super::fields::{self, Field, Kind};
 use super::{
-    for_shape, parse_fields, turn_on_seiva_feature, GeneratedFile, ModuleShape, ScaffoldError,
-    FRAMEWORK_VERSION,
+    deploy, for_shape, parse_fields, structure, turn_on_seiva_feature, GeneratedFile, ModuleShape,
+    ScaffoldError, FRAMEWORK_VERSION,
 };
 
 /// Columns every PostgreSQL table already has.
@@ -46,6 +46,41 @@ pub fn check_columns(fields: &[Field]) -> Result<(), String> {
     Ok(())
 }
 
+/// Where a module keeps the Rust side of its tables (ADR 0064).
+#[must_use]
+pub fn rust_model_path(module: &str, shape: ModuleShape) -> String {
+    match shape {
+        ModuleShape::Layered => format!("modules/{module}/infrastructure/src/model.rs"),
+        ModuleShape::Lite => format!("modules/{module}/src/infrastructure/model.rs"),
+    }
+}
+
+/// The first line of a migration that belongs to `module`: its own service takes it too.
+#[must_use]
+pub fn migration_marker(module: &str) -> String {
+    format!("-- seiva:module {module}\n")
+}
+
+/// The migrations of `all` (file name and text) that the service of `module` runs: the
+/// framework's tables and the module's. One from before the marker goes by its name.
+#[must_use]
+pub fn migrations_of(module: &str, all: &[(String, String)]) -> Vec<(String, String)> {
+    let marker = migration_marker(module);
+    let mine = |name: &str, sql: &str| {
+        let what = name.trim_start_matches(|c: char| c.is_ascii_digit());
+        sql.starts_with(&marker)
+            || what.starts_with("_create_seiva_outbox.")
+            || what.starts_with(&format!("_create_{module}_records."))
+    };
+    let mut out: Vec<_> = all
+        .iter()
+        .filter(|(name, sql)| mine(name, sql))
+        .cloned()
+        .collect();
+    out.sort();
+    out
+}
+
 /// Whether the source of a module's `infrastructure` layer is one that persists.
 #[must_use]
 pub fn is_persisted(infrastructure: &str) -> bool {
@@ -68,6 +103,7 @@ pub fn persistence_migrations(
             format!(",\n    \"{}\" {}{null}", f.name(), column_type(f))
         })
         .collect();
+    let marker = migration_marker(module);
     let mut out = Vec::new();
     let mut add = |name: &str, up: String, down: String| {
         let version = version + out.len() as u64 / 2;
@@ -87,8 +123,8 @@ pub fn persistence_migrations(
     }
     add(
         &format!("create_{module}_records"),
-        format!("CREATE TABLE {module}_records (\n    id uuid PRIMARY KEY{columns}\n);\n"),
-        format!("DROP TABLE {module}_records;\n"),
+        format!("{marker}CREATE TABLE {module}_records (\n    id uuid PRIMARY KEY{columns}\n);\n"),
+        format!("{marker}DROP TABLE {module}_records;\n"),
     );
     out
 }
@@ -142,34 +178,22 @@ fn bind(field: &Field) -> String {
     }
 }
 
-/// The argument of `Record::new` read back from `row`.
+/// The argument of `Record::new` taken from the row.
 fn read(field: &Field) -> String {
-    let get = |ty: &str| {
-        let ty = if field.is_optional() {
-            format!("Option<{ty}>")
-        } else {
-            ty.to_owned()
-        };
-        format!("row.try_get::<{ty}, _>(\"{}\")?", field.name())
-    };
-    let back = |ty: &str| {
-        if field.is_optional() {
-            format!("{}.map({ty}::try_from).transpose()?", get("i64"))
-        } else {
-            format!("{ty}::try_from({})?", get("i64"))
-        }
-    };
-    match field.kind() {
-        Kind::String => get("String"),
-        Kind::Bool => get("bool"),
-        Kind::I32 => get("i32"),
-        Kind::I64 => get("i64"),
-        Kind::U32 => back("u32"),
-        Kind::U64 => back("u64"),
+    let value = format!("row.{}", field.name());
+    match (field.kind(), field.is_optional()) {
+        (Kind::U32, false) => format!("u32::try_from({value})?"),
+        (Kind::U64, false) => format!("u64::try_from({value})?"),
+        (Kind::U32, true) => format!("{value}.map(u32::try_from).transpose()?"),
+        (Kind::U64, true) => format!("{value}.map(u64::try_from).transpose()?"),
+        _ => value,
     }
 }
 
 const ADAPTER: &str = r##"
+pub mod model;
+use model::RecordRow;
+
 /// The PostgreSQL [`RecordRepository`], over the table `@module@_records`.
 #[derive(Clone)]
 pub struct SqlxRecordRepository {
@@ -196,27 +220,27 @@ fn failed(error: impl std::fmt::Display) -> RepositoryError {
     RepositoryError(error.to_string())
 }
 
+/// The row that keeps `record`. A column added to the schema is a field missing here: say
+/// where its value comes from.
+fn row_from(record: Record) -> PortResult<RecordRow> {
+    Ok(RecordRow {
+        id: uuid::Uuid::from_u128(record.id),
+        @sets@
+    })
+}
+
 /// A row, through the domain's own constructor.
-fn record_from(row: &sqlx::postgres::PgRow) -> PortResult<Record> {
-    use sqlx::Row;
-    let id = row.try_get::<uuid::Uuid, _>("id")?.as_u128();
+fn record_from(row: RecordRow) -> PortResult<Record> {
+    let id = row.id.as_u128();
     Ok(Record::new(id, @read@)?)
 }
 
 impl RecordRepository for SqlxRecordRepository {
     async fn save(&self, record: &Record) -> Result<(), RepositoryError> {
-        let record = record.clone();
+        let row = row_from(record.clone()).map_err(failed)?;
         seiva::sqlx::with_current_tx(move |tx| {
             Box::pin(async move {
-                sqlx::query(
-                    r#"INSERT INTO @module@_records (id, @columns@)
-                       VALUES (@places@)
-                       ON CONFLICT (id) DO UPDATE SET @updates@"#,
-                )
-                .bind(uuid::Uuid::from_u128(record.id))
-                @binds@
-                .execute(&mut **tx)
-                .await?;
+                row.upsert().execute(&mut **tx).await?;
                 Ok(())
             })
         })
@@ -225,12 +249,12 @@ impl RecordRepository for SqlxRecordRepository {
     }
 
     async fn list(&self) -> Result<Vec<Record>, RepositoryError> {
-        let rows = sqlx::query(r#"SELECT id, @columns@ FROM @module@_records ORDER BY id"#)
+        let rows = sqlx::query(RecordRow::SELECT)
             .fetch_all(&self.pool)
             .await
             .map_err(failed)?;
         rows.iter()
-            .map(|row| record_from(row).map_err(failed))
+            .map(|row| record_from(RecordRow::read(row).map_err(failed)?).map_err(failed))
             .collect()
     }
 }
@@ -262,22 +286,10 @@ pub fn persist_module(
     let adapter = ADAPTER
         .replace("@module@", module)
         .replace("@read@", &names(&read))
-        .replace("@columns@", &names(&|f| format!("\"{}\"", f.name())))
         .replace(
-            "@places@",
-            &(1..=fields.len() + 1)
-                .map(|n| format!("${n}"))
-                .collect::<Vec<_>>()
-                .join(", "),
-        )
-        .replace(
-            "@updates@",
-            &names(&|f| format!("\"{0}\" = excluded.\"{0}\"", f.name())),
-        )
-        .replace(
-            "@binds@",
-            &fields::each(&fields, "\n                ", |f| {
-                format!(".bind({})", bind(f))
+            "@sets@",
+            &fields::each(&fields, "\n        ", |f| {
+                format!("{}: {},", f.name(), bind(f))
             }),
         );
     let manifests = [
@@ -343,6 +355,18 @@ pub fn persist_module(
             file.contents.push_str(&adapter);
         }
     }
+    let shape = if files
+        .iter()
+        .any(|f| f.path.ends_with("/src/infrastructure.rs"))
+    {
+        ModuleShape::Lite
+    } else {
+        ModuleShape::Layered
+    };
+    files.push(GeneratedFile {
+        path: rust_model_path(module, shape),
+        contents: structure::render_rust(module, &[structure::record_model(&fields)]),
+    });
     Ok(files)
 }
 
@@ -494,28 +518,66 @@ pub fn persist_service(
         if file.path.ends_with("/src/main.rs") {
             file.contents = persist_in_main(&file.contents, module, shape, &env)?;
             replace(file, " (in-memory adapters)", "")?;
+            let relay = "    // Delivers the events the use cases leave in the outbox.";
+            replace(file, relay, &format!("{MIGRATE}{relay}"))?;
         } else if file.path.ends_with("/Cargo.toml") {
             file.contents = persist_in_app_manifest(&file.contents)?;
-        } else if file.path.ends_with("/compose.yaml") {
-            replace(
-                file,
-                "; the default in-memory adapter ignores it.",
-                ". Create its tables first (see README.md).",
-            )?;
+            file.contents.push_str(
+                "# `migrate` applies the service's own migrations, which the binary carries.\n\
+                 sqlx = { version = \"0.9\", default-features = false, features = \
+                 [\"runtime-tokio\", \"postgres\", \"macros\", \"migrate\"] }\n",
+            );
         } else if file.path.ends_with("/README.md") {
             replace(file, &memory, &persisted_service_note(module))?;
         }
     }
+    let port = files
+        .iter()
+        .find(|f| f.path.ends_with("/Delonixfile"))
+        .and_then(|f| f.contents.split_once("\nEXPOSE "))
+        .and_then(|(_, rest)| rest.lines().next()?.parse().ok())
+        .ok_or_else(|| ScaffoldError::MissingAnchor {
+            anchor: "EXPOSE".to_owned(),
+            what: "the service's Delonixfile".to_owned(),
+        })?;
+    let base = super::service_member_path(module);
+    // The files that say how it runs differ: this one has a database to wait for.
+    files.retain(|f| f.path.ends_with("/README.md") || !deploy::is_packaging(&base, &f.path));
+    files.extend(deploy::packaging(module, port, deploy::Database::Owned));
+    files.push(GeneratedFile {
+        path: format!("{base}/build.rs"),
+        contents: "//! A new migration rebuilds the service, which carries them (ADR 0064).\n\n\
+                   fn main() {\n    println!(\"cargo:rerun-if-changed=migrations\");\n}\n"
+            .to_owned(),
+    });
     Ok(files)
 }
+
+/// `<module>-service migrate`: the service applies its own migrations and stops. `sqlx`
+/// holds a lock while it does, so replicas that start together do not race.
+const MIGRATE: &str = r##"    // `migrate`: apply this service's migrations (its `migrations/`), and stop.
+    if std::env::args().nth(1).as_deref() == Some("migrate") {
+        return match sqlx::migrate!().run(&pool).await {
+            Ok(()) => {
+                tracing::info!("the database is up to date");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                tracing::error!(%error, "cannot migrate the database");
+                ExitCode::FAILURE
+            }
+        };
+    }
+"##;
 
 /// How a service whose module persists gets its tables.
 #[must_use]
 pub fn persisted_service_note(module: &str) -> String {
     let env = super::module_database_env(module);
     format!(
-        "The service keeps its records in the PostgreSQL database `{env}` names. Create the \
-         tables before it starts: `DATABASE_URL=\"${env}\" seiva db migrate`."
+        "The service keeps its records in the PostgreSQL database `{env}` names. `make up` \
+         and `make deploy` create its tables before it starts; to do it by hand, run \
+         `{env}=... cargo run -p {module}-service -- migrate`."
     )
 }
 

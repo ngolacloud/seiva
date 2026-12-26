@@ -63,14 +63,33 @@ the command created, as in [Messaging and events](../topics/messaging-and-events
 
 ## 4. Change the table
 
-A new column is a new migration and an edit of the code:
+The structure of the table is written in two places, and you change the one that is yours:
 
-```console
-$ seiva db dev add_tags_note
+- **the schema,** `namespace tags` in `schema/shop.schema`, for columns, defaults and indexes;
+- **the row,** `RecordRow` in `modules/tags/infrastructure/src/model.rs`, for a field the code
+  needs.
+
+Add a column to the schema, and an index:
+
+```text
+note    String?
+@@index([title])
 ```
 
-Fill in the two files, then add the field to the DTOs, to `Record`, and to the `INSERT`, the
-`SELECT` and `record_from` in the repository. Apply it with `seiva db migrate`.
+Then take it to the other side:
+
+```console
+$ seiva schema sync --name add_note
+```
+
+It writes the migration, up and down, and the row. Read the SQL, and apply it with
+`seiva db migrate`. `cargo check` now stops at `row_from`: say there where `note` comes from,
+and add it to `Record` and to the DTOs only if callers should see it.
+
+`seiva schema sync` refuses what would lose data or needs a decision, and says what to do.
+`seiva schema check` fails while the two sides differ; `seiva check` runs it. The
+[reference](../reference/cli.md#the-structure-of-the-tables-seiva-schema) lists what the schema
+can say. For the rest, write a migration by hand with `seiva db dev <name>`.
 
 Keep two rules when you write your own queries. Writes go through
 `seiva::sqlx::with_current_tx`, which joins the transaction of the use case and refuses

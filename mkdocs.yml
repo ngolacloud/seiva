@@ -395,6 +395,7 @@ nav:
           - 0059 · A development token: adr/0059-development-token.md
           - 0060 · Generated persistence: adr/0060-generated-persistence.md
           - 0061 · Four published crates: adr/0061-four-published-crates.md
+          - 0064 · One structure, two sides: adr/0064-one-structure-two-sides.md
   - API reference: https://ngolacloud.github.io/seiva/api/
 
 # Raise anchor resolution from a note to a warning, so `mkdocs build --strict`
