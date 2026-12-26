@@ -23,7 +23,7 @@ recompilas.
 
    ```toml
    [dependencies]
-   seiva = { version = "0.6", features = ["console-admin"] }
+   seiva = { version = "0.7", features = ["console-admin"] }
    ```
 
    Até à `0.5` a consola era um crate à parte, o `seiva-console-admin`: remove essa

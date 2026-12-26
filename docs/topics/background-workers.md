@@ -25,7 +25,7 @@ the interval is only the wait of an empty queue.
 A generated project turns the feature on in the composition root:
 
 ```toml
-seiva = { version = "0.6", default-features = false, features = ["worker"] }
+seiva = { version = "0.7", default-features = false, features = ["worker"] }
 ```
 
 ## Which tool for which work

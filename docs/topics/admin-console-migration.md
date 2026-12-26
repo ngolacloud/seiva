@@ -24,7 +24,7 @@ then recompile.
 
    ```toml
    [dependencies]
-   seiva = { version = "0.6", features = ["console-admin"] }
+   seiva = { version = "0.7", features = ["console-admin"] }
    ```
 
    Until `0.5` the console was a crate of its own, `seiva-console-admin`: remove that

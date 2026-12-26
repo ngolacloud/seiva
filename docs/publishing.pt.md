@@ -3,7 +3,7 @@
 Para um projecto gerado pelo `seiva project new` compilar **standalone** — fora da
 árvore do próprio framework — cada crate `seiva-*` que ele nomeia tem de resolver
 por versão a partir do crates.io. O scaffold emite requisitos por versão
-(`seiva = "0.6"`, `seiva-core = "0.6"`, …; as camadas do próprio projecto ficam
+(`seiva = "0.7"`, `seiva-core = "0.7"`, …; as camadas do próprio projecto ficam
 `path`), por isso o que conta é se o registo os tem.
 
 ## Estado, medido a 2026-12-25

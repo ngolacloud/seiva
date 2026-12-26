@@ -930,7 +930,7 @@ dependencies = [
 
 [[package]]
 name = "seiva"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "axum",
  "getrandom 0.3.4",
@@ -953,7 +953,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-core"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "async-trait",
  "http",
@@ -979,7 +979,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-macros"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "proc-macro2",
  "quote",

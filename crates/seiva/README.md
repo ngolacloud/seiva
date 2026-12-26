@@ -16,7 +16,7 @@ To add it to a project you already have:
 
 ```toml
 [dependencies]
-seiva = { version = "0.6", features = ["sqlx", "auth"] }
+seiva = { version = "0.7", features = ["sqlx", "auth"] }
 ```
 
 The default features are the HTTP server and the worker. They bring no database client, no
