@@ -4,8 +4,8 @@
 //! Proved here: the lite module is generated and registered as ONE crate; `seiva
 //! lint` reads its layers from the source and refuses a forbidden edge the
 //! compiler would accept; `service add` splits it like a layered one; `generate
-//! operation` edits its three layer files; and `--data dorm` paves the typed DORM
-//! adapter behind the lite crate's own `dorm` feature.
+//! operation` edits its three layer files; and `--data dorm` writes its
+//! repository on `seiva::orm` in the same crate.
 //!
 //! Whether the generated crate COMPILES is proved by `seiva`'s
 //! `generated_lite_project_compiles_standalone` (a generated project, built
@@ -189,24 +189,20 @@ fn an_operation_is_generated_into_a_lite_modules_layer_files() {
     assert_eq!(read(root.join("modules/notes/src/facade.rs")), facade);
 }
 
-/// `--shape lite --data dorm` paves the typed DORM adapter in the lite crate and
-/// says where it is; the lint still passes, since only `infrastructure` names it.
+/// `--shape lite --data dorm` writes the repository and the model in the lite crate; the lint still passes, since only `infrastructure` names it.
 #[test]
-fn a_lite_module_can_pave_the_dorm_adapter() {
+fn a_lite_module_can_keep_its_records_with_the_orm() {
     let root = project_with_lite_notes("dorm");
-    let out = seiva(
+    seiva(
         &root,
         &["module", "new", "tags", "--shape", "lite", "--data", "dorm"],
     );
-    assert!(
-        text(&out).contains("tags::infrastructure::dorm_adapter::DormRecordRepository"),
-        "{}",
-        text(&out)
-    );
     let cargo = read(root.join("modules/tags/Cargo.toml"));
-    assert!(cargo.contains("[features]\ndorm = "), "{cargo}");
+    assert!(cargo.contains("\"orm\""), "{cargo}");
     let infra = read(root.join("modules/tags/src/infrastructure.rs"));
-    assert!(infra.contains("pub mod dorm_adapter"), "{infra}");
+    assert!(infra.contains("pub struct OrmRecordRepository"), "{infra}");
+    let models = read(root.join("modules/tags/src/infrastructure/models.rs"));
+    assert!(models.contains("pub struct TagsRecord"), "{models}");
     seiva(&root, &["lint"]);
 }
 

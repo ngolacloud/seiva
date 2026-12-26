@@ -201,6 +201,4 @@ reports them together, so a violation fails locally instead of in CI.
   `shop` project, built out module by module.
 - [Architecture guide](architecture.md) — the layering, the contract, and every
   crate's role.
-- DORM is public ([ngolacloud/dorm](https://github.com/ngolacloud/dorm),
-  Apache-2.0, `dorm-core` on crates.io) and needs no credentials; see the
-  architecture guide's "DORM: experimental, optional, and isolated".
+- [DORM](dorm/index.md) — the native ORM, if you prefer typed queries to SQL.

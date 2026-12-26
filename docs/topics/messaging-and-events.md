@@ -79,8 +79,8 @@ Delivered rows stay until you call `purge_delivered(age)`.
     The transaction stays open while a subscriber runs. For slow work,
     [enqueue a job](durable-jobs.md).
 
-On SeaORM, `seiva_persistence::seaorm::outbox_relay` gives you this same relay. DORM has its
-own, `seiva_persistence::dorm::relay`.
+On SeaORM, `seiva_persistence::seaorm::outbox_relay` gives you this same relay. DORM uses
+`SqlxOutboxRelay`: its events are in the same outbox.
 
 ## Cross to another service
 

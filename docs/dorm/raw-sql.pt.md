@@ -1,71 +1,51 @@
 # SQL cru
 
-Quando o [construtor de consultas](queries.md) tipado não exprime o que precisas,
-o DORM fornece uma válvula de SQL cru **parametrizada**. É uma válvula de escape
-deliberada e auditável — não uma porta das traseiras para SQL construído por
-strings.
+Quando uma consulta não cabe no ORM, escreve-a. Corre no mesmo sítio que as outras: na transacção que
+está aberta, ou então no `Database` do âmbito.
 
-## Quando recorrer a ela
-
-- Uma consulta que o `QuerySet` tipado não consegue representar (um CTE complexo,
-  uma função específica da base de dados, um plano afinado à mão).
-- Uma instrução pontual de manutenção ou de relatório.
-
-Prefere a camada tipada para tudo o resto: é verificada em tempo de compilação e
-portável entre os [backends suportados](backends.md). O SQL cru é a excepção, e
-lê-se como tal numa revisão.
-
-## Sempre parametrizado
-
-Os valores são vinculados como parâmetros — `$1`, `$2`, … no PostgreSQL; `?` no
-MySQL (o dialecto decide) — e **nunca** intercalados na string de SQL. Essa é a
-regra que mantém a válvula segura contra injecção:
+## Linhas de qualquer forma
 
 ```rust
-use dorm_core::prelude::*;
+use seiva::orm::{db, Value};
 
-// read: values travel as bound parameters, not string interpolation
 let rows = db::sql(
-    "SELECT id, title FROM records WHERE title = $1",
-    &[Value::from(title)],
-).await?;
+    "SELECT title, views FROM posts WHERE tenant = $1 ORDER BY views DESC LIMIT 3",
+    &[Value::Text(tenant)],
+)
+.await?;
+for row in &rows {
+    let title: String = row.try_get(0)?;
+    let views: i32 = row.try_get(1)?;
+}
 ```
 
-As leituras passam por `db::sql` (devolvendo linhas de `Value`); as escritas por
-`db::sql_execute` (devolvendo a contagem afectada). A CLI expõe a mesma válvula
-como `dorm db execute "<SQL>" -p <value>… [--write]`, onde cada valor `-p` é
-vinculado como `$n`, nunca intercalado, e o resultado é renderizado como o
-conjunto fechado de tipos que o ORM conhece (projecta qualquer outra coisa como
-`::text`).
+O `db::execute` é para uma instrução sem linhas, e devolve em quantas tocou.
 
-## Só-leitura por omissão
+## Linhas de um modelo
 
-A válvula crua é só-leitura salvo se aderires: uma escrita precisa do caminho de
-escrita explícito (`db::sql_execute`, ou `dorm db execute --write`) e ainda passa
-pela [protecção de só-leitura](transactions.md#modo-so-leitura). Uma flag esquecida
-não pode mutar. Na CLI, uma instrução `--write` que seja um `DROP`/`TRUNCATE` nu
-ou um `DELETE` sem `WHERE` confirma primeiro (ou precisa de `--yes`); as escritas
-dirigidas não perguntam.
+```rust
+let posts = Post::objects()
+    .raw("SELECT * FROM posts WHERE title % $1", &[Value::Text(term)])
+    .await?;
+```
 
-## Continua a respeitar a fronteira
+As colunas têm de vir pela ordem do modelo.
 
-O SQL cru corre através do **mesmo âmbito de sessão e de transacção** que as
-consultas tipadas, por isso participa na [transacção](transactions.md) activa (e
-portanto no `UnitOfWork` quando chamado de um caso de uso Seiva) e em qualquer
-encaminhamento primário/réplica. É uma válvula de escape do *construtor de
-consultas*, não da disciplina de dados do framework — a transacção, a protecção de
-só-leitura e a sessão continuam todas a aplicar-se.
+## Com o próprio sqlx
 
-> O DORM limita isto deliberadamente a SQL cru **local**. Uma superfície de "SQL
-> nomeado" remota que outros serviços pudessem chamar foi considerada e rejeitada
-> (ADR 0058 do DORM): o acesso entre serviços é contratos e eventos, não um
-> endpoint SQL partilhado.
+O `seiva::persistence::sqlx::with_current_tx` dá a um repositório a transacção que o ORM está a usar, por isso o
+`query_as!`, o `COPY` e o resto do sqlx estão à mão. Vê [SQL cru](../topics/data-layer/raw-sql.md) em
+sqlx.
+
+## A que estar atento
+
+- **Liga os valores**: `$1` no texto e o valor na lista. Nunca `format!`.
+- **Nenhum filtro é acrescentado.** Escreve tu o inquilino e o `deleted_at`, como acima.
+- Tanto o `sql` como o `execute` correm no servidor de escrita, e não numa réplica.
 
 ## Relacionado
 
-- [Fazer consultas](queries.md) · [Transacções](transactions.md) ·
-  [Backends](backends.md)
-- Visão de framework: [Válvula de escape de SQL cru](../topics/data-layer/raw-sql.md)
+- [Fazer consultas](queries.md) · [Transacções e concorrência](transactions.md)
 
 ---
 

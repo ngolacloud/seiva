@@ -1,51 +1,67 @@
 # Como mudar um módulo para DORM
 
-O [DORM](../dorm/index.md) é uma camada de dados experimental. A camada por omissão é o
-sqlx, e para um serviço que vai para produção começa por
-[como persistir um módulo](persist-a-module.md). Escolhe o DORM quando quiseres consultas
-tipadas e migrações geradas a partir do esquema, e aceitares que ainda está a mudar.
+O [DORM](../dorm/index.md) é o ORM nativo, `seiva::orm`. Corre no pool e na transacção do sqlx, por
+isso um módulo pode mudar o seu repositório e mais nada: as tabelas, as migrações, os eventos e os
+casos de uso ficam. É experimental.
 
-1. **Escolhe a camada.** Para um projecto novo:
+Num módulo novo não há nada a mudar: `seiva module new <name> --data dorm`.
 
-   ```console
-   $ seiva new shop --data dorm
-   ```
+## A partir de SQL próprio
 
-   Num projecto existente, muda o `seiva.toml`:
+Para um módulo criado com `--persist`, aqui o `tags`:
 
-   ```toml
-   [data]
-   layer = "dorm"
-   ```
+1. **Liga o ORM.** No manifesto de `infrastructure`, acrescenta `orm` às features do `seiva`.
 
-2. **Configura a camada de dados e cria as tabelas.** Estes comandos precisam do comando
-   `dorm` (`cargo install dorm-cli`):
+2. **Gera as structs.** O modelo do módulo em `schema/<project>.schema` tem de descrever a tabela como
+   ela está, o que num módulo feito com `--persist` já acontece:
 
    ```console
-   $ seiva db init                 # PostgreSQL; or --backend mysql | sqlite
-   $ export DATABASE_URL=postgres://seiva:seiva@127.0.0.1:5432/shop
-   $ seiva db dev initial
+   $ seiva schema sync
    ```
 
-   O `db dev` escreve a migração a partir do `namespace` do módulo em
-   `schema/<project>.schema`, e aplica-a. Com `--backend mysql` ou `sqlite`, usa a string
-   de ligação desse motor.
+   Escreve o `models.rs` ao lado do repositório. Acrescenta `mod models;` ao `lib.rs`.
 
-3. **Escreve o repositório e liga-o.** O scaffold continua a gerar o que está em memória:
-   implementa o `RecordRepository` sobre os modelos gerados, em `infrastructure`. Na raiz
-   de composição, põe-no no lugar do `InMemoryRecordRepository`, e tira do
-   `seiva-persistence` a unidade de trabalho, os ids e o publicador de eventos
-   (`DormUnitOfWork`, `UuidIdGenerator`, `DormOutboxPublisher`).
+3. **Muda o repositório, uma consulta de cada vez.** Dá-lhe um `seiva::orm::Database` feito do mesmo
+   pool:
 
-4. **Corre o relay do DORM**, o `seiva_persistence::dorm::relay`, para entregar os eventos. O
-   `SqlxOutboxRelay` não lê a outbox do DORM.
+   ```rust
+   let database = seiva::orm::Database::new(pool.clone());
+   ```
 
-A fachada, o domínio e o caso de uso não mudam: programam contra as portas.
+   O SQL e o ORM trabalham na mesma transacção, por isso o módulo corre em cada passo. Vê
+   [o repositório](../dorm/using-from-seiva.md#o-repositorio).
+
+4. **Corre os testes do módulo**, contra o PostgreSQL.
+
+O repositório que o `seiva module new` escreve é um bom modelo para copiar: cria um módulo num
+projecto temporário com `--data dorm`, e vê o seu `lib.rs`.
+
+## A partir da memória
+
+Segue [um módulo que já existe](persist-a-module.md#um-modulo-que-ja-existe), com `--data dorm` em vez
+de `--persist`.
+
+## A partir do DORM publicado
+
+Um projecto com o ficheiro `data/dorm.schema` usa o DORM que era um produto à parte. O `seiva db`
+ainda funciona lá, e o `seiva module new --data dorm` é recusado, porque os dois guardam histórias
+de migrações separadas. Nenhum comando passa de um para o outro. À mão:
+
+1. Lê as tabelas como estão, com `pg_dump --schema-only`.
+2. Faz com que `schema/<project>.schema` as descreva, e tira `data/` do projecto.
+3. Regista-o com `seiva schema sync --baseline`.
+4. Cria as tabelas `seiva_outbox` e `seiva_idempotency`, a partir
+   [das tabelas do próprio framework](../topics/data-layer/migrations.md#as-tabelas-do-proprio-framework).
+5. Muda `dorm_core::prelude` para `seiva::orm::prelude`, `DormUnitOfWork` para `SqlxUnitOfWork`,
+   `DormOutboxPublisher` para `SqlxOutboxPublisher`, e o relay para o `SqlxOutboxRelay`.
+
+Entrega o que resta na outbox antiga antes da mudança: o relay novo não a lê. O SQLite e o MySQL não têm
+caminho, porque o `seiva::orm` só fala PostgreSQL.
 
 ## Relacionado
 
-- [Usar o DORM a partir do Seiva](../dorm/using-from-seiva.md) · [As migrações do DORM](../dorm/migrations.md)
-- [A camada de dados](../topics/data-layer/index.md) · [Múltiplas bases de dados](../topics/data-layer/multiple-databases.md)
+- [O DORM num módulo](../dorm/using-from-seiva.md) · [Migrações](../topics/data-layer/migrations.md)
+- [A camada de dados](../topics/data-layer/index.md) · [Como persistir um módulo](persist-a-module.md)
 
 ---
 

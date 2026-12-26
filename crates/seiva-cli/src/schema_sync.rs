@@ -229,7 +229,7 @@ impl Module {
     }
 
     fn models_path(&self) -> String {
-        self.rows_path().replace("/model.rs", "/models.rs")
+        scaffold::models_path(&self.name, self.shape)
     }
 
     /// The file above `model.rs`.
@@ -257,17 +257,22 @@ fn plan(root: &Path, options: &Options) -> Result<Plan, String> {
     let manifest = std::fs::read_to_string(root.join("seiva.toml")).map_err(|_| {
         "no seiva.toml here — run this inside a project (see `seiva project new`)".to_owned()
     })?;
-    let layer = scaffold::project_data_layer(&manifest);
-    if layer != DataLayer::Sqlx {
-        return Err(match layer {
-            DataLayer::Dorm => "DORM takes its structure from the schema itself: change it and \
-                                run `seiva db dev <name>`"
-                .to_owned(),
-            other => format!(
+    match scaffold::project_data_layer(&manifest) {
+        DataLayer::Dorm if crate::published_dorm(root) => {
+            return Err(format!(
+                "this project keeps its tables in `{}/`, with the published DORM: change the \
+                 schema and run `seiva db dev <name>`, which calls the `dorm` command",
+                crate::DORM_PROJECT_DIR
+            ))
+        }
+        // `seiva::orm` has no migrations of its own: they are sqlx's.
+        DataLayer::Sqlx | DataLayer::Dorm => {}
+        other => {
+            return Err(format!(
                 "`seiva schema` writes migrations for sqlx, and this project's data layer is {}",
                 other.as_str()
-            ),
-        });
+            ))
+        }
     }
     let lock_file = lock_path(&manifest).ok_or("could not read [project] name")?;
     let schema_file = lock_file.replace(".lock", ".schema");
@@ -557,12 +562,23 @@ fn note_hand_written(root: &Path, module: &Module, plan: &mut Plan) {
         ));
     }
     let toml = std::fs::read_to_string(root.join(format!("modules/{name}/module.toml")));
-    if toml.is_ok_and(|toml| scaffold::service_data_layer(&toml) == Some(DataLayer::SeaOrm)) {
-        plan.notes.push(format!(
-            "the service of `{name}` is on SeaORM: its queries, in {}/src/repository.rs, are \
-             yours to change by hand.",
-            scaffold::service_member_path(name)
-        ));
+    let src = format!("{}/src", scaffold::service_member_path(name));
+    match toml
+        .ok()
+        .and_then(|toml| scaffold::service_data_layer(&toml))
+    {
+        Some(DataLayer::SeaOrm) => plan.notes.push(format!(
+            "the service of `{name}` is on SeaORM: its queries, in {src}/repository.rs, are \
+             yours to change by hand."
+        )),
+        // Its module is on sqlx: this repository is the service's own.
+        Some(DataLayer::Dorm) if root.join(&src).join("models.rs").is_file() => {
+            plan.notes.push(format!(
+                "the service of `{name}` has a repository of its own on `seiva::orm`: \
+                 {src}/models.rs and {src}/repository.rs are yours to change by hand."
+            ));
+        }
+        _ => {}
     }
 }
 

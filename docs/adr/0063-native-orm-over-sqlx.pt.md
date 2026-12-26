@@ -102,7 +102,8 @@ ORM. Um módulo passa de um para o outro consulta a consulta. O que o sqlx ganha
 1. O `seiva::orm` com o seu derive, e a prova sob concorrência.
 2. Schema e migrações: o `.schema` do DORM, e migrações escritas a partir dele, no `seiva db`.
 3. O `--data dorm` gera `seiva::orm`, com um módulo de exemplo e as páginas de `docs/dorm/`.
-4. Saem o `seiva_persistence::dorm`, o `seiva-rag-worker` e o `seiva-mcp`, e o repositório do
+4. Sai o `seiva_persistence::dorm` (o `seiva-rag-worker` e o `seiva-mcp` saíram com o ADR 0062), e o
+   repositório do
    DORM é arquivado com uma nota aos seus utilizadores.
 5. SQLite, se alguém precisar.
 
@@ -130,6 +131,21 @@ ORM. Um módulo passa de um para o outro consulta a consulta. O que o sqlx ganha
   propósito, e falhou sempre um teste.
 - **O `@default` é opcional ao criar.** `NewOrder { status: None, … }` deixa-o à base de dados. No
   DORM a coluna não estava lá para ser definida.
+- **Fatia 3.** O `seiva module new --data dorm` escreve um módulo em `seiva::orm`: o seu modelo no
+  esquema, a migração, o `models.rs`, um repositório, e o pool, a unidade de trabalho e o relay do
+  `--persist`. Um serviço pode estar no ORM com o seu módulo em sqlx, e o contrário é recusado, porque
+  esse repositório já corre em sqlx. No PostgreSQL, correram ao mesmo tempo um monólito com módulos dos
+  dois tipos, um serviço em SeaORM e um no ORM, cada um com os seus eventos entregues. Um segundo
+  arranque não duplicou nenhum registo.
+- **O exemplo, `examples/books`**: uma biblioteca que empresta os seus livros. Os seus testes, no
+  PostgreSQL, emprestam cinco exemplares a vinte leitores ao mesmo tempo, e fazem um só autor a partir
+  de cinco pedidos. Está fora do workspace, porque o sqlx precisa de um Rust mais recente do que a
+  framework. O job `orm-example` corre-o.
+- **As páginas de `docs/dorm/`** descrevem o `seiva::orm`. Os seus exemplos em Rust foram compilados uma
+  vez, à mão; nenhum gate o faz.
+- **Encontrado pelo caminho, e corrigido.** Duas migrações podiam ficar com o mesmo número quando se
+  criavam módulos com segundos de intervalo. Uma coluna que o módulo nunca lê dava um aviso num
+  ficheiro que não é para editar. O `set(None)` não compilava.
 - **Comportamento.** 16 testes correm contra o PostgreSQL. Cobrem cada tipo de coluna, gravações
   em corrida, contadores, trabalhadores sobre uma fila, uma regra sobre várias linhas,
   transacções aninhadas e largadas a meio, inquilinos, réplicas, e uma transacção partilhada com
@@ -138,7 +154,10 @@ ORM. Um módulo passa de um para o outro consulta a consulta. O que o sqlx ganha
 
 ### Por construir
 
-- As fatias 3 a 5. O `--data dorm` ainda gera o DORM publicado.
+- As fatias 4 e 5. Um projecto com `data/dorm.schema` fica no DORM publicado, e aí o `--data dorm` é
+  recusado. Nenhum comando passa um projecto desses para o `seiva::orm`; os passos estão em
+  `docs/howto/switch-to-dorm.md`, e ninguém os seguiu num projecto real.
+- O job `orm-example` ainda não correu no GitHub, e o `cargo deny` não foi corrido no seu lockfile.
 - Das ferramentas de esquema do DORM, não vieram: o `@@rag`, ler uma base de dados para um esquema, o
   formatador, as partições, e a criação de índices sem bloqueio (a migração explica como fazer).
 - O comando `sqlx migrate run` não pede nenhum bloqueio. Execuções ao mesmo tempo aplicam cada

@@ -35,9 +35,8 @@ exige um.
 relay (o `SqlxOutboxRelay`, com sqlx) entrega-o depois. Ver
 [Mensagens e eventos](topics/messaging-and-events.md).
 
-**DORM** — o ORM da Delonix, uma camada de dados experimental do Seiva, um **produto
-independente** ligado através da feature opcional `dorm`. O core da framework nunca
-depende dele.
+**DORM** — o ORM nativo do Seiva, `seiva::orm`: a API de consultas do Django sobre sqlx,
+experimental, atrás da feature `orm`. Ver [DORM](dorm/index.md).
 
 **DTO** — um data transfer object: o tipo de wire explícito (nunca uma entidade de
 domínio), derivando `serde`, `Validate` e `WireSchema`.

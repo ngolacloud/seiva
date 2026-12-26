@@ -114,7 +114,8 @@ times: in the schema, in Rust and in SQL. A service goes to a cluster with `make
 
 - **No manifest was applied to a cluster.** They were rendered with `kubectl kustomize`.
 - A database changed outside the migrations is not seen: `seiva db pull` still has no sqlx.
-- SeaORM is refused. DORM keeps its own way, `seiva db dev`, which reads the same schema.
+- SeaORM is refused, and so is a project on the published DORM. One on `seiva::orm` is not, since
+  slice 3 of ADR 0063.
 - The monolith, and the `worker`, `gateway` and `event` projects, have a compose file and an
   image, and no `k8s/` or `Makefile`.
 - A module persisted before this ADR has no `model.rs`. `seiva schema sync --baseline`

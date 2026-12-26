@@ -117,7 +117,8 @@ três vezes: no esquema, em Rust e em SQL. Um serviço vai para um cluster com `
 
 - **Nenhum manifesto foi aplicado a um cluster.** Foram gerados com `kubectl kustomize`.
 - Uma base de dados mudada fora das migrações não é vista: o `seiva db pull` continua sem sqlx.
-- O SeaORM é recusado. O DORM mantém o seu caminho, `seiva db dev`, que lê o mesmo esquema.
+- O SeaORM é recusado, e um projecto no DORM publicado também. Um em `seiva::orm` não é, desde a
+  fatia 3 do ADR 0063.
 - O monólito, e os projectos `worker`, `gateway` e `event`, têm ficheiro compose e imagem, e
   não têm `k8s/` nem `Makefile`.
 - Um módulo persistido antes desta ADR não tem `model.rs`. O

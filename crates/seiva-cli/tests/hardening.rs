@@ -362,6 +362,9 @@ fn a_database_password_is_handed_over_and_never_shown() {
     ] {
         let root = project(&format!("secret-{layer}-{}", args[1]), layer);
         let path = tools(&root);
+        // The published DORM, which `seiva db` still drives where it was set up.
+        std::fs::create_dir_all(root.join("data")).expect("data");
+        std::fs::write(root.join("data/dorm.schema"), "").expect("dorm.schema");
         for verbose in [false, true] {
             let mut args = args.to_vec();
             if verbose {

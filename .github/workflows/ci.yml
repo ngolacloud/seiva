@@ -825,6 +825,54 @@ jobs:
             echo "::endgroup::"
           done
 
+  # The reference module on `seiva::orm` (ADR 0063). It is outside the workspace because
+  # sqlx 0.9 asks a newer Rust than the MSRV; `check` compares its models and its migration
+  # with what the CLI generates from its schema.
+  orm-example:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      MANIFEST: examples/books/Cargo.toml
+      SEIVA_ORM_EXAMPLE_DSN: "postgres://postgres:postgres@localhost:5432/postgres"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the toolchain
+        run: rustup toolchain install stable --component rustfmt --component clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: examples/books
+      - name: Format
+        run: cargo fmt --manifest-path "$MANIFEST" --all --check
+      - name: Lint
+        run: cargo clippy --manifest-path "$MANIFEST" --all-targets --locked -- -D warnings
+      # Without a database the live tests pass by skipping, so a skip fails the job.
+      - name: Test on PostgreSQL
+        run: |
+          set -euo pipefail
+          cargo test --manifest-path "$MANIFEST" --locked -- --nocapture 2>&1 | tee orm-example.log
+          if grep -q 'skipping: set SEIVA_ORM_EXAMPLE_DSN' orm-example.log; then
+            echo "::error::the live tests skipped; SEIVA_ORM_EXAMPLE_DSN did not reach them"
+            exit 1
+          fi
+          grep -q 'a_copy_is_lent_once_however_many_ask \.\.\. ok' orm-example.log
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - name: cargo-deny
+        run: cargo deny --manifest-path "$MANIFEST" --config deny.toml check
+
   # The DORM end-to-end proof (`apps/dorm-e2e`): the real "main" composing the
   # gateway, the transactional-outbox relay and the HTTP server over real DORM
   # — the `dorm` feature path end to end. Like `dorm-gateway` it needs no secret

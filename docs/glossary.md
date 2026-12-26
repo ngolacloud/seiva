@@ -33,8 +33,8 @@ cross-tenant case (`Scope::Global`). `UnitOfWork::transaction` requires one.
 a relay (`SqlxOutboxRelay` with sqlx) delivers it afterwards. See
 [Messaging and events](topics/messaging-and-events.md).
 
-**DORM** — the Delonix ORM, an experimental Seiva data layer, an **independent product**
-wired in through the optional `dorm` feature. The framework core never depends on it.
+**DORM** — Seiva's native ORM, `seiva::orm`: Django's query API over sqlx, experimental, behind the
+feature `orm`. See [DORM](dorm/index.md).
 
 **DTO** — a data transfer object: the explicit wire type (never a domain entity),
 deriving `serde`, `Validate` and `WireSchema`.

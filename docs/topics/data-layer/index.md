@@ -12,7 +12,7 @@ implements them. That is what keeps a use case testable with no database (see
 application ──(RecordRepository port)──▶ infrastructure
                                             ├─ InMemoryRecordRepository   (what the scaffold writes)
                                             ├─ SqlxRecordRepository       (sqlx: you write the SQL)
-                                            └─ DormRecordRepository       (DORM, experimental)
+                                            └─ OrmRecordRepository        (DORM, the native ORM; experimental)
 ```
 
 A new module starts in memory, so the project runs before there is a database.
@@ -27,7 +27,7 @@ and the `seiva db` commands drive that layer's own tool.
 |---|---|---|---|
 | `sqlx` (default) | SQL you write, on PostgreSQL | `seiva::persistence::sqlx` | `sqlx` |
 | `seaorm` | An ORM; a reference adapter, not published | `seiva_persistence::seaorm` | `sea-orm-cli` |
-| `dorm` | The Delonix ORM; experimental | `seiva_persistence::dorm` | `dorm` |
+| `dorm` | Seiva's own ORM, over sqlx; experimental | `seiva::orm`, with `seiva::persistence::sqlx` | `sqlx`, from the schema |
 | `external` | You bring the persistence | yours | nothing |
 
 All of them implement the same ports, and pass the same suite of tests
@@ -66,10 +66,9 @@ or later. In 0.6 the path is `seiva::sqlx`; `seiva upgrade` rewrites it.
 
 ## DORM
 
-[DORM](../../dorm/index.md) is a separate product. It enters only through
-`seiva-persistence`, which is outside the default build: a project on another layer
-links none of it. ADR 0056 decides to bring it into Seiva as `seiva-orm`; that part
-is not built yet. To use it today, see
+[DORM](../../dorm/index.md) is Seiva's native ORM, `seiva::orm`. It runs on the pool and in the
+transaction of sqlx, so everything in the table above works with it, and one repository may use
+both. Start with `seiva module new <name> --data dorm`, or see
 [how to switch a module to DORM](../../howto/switch-to-dorm.md).
 
 ---

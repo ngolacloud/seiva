@@ -2,7 +2,7 @@
 //!
 //! `clap_complete`'s dynamic engine already completes commands, subcommands and
 //! flags from the CLI definition; these functions add the values: the project
-//! kinds, the data layers and backends, the known extensions, and the modules of
+//! kinds, the data layers, the known extensions, and the modules of
 //! the project in the current directory (read from its `seiva.toml`, the same
 //! file `seiva module …` edits).
 //!
@@ -30,19 +30,13 @@ pub fn kinds() -> Vec<CompletionCandidate> {
 /// `--data` of `seiva module new` (ADR 0030).
 pub fn data_layers() -> Vec<CompletionCandidate> {
     vec![
-        cand("dorm", "the Delonix ORM, batteries included (default)"),
-        cand("sqlx", "the sqlx reference adapter"),
+        cand("sqlx", "SQL through sqlx (default)"),
+        cand(
+            "dorm",
+            "`seiva::orm`, the native ORM over sqlx (experimental)",
+        ),
         cand("seaorm", "the SeaORM reference adapter"),
         cand("external", "you own persistence"),
-    ]
-}
-
-/// `--backend` of `seiva db init`.
-pub fn backends() -> Vec<CompletionCandidate> {
-    vec![
-        cand("postgres", "PostgreSQL (default)"),
-        cand("mysql", "MySQL"),
-        cand("sqlite", "SQLite, no server needed"),
     ]
 }
 
@@ -188,10 +182,6 @@ mod tests {
         assert_eq!(
             complete("seiva module new orders --data s"),
             ["sqlx", "seaorm"]
-        );
-        assert_eq!(
-            complete("seiva db init --backend "),
-            ["postgres", "mysql", "sqlite"]
         );
         assert_eq!(complete("seiva ext add "), ["console-admin"]);
         assert_eq!(complete("seiva completion f"), ["fish"]);

@@ -108,7 +108,7 @@ Um comando que corre uma ferramenta (`start`, `db`, `expand`, os passos do
 ## Autocompletar na shell — `seiva completion <shell>`
 
 O autocompletar é dinâmico: o script chama o `seiva` a cada TAB, por isso completa
-comandos e flags **e valores** — `--kind`, `--data`, `--backend`, as extensões
+comandos e flags **e valores** — `--kind`, `--data`, as extensões
 conhecidas, e os módulos do projecto no directório actual (`seiva service add
 <TAB>` oferece os módulos sem serviço, `service remove <TAB>` os que já o
 têm). Continua correcto quando o `seiva` é actualizado.
@@ -218,8 +218,8 @@ Created module `polls` (facade v1, 5 layer crates). Registered in the workspace,
 de migrações.
 
 O módulo corre logo sobre adaptadores em memória, seja qual for a camada de dados.
-Em sqlx, o `--persist` escreve os de PostgreSQL (abaixo); noutra camada, o repositório
-escreve-lo tu: ver [a camada de dados](../topics/data-layer/index.md).
+Em sqlx, o `--persist` escreve os de PostgreSQL (abaixo), e o `--data dorm` escreve-os com o ORM;
+noutra camada, o repositório escreve-lo tu: ver [a camada de dados](../topics/data-layer/index.md).
 
 Um nome com que o código gerado não compilaria é recusado, e nada é escrito: uma palavra
 reservada de Rust (`type`), ou um tipo ou crate que esse código usa (`result`, `tokio`).
@@ -299,8 +299,9 @@ que reage a um deles em `apps/shop-api/src/main.rs`. O `seiva service add produc
 serviço a sua própria base de dados, lida de `PRODUCTS_DATABASE_URL`.
 
 O código é teu para mudar. Antes de produção, acrescenta o filtro de tenant se o serviço tiver
-vários tenants, e uma feature `tls-*` do sqlx se a base de dados exigir TLS. O `--persist` só
-funciona com a camada sqlx.
+vários tenants, e uma feature `tls-*` do sqlx se a base de dados exigir TLS. O `--data dorm`
+escreve o mesmo com um repositório em [`seiva::orm`](../dorm/using-from-seiva.md). O SeaORM não tem
+essa opção.
 
 ## 4. Corrê-lo — `seiva start`
 
@@ -432,17 +433,17 @@ ficheiro quando as fachadas mudam; não é para editar à mão.
 O `seiva db` lê `[data] layer` do `seiva.toml` e corre a ferramenta própria dessa
 camada. Os verbos são os mesmos qualquer que seja a camada:
 
-| `seiva db …` | sqlx (por omissão) | SeaORM | DORM (experimental) |
-|---|---|---|---|
-| `init` | `sqlx database create` | `sea-orm-cli migrate init` | `dorm init` |
-| `dev <name>` | `sqlx migrate add -r <name>` | `sea-orm-cli migrate generate <name>` | `dorm migrate dev <name>` |
-| `migrate` | `sqlx migrate run` | `sea-orm-cli migrate up` | `dorm migrate` |
-| `status` | `sqlx migrate info` | `sea-orm-cli migrate status` | `dorm migrate status` |
-| `rollback [--to V]` | `sqlx migrate revert [--target-version V]` | `sea-orm-cli migrate down` (sem `--to`) | `dorm migrate down <V>` (`--to` obrigatório) |
-| `reset --yes` | `sqlx database reset -y` | `sea-orm-cli migrate fresh` | `dorm migrate down 0`, depois `dorm migrate` |
-| `pull` | conselho: sem introspecção | `sea-orm-cli generate entity` | `dorm db pull` |
-| `studio` | conselho: usa o cliente da BD | conselho: usa o cliente da BD | `dorm studio` |
-| `seed [--demo]` | corre o projecto para carregar os dados `seed/` de cada módulo | o mesmo | o mesmo |
+| `seiva db …` | sqlx (por omissão) e DORM | SeaORM |
+|---|---|---|
+| `init` | `sqlx database create` | `sea-orm-cli migrate init` |
+| `dev <name>` | `sqlx migrate add -r <name>` | `sea-orm-cli migrate generate <name>` |
+| `migrate` | `sqlx migrate run` | `sea-orm-cli migrate up` |
+| `status` | `sqlx migrate info` | `sea-orm-cli migrate status` |
+| `rollback [--to V]` | `sqlx migrate revert [--target-version V]` | `sea-orm-cli migrate down` (sem `--to`) |
+| `reset --yes` | `sqlx database reset -y` | `sea-orm-cli migrate fresh` |
+| `pull` | conselho: sem introspecção | `sea-orm-cli generate entity` |
+| `studio` | conselho: usa o cliente da BD | conselho: usa o cliente da BD |
+| `seed [--demo]` | corre o projecto para carregar os dados `seed/` de cada módulo | o mesmo |
 
 Com SeaORM, o `init` também torna a crate `migration/` utilizável onde está:
 exclui-a do workspace e activa o driver de Postgres que o modelo deixa comentado.
@@ -469,8 +470,10 @@ a variável.
 
 Com
 `--data external` o projecto é dono da persistência, por isso cada verbo só imprime
-um conselho. A coluna do DORM delega na CLI do DORM (`dorm`), encontrada no `PATH`
-ou via `SEIVA_DORM_BIN`; o `seiva db init --backend mysql | sqlite` é só do DORM.
+um conselho. Num projecto cuja camada é `dorm`, o `dev <name>` é o
+`seiva schema sync --name <name>`. Um projecto que tem `data/dorm.schema` está no
+[DORM publicado](../dorm/index.md#o-dorm-publicado), e o `seiva db` corre o seu comando `dorm`
+(`PATH`, ou `SEIVA_DORM_BIN`).
 Ver [Migrações](../topics/data-layer/migrations.md) e
 [Fazer consultas](../topics/data-layer/queries.md).
 
@@ -528,8 +531,7 @@ $ seiva service remove polls          # fold it back: removes the service, reset
 O serviço é dono da sua base de dados, e o esquema do projecto regista-a
 seja qual for a camada de dados (ADR 0055): o `add` escreve o
 `datasource polls`, lido de `POLLS_DATABASE_URL`, e o `compose.yaml` do serviço
-define essa variável apontada ao seu próprio `polls-db` (o serviço de um projecto
-DORM recebe também `DELONIX_ORM_DSN`). O `remove` retira o bloco. O serviço
+define essa variável apontada ao seu próprio `polls-db`. O `remove` retira o bloco. O serviço
 gerado arranca sobre os adaptadores em memória, como um módulo novo, ou sobre a sua
 própria base de dados quando o módulo foi criado com `--persist`. O `--dry-run` lista
 a edição do esquema com os ficheiros.

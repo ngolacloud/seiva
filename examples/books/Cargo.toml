@@ -1,0 +1,26 @@
+[package]
+name = "books"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Reference module on `seiva::orm` (ADR 0063): a library that lends its books, in the lite shape."
+
+# A workspace of its own: sqlx 0.9 asks a newer Rust than the framework's MSRV, and an
+# example in the main workspace would bring it to every default build. The CI job
+# `orm-example` builds it and runs its tests on PostgreSQL.
+[workspace]
+
+[dependencies]
+seiva = { path = "../../crates/seiva", default-features = false, features = ["http", "orm"] }
+seiva-core = { path = "../../crates/seiva-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+axum = "0.8"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+seiva-core = { path = "../../crates/seiva-core", features = ["testing"] }
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "migrate"] }

@@ -183,23 +183,18 @@ rather than shipping.
 Everything above describes the code today. [ADR 0056](adr/0056-cloud-native-platform-framework.md)
 replaces ADR 0030 and is built in part. Built: `seiva service add`, the publication
 gate, `seiva-core` with the rule that keeps it free of I/O, and the git port. Not built:
-DORM brought in as the native ORM `seiva-orm`, and the
-`ngolacloud-mini` example. So the DORM boundary below is true now, not for good.
+the `ngolacloud-mini` example. DORM came in as `seiva::orm` and not as `seiva-orm`
+([ADR 0063](adr/0063-native-orm-over-sqlx.md)).
 
-## DORM: experimental, optional, and isolated
+## DORM: the native ORM, and the published one
 
-DORM is an experimental data layer (the scaffold defaults to sqlx) and enters through exactly one crate,
-`seiva-persistence` (the Gateway pattern), behind the `dorm` feature. Switching the
-data layer off is simply not compiling that crate. So that the default build
-pulls no ORM at all, the gateway is **excluded from the default workspace**.
+[DORM](dorm/index.md) is `seiva::orm`, a module of `seiva` behind the feature `orm`, over sqlx. It
+is experimental, and the scaffold defaults to sqlx with SQL of your own.
 
-DORM itself is public ([ngolacloud/dorm](https://github.com/ngolacloud/dorm),
-Apache-2.0): the gateway depends on the published `dorm-core`/`dorm-outbox` from
-crates.io. Dedicated CI jobs (`adapter (dorm)`, `dorm-gateway`, `dorm-e2e`) build and test
-it with no secret. The `dorm` feature is still unwired in the default build: the lint
-job runs `cargo clippy --all-features`, so wiring it would pull DORM into the
-default build. That is no longer a credentials problem, only a decision about the
-default build's weight.
+The separate product of the same name ([ngolacloud/dorm](https://github.com/ngolacloud/dorm),
+`dorm-core` on crates.io) is still reachable through `seiva_persistence::dorm`, in a crate that is
+**excluded from the default workspace**. Its own CI jobs (`adapter (dorm)`, `dorm-gateway`,
+`dorm-e2e`) build and test it. ADR 0063 removes it in a later slice.
 
 ## See also
 

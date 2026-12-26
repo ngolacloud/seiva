@@ -19,6 +19,9 @@ In a project `shop`:
 $ seiva module new tags --persist --field title:string --field color:string:optional
 ```
 
+Prefer typed queries to SQL? Write `--data dorm` in place of `--persist`: everything on this page is
+the same, except the repository, which uses [DORM](../dorm/using-from-seiva.md).
+
 Leave `--field` out to get one sample field, `title`. Add `--shape lite` for one crate
 instead of five. The command writes:
 

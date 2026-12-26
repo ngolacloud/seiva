@@ -263,3 +263,47 @@ fn the_lite_example_is_read_layer_by_layer_from_its_source() {
         "source outside the five layers:\n{unlayered:#?}"
     );
 }
+
+/// As `seiva` leaves the Rust it writes.
+fn rustfmt(source: &str) -> String {
+    use std::io::Write as _;
+    let mut child = std::process::Command::new("rustfmt")
+        .args(["--edition", "2021"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("rustfmt");
+    let mut stdin = child.stdin.take().expect("its input");
+    stdin.write_all(source.as_bytes()).expect("the source");
+    drop(stdin);
+    let output = child.wait_with_output().expect("the formatted source");
+    assert!(output.status.success());
+    String::from_utf8(output.stdout).expect("text")
+}
+
+/// `examples/books` is not a project, so `seiva db dev` cannot run in it. Its structs and its
+/// migration are still what that command writes from its schema.
+#[test]
+fn the_orm_example_is_what_its_schema_generates() {
+    use seiva_cli::schema::migration::{diff, Snapshot};
+    let books = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/books");
+    let read = |file: &str| std::fs::read_to_string(books.join(file)).expect(file);
+    let schema = seiva_cli::schema::parse(&read("schema/books.schema")).expect("the schema");
+    let migration = diff(&Snapshot::default(), &Snapshot::of(&schema), &[]).expect("a migration");
+    let marker = seiva_cli::scaffold::migration_marker("books");
+    let (up, down) = migration.files();
+    let (up, down) = (format!("{marker}{up}"), format!("{marker}{down}"));
+    for (file, generated) in [
+        (
+            "src/infrastructure/models.rs",
+            rustfmt(&seiva_cli::schema::rust::models(&schema, "books")),
+        ),
+        ("migrations/20261226000000_create_books.up.sql", up),
+        ("migrations/20261226000000_create_books.down.sql", down),
+    ] {
+        if std::env::var_os("SEIVA_BLESS").is_some() {
+            std::fs::write(books.join(file), &generated).expect(file);
+        }
+        assert_eq!(read(file), generated, "SEIVA_BLESS=1 rewrites {file}");
+    }
+}

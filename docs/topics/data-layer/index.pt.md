@@ -12,7 +12,7 @@ implementa-as. É isso que mantém um caso de uso testável sem base de dados (v
 application ──(RecordRepository port)──▶ infrastructure
                                             ├─ InMemoryRecordRepository   (what the scaffold writes)
                                             ├─ SqlxRecordRepository       (sqlx: you write the SQL)
-                                            └─ DormRecordRepository       (DORM, experimental)
+                                            └─ OrmRecordRepository        (DORM, o ORM nativo; experimental)
 ```
 
 Um módulo novo começa em memória, por isso o projecto corre antes de haver uma base
@@ -28,7 +28,7 @@ e os comandos `seiva db` conduzem a ferramenta própria dessa camada.
 |---|---|---|---|
 | `sqlx` (por omissão) | SQL escrito por ti, em PostgreSQL | `seiva::persistence::sqlx` | `sqlx` |
 | `seaorm` | Um ORM; adaptador de referência, não publicado | `seiva_persistence::seaorm` | `sea-orm-cli` |
-| `dorm` | O ORM do Delonix; experimental | `seiva_persistence::dorm` | `dorm` |
+| `dorm` | O ORM do próprio Seiva, sobre sqlx; experimental | `seiva::orm`, com `seiva::persistence::sqlx` | `sqlx`, a partir do esquema |
 | `external` | A persistência é contigo | o teu | nada |
 
 Todas implementam as mesmas portas e passam a mesma suite de testes
@@ -68,10 +68,9 @@ ou posterior. Na 0.6 o caminho é `seiva::sqlx`; o `seiva upgrade` reescreve-o.
 
 ## DORM
 
-O [DORM](../../dorm/index.md) é um produto separado. Entra apenas através do
-`seiva-persistence`, que está fora da compilação por omissão: um projecto noutra camada
-não o liga. A ADR 0056 decide trazê-lo para dentro do Seiva como `seiva-orm`; essa
-parte ainda não está construída. Para o usar hoje, vê
+O [DORM](../../dorm/index.md) é o ORM nativo do Seiva, `seiva::orm`. Corre no pool e na transacção
+do sqlx, por isso tudo o que está na tabela acima funciona com ele, e um repositório pode usar os
+dois. Começa com `seiva module new <name> --data dorm`, ou vê
 [como mudar um módulo para DORM](../../howto/switch-to-dorm.md).
 
 ---

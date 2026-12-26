@@ -106,6 +106,29 @@ fn a_persisted_module_and_its_service_build_in_both_shapes() {
     assert!(status.success(), "the generated project does not build");
 }
 
+/// Modules created one after the other number their migrations ahead of the clock, and
+/// `sqlx migrate add` goes by the clock.
+#[test]
+fn a_migration_written_right_after_a_module_comes_after_its_own() {
+    let root = project("numbers");
+    for name in ["a", "b", "c"] {
+        seiva(&root, &["module", "new", name, "--persist"]);
+    }
+    for name in ["first", "second"] {
+        seiva(&root, &["db", "dev", name]);
+    }
+    let mut files: Vec<String> = std::fs::read_dir(root.join("migrations"))
+        .expect("migrations")
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.ends_with(".up.sql"))
+        .collect();
+    files.sort();
+    let names: Vec<&str> = files.iter().map(|m| &m[15..]).collect();
+    assert_eq!(names[4..], ["first.up.sql", "second.up.sql"], "{files:?}");
+    let versions: std::collections::BTreeSet<&str> = files.iter().map(|m| &m[..14]).collect();
+    assert_eq!(versions.len(), 6, "one number each: {files:?}");
+}
+
 #[test]
 fn persist_refuses_what_it_cannot_write() {
     let root = project("refusals");

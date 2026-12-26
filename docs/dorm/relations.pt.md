@@ -1,19 +1,7 @@
 # Relações
 
-Os modelos do DORM relacionam-se entre si através de **chaves estrangeiras**. Uma
-chave estrangeira é um campo tipado `ForeignKey<Target>`; a macro de derivação
-regista o alvo, a acção de apagamento e o `related_name` inverso, e o compilador
-de consultas usa esses metadados para resolver os joins por ti.
-
-> Dentro do Seiva, as relações ficam dentro de um módulo. O esquema do DORM
-> [proíbe uma relação que atravesse um `namespace`](schema-and-models.md#namespaces-a-fronteira-de-modulo),
-> por isso os modelos de um módulo não podem referenciar os de outro — o mesmo
-> isolamento que a camada de fachada impõe do lado da API.
-
-## Declarar uma chave estrangeira
-
-No esquema, um campo tipado como outro modelo é uma relação para-um; o campo
-`<Model>[]` do outro lado nomeia a relação de retorno e não produz coluna:
+Um campo cujo tipo é outro modelo é uma chave estrangeira. A lista do outro lado dá nome ao caminho de
+volta, e não faz coluna nenhuma:
 
 ```
 model Author {
@@ -25,54 +13,33 @@ model Author {
 model Post {
   id     Int    @id @default(autoincrement())
   author Author @relation(onDelete: Cascade)
-  slug   String @db.VarChar(80)
+  slug   String
 }
 ```
 
-No código de modelo gerado isto é um campo `ForeignKey<Author>` que carrega os
-metadados `foreign_key`, `on_delete` e `related_name`:
+Uma relação fica dentro do `namespace` do seu módulo.
+
+## Escrever
+
+O `as_fk()` dá a chave de uma linha que tens. A partir só de um id, usa `ForeignKey::from_id`:
 
 ```rust
-#[field(foreign_key = "Author", on_delete = "cascade", related_name = "posts")]
-author: ForeignKey<Author>,
-```
-
-`on_delete` aceita `cascade`, `restrict`, `set_null`, ou `do_nothing`
-(as grafias no esquema são `Cascade`, `Restrict`, `SetNull`, `NoAction`).
-
-## Inserir através de uma relação
-
-Referencia o pai através da sua chave. Cada modelo ganha um `as_fk()` gerado,
-atalho para `ForeignKey::from_id(parent.pk())`:
-
-```rust
-let ada = Author::objects().create(NewAuthor { name: "Ada".into() }).await?;
 Post::objects()
     .create(NewPost { author: ada.as_fk(), slug: "on-engines".into() })
     .await?;
+
+let author = ForeignKey::from_id(Value::I64(7));
 ```
 
-## Filtrar através de uma relação
-
-Atravessa a chave estrangeira chamando o campo relacionado no handle da relação; o
-compilador resolve o join — nunca escreves SQL nem nomeias uma tabela de join:
+## Filtrar através dela
 
 ```rust
-// posts whose author's name contains "ada"
-Post::objects()
-    .filter(post::author.author().name().eq("Ada Lovelace"))
-    .all()
-    .await?;
+Post::objects().filter(post::author.name().eq("Ada")).all().await?;
 ```
 
-A forma dinâmica soletra a mesma travessia com `__`:
-`.filter_str("author__name", "Ada Lovelace")`. As relações inversas resolvem-se
-pelo seu `related_name`, por exemplo um autor filtrado por um campo dos seus posts.
+A junção é escrita por ti. Num texto, é `filter_str("author__name", "Ada")`.
 
-## Obter o pai numa só ida ao servidor
-
-`select_related` junta o pai e anexa-o a cada linha, por isso não há uma segunda
-consulta por linha — o problema do N+1 não surge:
+## Ler o pai com a linha
 
 ```rust
 for post in Post::objects().select_related("author").all().await? {
@@ -82,32 +49,47 @@ for post in Post::objects().select_related("author").all().await? {
 }
 ```
 
-Este é o mecanismo por trás da garantia de "sem N+1" do Seiva para o lado para-um:
-uma instrução, uma ida ao servidor. (Para o lado *para-muitos* — carregar os posts
-de cada autor sem uma consulta por autor — o roteiro de produção do DORM adiciona
-`prefetch_related`, que emite uma consulta extra por relação em vez de uma por
-linha; o `select_related` para-um é o caminho entregue e documentado hoje.)
+É uma consulta com uma junção. Sem `select_related`, o `get()` é `None` e só lá está o id.
 
-## Contar o lado inverso
-
-`annotate` com um `Count` sobre o `related_name` dá uma contagem por linha da
-relação inversa:
+## Ler os filhos de muitas linhas
 
 ```rust
-use dorm_core::prelude::*;
-
-// each author, with how many posts they have
-Author::objects()
-    .annotate(Aggregate::new("posts", AggKind::Count, "posts"))
-    .all()
-    .await?;
+let authors = Author::objects().order_by([author::name.asc()]).all().await?;
+let posts = prefetch::<Author, Post>(&authors, "posts").await?;
+for author in &authors {
+    println!("{}: {}", author.name, posts.of(author).len());
+}
 ```
+
+É mais uma consulta para a lista toda, e não uma por autor. Para só os contar, usa
+[`annotate`](queries.md#agregados).
+
+## Muitos para muitos
+
+A tabela do meio é um modelo com uma chave estrangeira para cada lado. Torna o par único:
+
+```
+model PostTag {
+  id   Int  @id @default(autoincrement())
+  post Post @relation(onDelete: Cascade)
+  tag  Tag  @relation(onDelete: Cascade)
+
+  @@unique([post, tag])
+}
+```
+
+```rust
+let tags = ManyToMany::on::<PostTag>("post", "tag")?.bind(post.pk());
+tags.add(rust.pk()).await?;
+tags.remove(draft.pk()).await?;
+let ids: Vec<i64> = tags.keys().await?;
+```
+
+Dois chamadores que façam `add` do mesmo par ao mesmo tempo deixam uma só linha.
 
 ## Relacionado
 
-- [Esquema e modelos](schema-and-models.md) · [Fazer consultas](queries.md)
-- [Migrações](migrations.md) — como a restrição `REFERENCES … ON DELETE …` é
-  gerada.
+- [Esquema e modelos](schema-and-models.md) · [Fazer consultas](queries.md) · [Migrações](migrations.md)
 
 ---
 

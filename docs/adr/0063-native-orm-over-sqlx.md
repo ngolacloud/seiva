@@ -102,7 +102,7 @@ the ORM. A module goes from one to the other query by query. What sqlx gains, th
 1. `seiva::orm` with its derive, and proof under concurrency.
 2. Schema and migrations: DORM's `.schema`, and migrations written from it, in `seiva db`.
 3. `--data dorm` generates `seiva::orm`, with an example module and the pages of `docs/dorm/`.
-4. `seiva_persistence::dorm`, `seiva-rag-worker` and `seiva-mcp` go, and the DORM repository is
+4. `seiva_persistence::dorm` goes (`seiva-rag-worker` and `seiva-mcp` went with ADR 0062), and the DORM repository is
    archived with a note to its users.
 5. SQLite, if somebody needs it.
 
@@ -130,6 +130,20 @@ the ORM. A module goes from one to the other query by query. What sqlx gains, th
   purpose, and each time a test failed.
 - **`@default` is optional at creation.** `NewOrder { status: None, … }` leaves it to the database.
   In DORM the column was not there to be set.
+- **Slice 3.** `seiva module new --data dorm` writes a module on `seiva::orm`: its model in the schema,
+  the migration, `models.rs`, a repository, and the pool, unit of work and relay of `--persist`. A
+  service may be on the ORM while its module is on sqlx, and the other way round is refused, because
+  that repository already runs on sqlx. On PostgreSQL, a monolith with modules of both kinds, a
+  service on SeaORM and one on the ORM ran at once, each with its events delivered. A second start
+  doubled no record.
+- **The example, `examples/books`**: a library that lends its books. Its tests, on PostgreSQL, lend
+  five copies to twenty readers at once, and make one author from five requests. It is outside the
+  workspace, because sqlx needs a newer Rust than the framework. The job `orm-example` runs it.
+- **The pages of `docs/dorm/`** describe `seiva::orm`. Their Rust examples were compiled once, by hand;
+  no gate does it.
+- **Found on the way, and fixed.** Two migrations could get the same number when modules were created
+  within seconds of each other. A column that a module never reads gave a warning in a file that is
+  not to be edited. `set(None)` did not compile.
 - **Behaviour.** 16 tests run against PostgreSQL. They cover each column type, racing saves,
   counters, workers over one queue, a rule over several rows, nested and dropped transactions,
   tenants, replicas, and one transaction shared with the outbox and raw sqlx. Five guarantees
@@ -137,7 +151,10 @@ the ORM. A module goes from one to the other query by query. What sqlx gains, th
 
 ### Not built
 
-- Slices 3 to 5. `--data dorm` still generates the published DORM.
+- Slices 4 and 5. A project with `data/dorm.schema` keeps the published DORM, and `--data dorm` is
+  refused there. No command moves such a project to `seiva::orm`; the steps are in
+  `docs/howto/switch-to-dorm.md`, and nobody has followed them on a real project.
+- The job `orm-example` has not run on GitHub yet, and `cargo deny` was not run on its lockfile.
 - From DORM's schema tools, these did not come: `@@rag`, reading a database back into a schema, the
   formatter, partitions, and index creation with no lock (the migration explains how to do it).
 - The command `sqlx migrate run` takes no lock. Runs at the same time apply each migration once,

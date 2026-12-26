@@ -70,10 +70,7 @@ O esquema do projecto, `schema/<project>.schema`, nomeia as bases de dados do
 projecto em qualquer camada de dados (ADR 0055). O seu `datasource db` é a base de
 dados do monólito, lida de **`DATABASE_URL`** num projecto novo. A base de dados
 própria de um módulo separado é o `datasource <module>`, lido de
-**`<MODULE>_DATABASE_URL`** (`ORDERS_DATABASE_URL`). O DORM só lê o seu DSN de
-**`DELONIX_ORM_DSN`**: o `seiva db` exporta com esse nome a variável que o
-`datasource db` nomeia, para as ferramentas DORM que corre, e um esquema sem `url`
-(projectos mais antigos) continua a querer dizer `DELONIX_ORM_DSN`. Ver
+**`<MODULE>_DATABASE_URL`** (`ORDERS_DATABASE_URL`). Ver
 [a camada de dados](data-layer/index.md) e [múltiplas bases de dados](data-layer/multiple-databases.md).
 
 ## A postura twelve-factor
