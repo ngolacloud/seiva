@@ -8,8 +8,8 @@
 
 A Rust backend framework for robust, high-criticality systems — backend only,
 ergonomic and batteries-included, a production- and cluster-ready server, and a
-**data layer you choose**: sqlx by default, or SeaORM, or the experimental
-[DORM](https://github.com/ngolacloud/dorm). Seiva does not wed you to an ORM.
+**data layer you choose**: sqlx by default, or SeaORM, or the
+experimental native ORM, [DORM](docs/dorm/index.md). Seiva does not wed you to an ORM.
 
 Seiva is part of the Delonix family: **Delonix Engine** (containers and
 microVMs), **DORM** (the ORM), and **Delonix Seiva** (this framework).
@@ -125,7 +125,7 @@ for you:
 |---------|---------|---------|-----------|
 | **sqlx** (default) | `sqlx` | the ports over `sqlx::Transaction`, a transactional outbox and its relay | your schema + `sqlx migrate` |
 | **SeaORM** | `seaorm` | the ports over SeaORM's `transaction()`; a reference adapter, not on crates.io | your entities + `sea-orm-cli` |
-| **DORM** (experimental) | `dorm` | migrations, transactional outbox, admin studio, per-module schema — batteries included | nothing; not yet proven in production |
+| **DORM** (experimental) | `orm` | a Django-like, typed ORM over that same sqlx: its transaction, outbox and migrations, which the schema writes | a schema; not yet proven in production |
 
 `seiva project new` scaffolds sqlx unless you pass `--data seaorm|dorm|external`.
 
@@ -136,17 +136,11 @@ Already running sqlx or SeaORM in production? Adopting Seiva does not mean
 rewriting persistence — implement the ports, keep your schema and queries.
 `seiva-core` ships an in-memory adapter that proves the same contract.
 
-[ADR 0056](docs/adr/0056-cloud-native-platform-framework.md) changes where this is
-going: DORM is to become Seiva's native ORM, `seiva-orm`. That part is not built;
-what you read here is what the code does today.
-
-The framework **core never depends on DORM** — or on any ORM. DORM enters only
-through the `seiva-persistence` gateway behind the `dorm` feature, and the
-dependency is one-way (Seiva → DORM, never the reverse). Everything in this
-workspace builds and tests **without** DORM; the DORM-coupled crates are a
-separate build (see the architecture guide). DORM itself is public
-([ngolacloud/dorm](https://github.com/ngolacloud/dorm), Apache-2.0) and
-`dorm-core`/`dorm-outbox` are on crates.io, so that build needs no credentials.
+DORM is a module of `seiva`, `seiva::orm`, behind a feature: without it, nothing of an ORM is
+compiled. The older, separate product of that name
+([ngolacloud/dorm](https://github.com/ngolacloud/dorm)) is still reachable through
+`seiva-persistence`, outside the default build, until
+[ADR 0063](docs/adr/0063-native-orm-over-sqlx.md) removes it.
 
 ## The workspace at a glance
 
@@ -165,7 +159,7 @@ separate build (see the architecture guide). DORM itself is public
 
 [The crates](docs/reference/crates/index.md) describes each one.
 
-`seiva-persistence`, which holds the DORM and SeaORM layers, lives in the tree but is
+`seiva-persistence`, which holds the SeaORM layer and the published DORM, lives in the tree but is
 excluded from the default build; dedicated CI jobs compile it, against DORM from crates.io.
 
 ## Seiva vs other Rust frameworks

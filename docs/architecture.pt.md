@@ -191,24 +191,19 @@ ser entregue.
 Tudo o que está acima descreve o código de hoje. O
 [ADR 0056](adr/0056-cloud-native-platform-framework.md) substitui o ADR 0030 e está
 construído em parte. Construído: o `seiva service add`, o portão de publicação, a regra
-que mantém o `seiva-core` sem I/O, e a porta do git. Por construir: o DORM
-trazido para dentro como ORM nativo, `seiva-orm`, e o exemplo
-`ngolacloud-mini`. Por isso a fronteira do DORM, abaixo, vale agora e não para sempre.
+que mantém o `seiva-core` sem I/O, e a porta do git. Por construir: o
+exemplo `ngolacloud-mini`. O DORM entrou como `seiva::orm` e não como `seiva-orm`
+([ADR 0063](adr/0063-native-orm-over-sqlx.md)).
 
-## DORM: experimental, opcional e isolado
+## DORM: o ORM nativo, e o publicado
 
-O DORM é uma camada de dados experimental (o scaffold usa o sqlx por omissão) e entra através de exactamente um crate,
-`seiva-persistence` (o padrão Gateway), por trás da feature `dorm`. Desligar a camada
-de dados é simplesmente não compilar esse crate. Para que o build por omissão não
-puxe ORM nenhum, o gateway é **excluído do workspace por omissão**.
+O [DORM](dorm/index.md) é o `seiva::orm`, um módulo do `seiva` atrás da feature `orm`, sobre sqlx. É
+experimental, e o scaffold usa por omissão o sqlx, com SQL escrito por ti.
 
-O DORM é público ([ngolacloud/dorm](https://github.com/ngolacloud/dorm),
-Apache-2.0): o gateway depende do `dorm-core`/`dorm-outbox` publicados no crates.io.
-Jobs de CI dedicados (`adapter (dorm)`, `dorm-gateway`, `dorm-e2e`) compilam-no e testam-no
-sem segredo nenhum. A feature `dorm` continua por ligar no build por omissão: o job
-de lint corre `cargo clippy --all-features`, por isso ligá-la puxaria o DORM para o
-build por omissão. Isso já não é um problema de credenciais, só uma decisão sobre o
-peso do build por omissão.
+O produto separado com o mesmo nome ([ngolacloud/dorm](https://github.com/ngolacloud/dorm),
+`dorm-core` no crates.io) ainda se alcança pelo `seiva_persistence::dorm`, num crate que está
+**excluído do workspace por omissão**. Os seus próprios jobs de CI (`adapter (dorm)`,
+`dorm-gateway`, `dorm-e2e`) compilam-no e testam-no. O ADR 0063 retira-o numa fatia posterior.
 
 ## Ver também
 

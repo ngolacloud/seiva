@@ -3,7 +3,7 @@
 Dois ficheiros descrevem os dados de um módulo. O `schema/<project>.schema` lista as
 bases de dados do projecto e os modelos de cada módulo, em qualquer camada de dados
 (ADR 0055). As **tabelas** vêm das migrações. Em sqlx escreve-las ou gera-las a
-partir do esquema; em SeaORM escreve-las; em DORM são geradas.
+partir do esquema; em SeaORM escreve-las; em DORM é o esquema que as escreve.
 
 ## O ficheiro de esquema
 
@@ -106,22 +106,16 @@ CREATE TABLE notes_records (
 
 O tipo de domínio continua livre da base de dados: o repositório mapeia as linhas.
 
-## Em DORM: a tabela é gerada
+## Em DORM: a partir do esquema
 
-O `seiva db dev` reescreve o `data/dorm.schema` a partir do esquema do projecto, gera o
-código dos modelos e redige a migração. Os nomes seguem a convenção do DORM: `Record`
-passa à tabela `records`. Os atributos e os tipos estão na
+O `seiva schema sync` escreve a migração e o `models.rs`, que não editas. Um módulo criado
+com `--data dorm` tem o seu `models.rs` desde o início. Os tipos e os atributos estão na
 [página de esquema do DORM](../../dorm/schema-and-models.md).
-
-> **Nota sobre `@version`.** O scaffold marca a coluna de concorrência com `@version`.
-> O parser do DORM não aceita esse atributo, por isso a sincronização descarta-o: a
-> coluna `version` é criada, e nada a impõe.
 
 ## Uma base de dados existente
 
-Em DORM, o `seiva db pull --dsn <dsn>` escreve um ficheiro de esquema a partir de uma
-base de dados viva; em SeaORM gera as entidades. O sqlx não lê o esquema de volta:
-extrai-o com a ferramenta da tua base de dados (`pg_dump --schema-only`) para a primeira
+Em SeaORM, o `seiva db pull --dsn <dsn>` gera as entidades a partir de uma base de dados
+viva. O sqlx e o DORM não lêem o esquema de volta: extrai-o com a ferramenta da tua base de dados (`pg_dump --schema-only`) para a primeira
 migração.
 
 ## Relacionado

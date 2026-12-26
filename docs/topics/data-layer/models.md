@@ -3,7 +3,7 @@
 Two files describe a module's data. `schema/<project>.schema` lists the project's
 databases and each module's models, on every data layer (ADR 0055). The **tables**
 come from the migrations. On sqlx you write them or generate them from the schema; on
-SeaORM you write them; on DORM they are generated.
+SeaORM you write them; on DORM the schema writes them.
 
 ## The schema file
 
@@ -104,21 +104,16 @@ CREATE TABLE notes_records (
 
 The domain type stays free of the database: the repository maps rows to it.
 
-## On DORM: the table is generated
+## On DORM: from the schema
 
-`seiva db dev` rewrites `data/dorm.schema` from the project schema, generates the
-model code and authors the migration. A model without `@@map` follows DORM's
-convention: `Record` becomes the `records` table. The attributes and types are in
+`seiva schema sync` writes the migration and `models.rs`, which you do not edit. A module
+created with `--data dorm` has its `models.rs` from the start. The types and attributes are in
 [DORM's schema page](../../dorm/schema-and-models.md).
-
-> **Note on `@version`.** The scaffold marks the concurrency column with `@version`,
-> which `seiva::orm` enforces. The published DORM's parser does not accept that attribute, so the sync drops it: the `version`
-> column is created, and nothing enforces it.
 
 ## An existing database
 
-On DORM, `seiva db pull --dsn <dsn>` writes a schema file from a live database; on
-SeaORM it generates the entities. sqlx reads no schema back: dump it with your
+On SeaORM, `seiva db pull --dsn <dsn>` generates the entities from a live database. sqlx and
+DORM read no schema back: dump it with your
 database's own tool (`pg_dump --schema-only`) into the first migration.
 
 ## Related

@@ -19,8 +19,8 @@
 //! - `application` — the service implementing the facade over an outbound
 //!   repository port and the `seiva-core` cross-cutting ports. Transport-free:
 //!   it names no `seiva` or `axum` item.
-//! - `infrastructure` — an in-memory repository adapter (a DORM-backed one
-//!   arrives via the `dorm` feature); depends on `application` + `domain` +
+//! - `infrastructure` — an in-memory repository adapter (`--persist` and
+//!   `--data dorm` add one on PostgreSQL); depends on `application` + `domain` +
 //!   `seiva-core`.
 //! - `interface` — the transport. It holds the `#[seiva::controller]` adapter
 //!   that yields `<trait>_router`, and generates the module's OpenAPI document
@@ -63,10 +63,12 @@ mod manifest_check;
 pub use manifest_check::{check_manifest, find_project_root};
 mod persist;
 pub use persist::{
-    check_columns, is_persisted, migration_marker, migrations_of, persist_in_app_manifest,
-    persist_in_main, persist_in_schema, persist_module, persist_service, persisted_service_note,
-    persistence_migrations, rust_model_path, FRAMEWORK_TABLES,
+    check_columns, migration_marker, migrations_of, persist_in_app_manifest, persist_in_main,
+    persist_in_schema, persist_module, persist_service, persisted_service_note,
+    persistence_migrations, rust_model_path, Repository, FRAMEWORK_TABLES,
 };
+mod orm;
+pub use orm::{models_path, orm_service};
 mod seaorm_service;
 pub use seaorm_service::{record_fields, retarget_adapter, seaorm_service, AdapterSource};
 mod names;
@@ -323,17 +325,16 @@ impl ProjectKind {
 }
 
 /// The data layer a module (and, by default, its project) binds to (ADR 0030).
-/// `sqlx` is the default: the production-proven path. DORM is the
-/// batteries-included option (migrations, outbox, studio, admin) and is
-/// experimental; `seaorm` is the other reference adapter; `external` means the
+/// `sqlx` is the default: the production-proven path. `dorm` is the
+/// native ORM over the same sqlx, and is experimental; `seaorm` is the other reference adapter; `external` means the
 /// project owns its persistence and the framework ships no migration tooling
 /// for it. The CLI never scaffolds an ORM
 /// type into `application`/`domain` — the choice only steers the composition root
 /// and which native tool `seiva db` delegates to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DataLayer {
-    /// The Delonix ORM (feature `dorm`): migrations, outbox, studio, admin.
-    /// Experimental.
+    /// `seiva::orm`, the native ORM (ADR 0063); migrate with `sqlx-cli`, from the
+    /// project's schema. Experimental.
     Dorm,
     /// A bare `sqlx` query layer (feature `sqlx`); migrate with `sqlx-cli`. The
     /// default.
@@ -751,30 +752,8 @@ fn project_readme(name: &str, kind: ProjectKind) -> String {
 ///
 /// The infrastructure crate starts on the in-memory adapter, so a generated
 /// project compiles and runs with **no database and no ORM**; see
-/// [`module_files_with_dorm_adapter`] for the typed DORM repository.
+/// [`persist_module`] for one that keeps its records.
 pub fn module_files(module: &str, admin: bool) -> Result<Vec<GeneratedFile>, ScaffoldError> {
-    module_files_with(module, admin, false)
-}
-
-/// Files for a new module, like [`module_files`], whose infrastructure crate also
-/// gains, **behind its `dorm` feature**, a typed DORM-backed repository
-/// (`dorm_adapter::DormRecordRepository`) over a `#[derive(Model)]` row — the paved
-/// typed path, modelled on the compile-proven `apps/dorm-e2e`. The in-memory adapter
-/// the composition root wires by default is left untouched, so the generated project
-/// still builds DORM-free. `seiva module new --data dorm` (asked for explicitly)
-/// emits this shape.
-pub fn module_files_with_dorm_adapter(
-    module: &str,
-    admin: bool,
-) -> Result<Vec<GeneratedFile>, ScaffoldError> {
-    module_files_with(module, admin, true)
-}
-
-fn module_files_with(
-    module: &str,
-    admin: bool,
-    dorm_adapter: bool,
-) -> Result<Vec<GeneratedFile>, ScaffoldError> {
     validate_new_module_name(module)?;
     // A validated name is already lowercase snake_case, so `snake == module`;
     // we keep the name explicit for the crate-import spellings (`<snake>_facade`).
@@ -785,16 +764,6 @@ fn module_files_with(
     let pascal = to_pascal_case(&snake);
     let base = format!("modules/{module}");
     let file = |path: String, contents: String| GeneratedFile { path, contents };
-
-    // Infrastructure: in-memory by default; `--data dorm` appends a feature-gated
-    // typed DORM adapter to the crate (and the optional ORM deps to its manifest), so
-    // the ORM enters only when the `dorm` feature is on — the gateway boundary.
-    let mut infra_lib = infrastructure_lib(&snake);
-    let mut infra_cargo = infrastructure_cargo_toml(module);
-    if dorm_adapter {
-        infra_lib.push_str(&infrastructure_dorm_adapter(&snake));
-        infra_cargo.push_str(&infrastructure_dorm_features());
-    }
 
     Ok(vec![
         file(format!("{base}/module.toml"), module_toml(module)),
@@ -823,10 +792,15 @@ fn module_files_with(
             format!("{base}/application/src/lib.rs"),
             application_lib(&snake, &pascal),
         ),
-        // infrastructure: the in-memory repository adapter, plus a feature-gated
-        // typed DORM adapter when `--data dorm` was chosen.
-        file(format!("{base}/infrastructure/Cargo.toml"), infra_cargo),
-        file(format!("{base}/infrastructure/src/lib.rs"), infra_lib),
+        // infrastructure: the in-memory repository adapter.
+        file(
+            format!("{base}/infrastructure/Cargo.toml"),
+            infrastructure_cargo_toml(module),
+        ),
+        file(
+            format!("{base}/infrastructure/src/lib.rs"),
+            infrastructure_lib(&snake),
+        ),
         // interface: the transport — the #[seiva::controller] adapter and the
         // OpenAPI/proto generation from the facade descriptor.
         file(
@@ -871,32 +845,7 @@ const LITE_LAYERS: [&str; 5] = [
 ///
 /// [`ScaffoldError::InvalidName`] for a name that is not snake_case.
 pub fn lite_module_files(module: &str, admin: bool) -> Result<Vec<GeneratedFile>, ScaffoldError> {
-    lite_module_files_with(module, admin, false)
-}
-
-/// [`lite_module_files`] plus the typed DORM repository (`seiva module new <m>
-/// --shape lite --data dorm`): the same `dorm_adapter` a layered module gets in
-/// its `infrastructure` crate, appended to `src/infrastructure.rs`, and the same
-/// optional `dorm-core`/`dorm-derive` behind a `dorm` feature — now the lite
-/// crate's feature, because the crate is the whole module. With the feature off
-/// (the default) the crate names no ORM, as before.
-///
-/// # Errors
-///
-/// [`ScaffoldError::InvalidName`] for a name that is not snake_case.
-pub fn lite_module_files_with_dorm_adapter(
-    module: &str,
-    admin: bool,
-) -> Result<Vec<GeneratedFile>, ScaffoldError> {
-    lite_module_files_with(module, admin, true)
-}
-
-fn lite_module_files_with(
-    module: &str,
-    admin: bool,
-    dorm_adapter: bool,
-) -> Result<Vec<GeneratedFile>, ScaffoldError> {
-    let layered = module_files_with(module, admin, dorm_adapter)?;
+    let layered = module_files(module, admin)?;
     let snake = module.replace('-', "_");
     let base = format!("modules/{module}");
     let find = |path: String| {
@@ -986,12 +935,9 @@ pub fn lite_lib_rs(module: &str) -> String {
 /// `[dependencies]` and `[dev-dependencies]`, first spelling wins, without the
 /// module's own layer crates (they are modules of this crate now).
 fn lite_cargo_toml(module: &str, manifests: &[String]) -> String {
-    // `[features]` too: `--data dorm` gives `infrastructure` a `dorm` feature, and
-    // in a lite module that feature is the crate's.
     let mut sections: Vec<(&str, Vec<String>)> = vec![
         ("dependencies", Vec::new()),
         ("dev-dependencies", Vec::new()),
-        ("features", Vec::new()),
     ];
     for manifest in manifests {
         let mut current: Option<usize> = None;
@@ -1032,12 +978,6 @@ fn lite_cargo_toml(module: &str, manifests: &[String]) -> String {
     for (section, lines) in sections {
         if lines.is_empty() {
             continue;
-        }
-        if section == "features" {
-            out.push_str(
-                "\n# `dorm` turns on `infrastructure::dorm_adapter`, the typed DORM repository;\n\
-                 # off by default, so the module names no ORM.",
-            );
         }
         out.push_str(&format!("\n[{section}]\n"));
         for line in lines {
@@ -1263,8 +1203,7 @@ pub fn service_files_with_port(
 /// [`service_files_with_port`] for a project on the data layer `layer` (its
 /// `seiva.toml` `[data] layer`). The layer only shapes what the service is told
 /// about its database: every layer reads it from the schema's
-/// `<MODULE>_DATABASE_URL`; a DORM service also gets `DELONIX_ORM_DSN`, the
-/// only name DORM's runtime reads, set to the same database.
+/// `<MODULE>_DATABASE_URL`.
 pub fn service_files_for_layer(
     module: &str,
     port: u16,
@@ -1303,11 +1242,7 @@ pub fn service_files_for_shape(
         file(format!("{base}/README.md"), service_readme(module, layer)),
     ];
     // Its own database, never the monolith's, and what deploys it alone (ADR 0064).
-    files.extend(deploy::packaging(
-        module,
-        port,
-        deploy::Database::Unused(layer),
-    ));
+    files.extend(deploy::packaging(module, port, deploy::Database::Unused));
     Ok(files)
 }
 
@@ -1329,9 +1264,9 @@ pub fn service_data_note(module: &str, layer: DataLayer) -> String {
              `sea-orm-cli`)."
         ),
         DataLayer::Dorm => format!(
-            "The generated code starts on the in-memory adapter; enable the `dorm` feature \
-             to persist through DORM. DORM's runtime reads `{DORM_DSN_ENV}`, which the \
-             compose file sets to the same database as `{env}`."
+            "The generated code starts on the in-memory adapter; to persist, connect a sqlx \
+             pool to `{env}`, give the repository a `seiva::orm::Database` over it, and swap \
+             the adapter in the service's composition root (migrate with `sqlx migrate`)."
         ),
         DataLayer::External => {
             format!("The project owns persistence (`external`): point your own adapter at `{env}`.")
@@ -3138,8 +3073,8 @@ fn application_lib(snake: &str, pascal: &str) -> String {
          //! `infrastructure`. This is what keeps the use case independently testable.\n\
          //!\n\
          //! The write use case is ONE transaction (ADR 0021): the save AND the\n\
-         //! domain-event publish run inside `UnitOfWork::transaction`, so with the\n\
-         //! DORM gateway the event lands in the transactional outbox in the SAME\n\
+         //! domain-event publish run inside `UnitOfWork::transaction`, so with a\n\
+         //! database the event lands in the transactional outbox in the SAME\n\
          //! transaction as the business change — they commit together or not at all.\n\
          #![allow(async_fn_in_trait)]\n\n\
          use {snake}_domain::{{DomainError, Record}};\n\
@@ -3181,9 +3116,8 @@ fn infrastructure_lib(snake: &str) -> String {
          //! `seiva` for the seed loader); never on `interface`.\n\
          //!\n\
          //! The default adapters are in-memory, so a scaffolded project compiles and\n\
-         //! runs with NO database. A DORM-backed repository arrives via the `dorm`\n\
-         //! feature (the `seiva-persistence` gateway) — swap this type for it in the\n\
-         //! composition root when you turn the feature on. The adapters are `Clone`\n\
+         //! runs with NO database. `seiva module new --persist` adds a repository on\n\
+         //! PostgreSQL, and `--data dorm` one through `seiva::orm`. The adapters are `Clone`\n\
          //! (state behind an `Arc`) so the transport can hold the service as axum\n\
          //! state.\n\
          //!\n\
@@ -3201,8 +3135,8 @@ fn infrastructure_lib(snake: &str) -> String {
          use {snake}_domain::{{Record, RecordRepository, RepositoryError}};\n\
          use seiva_core::ports::{{EventPublisher, Id, IdGenerator, PortResult, Scope, UnitOfWork}};\n\n\
          /// An in-memory [`RecordRepository`], keyed by id so a repeated `save` of\n\
-         /// the same id overwrites (upsert). Replace with the DORM-backed adapter\n\
-         /// (feature `dorm`) or an external one for production.\n\
+         /// the same id overwrites (upsert). For production, use one on a\n\
+         /// database (`seiva module new --persist`).\n\
          #[derive(Clone, Default)]\n\
          pub struct InMemoryRecordRepository {{\n    by_id: Arc<Mutex<HashMap<u128, Record>>>,\n}}\n\n\
          impl InMemoryRecordRepository {{\n    /// Creates an empty repository.\n    pub fn new() -> Self {{\n        Self::default()\n    }}\n\n    /// Every record saved so far, ordered by id — for composition-level assertions.\n    pub fn saved(&self) -> Vec<Record> {{\n        let guard = self.by_id.lock().expect(\"repository poisoned\");\n        let mut records: Vec<Record> = guard.values().cloned().collect();\n        records.sort_by_key(|record| record.id);\n        records\n    }}\n}}\n\n\
@@ -3224,8 +3158,8 @@ fn infrastructure_lib(snake: &str) -> String {
          pub struct CounterIdGenerator {{\n    next: Arc<AtomicU64>,\n}}\n\n\
          impl IdGenerator for CounterIdGenerator {{\n    fn new_id(&self) -> Id {{\n        let value = self.next.fetch_add(1, Ordering::Relaxed) + 1;\n        let mut bytes = [0u8; 16];\n        bytes[8..].copy_from_slice(&value.to_be_bytes());\n        Id(bytes)\n    }}\n}}\n\n\
          /// A pass-through [`UnitOfWork`]: it runs the use-case body directly, with no\n\
-         /// real transaction. The DORM gateway's unit of work (feature `dorm`) wraps\n\
-         /// the body in a real database transaction and the transactional outbox, so\n\
+         /// real transaction. `seiva::persistence::sqlx::SqlxUnitOfWork` runs the body in a real\n\
+         /// database transaction, with the transactional outbox in it, so\n\
          /// the save and the event commit atomically; this keeps the scaffold runnable\n\
          /// with no database while the use case already codes against the port.\n\
          #[derive(Clone, Default)]\n\
@@ -3234,7 +3168,7 @@ fn infrastructure_lib(snake: &str) -> String {
          /// An [`EventPublisher`] that logs the emitted event at `debug`, so a dev run\n\
          /// with `RUST_LOG=debug` shows the use case fired it. At `info` it would write\n\
          /// one line per request: the benchmark measured that at 10% of the create\n\
-         /// route's throughput. The DORM gateway (feature `dorm`) writes it to the\n\
+         /// route's throughput. `seiva::persistence::sqlx::SqlxOutboxPublisher` writes it to the\n\
          /// transactional outbox instead, and the relay worker forwards it to the\n\
          /// broker; module choreography is wired in the composition root, not here.\n\
          #[derive(Clone, Default)]\n\
@@ -3406,64 +3340,10 @@ fn infrastructure_cargo_toml(module: &str) -> String {
          # external-id hashing (ADR 0022). The data layer stays off here.\n\
          seiva = {{ version = \"{FRAMEWORK_VERSION}\", default-features = false }}\n\
          # `#[async_trait]` for the in-memory EventPublisher adapter; `tracing` so a\n\
-         # dev run shows the emitted event. Both drop out with the DORM gateway.\n\
+         # dev run shows the emitted event.\n\
          async-trait = \"0.1\"\n\
-         tracing = \"0.1\"\n\
-         # A DORM-backed repository arrives through the `seiva-persistence` gateway\n\
-         # behind a `dorm` feature; the default in-memory adapter pulls in no ORM.\n"
+         tracing = \"0.1\"\n"
     )
-}
-
-/// The typed DORM-backed repository adapter appended to a module's
-/// `infrastructure/src/lib.rs` when `seiva module new --data dorm` is used.
-///
-/// Gated behind the crate's `dorm` feature, so it compiles ONLY when the ORM is
-/// turned on; the default build keeps the in-memory adapter and pulls in no DORM.
-/// The shape is the compile-proven one from `apps/dorm-e2e`: a `#[derive(Model)]`
-/// row and a repository that persists through the **typed DORM QuerySet**
-/// (`objects().create(...)`), never hand-written SQL. The composition root swaps
-/// `InMemoryRecordRepository` for `dorm_adapter::DormRecordRepository` once it wires
-/// a database (connect + `DormUnitOfWork`/`DormOutboxPublisher` from
-/// `seiva-persistence`).
-fn infrastructure_dorm_adapter(snake: &str) -> String {
-    format!(
-        "\n\
-         // --- DORM data layer (`seiva module new --data dorm`) -------------------\n\
-         // A typed, DORM-backed `RecordRepository` behind the `dorm` feature — the\n\
-         // paved alternative to the in-memory adapter above, modelled on the\n\
-         // compile-proven `apps/dorm-e2e`. It persists through the typed DORM\n\
-         // QuerySet over a `#[derive(Model)]` row and holds no handle: it runs\n\
-         // against the current session the gateway's `DormUnitOfWork::transaction`\n\
-         // establishes. To use it, enable the `dorm` feature and swap\n\
-         // `InMemoryRecordRepository` for `dorm_adapter::DormRecordRepository` in the\n\
-         // composition root once a database is wired.\n\
-         #[cfg(feature = \"dorm\")]\n\
-         pub mod dorm_adapter {{\n    // `Model` brings the typed `objects()` entry point into scope (the same import\n    // `apps/dorm-e2e` uses); the derive generates `NewRecordRow` and the\n    // `record_row` field-handle module alongside `RecordRow`.\n    use dorm_core::model::Model;\n    use {snake}_domain::{{Record, RecordRepository, RepositoryError}};\n\n    /// The DORM row backing a `Record`: the `id` stored as its decimal 128-bit\n    /// form (a text primary key) plus the `title`. The table is `{snake}_record`.\n    #[derive(dorm_derive::Model, Debug, Clone)]\n    #[model(table = \"{snake}_record\")]\n    struct RecordRow {{\n        #[field(primary_key, max_length = 48)]\n        id: String,\n        title: String,\n    }}\n\n    /// The DDL that creates the `{snake}_record` table idempotently — applied by\n    /// the composition root (or a migration) before the repository runs.\n    #[must_use]\n    pub fn record_table_ddl() -> String {{\n        \"CREATE TABLE IF NOT EXISTS {snake}_record (id TEXT PRIMARY KEY, title TEXT NOT NULL)\"\n            .to_owned()\n    }}\n\n    /// A real `RecordRepository` persisting a `Record` through the typed DORM\n    /// QuerySet over `RecordRow` — no hand-written SQL.\n    pub struct DormRecordRepository;\n\n    impl RecordRepository for DormRecordRepository {{\n        async fn save(&self, record: &Record) -> Result<(), RepositoryError> {{\n            // Insert through the typed `create` terminal (the proven\n            // `apps/dorm-e2e` shape). A `tenant_scoped` model would have its\n            // tenant column forced on by `scope.rs` from the ambient scope.\n            RecordRow::objects()\n                .create(NewRecordRow {{\n                    id: record.id.to_string(),\n                    title: record.title.clone(),\n                }})\n                .await\n                .map(|_| ())\n                .map_err(|e| RepositoryError(e.to_string()))\n        }}\n\n        async fn list(&self) -> Result<Vec<Record>, RepositoryError> {{\n            // `objects().all()` opens a typed QuerySet over every row; the second\n            // `all()` is the async terminal that executes it (dorm-core 0.6). Each\n            // row is then lifted back into the domain `Record` (parse the text id,\n            // re-check the rule). Pagination arrives in a later slice.\n            let rows = RecordRow::objects()\n                .all()\n                .all()\n                .await\n                .map_err(|e| RepositoryError(e.to_string()))?;\n            rows.into_iter()\n                .map(|row| {{\n                    let id: u128 = row\n                        .id\n                        .parse()\n                        .map_err(|_| RepositoryError(format!(\"invalid record id: {{}}\", row.id)))?;\n                    Record::new(id, row.title).map_err(|e| RepositoryError(e.to_string()))\n                }})\n                .collect()\n        }}\n    }}\n}}\n"
-    )
-}
-
-/// The manifest fragment appended to a module's `infrastructure/Cargo.toml` when
-/// `seiva module new --data dorm` is used: the optional ORM deps the typed adapter
-/// needs and the `dorm` feature that pulls them in.
-///
-/// The deps are `optional = true` and reached only through the feature, so the
-/// default build pulls in no ORM — the gateway boundary, enforced by Cargo.
-fn infrastructure_dorm_features() -> String {
-    // A plain literal (no interpolation): the real `{`/`}` of the dep tables would
-    // otherwise need escaping in a `format!`, and an unformatted `format!` is a lint.
-    "\n\
-     # --- DORM data layer (`seiva module new --data dorm`) -------------------\n\
-     # Optional ORM deps, pulled in ONLY by the `dorm` feature below, so the\n\
-     # default build stays in-memory and DORM-free (the gateway boundary). The\n\
-     # typed adapter uses the DORM model derive and the QuerySet directly; the\n\
-     # `seiva-persistence` gateway (UnitOfWork/outbox) is wired in the composition\n\
-     # root, not here.\n\
-     dorm-core = { version = \"0.6\", optional = true }\n\
-     dorm-derive = { version = \"0.3\", optional = true }\n\n\
-     [features]\n\
-     # Turn on the typed DORM-backed repository adapter (`dorm_adapter`).\n\
-     dorm = [\"dep:dorm-core\", \"dep:dorm-derive\"]\n"
-        .to_owned()
 }
 
 fn interface_cargo_toml(module: &str) -> String {
@@ -3593,56 +3473,6 @@ mod tests {
         assert_eq!(deps.matches("\nseiva-core = ").count(), 1, "{cargo}");
         assert_eq!(dev.matches("\nseiva-core = ").count(), 1, "{cargo}");
         assert!(cargo.contains("[dev-dependencies]\ntokio"));
-    }
-
-    /// `--shape lite --data dorm`: the layered shape's typed DORM adapter, in the
-    /// lite crate's `src/infrastructure.rs` behind the lite crate's own `dorm`
-    /// feature. Without `--data dorm` the lite crate has no feature and no ORM.
-    #[test]
-    fn a_lite_module_paves_the_dorm_adapter_behind_its_own_feature() {
-        let get = |files: &[GeneratedFile], path: &str| {
-            files
-                .iter()
-                .find(|f| f.path == path)
-                .map(|f| f.contents.clone())
-                .unwrap()
-        };
-        let files = lite_module_files_with_dorm_adapter("tags", false).unwrap();
-        let infra = get(&files, "modules/tags/src/infrastructure.rs");
-        let adapter = &infra[infra
-            .find("#[cfg(feature = \"dorm\")]")
-            .expect("the gated adapter")..];
-        assert!(adapter.contains("pub mod dorm_adapter"));
-        assert!(adapter.contains("use crate::domain::{Record, RecordRepository, RepositoryError};"));
-        assert!(
-            !infra.contains("tags_domain"),
-            "no layer-crate path in a lite file"
-        );
-
-        let cargo = get(&files, "modules/tags/Cargo.toml");
-        assert!(
-            cargo.contains("dorm-core = { version = \"0.6\", optional = true }"),
-            "{cargo}"
-        );
-        assert!(
-            cargo.contains("dorm-derive = { version = \"0.3\", optional = true }"),
-            "{cargo}"
-        );
-        assert!(
-            cargo.contains("[features]\ndorm = [\"dep:dorm-core\", \"dep:dorm-derive\"]"),
-            "{cargo}"
-        );
-        // The optional deps sit in `[dependencies]`, not after `[features]`.
-        assert!(cargo.find("dorm-core").unwrap() < cargo.find("[dev-dependencies]").unwrap());
-
-        let plain = get(
-            &lite_module_files("tags", false).unwrap(),
-            "modules/tags/Cargo.toml",
-        );
-        assert!(
-            !plain.contains("dorm") && !plain.contains("[features]"),
-            "{plain}"
-        );
     }
 
     #[test]
@@ -4339,58 +4169,10 @@ mod tests {
         assert!(infra.contains("pub struct InMemoryRecordRepository"));
         assert!(infra.contains("impl RecordRepository for InMemoryRecordRepository"));
         assert!(infra.contains("PortResult"));
-        // DORM is mentioned only as the future feature-gated option, in a comment.
-        assert!(
-            infra.contains("`dorm`") && infra.contains("feature"),
-            "the DORM-via-feature note must be present"
-        );
-        // The default module ships NO typed DORM adapter and NO ORM deps.
-        assert!(
-            !infra.contains("pub mod dorm_adapter"),
-            "the default (in-memory) module must not emit the DORM adapter"
-        );
         let cargo = contents(&files, "modules/notes/infrastructure/Cargo.toml");
         assert!(
-            !cargo.contains("dorm-core") && !cargo.contains("[features]"),
-            "the default manifest must pull in no ORM and declare no dorm feature"
-        );
-    }
-
-    // B1 slice 1 (ADR roadmap): `--data dorm` paves a typed DORM-backed repository
-    // behind the module's `dorm` feature, modelled on the compile-proven dorm-e2e,
-    // WITHOUT disturbing the in-memory default the composition root wires.
-    #[test]
-    fn data_dorm_module_appends_a_feature_gated_typed_dorm_adapter() {
-        let files = module_files_with_dorm_adapter("notes", false).unwrap();
-        let infra = contents(&files, "modules/notes/infrastructure/src/lib.rs");
-
-        // The in-memory adapter is still there (non-breaking: main.rs wiring unchanged).
-        assert!(infra.contains("pub struct InMemoryRecordRepository"));
-        // The typed DORM adapter is appended, behind the `dorm` feature.
-        assert!(infra.contains("#[cfg(feature = \"dorm\")]"));
-        assert!(infra.contains("pub mod dorm_adapter"));
-        // It is TYPED — the DORM model derive and the QuerySet, not hand-written SQL.
-        assert!(infra.contains("#[derive(dorm_derive::Model"));
-        assert!(infra.contains("RecordRow::objects()"));
-        assert!(infra.contains(".create(NewRecordRow"));
-        assert!(infra.contains("impl RecordRepository for DormRecordRepository"));
-        assert!(
-            !infra.contains("db::sql") && !infra.contains("db::execute"),
-            "the paved adapter must be typed, never raw SQL"
-        );
-
-        // The manifest pulls the ORM in ONLY through the `dorm` feature (optional deps).
-        let cargo = contents(&files, "modules/notes/infrastructure/Cargo.toml");
-        assert!(cargo.contains("[features]"));
-        assert!(cargo.contains("dorm = [\"dep:dorm-core\", \"dep:dorm-derive\"]"));
-        assert!(cargo.contains("dorm-core = { version = \"0.6\", optional = true }"));
-        assert!(cargo.contains("dorm-derive = { version = \"0.3\", optional = true }"));
-
-        // A2 slice 2: the DORM adapter also implements the new `list` port method
-        // (via the typed `all()` terminal), so `--features dorm` still compiles.
-        assert!(infra.contains("async fn list(&self) -> Result<Vec<Record>, RepositoryError>"));
-        assert!(
-            infra.contains("RecordRow::objects()\n                .all()\n                .all()")
+            !cargo.contains("orm\"") && !cargo.contains("sqlx"),
+            "the default manifest must pull in no ORM and no database"
         );
     }
 
@@ -5506,18 +5288,10 @@ mod tests {
             );
             assert!(readme.contains("`CATALOG_DATABASE_URL`"), "{layer:?}");
             assert!(readme.contains("datasource catalog"), "{layer:?}");
-            if layer == DataLayer::Dorm {
-                // DORM's runtime reads only DELONIX_ORM_DSN: kept, same database.
-                assert!(compose.contains(&format!("      DELONIX_ORM_DSN: {dsn}\n")));
-                assert!(readme.contains("`dorm` feature"));
-            } else {
-                assert!(
-                    !compose.contains("DELONIX_ORM_DSN"),
-                    "{layer:?}:\n{compose}"
-                );
-                assert!(!readme.contains("dorm"), "{layer:?}:\n{readme}");
-                assert!(!service_data_note("catalog", layer).contains("dorm"));
-            }
+            assert!(
+                !compose.contains("DELONIX_ORM_DSN"),
+                "{layer:?}:\n{compose}"
+            );
         }
         // The default (and `service_files`) is the default layer, sqlx.
         assert_eq!(

@@ -183,11 +183,22 @@ macro_rules! into_f {
 into_f!(
     i32,
     i64,
+    f64,
     bool,
     String,
+    Vec<u8>,
+    serde_json::Value,
+    crate::orm::types::DateTime<crate::orm::types::Utc>,
     sqlx::types::Decimal,
     sqlx::types::Uuid
 );
+
+/// A nullable column: `None` is `NULL`.
+impl<T: ToValue> From<Option<T>> for F {
+    fn from(v: Option<T>) -> F {
+        F::lit(v)
+    }
+}
 
 impl From<&str> for F {
     fn from(v: &str) -> F {

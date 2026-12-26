@@ -160,12 +160,11 @@ plugins:
             LLVM release profile: Perfil de release LLVM
             Production-path load: Carga no caminho de produção
             Admin console migration: Migração da consola de admin
-            DORM (the data layer): DORM (a camada de dados)
+            DORM (the native ORM): DORM (o ORM nativo)
             Schema and models: Schema e modelos
             Relations: Relações
-            Backends: Backends
-            CLI and Studio: CLI e Studio
-            Using DORM from Seiva: Usar o DORM a partir do Seiva
+            Transactions and concurrency: Transacções e concorrência
+            DORM in a module: O DORM num módulo
             dx (the package manager): dx (o gestor de pacotes)
             Package management: Gestão de pacotes
             dx vs Cargo: dx vs Cargo
@@ -278,17 +277,15 @@ nav:
           - LLVM release profile: topics/performance/llvm-profile.md
           - Production-path load: topics/performance/production-load.md
       - Admin console migration: topics/admin-console-migration.md
-  - DORM (the data layer):
+  - DORM (the native ORM):
       - dorm/index.md
+      - DORM in a module: dorm/using-from-seiva.md
       - Schema and models: dorm/schema-and-models.md
       - Making queries: dorm/queries.md
       - Relations: dorm/relations.md
       - Migrations: dorm/migrations.md
-      - Transactions: dorm/transactions.md
+      - Transactions and concurrency: dorm/transactions.md
       - Raw SQL: dorm/raw-sql.md
-      - Backends: dorm/backends.md
-      - CLI and Studio: dorm/cli-and-studio.md
-      - Using DORM from Seiva: dorm/using-from-seiva.md
   - dx (the package manager):
       - dx/index.md
       - Package management: dx/package-management.md

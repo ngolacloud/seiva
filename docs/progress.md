@@ -9,8 +9,9 @@
 A [ADR 0063](adr/0063-native-orm-over-sqlx.md) decide que o DORM passa a `seiva::orm`: a API do
 Django, com o sqlx como motor, na transacção do `SqlxUnitOfWork`. Construídas a fatia 1 (consultas,
 relações, bloqueios, versões e transacções aninhadas, com provas de concorrência contra o
-PostgreSQL) e a fatia 2: as migrações do sqlx e as structs escritas a partir do esquema do projecto,
-hoje no `seiva schema sync` da ADR 0064. Faltam o `--data dorm` e a retirada do DORM publicado.
+PostgreSQL), a fatia 2 (as migrações do sqlx e as structs escritas a partir do esquema do projecto,
+hoje no `seiva schema sync` da ADR 0064) e a fatia 3: o `seiva module new --data dorm` escreve um
+módulo em `seiva::orm`, com o `examples/books` como referência. Falta a retirada do DORM publicado.
 
 ## Estado (2026-12-26) — um só contrato de persistência (ADR 0062)
 

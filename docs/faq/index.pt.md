@@ -3,9 +3,9 @@
 ### O Seiva é uma web framework ou um ORM?
 
 O Seiva é a **framework** — a camada de serviço, distribuição e domínio à volta de
-uma fonte de dados. A fonte de dados por omissão do scaffold é o **sqlx**; o **DORM**
-(o ORM da Delonix) é um produto experimental e independente, ligado apenas através da feature opcional `dorm`. O núcleo da
-framework nunca depende do DORM.
+uma fonte de dados. A fonte de dados por omissão do scaffold é o **sqlx**. Também tem um ORM próprio, o
+[DORM](../dorm/index.md), experimental e atrás da feature `orm`. Sem essa feature nada dele é
+compilado.
 
 ### O que me dá o Seiva para além de routing e validação?
 
@@ -30,8 +30,8 @@ sentidos.
 Não. A camada de application de cada módulo codifica contra *portas* só-de-traits.
 Um módulo novo começa com adaptadores em memória e a camada de dados por omissão é o
 sqlx ([persistir um módulo](../howto/persist-a-module.md)); podes assentar um
-repositório sobre qualquer fonte de dados externa. O DORM é uma opção experimental de baterias
-incluídas, não um aprisionamento.
+repositório sobre qualquer fonte de dados externa. O DORM é uma opção, escolhida para cada
+módulo.
 
 ### Porquê Rust, quando o Prisma acabou de sair *do* Rust?
 

@@ -249,13 +249,7 @@ fn a_module_is_generated_with_the_fields_it_was_asked_for() {
     for args in [
         &["module", "new", "bad", "--field", "price:money"][..],
         &[
-            "module",
-            "new",
-            "bad",
-            "--data",
-            "dorm",
-            "--field",
-            "price:u64",
+            "module", "new", "bad", "--data", "dorm", "--field", "ctid:u64",
         ],
     ] {
         let out = seiva(&root, args).output().expect("seiva");

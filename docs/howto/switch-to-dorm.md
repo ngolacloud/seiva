@@ -1,51 +1,67 @@
 # How to switch a module to DORM
 
-[DORM](../dorm/index.md) is an experimental data layer. The default is sqlx, and for a
-service going to production start with
-[how to persist a module](persist-a-module.md). Choose DORM when you want typed queries
-and migrations generated from the schema, and accept that it is still changing.
+[DORM](../dorm/index.md) is the native ORM, `seiva::orm`. It runs on the pool and in the transaction of
+sqlx, so a module can change its repository and nothing else: the tables, the migrations, the events
+and the use cases stay. It is experimental.
 
-1. **Choose the layer.** For a new project:
+For a new module there is nothing to switch: `seiva module new <name> --data dorm`.
 
-   ```console
-   $ seiva new shop --data dorm
-   ```
+## From SQL of your own
 
-   In an existing project, change `seiva.toml`:
+For a module created with `--persist`, here `tags`:
 
-   ```toml
-   [data]
-   layer = "dorm"
-   ```
+1. **Turn the ORM on.** In the manifest of `infrastructure`, add `orm` to the features of `seiva`.
 
-2. **Set up the data layer and create the tables.** These commands need the `dorm`
-   command (`cargo install dorm-cli`):
+2. **Generate the structs.** The model of the module in `schema/<project>.schema` must describe the
+   table as it is, which for a module made with `--persist` it does:
 
    ```console
-   $ seiva db init                 # PostgreSQL; or --backend mysql | sqlite
-   $ export DATABASE_URL=postgres://seiva:seiva@127.0.0.1:5432/shop
-   $ seiva db dev initial
+   $ seiva schema sync
    ```
 
-   `db dev` writes the migration from the module's `namespace` in
-   `schema/<project>.schema`, and applies it. With `--backend mysql` or `sqlite`, use
-   that engine's connection string.
+   It writes `models.rs` beside the repository. Add `mod models;` to `lib.rs`.
 
-3. **Write the repository and connect it.** The scaffold still generates the in-memory
-   one: implement `RecordRepository` over the generated models in `infrastructure`. In
-   the composition root, use it in place of `InMemoryRecordRepository`, and take the unit of
-   work, the ids and the event publisher from `seiva-persistence`
-   (`DormUnitOfWork`, `UuidIdGenerator`, `DormOutboxPublisher`).
+3. **Change the repository, one query at a time.** Give it a `seiva::orm::Database` made from the same
+   pool:
 
-4. **Run DORM's relay**, `seiva_persistence::dorm::relay`, to deliver the events.
-   `SqlxOutboxRelay` does not read DORM's outbox.
+   ```rust
+   let database = seiva::orm::Database::new(pool.clone());
+   ```
 
-The facade, the domain and the use case do not change: they code against the ports.
+   SQL and the ORM work in the same transaction, so the module runs at every step. See
+   [the repository](../dorm/using-from-seiva.md#the-repository).
+
+4. **Run the tests of the module**, against PostgreSQL.
+
+The repository that `seiva module new` writes is a good model to copy: create a module in a temporary
+project with `--data dorm`, and look at its `lib.rs`.
+
+## From memory
+
+Follow [a module that already exists](persist-a-module.md#a-module-that-already-exists), with
+`--data dorm` in place of `--persist`.
+
+## From the published DORM
+
+A project with the file `data/dorm.schema` uses the DORM that was a separate product. `seiva db` still
+works there, and `seiva module new --data dorm` is refused, because the two keep separate histories of
+migrations. No command moves one to the other. By hand:
+
+1. Read the tables as they are, with `pg_dump --schema-only`.
+2. Make `schema/<project>.schema` describe them, and move `data/` out of the project.
+3. Record it with `seiva schema sync --baseline`.
+4. Create the tables `seiva_outbox` and `seiva_idempotency`, from
+   [the framework's own tables](../topics/data-layer/migrations.md#the-frameworks-own-tables).
+5. Change `dorm_core::prelude` to `seiva::orm::prelude`, `DormUnitOfWork` to `SqlxUnitOfWork`,
+   `DormOutboxPublisher` to `SqlxOutboxPublisher`, and the relay to `SqlxOutboxRelay`.
+
+Deliver what is left in the old outbox before the change: the new relay does not read it. SQLite and
+MySQL have no path, because `seiva::orm` speaks PostgreSQL only.
 
 ## Related
 
-- [Using DORM from Seiva](../dorm/using-from-seiva.md) · [DORM's migrations](../dorm/migrations.md)
-- [The data layer](../topics/data-layer/index.md) · [Multiple databases](../topics/data-layer/multiple-databases.md)
+- [DORM in a module](../dorm/using-from-seiva.md) · [Migrations](../topics/data-layer/migrations.md)
+- [The data layer](../topics/data-layer/index.md) · [How to persist a module](persist-a-module.md)
 
 ---
 

@@ -1,221 +1,173 @@
 # Making queries
 
-Everything starts at `Model::objects()`. It returns a `Manager`, and from there
-you build a **`QuerySet`** — lazy and immutable. Every method consumes `self` and
-returns a new one, so nothing reaches the database until you `await` a terminal
-method, and a base query is safely reusable.
+Every query starts at `Model::objects()`. It is lazy: it reaches the database when you await a
+terminal method. Each method returns a new query, so a base can be reused.
 
 ```rust
-let base   = Post::objects().filter(post::title.icontains("rust"));
-let recent = base.clone().order_by([post::published_at.desc()]).limit(5);
-let count  = base.count().await?;   // `base` is untouched by `recent`
+use seiva::orm::prelude::*;
+
+let rust = Post::objects().filter(post::title.icontains("rust"));
+let count = rust.clone().count().await?;
+let newest = rust.order_by([post::created_at.desc()]).limit(5).all().await?;
 ```
 
-Two branches built from the same base cannot disturb each other, because neither
-mutated it.
+These examples use the models of [Schema and models](schema-and-models.md).
 
-> In a Seiva module this builder lives inside the repository adapter, behind the
-> application's repository port — the use case asks the port for what it needs
-> and never names `QuerySet`. See
-> [Making queries (framework view)](../topics/data-layer/queries.md).
+## Read
 
-## Reading rows
+| Method | Gives |
+|---|---|
+| `all()` | Every row, in a `Vec` |
+| `first()`, `last()` | An `Option`, by the order of the query |
+| `get()` | Exactly one row. None is `Error::DoesNotExist`, and more is `Error::MultipleObjectsReturned` |
+| `count()`, `exists()` | How many, and whether there is any |
+| `fetch_page(size)` | [One page](#pages) |
+| `stream()` | Rows one at a time, for a result that does not fit in memory. Not inside a transaction |
 
-| Terminal | Returns | Notes |
-|---|---|---|
-| `.all()` | `Vec<T>` | Every matching row. |
-| `.first()` | `Option<T>` | The first, respecting the ordering. |
-| `.last()` | `Option<T>` | The last; reverses the ordering and takes one. |
-| `.get(q)` | `T` | Exactly one. Errors `DoesNotExist` for none, `MultipleObjectsReturned` for more than one. |
-| `.count()` | `i64` | `COUNT(*)` of the match. |
-| `.exists()` | `bool` | Whether anything matches, without counting. |
+`Post::objects().get(post::id.eq(42))` is short for a `filter` followed by `get()`.
 
-```rust
-let one   = Post::objects().get(post::id.eq(42)).await?;
-let maybe = Post::objects().filter(post::slug.eq("on-engines")).first().await?;
-let n     = Post::objects().filter(post::title.icontains("rust")).count().await?;
-```
+With nothing to filter, `Post::objects().all()` is the query over the whole table, and not yet its
+rows: `Post::objects().all().count()`, or `.all().all()` to read it all.
 
-## Filtering: `filter`, `exclude`, and `Q`
+## Filter
 
-`filter` narrows; `exclude` is its complement. Repeated calls are `AND`-ed:
+`filter` keeps the rows that match, and `exclude` leaves them out. Join conditions with `&`, `|`
+and `!`:
 
 ```rust
-Post::objects()
-    .filter(post::title.icontains("rust"))
-    .exclude(post::slug.startswith("draft-"))
-```
-
-Each `post::field.<lookup>(value)` builds a `Q`. Combine them with `&` (and),
-`|` (or), `!` (not):
-
-```rust
-use dorm_core::prelude::*;
-
 let q = (post::title.icontains("rust") | post::title.icontains("ferris"))
-      & !post::slug.startswith("draft-");
+    & !post::slug.startswith("draft-");
 Post::objects().filter(q).all().await?;
 ```
 
-### Field lookups
+| Condition | Methods |
+|---|---|
+| Compare | `eq`, `gt`, `gte`, `lt`, `lte` |
+| One of several, or between two | `is_in([a, b])`, `range(low, high)` |
+| No value | `isnull(true)` |
+| Text | `contains`, `startswith`, `endswith`, `regex`, and `iexact`, `icontains`, `iendswith`, `iregex` to ignore case |
 
-Each typed handle carries only the lookups that make sense for its column type.
+`filter_str("title__icontains", "rust")` is the same query from a name in a string. A name that is
+not in the model is an error, so it is safe with a name that comes from a request.
 
-| Lookup | Method | SQL |
-|---|---|---|
-| exact | `field.eq(v)` | `col = $1` |
-| comparisons | `field.gt(v)`, `.gte(v)`, `.lt(v)`, `.lte(v)` | `col > $1`, … |
-| in a set | `field.is_in([a, b, c])` | `col IN ($1, $2, $3)` |
-| in a range | `field.range(lo, hi)` | `col BETWEEN $1 AND $2` |
-| is null | `field.isnull(true)` | `col IS NULL` |
-| case-insensitive exact | `field.iexact(v)` | `col ILIKE $1` *(text)* |
-| contains | `field.contains(v)`, `.icontains(v)` | `col LIKE '%'‖$1‖'%'` *(text)* |
-| starts with | `field.startswith(v)` | `col LIKE $1‖'%'` *(text)* |
-
-### The dynamic (string-keyed) form
-
-The same query can be built from strings — the form a REPL or an admin console
-sends. It produces the identical plan, and only columns the derive macro
-registered resolve; an invented name is an error, not a query:
-
-```rust
-Post::objects().filter_str("title__icontains", "rust").all().await?;
-```
-
-## Ordering, limit, offset, distinct
+## Order and limit
 
 ```rust
 Post::objects()
-    .order_by([post::published_at.desc(), post::slug.asc()])
-    .offset(20)
+    .order_by([post::created_at.desc(), post::id.asc()])
     .limit(10)
-    .distinct()
+    .offset(20)
     .all()
     .await?;
 ```
 
-- `order_by` **replaces** rather than appends — the last call wins.
-- The string form is `.order_by_str(&["-published_at", "slug"])`.
-- With no `order_by`, the model's `#[model(ordering = …)]` applies.
+A second `order_by` replaces the first. With none, the `ordering` of the model applies.
 
-### Keyset pagination for lists
+## Pages
 
-Offset pagination is available, but for user-facing lists prefer **keyset**
-(cursor) pagination: a cursor over a stable ordering is stable under concurrent
-writes and does not degrade on deep pages. DORM provides keyset cursors with a
-**signed** cursor token (the signing key is configured by the host, with no
-forgeable default), so a client cannot tamper with the position. In a Seiva
-service the `list` route convention carries the cursor parameters and the
-repository turns them into a bounded, ordered read; see the framework-level
-[pagination note](../topics/data-layer/queries.md#pagination). The signing-key
-configuration is part of what the [gateway](using-from-seiva.md) sets up.
-
-## Creating rows
-
-Insert with the generated `New…` struct, which omits database-filled columns.
-`create` returns the row as stored, with those columns filled in:
+For a list that a person goes through, use `fetch_page` and not `offset`: a deep page costs the same
+as the first, and a row that is added meanwhile does not move the others.
 
 ```rust
-let ada = Author::objects()
-    .create(NewAuthor { name: "Ada Lovelace".into() })
-    .await?;
-println!("new id = {}", ada.id);   // filled by the database
+let mut query = Post::objects().order_by([post::created_at.desc()]);
+if let Some(cursor) = &request.cursor {
+    query = query.after(cursor)?;
+}
+let page = query.fetch_page(20).await?;
+// page.items, and page.next for the following request
 ```
 
-Insert many in a single statement, or fetch-or-insert idempotently under a race
-(a lost insert retries as a read):
+The cursor is signed, and works only for the query that made it. Give the key once, at startup,
+from a secret of the service: `seiva::orm::cursor::set_cursor_key(secret)`. Without a key
+`fetch_page` fails when there is a next page.
+
+## Create
 
 ```rust
-Author::objects()
-    .bulk_create(vec![NewAuthor { name: "Ada".into() }, NewAuthor { name: "Grace".into() }])
-    .await?;
-
-let (author, created) = Author::objects()
-    .get_or_create(author::name.eq("Ada"), NewAuthor { name: "Ada".into() })
+let post = Post::objects()
+    .create(NewPost {
+        tenant: "acme".into(),
+        author: ada.as_fk(),
+        slug: "on-engines".into(),
+        title: "On engines".into(),
+        status: None, // the default of the schema
+        views: None,
+    })
     .await?;
 ```
 
-## Updating rows
+- `create` returns the row as it was stored.
+- `bulk_create(rows)` inserts many, all or none.
+- `get_or_create(condition, new)` and `update_or_create(condition, new, changes)` also say whether
+  they created the row. They need a unique constraint on what the condition compares: with it,
+  callers that race leave one row.
+- A unique constraint that refuses a write is `Error::Unique`.
 
-`update` applies a set of assignments to every matching row and returns how many
-it touched. Build assignments with `field.set(expr)` or `Assignment::new`:
-
-```rust
-let n = Post::objects()
-    .filter(post::slug.eq("on-engines"))
-    .update(vec![post::title.set("On Analytical Engines")])
-    .await?;
-```
-
-An `F` expression computes from the column itself — **atomic in the database**,
-so two concurrent callers both take effect where a read-modify-write would lose
-one:
+## Change
 
 ```rust
-use dorm_core::prelude::*;
-
-// views = views + 1, inside the UPDATE
 Post::objects()
     .filter(post::id.eq(42))
-    .update(vec![Assignment::new("views", F::col("views") + 1)])
+    .update(vec![post::views.set(F::col("views") + 1)])
     .await?;
 ```
 
-## Deleting rows
+`update` changes every row that matches and returns how many. `F` computes in the database, so no
+increment is lost when two run at once.
+
+To change a row you have read, change the struct and call `save().await?`. With a `@version`
+column, a save over a row that somebody else changed is
+[an `Error::Conflict`](transactions.md#concurrent-writers).
+
+## Delete
 
 ```rust
-let removed = Post::objects()
-    .filter(post::slug.startswith("draft-"))
-    .delete()
-    .await?;   // u64: how many were deleted
+let removed = Post::objects().filter(post::slug.startswith("draft-")).delete().await?;
 ```
 
-## Aggregates and projections
+On a model with `@@softDelete` the rows stay and are hidden. `seiva::orm::db::with_deleted(future)`
+shows them, and `with_hard_delete(future)` removes them for good.
 
-`aggregate` computes over the whole query and returns one row of named values;
-`annotate` adds a per-group aggregate (counting the reverse side of a relation is
-the classic case — see [relations](relations.md)):
+## Aggregates
 
 ```rust
-use dorm_core::prelude::*;
+let total = Post::objects()
+    .all()
+    .aggregate(vec![Aggregate::new("views", AggKind::Sum, "views")])
+    .await?;
 
-let row   = Post::objects()
-    .aggregate(vec![Aggregate::new("total", AggKind::Count, "id")]).await?;
-let total = row.get("total");   // a Value
+let posts_per_author = Author::objects()
+    .annotate(Aggregate::new("n", AggKind::Count, "posts"))
+    .values(&["name", "n"])
+    .rows()
+    .await?;
 ```
 
-`AggKind` is `Count`, `Sum`, `Avg`, `Min`, `Max`; `count_of(path)` is shorthand
-for a single `COUNT`.
+There are `Count`, `Sum`, `Avg`, `Min` and `Max`. `values(…)` picks columns, and is read with
+`rows()`, which gives a map from name to `Value` for each row.
 
-To select named columns instead of whole structs, project with `values` and read
-with `rows` (name-to-`Value` maps). `values()` and `all()` are mutually exclusive
-— calling `all()` on a projected query is refused rather than decoding the wrong
-columns:
+## Tenants
+
+On a `@@tenantScoped` model, each read, change and delete is limited to the tenant of the unit of
+work, and a new row carries it. For a read outside a transaction, name the tenant:
 
 ```rust
-let rows = Post::objects().values(&["id", "title"]).rows().await?;
-for r in rows {
-    println!("{} {}", r["id"], r["title"]);
-}
+let newest = Post::objects().order_by([post::created_at.desc()]).all();
+let posts = with_scope(scope, newest).await?;
 ```
 
-## Seeing the SQL — without a database
+The filter covers the model the query starts from. It does not cover the tables it joins, nor SQL
+that you write. [Row-level security](../topics/data-layer/transactions.md#row-level-security)
+covers both.
 
-Any `QuerySet` can show the SQL and parameters it would run, with values as bound
-placeholders. This needs no database and is the foundation of DORM's snapshot
-tests:
+## See the SQL
 
-```rust
-let sql = Post::objects().filter(post::title.icontains("rust")).sql()?;
-println!("{}", sql.text);          // SELECT … WHERE "posts"."title" ILIKE $1
-println!("{}", sql.params.len());  // 1
-```
+`query.sql()?` gives the text and the parameters, and needs no database. It shows the query before the
+filters of tenant and soft delete.
 
 ## Related
 
-- [Relations](relations.md) · [Transactions](transactions.md) ·
-  [Raw SQL](raw-sql.md)
-- [Schema and models](schema-and-models.md) · [Backends](backends.md)
+- [Relations](relations.md) · [Transactions and concurrency](transactions.md) · [Raw SQL](raw-sql.md)
 
 ---
 

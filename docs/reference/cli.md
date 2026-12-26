@@ -105,7 +105,7 @@ exit code through, or reports `1` for a failed step.
 ## Shell completion — `seiva completion <shell>`
 
 Completion is dynamic: the script calls back into `seiva` on every TAB, so it
-completes commands and flags **and values** — `--kind`, `--data`, `--backend`,
+completes commands and flags **and values** — `--kind`, `--data`,
 the known extensions, and the modules of the project in the current directory
 (`seiva service add <TAB>` offers the modules without a service, `service remove
 <TAB>` the ones that are). It stays correct when `seiva` is upgraded.
@@ -213,7 +213,8 @@ Created module `polls` (facade v1, 5 layer crates). Registered in the workspace,
 migration tool.
 
 The module runs at once on in-memory adapters, whatever the data layer. On sqlx,
-`--persist` writes the PostgreSQL ones (below); on another layer you write the repository:
+`--persist` writes the PostgreSQL ones (below), and `--data dorm` writes them with the ORM; on another
+layer you write the repository:
 see [the data layer](../topics/data-layer/index.md).
 
 A name the generated code could not compile with is refused, and nothing is written: a
@@ -294,8 +295,8 @@ register what reacts to one in `apps/shop-api/src/main.rs`. `seiva service add p
 gives the service its own database, read from `PRODUCTS_DATABASE_URL`.
 
 The code is yours to change. Before production, add the tenant filter if the service has
-several tenants, and a `tls-*` feature of sqlx if the database requires TLS. `--persist`
-works with the sqlx layer only.
+several tenants, and a `tls-*` feature of sqlx if the database requires TLS. `--data dorm` writes the
+same with a repository on [`seiva::orm`](../dorm/using-from-seiva.md). SeaORM has no such option.
 
 ## 4. Run it — `seiva start`
 
@@ -423,17 +424,17 @@ when the facades change; it is not meant to be edited.
 `seiva db` reads `[data] layer` from `seiva.toml` and runs that layer's own tool.
 The verbs are the same whatever the layer:
 
-| `seiva db …` | sqlx (default) | SeaORM | DORM (experimental) |
-|---|---|---|---|
-| `init` | `sqlx database create` | `sea-orm-cli migrate init` | `dorm init` |
-| `dev <name>` | `sqlx migrate add -r <name>` | `sea-orm-cli migrate generate <name>` | `dorm migrate dev <name>` |
-| `migrate` | `sqlx migrate run` | `sea-orm-cli migrate up` | `dorm migrate` |
-| `status` | `sqlx migrate info` | `sea-orm-cli migrate status` | `dorm migrate status` |
-| `rollback [--to V]` | `sqlx migrate revert [--target-version V]` | `sea-orm-cli migrate down` (no `--to`) | `dorm migrate down <V>` (`--to` required) |
-| `reset --yes` | `sqlx database reset -y` | `sea-orm-cli migrate fresh` | `dorm migrate down 0`, then `dorm migrate` |
-| `pull` | advice: no introspection | `sea-orm-cli generate entity` | `dorm db pull` |
-| `studio` | advice: use your DB client | advice: use your DB client | `dorm studio` |
-| `seed [--demo]` | runs the project to load each module's `seed/` data | the same | the same |
+| `seiva db …` | sqlx (default) and DORM | SeaORM |
+|---|---|---|
+| `init` | `sqlx database create` | `sea-orm-cli migrate init` |
+| `dev <name>` | `sqlx migrate add -r <name>` | `sea-orm-cli migrate generate <name>` |
+| `migrate` | `sqlx migrate run` | `sea-orm-cli migrate up` |
+| `status` | `sqlx migrate info` | `sea-orm-cli migrate status` |
+| `rollback [--to V]` | `sqlx migrate revert [--target-version V]` | `sea-orm-cli migrate down` (no `--to`) |
+| `reset --yes` | `sqlx database reset -y` | `sea-orm-cli migrate fresh` |
+| `pull` | advice: no introspection | `sea-orm-cli generate entity` |
+| `studio` | advice: use your DB client | advice: use your DB client |
+| `seed [--demo]` | runs the project to load each module's `seed/` data | the same |
 
 With SeaORM, `init` also makes the `migration/` crate usable where it stands: it
 excludes it from the workspace and enables the Postgres driver the template leaves
@@ -458,8 +459,10 @@ named as the refusal prints it: `--confirm-target db.staging:5432/polls`.
 shows a password. The flag itself stays in your shell history, so prefer the variable.
 
 With `--data external` the project owns persistence, so every verb only
-prints advice. The DORM column delegates to the DORM CLI (`dorm`), found on `PATH`
-or via `SEIVA_DORM_BIN`; `seiva db init --backend mysql | sqlite` is DORM-only.
+prints advice. In a project whose layer is `dorm`, `dev <name>`
+is `seiva schema sync --name <name>`. A project that has `data/dorm.schema` is on
+the [published DORM](../dorm/index.md#the-published-dorm), and `seiva db` runs its `dorm` command
+(`PATH`, or `SEIVA_DORM_BIN`).
 See [Migrations](../topics/data-layer/migrations.md) and
 [Making queries](../topics/data-layer/queries.md).
 
@@ -518,7 +521,7 @@ $ seiva service remove polls          # fold it back: removes the service, reset
 The service owns its database, and the project schema records it whatever the
 data layer (ADR 0055): `add` writes `datasource polls`, read from
 `POLLS_DATABASE_URL`, and the service's `compose.yaml` sets that variable to its own
-`polls-db` (a DORM project's service also gets `DELONIX_ORM_DSN`). `remove` deletes
+`polls-db`. `remove` deletes
 the block. The generated service starts on the in-memory adapters, as a new module
 does, or on its own database when the module was created with `--persist`. `--dry-run` lists the schema edit with the files.
 

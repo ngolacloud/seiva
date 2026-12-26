@@ -1,5 +1,5 @@
 //! `seiva module new <name> --persist` (ADR 0060): the module keeps its records in
-//! PostgreSQL through sqlx from the first run.
+//! PostgreSQL from the first run, through sqlx or, with `--data dorm`, `seiva::orm`.
 //!
 //! What a project otherwise writes by hand over `seiva::persistence::sqlx::with_current_tx`: the
 //! migration, the repository, an id generator that survives a restart, and the pool,
@@ -12,13 +12,13 @@ use super::{
     deploy, for_shape, parse_fields, turn_on_seiva_feature, GeneratedFile, ModuleShape,
     ScaffoldError, FRAMEWORK_VERSION,
 };
-use crate::schema::{parse, rows, Schema};
+use crate::schema::{parse, rows, rust, Schema};
 
 /// Columns every PostgreSQL table already has.
 const SYSTEM_COLUMNS: [&str; 6] = ["tableoid", "xmin", "cmin", "xmax", "cmax", "ctid"];
 
 /// The fields of a module generated without `--field`.
-fn or_sample(fields: &[Field]) -> Vec<Field> {
+pub(super) fn or_sample(fields: &[Field]) -> Vec<Field> {
     if fields.is_empty() {
         parse_fields(&["title:string".to_owned()]).expect("the sample field is valid")
     } else {
@@ -82,10 +82,47 @@ pub fn migrations_of(module: &str, all: &[(String, String)]) -> Vec<(String, Str
     out
 }
 
-/// Whether the source of a module's `infrastructure` layer is one that persists.
-#[must_use]
-pub fn is_persisted(infrastructure: &str) -> bool {
-    infrastructure.contains("pub struct SqlxRecordRepository")
+/// What the generated repository of a module that persists is written with. Both run on
+/// the same pool, in the same transaction and over the same tables.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Repository {
+    /// SQL, through sqlx (ADR 0060).
+    Sqlx,
+    /// `seiva::orm` (ADR 0063).
+    Orm,
+}
+
+impl Repository {
+    /// The one in the source of a module's `infrastructure` layer, if it persists.
+    #[must_use]
+    pub fn of(infrastructure: &str) -> Option<Self> {
+        [Self::Sqlx, Self::Orm]
+            .into_iter()
+            .find(|r| infrastructure.contains(&format!("pub struct {}", r.type_name())))
+    }
+
+    fn type_name(self) -> &'static str {
+        match self {
+            Self::Sqlx => "SqlxRecordRepository",
+            Self::Orm => "OrmRecordRepository",
+        }
+    }
+
+    /// The feature of `seiva` it needs.
+    fn feature(self) -> &'static str {
+        match self {
+            Self::Sqlx => "sqlx",
+            Self::Orm => "orm",
+        }
+    }
+
+    /// What it is built from, given the `pool` of the composition root.
+    fn database(self) -> &'static str {
+        match self {
+            Self::Sqlx => "pool.clone()",
+            Self::Orm => "seiva::orm::Database::new(pool.clone())",
+        }
+    }
 }
 
 /// The migrations of `module`: its table and, unless `outbox_exists`, the framework's.
@@ -285,7 +322,9 @@ impl RecordRepository for SqlxRecordRepository {
             .collect()
     }
 }
+"##;
 
+const IDS: &str = r##"
 /// Time-ordered random ids (UUIDv7): unlike a counter, they survive a restart and
 /// several replicas.
 #[derive(Clone, Default)]
@@ -298,19 +337,9 @@ impl IdGenerator for UuidGenerator {
 }
 "##;
 
-/// `files`, a module with its `fields` already in place, with the sqlx adapter added.
-///
-/// # Errors
-///
-/// [`ScaffoldError::MissingAnchor`] when a template no longer has a place this edits.
-pub fn persist_module(
-    mut files: Vec<GeneratedFile>,
-    module: &str,
-    fields: &[Field],
-) -> Result<Vec<GeneratedFile>, ScaffoldError> {
-    let fields = or_sample(fields);
-    let names = |make: &dyn Fn(&Field) -> String| fields::each(&fields, ", ", make);
-    let adapter = ADAPTER
+fn sqlx_adapter(module: &str, fields: &[Field]) -> String {
+    let names = |make: &dyn Fn(&Field) -> String| fields::each(fields, ", ", make);
+    ADAPTER
         .replace("@module@", module)
         .replace(
             "@Row@",
@@ -319,30 +348,59 @@ pub fn persist_module(
         .replace("@read@", &names(&read))
         .replace(
             "@sets@",
-            &fields::each(&fields, "\n        ", |f| {
+            &fields::each(fields, "\n        ", |f| {
                 format!("{}: {},", f.name(), bind(f))
             }),
-        );
+        )
+}
+
+/// `files`, a module with its `fields` already in place, with its adapter added.
+///
+/// # Errors
+///
+/// [`ScaffoldError::MissingAnchor`] when a template no longer has a place this edits.
+pub fn persist_module(
+    mut files: Vec<GeneratedFile>,
+    module: &str,
+    fields: &[Field],
+    repository: Repository,
+    shape: ModuleShape,
+) -> Result<Vec<GeneratedFile>, ScaffoldError> {
+    let fields = or_sample(fields);
+    let (adapter, dependencies) = match repository {
+        Repository::Sqlx => (
+            sqlx_adapter(module, &fields),
+            "# PostgreSQL: `SqlxRecordRepository` (ADR 0060).\n\
+             sqlx = { version = \"0.9\", default-features = false, features = \
+             [\"runtime-tokio\", \"postgres\", \"uuid\"] }\n",
+        ),
+        Repository::Orm => (
+            super::orm::module_adapter(module, &fields),
+            "# The ids of `UuidGenerator`; PostgreSQL is `seiva::orm` (ADR 0063).\n",
+        ),
+    };
+    let adapter = adapter + IDS;
     let manifests = [
         format!("modules/{module}/infrastructure/Cargo.toml"),
         format!("modules/{module}/Cargo.toml"),
     ];
     for file in &mut files {
         if manifests.contains(&file.path) {
-            file.contents = turn_on_seiva_feature(&file.contents, "sqlx", &file.path)?;
+            file.contents =
+                turn_on_seiva_feature(&file.contents, repository.feature(), &file.path)?;
             // Only the infrastructure manifest of a layered module says it.
             file.contents = file.contents.replacen(
                 "The data layer stays off here.",
-                "The feature `sqlx` is the data layer.",
+                &format!("The feature `{}` is the data layer.", repository.feature()),
                 1,
             );
             replace(
                 file,
                 "async-trait = \"0.1\"\n",
-                "async-trait = \"0.1\"\n# PostgreSQL: `SqlxRecordRepository` (ADR 0060).\n\
-                 sqlx = { version = \"0.9\", default-features = false, features = \
-                 [\"runtime-tokio\", \"postgres\", \"uuid\"] }\n\
-                 uuid = { version = \"1\", features = [\"v7\"] }\n",
+                &format!(
+                    "async-trait = \"0.1\"\n{dependencies}\
+                     uuid = {{ version = \"1\", features = [\"v7\"] }}\n"
+                ),
             )?;
         } else if file.path.ends_with("/facade/src/lib.rs") || file.path.ends_with("/src/facade.rs")
         {
@@ -386,23 +444,22 @@ pub fn persist_module(
             file.contents.push_str(&adapter);
         }
     }
-    let shape = if files
-        .iter()
-        .any(|f| f.path.ends_with("/src/infrastructure.rs"))
-    {
-        ModuleShape::Lite
-    } else {
-        ModuleShape::Layered
-    };
-    files.push(GeneratedFile {
-        path: rust_model_path(module, shape),
-        contents: rows::render(&described(module, &fields)?, module, &|_| true),
+    let schema = described(module, &fields)?;
+    files.push(match repository {
+        Repository::Sqlx => GeneratedFile {
+            path: rust_model_path(module, shape),
+            contents: rows::render(&schema, module, &|_| true),
+        },
+        Repository::Orm => GeneratedFile {
+            path: super::models_path(module, shape),
+            contents: rust::models(&schema, module),
+        },
     });
     Ok(files)
 }
 
 /// The schema of a module that persists, as [`persist_in_schema`] leaves it.
-fn described(module: &str, fields: &[Field]) -> Result<Schema, ScaffoldError> {
+pub(super) fn described(module: &str, fields: &[Field]) -> Result<Schema, ScaffoldError> {
     let text = super::append_namespace_block("", module)
         .and_then(|s| super::schema_with_fields(&s, module, fields))
         .and_then(|s| persist_in_schema(&s, module))?;
@@ -438,9 +495,12 @@ pub(super) fn replaced(
 /// # Errors
 ///
 /// [`ScaffoldError::MissingAnchor`] when it does not depend on `seiva` as generated.
-pub fn persist_in_app_manifest(cargo: &str) -> Result<String, ScaffoldError> {
+pub fn persist_in_app_manifest(
+    cargo: &str,
+    repository: Repository,
+) -> Result<String, ScaffoldError> {
     let what = "the composition root's Cargo.toml";
-    let mut out = turn_on_seiva_feature(cargo, "sqlx", what)?;
+    let mut out = turn_on_seiva_feature(cargo, repository.feature(), what)?;
     let core = |line: &str| {
         line.strip_prefix("seiva-core")
             .is_some_and(|rest| rest.starts_with([' ', '=', '.']))
@@ -492,7 +552,7 @@ const POOL: &str = r##"    // The database of the modules that persist (ADR 0060
     ));
 "##;
 
-const SEEDED: &str = r##"    let @module@_repo = @module@_infrastructure::SqlxRecordRepository::new(pool.clone());
+const SEEDED: &str = r##"    let @module@_repo = @module@_infrastructure::@Repository@::new(@database@);
     let @module@_seeded = seiva_core::ports::UnitOfWork::transaction(
         &seiva::persistence::sqlx::SqlxUnitOfWork::new(pool.clone()),
         // seiva:allow-global — reference data, the same for every tenant
@@ -520,10 +580,13 @@ pub fn persist_in_main(
     module: &str,
     shape: ModuleShape,
     env: &str,
+    repository: Repository,
 ) -> Result<String, ScaffoldError> {
     let what = "the composition root's main.rs";
     let own = |text: &str| for_shape(&text.replace("@module@", module), module, shape);
-    let mut seeded = own(SEEDED);
+    let mut seeded = own(SEEDED)
+        .replace("@Repository@", repository.type_name())
+        .replace("@database@", repository.database());
     // Under the path of 0.6 too, `seiva::sqlx`: a second pool would not compile.
     if !main_rs.contains("sqlx::connect(") {
         seeded = format!("{}{seeded}", POOL.replace("@env@", env));
@@ -559,17 +622,18 @@ pub fn persist_service(
     mut files: Vec<GeneratedFile>,
     module: &str,
     shape: ModuleShape,
+    repository: Repository,
 ) -> Result<Vec<GeneratedFile>, ScaffoldError> {
     let env = super::module_database_env(module);
     let memory = super::service_data_note(module, super::DataLayer::Sqlx);
     for file in &mut files {
         if file.path.ends_with("/src/main.rs") {
-            file.contents = persist_in_main(&file.contents, module, shape, &env)?;
+            file.contents = persist_in_main(&file.contents, module, shape, &env, repository)?;
             replace(file, " (in-memory adapters)", "")?;
             let relay = "    // Delivers the events the use cases leave in the outbox.";
             replace(file, relay, &format!("{MIGRATE}{relay}"))?;
         } else if file.path.ends_with("/Cargo.toml") {
-            file.contents = persist_in_app_manifest(&file.contents)?;
+            file.contents = persist_in_app_manifest(&file.contents, repository)?;
             file.contents.push_str(
                 "# `migrate` applies the service's own migrations, which the binary carries.\n\
                  sqlx = { version = \"0.9\", default-features = false, features = \
@@ -648,16 +712,19 @@ mod tests {
             ),
         ] {
             let manifest = format!("[dependencies]\n{before}\nserde_json = \"1\"\n");
-            let once = persist_in_app_manifest(&manifest).expect("a generated manifest");
+            let once = persist_in_app_manifest(&manifest, Repository::Sqlx).expect("a generated manifest");
             assert!(once.contains(&format!("\n{after}\n")), "{once}");
             assert!(once.contains("\nseiva-core = "), "{once}");
-            let twice = persist_in_app_manifest(&once).expect("twice");
+            let twice = persist_in_app_manifest(&once, Repository::Sqlx).expect("twice");
             assert_eq!(once, twice, "applying it twice changes nothing");
         }
         // Not a line it can edit safely: say so, and do not write a broken manifest.
         for odd in ["seiva = {", "seiva.workspace = true"] {
             let manifest = format!("[dependencies]\n{odd}\nserde_json = \"1\"\n");
-            assert!(persist_in_app_manifest(&manifest).is_err(), "{odd}");
+            assert!(
+                persist_in_app_manifest(&manifest, Repository::Sqlx).is_err(),
+                "{odd}"
+            );
         }
     }
 
@@ -672,10 +739,16 @@ mod tests {
     if load_demo {
         let _ = notes_interface::load_demo(";
         let pools = |main: &str| {
-            persist_in_main(main, "notes", ModuleShape::Layered, "DATABASE_URL")
-                .expect("wired as generated")
-                .matches("sqlx::connect(")
-                .count()
+            persist_in_main(
+                main,
+                "notes",
+                ModuleShape::Layered,
+                "DATABASE_URL",
+                Repository::Sqlx,
+            )
+            .expect("wired as generated")
+            .matches("sqlx::connect(")
+            .count()
         };
         assert_eq!(pools(wired), 1);
         for path in ["seiva::sqlx", "seiva::persistence::sqlx"] {

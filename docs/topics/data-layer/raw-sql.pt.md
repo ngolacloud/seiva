@@ -37,8 +37,8 @@ Uma escrita passa por `with_current_tx`, para fazer commit com o resto do caso d
 
 ## Em DORM
 
-Usa `db::sql` para ler e `db::sql_execute` para escrever, ambos com valores vinculados,
-dentro da sessão activa. Ver [a página de SQL cru do DORM](../../dorm/raw-sql.md).
+Usa `db::sql` para ler e `db::execute` para escrever, ambos com valores vinculados. Correm na
+transacção aberta, como o `with_current_tx`. Ver [a página de SQL cru do DORM](../../dorm/raw-sql.md).
 
 ## Relacionado
 

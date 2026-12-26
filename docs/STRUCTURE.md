@@ -27,7 +27,7 @@ HTML templates, i18n — map to different things or are out of scope for now).
 
 | Concern | Seiva topic | Status |
 | --- | --- | --- |
-| The data layer | [The data layer](topics/data-layer/index.md) | sqlx by default; SeaORM, an external source or [DORM](dorm/index.md) (experimental) by choice |
+| The data layer | [The data layer](topics/data-layer/index.md) | sqlx by default; [DORM](dorm/index.md) (the native ORM, experimental), SeaORM or an external source by choice |
 | The transport layer | [The transport layer](topics/transport/index.md) | facades + controllers, generated — not hand-written views |
 | API documents | [API documents](topics/api-documents.md) | **distinctive:** Seiva is API-first → OpenAPI/docs UI/proto instead of HTML templates |
 | Validation | [Validation and DTOs](topics/validation.md) | `Valid<T>` + `Validate`, RFC 9457 errors |

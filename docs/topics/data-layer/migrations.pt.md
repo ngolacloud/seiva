@@ -100,13 +100,13 @@ $ seiva db rollback --to 20261208120000   # undo down to a version, and keep it
 
 ## Nas outras camadas
 
-| | sqlx | SeaORM | DORM |
+| | sqlx | DORM | SeaORM |
 |---|---|---|---|
-| `db init` | Cria a base de dados | Cria o crate de migração | Cria `data/` |
-| `db dev` | Escreve um par vazio; o `seiva schema sync` escreve um completo | Escreve um ficheiro de migração | Escreve a migração a partir do esquema, e aplica-a |
-| `db rollback` | A última, ou `--to` | A última | Só com `--to` |
+| `db init` | Cria a base de dados | O mesmo | Cria o crate de migração |
+| `db dev` | Escreve um par vazio; o `seiva schema sync` escreve um completo | Corre o `seiva schema sync`: um completo | Escreve um ficheiro de migração |
+| `db rollback` | A última, ou `--to` | O mesmo | A última |
 
-Os pormenores do DORM estão na [sua página de migrações](../../dorm/migrations.md).
+O DORM usa as migrações do sqlx: vê a [sua página de migrações](../../dorm/migrations.md).
 
 ## Relacionado
 

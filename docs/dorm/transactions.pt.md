@@ -1,145 +1,105 @@
-# Transacções
+# Transacções e concorrência
 
-O DORM dá-te uma unidade de trabalho **baseada em âmbito**: corres um closure
-dentro de uma transacção, e o resultado decide se ela faz commit. Nunca passas um
-handle de ligação pelas tuas chamadas — o DORM acompanha a transacção activa num
-task-local, por isso cada consulta dentro do âmbito corre nela automaticamente.
+Um caso de uso abre a sua transacção pela porta `UnitOfWork`, e as consultas do ORM que correm lá
+dentro entram nela. O evento que o caso de uso publica vai na mesma. Vê
+[transacções e a unidade de trabalho](../topics/data-layer/transactions.md).
 
-> Numa aplicação Seiva alcanças isto através da *porta* `UnitOfWork`, não da
-> função `db::atomic` directamente. A última secção mapeia as duas; a visão de
-> framework está em [Transacções e a unidade de trabalho](../topics/data-layer/transactions.md).
+## Uma parte que pode falhar
 
-## `atomic`
-
-`db::atomic` corre um closure dentro de uma transacção, fazendo commit em `Ok` e
-rollback em `Err`:
+O `atomic` dentro de uma transacção é um savepoint: se falhar, só o seu trabalho é desfeito.
 
 ```rust
-use dorm_core::prelude::*;
+use seiva::orm::prelude::*;
 
-db::atomic(|_tx| async move {
-    let ada = Author::objects().create(NewAuthor { name: "Ada".into() }).await?;
-    Post::objects()
-        .create(NewPost { author: ada.as_fk(), slug: "on-engines".into() })
-        .await?;
+let tagged = atomic(|| async {
+    Tag::objects().create(NewTag { name: "rust".into() }).await
+})
+.await;
+// `Err` here leaves the rest of the transaction as it was.
+```
+
+Fora de uma transacção, o `atomic` abre uma. Confirma com `Ok`, e desfaz com `Err`, com um pânico e
+quando é largado a meio.
+
+Não ignores o erro de uma instrução dentro de uma transacção: nessa altura o PostgreSQL já a abortou. A
+confirmação falha com `Error::TransactionAborted`. Um savepoint é a forma de continuar.
+
+## Escritas concorrentes
+
+| Para proteger | Usa |
+|---|---|
+| Um contador ou um saldo | `update` com `F`, e a regra no `filter` |
+| Uma linha lida, mudada e gravada | `@version`: a segunda gravação é um `Error::Conflict` |
+| Uma linha enquanto decides | `select_for_update()`, e `nowait()` para falhar em vez de esperar |
+| Uma fila com vários workers | `select_for_update().skip_locked()` |
+| Uma linha por chave | Uma restrição de unicidade, e `get_or_create` |
+| Uma regra sobre várias linhas | `serializable` |
+
+A primeira é a que deves tentar primeiro. Isto nunca empresta um exemplar que não existe:
+
+```rust
+let taken = Book::objects()
+    .filter(book::id.eq(id) & book::available.gt(0))
+    .update(vec![book::available.set(F::col("available") - 1)])
+    .await?;
+if taken == 0 {
+    // no copy left
+}
+```
+
+Ler `available`, verificá-lo em Rust e gravá-lo emprestaria o último exemplar duas vezes.
+
+## Serializable
+
+Para uma regra que nenhum trinco cobre, como «fica sempre um médico de serviço»:
+
+```rust
+serializable(5, || async {
+    let on_call = Doctor::objects().filter(doctor::on_call.eq(true)).count().await?;
+    if on_call > 1 {
+        Doctor::objects()
+            .filter(doctor::id.eq(id))
+            .update(vec![doctor::on_call.set(false)])
+            .await?;
+    }
     Ok(())
 })
 .await?;
 ```
 
-Tudo lá dentro corre na ligação da transacção — **não** passas um handle a cada
-chamada.
+Quando o PostgreSQL encontra um conflito, volta a correr do início, até 5 vezes neste caso. O fecho pode
+então correr mais do que uma vez, por isso não envies correio a partir dele. Abre a sua própria
+transacção, e é recusado dentro de outra.
 
-## O aninhamento é por savepoint
+## Consultas ao mesmo tempo
 
-Um `atomic` dentro de outro torna-se um `SAVEPOINT`: se o bloco interior falhar
-desfaz só o seu próprio trabalho, e a transacção exterior ainda pode fazer commit.
-
-```rust
-db::atomic(|_| async move {
-    do_the_required_part().await?;
-
-    // An optional part that may fail without losing the required part.
-    let _ = db::atomic(|_| async move { do_the_optional_part().await }).await;
-
-    Ok(())
-})
-.await?;
-```
-
-## O que acontece num pânico
-
-Um retorno de erro faz rollback explicitamente. Um pânico não consegue fazer
-`.await` a um `ROLLBACK`, por isso o DORM tira antes a ligação **do pool** no
-caminho de descida — é fechada em vez de reciclada, e o PostgreSQL faz rollback de
-uma transacção cuja ligação cai. O mesmo mecanismo cobre o processo a ser morto:
-nada que um âmbito começou mas não fez commit fica alguma vez escrito.
-
-## Modo só-leitura
-
-Marca todo o processo como só-leitura e cada escrita recusa *antes* de chegar ao
-SQL, nomeando a operação que bloqueou:
+Fora de uma transacção, cada consulta leva uma ligação do pool, por isso estas correm juntas:
 
 ```rust
-dorm_core::db::set_read_only(true);
-
-Post::objects().filter(post::id.eq(1)).delete().await?;
-// Err: operation `delete` refused — the session is read-only
+let (posts, authors) = tokio::try_join!(
+    Post::objects().all().count(),
+    Author::objects().all().count(),
+)?;
 ```
 
-A sessão é *também* aberta `READ ONLY` no servidor (a protecção real); a flag
-existe para que a recusa nomeie a operação em vez de aflorar um erro cru da base
-de dados. Tanto a [shell](cli-and-studio.md) como o [Studio](cli-and-studio.md#dorm-studio)
-partilham esta protecção, e é por isso que são só-leitura salvo se arrancados com
-`--write`.
+Dentro de uma há uma só ligação, e elas vão à vez.
 
-## Transacções interactivas (a shell)
+O `tokio::spawn` deixa para trás a transacção e o `Database`. Passa à tarefa o que ela precisa, ou
+mantém o trabalho na mesma tarefa com `join!`.
 
-`atomic` emoldura um único futuro. A shell (`dorm shell --write`) também expõe
-transacções **interactivamente**, mantidas abertas através dos comandos:
-
-```text
-dorm*> :begin
-dorm*> insert Author name=Ada
-dorm*> insert Author name=Grace
-dorm*> Author                 # the session sees its own uncommitted rows
-dorm*> :commit                # …persisted atomically  (or :rollback to discard)
-```
-
-`:begin` abre uma transacção numa ligação dedicada; cada comando seguinte corre
-nela, por isso uma leitura vê o trabalho não feito commit e uma instrução falhada
-aborta a transacção. `:commit` persiste tudo de uma vez; `:rollback` — ou deixar a
-shell com uma transacção aberta — descarta-a.
-
-## Como o `UnitOfWork` do Seiva mapeia para o DORM
-
-A porta `UnitOfWork` do Seiva é baseada em âmbito pela mesma razão que a do DORM: a
-aplicação exprime atomicidade como um closure sem nomear a base de dados, o que
-mantém os casos de uso testáveis (uma unidade de trabalho falsa apenas corre o
-corpo).
+## Réplicas de leitura
 
 ```rust
-unit_of_work.transaction(scope, || async {     // the tenant, or Scope::Global
-    repository.save(&record).await?;                 // business change
-    events.publish("notes.created", &data).await?;   // event, same tx
-    Ok(())
-}).await?;
+let database = Database::new(writer).with_readers([replica_1, replica_2]);
 ```
 
-O gateway `seiva-persistence` implementa essa porta mapeando-a directamente para o
-executor de âmbito-closure do DORM: uma sessão por módulo (`with_session` — o modo
-estrito exige uma) mais `db::atomic` (uma transacção real de base de dados). O erro
-de fronteira da porta é ligado a um erro DORM para que `atomic` faça rollback na
-falha, e de volta ao tipo de erro da porta no caminho de saída. Uma transacção que
-faz commit persiste; uma que falha não deixa nada para trás.
-
-### O outbox transacional
-
-Quando respaldada pelo DORM, a porta `EventPublisher` escreve o evento num
-**outbox** transacional *na mesma transacção* que a mudança de negócio — para que
-o evento e a mudança façam commit em conjunto ou não façam de todo (sem eventos
-perdidos nem fantasmas). `publish` tem, portanto, de ser chamado dentro de
-`transaction`; o outbox do DORM recusa um publish fora de uma. Um worker de relay
-separado encaminha os eventos do outbox para o broker depois — vê
-[Usar o DORM a partir do Seiva](using-from-seiva.md#o-relay-do-outbox) e o
-[guia de mensagens](../topics/messaging-and-events.md) do framework.
-
-## Uma nota sobre concorrência optimista
-
-O DORM tem um desenho para uma coluna de concorrência optimista (incrementa uma
-`version` em cada escrita, rejeita uma escrita obsoleta com um conflito), e o
-scaffold do Seiva marca essa coluna com `@version`. O parser de esquema ainda não
-reconhece o atributo, por isso hoje a coluna `version` existe mas a *imposição*
-não está ligada através do caminho de esquema — trata-a como pendente. Para um
-contador atómico em linha que está vivo hoje, usa uma expressão `F` num `update`
-(vê [actualizar linhas](queries.md#actualizar-linhas)).
+As leituras fora de uma transacção vão às réplicas, à vez. Uma réplica pode estar um pouco atrasada:
+para uma leitura que tem de ver a última escrita, usa `on_writer()`. Uma transacção nunca sai do
+servidor de escrita.
 
 ## Relacionado
 
-- [Fazer consultas](queries.md) · [SQL cru](raw-sql.md) ·
-  [Backends](backends.md)
-- [Usar o DORM a partir do Seiva](using-from-seiva.md) ·
-  [ADR 0004 — gateway DORM](../adr/0004-dorm-data-layer-gateway.md)
+- [Fazer consultas](queries.md) · [O DORM num módulo](using-from-seiva.md) · [SQL cru](raw-sql.md)
 
 ---
 

@@ -44,10 +44,11 @@ O monólito fica com a camada do projecto. O que o serviço recebe depende do m�
 
 | Módulo | `--data sqlx` | `--data seaorm` | `--data dorm` | `--data external` |
 |---|---|---|---|---|
-| criado com `--persist` | o repositório do próprio módulo | um repositório SeaORM, no serviço | recusado por agora | em memória, para ligares o teu |
+| criado com `--persist` | o repositório do próprio módulo | um repositório SeaORM, no serviço | um repositório `seiva::orm`, no serviço | em memória, para ligares o teu |
+| criado com `--data dorm` | recusado: o seu repositório já corre em sqlx | um repositório SeaORM, no serviço | o repositório do próprio módulo | em memória, para ligares o teu |
 | qualquer outro | em memória | em memória | em memória | em memória |
 
-O repositório SeaORM é o `apps/orders-service/src/repository.rs`. Usa as tabelas que as
+O repositório do serviço é o `apps/orders-service/src/repository.rs`. Usa as tabelas que as
 migrações do módulo criam. O serviço leva essas migrações, e o `orders-service migrate`
 aplica-as. O repositório é escrito a partir dos campos do `Record`: quando acrescentares um, muda
 os dois repositórios. O `seiva schema sync` não escreve este, e avisa quando uma coluna muda.
@@ -76,12 +77,8 @@ partilhada.
 |---|---|
 | sqlx (`seiva::persistence::sqlx`) | PostgreSQL |
 | SeaORM (`seiva_persistence::seaorm`) | PostgreSQL |
-| DORM | PostgreSQL, MySQL e SQLite (`seiva db init --backend …`) |
+| DORM (`seiva::orm`) | PostgreSQL |
 | `external` | O que o teu adaptador falar |
-
-O backend PostgreSQL do DORM também foi provado contra o CockroachDB. O SQL Server, o
-Oracle e o MongoDB não têm driver. Os pormenores estão na
-[página de backends do DORM](../../dorm/backends.md).
 
 ## Relacionado
 

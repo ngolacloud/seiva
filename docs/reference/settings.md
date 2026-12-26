@@ -66,9 +66,9 @@ the data layer.
 
 | Variable | Meaning |
 | --- | --- |
-| `DATABASE_URL` | The monolith's database: `datasource db` in a new project's `schema/<project>.schema`. sqlx, SeaORM and `seiva db init` (sqlx) read it; for DORM, `seiva db` hands it over as `DELONIX_ORM_DSN`. |
+| `DATABASE_URL` | The monolith's database: `datasource db` in a new project's `schema/<project>.schema`. Every data layer reads it. |
 | `<MODULE>_DATABASE_URL` | A split module's own database (`ORDERS_DATABASE_URL`): `datasource <module>`, which `seiva service add` writes into the schema and the service's `compose.yaml`. |
-| `DELONIX_ORM_DSN` | The only name DORM's runtime and CLI read their DSN from — a libpq string for PostgreSQL/CockroachDB (`host=… dbname=…`) or a URL for MySQL (`mysql://…`). It is also what a schema without a `url` (older projects) means. |
+| `DELONIX_ORM_DSN` | Only for a project on the [published DORM](../dorm/index.md#the-published-dorm): the name its runtime and its CLI read. `seiva db` passes `DATABASE_URL` over to it. |
 
 See [the data layer](../topics/data-layer/index.md) and [multiple databases](../topics/data-layer/multiple-databases.md).
 
@@ -85,7 +85,7 @@ See [the data layer](../topics/data-layer/index.md) and [multiple databases](../
 | --- | --- |
 | `SEIVA_EMIT` | Set to `openapi` or `proto` to make the composition root print that document and exit instead of serving (how `seiva openapi`/`proto` document a project). |
 | `SEIVA_FRAMEWORK_DIR` | A local framework checkout for new projects to build on: the CLI writes a `[patch.crates-io]` that points there. Without it, an installed CLI uses the crates from crates.io; only a CLI built from a checkout points at that checkout, and one installed with `cargo install --git` at its git revision. |
-| `SEIVA_DORM_BIN` | The `dorm` CLI binary `seiva db` delegates to (else `dorm` on `PATH`). |
+| `SEIVA_DORM_BIN` | The `dorm` command of the published DORM (else `dorm` on `PATH`). |
 | `SEIVA_DORM_DIR` | A local DORM checkout for the data layer's interim patch (else the sibling `../DORM`; absent → resolve DORM from crates.io). |
 
 ## Related

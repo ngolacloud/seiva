@@ -121,6 +121,103 @@ fn a_fresh_project_and_a_persisted_one_can_both_start_from_the_schema() {
 }
 
 #[test]
+fn a_module_on_the_orm_starts_with_its_migration_its_struct_and_its_record() {
+    let root = project("orm", &[&["orders"], &["notes", "--data", "dorm"]]);
+    let manifest = std::fs::read_to_string(root.join("seiva.toml")).expect("the manifest");
+    assert!(manifest.contains("layer = \"sqlx\""), "one tool for both");
+    let models = root.join("modules/notes/infrastructure/src/models.rs");
+    let first = std::fs::read_to_string(&models).expect("the structs");
+
+    // The table of `notes` is made. The one of `orders`, in memory, still is not.
+    seiva(&root, &SYNC);
+    let last = migrations(&root).pop().expect("a migration");
+    let sql = std::fs::read_to_string(root.join("migrations").join(last)).expect("the sql");
+    assert!(sql.contains(r#"CREATE TABLE "orders_records""#), "{sql}");
+    assert!(!sql.contains("notes_records"), "{sql}");
+    assert_eq!(std::fs::read_to_string(&models).expect("again"), first);
+
+    // In a project whose layer is `dorm`, `db dev <name>` is `schema sync --name <name>`.
+    let dir = root.parent().expect("a directory").join("second");
+    std::fs::create_dir_all(&dir).expect("a directory");
+    seiva(&dir, &["project", "new", "shop", "--data", "dorm"]);
+    let root = dir.join("shop");
+    seiva(&root, &["module", "new", "orders", "--persist"]);
+    let said = seiva(&root, &["db", "dev", "add_note"]);
+    assert!(said.contains("Nothing to do"), "{said}");
+    let file = root.join("schema/shop.schema");
+    let schema = std::fs::read_to_string(&file).expect("the schema");
+    let more = schema.replace("title   String\n", "title   String\n    note    String?\n");
+    std::fs::write(&file, more).expect("written");
+    let said = seiva(&root, &["db", "dev", "add_note"]);
+    assert!(said.contains("add_note.up.sql"), "{said}");
+    let models = root.join("modules/orders/infrastructure/src/models.rs");
+    let models = std::fs::read_to_string(models).expect("the structs");
+    assert!(models.contains("pub note: Option<String>"), "{models}");
+
+    // Its service carries both migrations, and `schema check` agrees with all of it.
+    seiva(&root, &["service", "add", "orders"]);
+    let mut own: Vec<_> = std::fs::read_dir(root.join("apps/orders-service/migrations"))
+        .expect("the migrations of the service")
+        .map(|file| {
+            file.expect("a file")
+                .file_name()
+                .into_string()
+                .expect("a name")
+        })
+        .collect();
+    own.sort();
+    assert_eq!(own, migrations(&root));
+    seiva(&root, &["schema", "check"]);
+}
+
+/// The first two steps of `docs/howto/switch-to-dorm.md`: both sides stay until the last
+/// query has moved.
+#[test]
+fn a_module_on_sqlx_that_turns_the_orm_on_gets_its_structs_and_keeps_its_rows() {
+    let root = project("switch", &[&["orders", "--persist"]]);
+    let made = migrations(&root);
+    let layer = root.join("modules/orders/infrastructure");
+    let rows = std::fs::read_to_string(layer.join("src/model.rs")).expect("the rows");
+    let manifest = std::fs::read_to_string(layer.join("Cargo.toml")).expect("the manifest");
+    assert!(manifest.contains("\"sqlx\""), "{manifest}");
+    let on = manifest.replacen("features = [\"sqlx\"", "features = [\"sqlx\", \"orm\"", 1);
+    assert_ne!(on, manifest);
+    std::fs::write(layer.join("Cargo.toml"), on).expect("written");
+    seiva(&root, &["schema", "sync"]);
+    let models = std::fs::read_to_string(layer.join("src/models.rs")).expect("the structs");
+    assert!(models.contains("pub struct OrdersRecord"), "{models}");
+    assert_eq!(
+        std::fs::read_to_string(layer.join("src/model.rs")).expect("the rows"),
+        rows
+    );
+    assert_eq!(migrations(&root), made, "the table is already right");
+}
+
+/// A project `seiva db init` set up for the published DORM keeps its `data/`, whose
+/// migrations are another history.
+#[test]
+fn a_project_on_the_published_dorm_is_not_mixed_with_the_native_one() {
+    let root = project("published", &[&["orders"]]);
+    let manifest = root.join("seiva.toml");
+    let text = std::fs::read_to_string(&manifest).expect("the manifest");
+    let old = text.replace("layer = \"sqlx\"", "layer = \"dorm\"");
+    std::fs::write(&manifest, &old).expect("written");
+    std::fs::create_dir(root.join("data")).expect("data");
+    std::fs::write(root.join("data/dorm.schema"), "").expect("its schema");
+    refused(
+        &root,
+        &["module", "new", "notes", "--data", "dorm"],
+        "switch-to-dorm",
+    );
+    refused(&root, &SYNC, "the `dorm` command");
+    assert!(!root.join("modules/notes").exists() && migrations(&root).is_empty());
+    assert_eq!(
+        std::fs::read_to_string(&manifest).expect("the manifest"),
+        old
+    );
+}
+
+#[test]
 fn a_mistake_changes_nothing_and_says_where() {
     let root = project("mistakes", &[&["orders"]]);
     describe(
@@ -334,6 +431,40 @@ fn step_by_step_or_all_at_once_the_database_is_the_same() {
         "nothing was touched"
     );
     assert!(!catalogue(&dsn).contains("enum status"));
+}
+
+/// What `--data dorm` writes by hand is what the schema it writes beside it asks for.
+#[test]
+fn the_first_migration_of_a_module_makes_the_table_its_schema_describes() {
+    let Some(server) = server() else { return };
+    let fields = [
+        "a:bool",
+        "b:i32",
+        "c:u32",
+        "d:u64:optional",
+        "e:string:optional",
+    ];
+    let fields: Vec<&str> = fields.iter().flat_map(|f| ["--field", f]).collect();
+    let table = |name: &str, extra: &[&str], from_schema: bool| {
+        let root = project(name, &[&[&["orders"], extra, &fields[..]].concat()]);
+        if from_schema {
+            let file = root.join("schema/shop.schema");
+            let schema = std::fs::read_to_string(&file).expect("the schema");
+            let plain = schema.replace("    version Int    @version\n", "");
+            std::fs::write(&file, plain).expect("written");
+            seiva(&root, &SYNC);
+        }
+        let dsn = database(&server, &format!("from_schema_{name}"));
+        migrate(&root, &dsn);
+        catalogue(&dsn)
+            .lines()
+            .filter(|line| line.contains("orders_records"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let written = table("by_module", &["--data", "dorm"], false);
+    assert_eq!(written.matches("column ").count(), 6, "{written}");
+    assert_eq!(written, table("by_schema", &[], true));
 }
 
 #[test]

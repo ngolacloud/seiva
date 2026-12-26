@@ -1,0 +1,33 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+namespace books {
+  model Author {
+    id    Uuid   @id
+    name  String @unique @db.VarChar(120)
+    books Book[]
+  }
+
+  model Book {
+    id        Uuid   @id
+    author    Author @relation(onDelete: Restrict)
+    title     String @db.VarChar(200)
+    copies    Int
+    available Int
+    loans     Loan[]
+
+    @@unique([author, title])
+    @@check("available >= 0 AND available <= copies")
+  }
+
+  model Loan {
+    id     Uuid     @id
+    book   Book     @relation(onDelete: Cascade)
+    reader String   @db.VarChar(120)
+    lentAt DateTime @default(now())
+
+    @@unique([book, reader])
+  }
+}

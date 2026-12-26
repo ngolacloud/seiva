@@ -230,6 +230,33 @@ async fn every_column_type_survives_a_round_trip() {
         row.save().await.expect("the update");
         let happy = EveryType::objects().filter(every_type::mood.eq("happy"));
         assert_eq!(happy.get().await.expect("found by enum").maybe, Some(4));
+        // The same through the fields, from the types a struct holds.
+        let this = EveryType::objects().filter(every_type::id.eq(id));
+        this.clone()
+            .update(vec![
+                every_type::maybe.set(Some(5_i64)),
+                every_type::note.set(Some("x".to_owned())),
+                every_type::ratio.set(0.25),
+                every_type::at.set(row.at + std::time::Duration::from_secs(1)),
+                every_type::doc.set(serde_json::json!([])),
+                every_type::raw.set(vec![7_u8]),
+            ])
+            .await
+            .expect("typed values");
+        let changed = this.clone().get().await.expect("the row");
+        assert_eq!(
+            (changed.maybe, changed.note.as_deref()),
+            (Some(5), Some("x"))
+        );
+        assert_eq!((changed.ratio, &changed.raw[..]), (0.25, &[7][..]));
+        assert_eq!(changed.doc, serde_json::json!([]));
+        assert!(changed.at > row.at);
+        this.clone()
+            .update(vec![every_type::note.set(None::<String>)])
+            .await
+            .expect("a null");
+        assert_eq!(this.get().await.expect("the row").note, None);
+
         row.maybe = None;
         row.save().await.expect("a null into a BIGINT");
         assert_eq!(

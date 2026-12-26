@@ -19,6 +19,9 @@ Num projecto `shop`:
 $ seiva module new tags --persist --field title:string --field color:string:optional
 ```
 
+Preferes consultas tipadas a SQL? Escreve `--data dorm` em vez de `--persist`: tudo nesta página é
+igual, menos o repositório, que usa o [DORM](../dorm/using-from-seiva.md).
+
 Sem `--field`, ficas com um campo de exemplo, `title`. Acrescenta `--shape lite` para um só
 crate em vez de cinco. O comando escreve:
 

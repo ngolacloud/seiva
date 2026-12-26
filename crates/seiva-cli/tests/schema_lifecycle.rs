@@ -107,7 +107,7 @@ fn split_and_merge_keep_the_schema_in_step_on_sqlx() {
 }
 
 #[test]
-fn a_dorm_split_service_also_gets_dorms_variable() {
+fn a_split_service_of_an_orm_project_reads_its_own_database() {
     let tmp = scratch("dorm");
     seiva(&tmp, &["project", "new", "shop", "--data", "dorm"]);
     let root = tmp.join("shop");
@@ -119,11 +119,8 @@ fn a_dorm_split_service_also_gets_dorms_variable() {
         compose.contains(&format!("ORDERS_DATABASE_URL: {dsn}")),
         "{compose}"
     );
-    assert!(
-        compose.contains(&format!("DELONIX_ORM_DSN: {dsn}")),
-        "{compose}"
-    );
-    assert!(split.contains("`dorm` feature"), "{split}");
+    assert!(!compose.contains("DELONIX_ORM_DSN"), "{compose}");
+    assert!(split.contains("`seiva::orm::Database`"), "{split}");
     let schema = read(root.join("schema/shop.schema"));
     assert!(schema.contains("datasource orders {"), "{schema}");
     std::fs::remove_dir_all(&tmp).ok();

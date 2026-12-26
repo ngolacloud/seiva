@@ -5,7 +5,7 @@
 //! the monolith. No file holds a production credential: Kubernetes reads the database's URL
 //! from a Secret that `make secret` fills from the environment.
 
-use super::{module_database_env, service_member_path, DataLayer, GeneratedFile, DORM_DSN_ENV};
+use super::{module_database_env, service_member_path, GeneratedFile};
 
 /// What the service does with the database it owns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,7 +13,7 @@ pub enum Database {
     /// Its records are there, and it carries the migrations that create its tables.
     Owned,
     /// It starts on the in-memory adapter: the database is there for the day it does not.
-    Unused(DataLayer),
+    Unused,
 }
 
 const NAMES: [&str; 6] = [
@@ -68,21 +68,12 @@ fn fill(text: &str, module: &str, port: u16) -> String {
 fn either(database: Database, owned: &str, unused: &str) -> String {
     match database {
         Database::Owned => owned.to_owned(),
-        Database::Unused(_) => unused.to_owned(),
+        Database::Unused => unused.to_owned(),
     }
 }
 
 fn compose(_module: &str, _port: u16, database: Database) -> String {
-    let dorm = if database == Database::Unused(DataLayer::Dorm) {
-        format!(
-            "      # DORM's runtime reads only DELONIX_ORM_DSN: the same database.\n      \
-             {DORM_DSN_ENV}: postgres://@module@:@module@@@module@-db:5432/@module@\n"
-        )
-    } else {
-        String::new()
-    };
     COMPOSE
-        .replace("@dorm@", &dorm)
         .replace(
             "@uses@",
             &either(
@@ -125,7 +116,7 @@ services:
       # The service's OWN database — `datasource @module@` in the project
       # schema names it @env@.@uses@
       @env@: postgres://@module@:@module@@@module@-db:5432/@module@
-@dorm@    depends_on:
+    depends_on:
       @after@
     restart: unless-stopped
 @migrate@  # The database this service alone owns. No other service connects here.

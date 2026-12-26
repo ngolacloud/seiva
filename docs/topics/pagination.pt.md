@@ -30,8 +30,8 @@ Pede mais uma linha do que o tamanho da página: se ela vier, há página seguin
 o valor que um cliente pode pedir. Um cursor é entrada como qualquer outra, por isso
 mantém o filtro de tenant na consulta mesmo quando o cursor saiu de ti.
 
-Com o DORM, os cursores keyset já vêm incluídos e são assinados com a chave que o
-`connect` exige.
+Com o DORM, os cursores keyset já vêm incluídos e são assinados: vê
+[as suas páginas](../dorm/queries.md#paginas).
 
 ## Formato
 

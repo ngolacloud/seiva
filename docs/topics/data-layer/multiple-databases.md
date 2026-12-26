@@ -43,10 +43,11 @@ The monolith keeps the project's layer. What the service gets depends on the mod
 
 | Module | `--data sqlx` | `--data seaorm` | `--data dorm` | `--data external` |
 |---|---|---|---|---|
-| created with `--persist` | the module's own repository | a SeaORM repository, in the service | refused for now | in memory, yours to connect |
+| created with `--persist` | the module's own repository | a SeaORM repository, in the service | a `seiva::orm` repository, in the service | in memory, yours to connect |
+| created with `--data dorm` | refused: its repository already runs on sqlx | a SeaORM repository, in the service | the module's own repository | in memory, yours to connect |
 | any other | in memory | in memory | in memory | in memory |
 
-The SeaORM repository is `apps/orders-service/src/repository.rs`. It uses the tables that the
+The repository of the service is `apps/orders-service/src/repository.rs`. It uses the tables that the
 module's migrations create. The service carries those migrations, and `orders-service migrate`
 applies them. The repository is written from the fields of `Record`: when you add one, change
 both repositories. `seiva schema sync` does not write this one, and says so when a column changes.
@@ -74,11 +75,8 @@ through [events](../messaging-and-events.md), never through a shared transaction
 |---|---|
 | sqlx (`seiva::persistence::sqlx`) | PostgreSQL |
 | SeaORM (`seiva_persistence::seaorm`) | PostgreSQL |
-| DORM | PostgreSQL, MySQL and SQLite (`seiva db init --backend …`) |
+| DORM (`seiva::orm`) | PostgreSQL |
 | `external` | Whatever your adapter speaks |
-
-DORM's PostgreSQL backend was also proven against CockroachDB. SQL Server, Oracle and
-MongoDB have no driver. The details are in [DORM's backends page](../../dorm/backends.md).
 
 ## Related
 

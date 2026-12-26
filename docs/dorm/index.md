@@ -1,124 +1,70 @@
-# DORM — the Delonix ORM
+# DORM, the native ORM
 
-**DORM** is an experimental Seiva data layer: a native-Rust, compile-time-typed ORM
-(the scaffold defaults to sqlx; pick DORM with `--data dorm`).
-It is its own product — its own repository, crates on crates.io, its own CLI and
-book — that Seiva *consumes*. This section is the full picture of DORM as a Seiva
-developer meets it: the schema language, the typed query API, migrations,
-transactions, backends, the tooling, and exactly how Seiva wires it in.
-
-> If you only want the framework-level view — the ports your application codes
-> against and how data stays out of your use cases — read the
-> [data-layer topic guide](../topics/data-layer/index.md) first. This section
-> goes one level deeper, into DORM itself.
-
-!!! note "Where this is going"
-    [ADR 0063](../adr/0063-native-orm-over-sqlx.md) makes DORM the native ORM of Seiva,
-    `seiva::orm`, over sqlx. The query API is built, behind the feature `orm`, and
-    [`seiva schema sync`](../topics/data-layer/migrations.md#from-the-schema) writes its
-    migrations and models. `--data dorm` still gives the separate product, which is the one this
-    section describes.
-
-## What DORM is
-
-You describe your data once, in a declarative `.schema` file. DORM compiles that
-into Rust model structs with `#[derive(Model)]`, and from the *same* metadata it
-generates the SQL schema, the migrations, and a lazy, chainable, typed query
-builder (`QuerySet`). The schema is the single source of truth; the model code is
-generated and not edited by hand.
+**DORM** is Seiva's own ORM: the query API of Django, checked at compile time, asynchronous,
+over sqlx and PostgreSQL. It is the module `seiva::orm`, behind the feature `orm`
+([ADR 0063](../adr/0063-native-orm-over-sqlx.md)).
 
 ```rust
-// Typed, lazy, reusable — nothing runs until you await a terminal method.
-let newest = Author::objects()
-    .filter(author::name.icontains("ada"))
-    .order_by([author::name.asc()])
+use seiva::orm::prelude::*;
+
+// Nothing runs until a terminal method is awaited.
+let newest = Post::objects()
+    .filter(post::author.name().eq("Ada"))
+    .order_by([post::created_at.desc()])
     .limit(10)
     .all()
     .await?;
 ```
 
-Two things make DORM distinctive, and both are structural rather than stylistic:
+It is experimental: sqlx with SQL of your own is still the default layer of a new project.
 
-- **Safe by construction.** Every *value* travels as a bound parameter (`$1`,
-  `$2`, …), and every *identifier* is a `&'static str` the derive macro emitted
-  into the binary. There is no code path that formats a value into SQL and no way
-  for a caller to name a table or column the compiler did not already know. SQL
-  injection is not a bug you can write.
-- **One compiler, two front ends.** The typed API (`author::name.eq("ada")`) and
-  a string-keyed dynamic API (`.filter_str("name__icontains", "ada")`) build the
-  *same* query plan. The dynamic one is safe to expose to a REPL or an admin
-  console because it can only resolve names the macro registered.
+## Start
 
-## Why a native Rust ORM
-
-DORM is **native Rust end to end**: no garbage collector, no foreign-function
-boundary between a query engine and your code, compile-time type safety all the
-way to the binary, and a single-binary deploy. The metadata the queries read is
-the metadata the migration generator reads, so the schema your code assumes and
-the schema your database has cannot silently diverge.
-
-DORM is also deliberately *independent*. Its crates carry no application or
-business logic; any Rust program can depend on `dorm-core` alone. That
-independence is what lets Seiva treat DORM as a replaceable data-source layer
-rather than a framework it is fused to.
-
-## Where DORM sits under Seiva
-
-Seiva's core **never depends on DORM**. The coupling lives in exactly one place —
-the `seiva-persistence` gateway, compiled only when you turn on the `dorm` feature.
-A module's application layer codes against trait-only *ports* (`UnitOfWork`,
-`EventPublisher`, `Clock`, `IdGenerator`, and its own repository trait); the
-gateway is the adapter that satisfies those ports with DORM.
-
-```
-application ──(RecordRepository / UnitOfWork ports)──▶ infrastructure
-                                                         ├─ in-memory adapters   (where a new module starts)
-                                                         ├─ sqlx adapters        (the default data layer)
-                                                         └─ DORM-backed adapters  (feature = "dorm")
+```console
+$ seiva module new notes --data dorm --field title:string
+$ export DATABASE_URL=postgres://seiva:seiva@127.0.0.1:5432/shop
+$ seiva db init && seiva db migrate
+$ seiva start
 ```
 
-The public Seiva workspace is **DORM-free by default**: a project whose every
-repository uses an external data source pulls in no ORM at all. See
-[Using DORM from Seiva](using-from-seiva.md) for the gateway, the feature flag,
-and the `seiva db *` commands that delegate to DORM.
+The first command writes the table, the model and the repository. [DORM in a
+module](using-from-seiva.md) goes through what it wrote.
 
-## The crates
+## What it does for you
 
-| Crate | What it is |
-|---|---|
-| `dorm-core` | The runtime: `QuerySet`/`Manager`, the query compiler, `Value`, the model registry, the connection pool and transactions |
-| `dorm-derive` | `#[derive(Model)]` — turns a struct into a model and emits its typed field handles and `ModelMeta` |
-| `dorm-schema` | The `.schema` parser and code generator (declarative schema → Rust models) |
-| `dorm-migrations` | DDL generation, the schema autodetector, and the versioned migrator |
-| `dorm-sqlite` | The SQLite executor |
-| `dorm-shell` | The `dorm-shell` REPL — enumerates the linked models and runs string-typed queries live |
-| `dorm-studio` | DORM Studio — the web UI over your live database |
-| `dorm-cli` | The installable project manager (`cargo install dorm-cli`, the `dorm` binary) |
+- **It is one layer with `seiva::persistence::sqlx`.** The ORM runs on the same pool and joins the
+  transaction of the unit of work, so the outbox, its relay, idempotency and audit are the ones
+  you already have. A repository can mix it with SQL of its own.
+- **Values are never written into the SQL.** They are bound, and a name that is not in a model
+  is an error.
+- **Concurrent writes have tools**: `F`, versions, row locks and `serializable`. See
+  [transactions and concurrency](transactions.md#concurrent-writers).
+- **Tenants are filtered.** A query on a `tenant_scoped` model with no tenant in scope is refused.
+- **The schema writes the migrations**, as SQL files that you read before you apply them.
 
-Optional transactional-support crates — `dorm-outbox`, `dorm-jobs`,
-`dorm-eventstore` — implement ports the layer above owns; `dorm-core` never
-depends on them. That boundary is fixed in DORM's own ADR 0054.
+## What it does not do
+
+- It speaks PostgreSQL only.
+- There is no browser of data and no command to read a database back into a schema.
+- It is not measured yet: there are no numbers for its cost over sqlx.
 
 ## In this section
 
-- **[Schema and models](schema-and-models.md)** — the `.schema` DSL
-  (`datasource`, `namespace`, `model`, fields, attributes, enums, relations) and
-  the model code it generates.
-- **[Making queries](queries.md)** — the typed `QuerySet`: CRUD, filters,
-  ordering, pagination, aggregates, projections.
-- **[Relations](relations.md)** — foreign keys, filtering across them, and
-  joining the related rows in one round-trip.
-- **[Migrations](migrations.md)** — generating and applying schema, the ledger,
-  and how the workflow surfaces through Seiva.
-- **[Transactions](transactions.md)** — `atomic`, savepoints, read-only mode, and
-  how Seiva's `UnitOfWork` port maps onto DORM.
-- **[Raw SQL](raw-sql.md)** — the parameterized escape hatch and its guardrails.
-- **[Backends](backends.md)** — PostgreSQL, MySQL, SQLite, CockroachDB, and the
-  DSN-agnostic data path, TLS and pooling.
-- **[The CLI and Studio](cli-and-studio.md)** — the `dorm` command surface, the
-  REPL, and the Studio GUI.
-- **[Using DORM from Seiva](using-from-seiva.md)** — the gateway, the outbox
-  relay, the `seiva db *` commands, and the `dorm` feature.
+- **[DORM in a module](using-from-seiva.md)**: where it goes, and how it is connected
+- **[Schema and models](schema-and-models.md)**: the `.schema` file and the structs it generates
+- **[Making queries](queries.md)**: read, filter, page, create, change, delete
+- **[Relations](relations.md)**: foreign keys, many-to-many, and no query per row
+- **[Transactions and concurrency](transactions.md)**: atomic writes, locks, replicas
+- **[Migrations](migrations.md)**: from a change in the schema to the database
+- **[Raw SQL](raw-sql.md)**: when a query does not fit
+
+A complete module is in the repository, in `examples/books`: a library that lends its books.
+
+## The published DORM
+
+DORM was a product of its own, with the crates `dorm-core` and `dorm-cli`. A project with the file
+`data/dorm.schema` still uses it, and `seiva db` still runs its `dorm` command there. New projects
+do not. To move one, see [how to switch a module to DORM](../howto/switch-to-dorm.md#from-the-published-dorm).
 
 ---
 

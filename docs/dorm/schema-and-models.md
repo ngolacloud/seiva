@@ -1,204 +1,114 @@
 # Schema and models
 
-DORM is **schema-first**. You describe your data in a declarative `.schema` file;
-`dorm generate` compiles that into Rust model structs with `#[derive(Model)]`.
-The schema is the source of truth, and the generated model code is not edited by
-hand.
+You describe the tables of each module in `schema/<project>.schema`. From it, `seiva schema sync`
+writes the migration and the structs of the ORM.
 
-> In a Seiva project the schema lives at `schema/<project>.schema`, and the
-> generated DORM data layer lives under `data/`. `seiva db dev` keeps the two in
-> step for you — see [Migrations](migrations.md) and
-> [Using DORM from Seiva](using-from-seiva.md). This page explains the language
-> underneath that workflow; you can also author models as plain Rust structs, the
-> target the schema compiles to.
-
-## A complete schema
+## A schema
 
 ```
-datasource db {
-  provider = "postgresql"
-  url      = env("DELONIX_ORM_DSN")
-}
+namespace blog {
+  enum Status { draft published }
 
-namespace catalog {
   model Author {
-    id        Int      @id @default(autoincrement())
-    name      String   @unique @db.VarChar(120)
-    createdAt DateTime @default(now())
-    posts     Post[]
+    id    Int    @id @default(autoincrement())
+    name  String @unique @db.VarChar(120)
+    posts Post[]
   }
 
   model Post {
     id        Int      @id @default(autoincrement())
+    tenant    String   @db.VarChar(63)
     author    Author   @relation(onDelete: Cascade)
-    title     String   @index @db.VarChar(200)
+    slug      String   @db.VarChar(80)
+    title     String
+    status    Status   @default(draft)
+    views     Int      @default(0)
+    version   Int      @version
     createdAt DateTime @default(now())
+
+    @@tenantScoped
+    @@unique([tenant, slug])
   }
 }
 ```
 
-`dorm generate` turns each `model` into a `#[derive(Model)]` struct. `Post.author`
-becomes a `ForeignKey<Author>`, its reverse `related_name` read off
-`Author.posts Post[]`; `Author.posts` itself produces no column (it only names
-the back-relation).
+A `namespace` holds the models of one module. A relation never leaves it: to point at another
+module, keep the id in a plain field.
 
-## The blocks
+## Types
 
-| Block | Meaning |
-|---|---|
-| `datasource <name> { provider = "…"  url = env("VAR") \| "…" }` | The backend and connection. `provider` selects the dialect (PostgreSQL is first-class; see [backends](backends.md)); `url` is read by the runtime, not baked into the binary. |
-| `namespace <name> { … }` | A module boundary (see below). |
-| `model <Name> { … }` | One table / one Rust struct. |
-| `enum <Name> { v1 v2 … }` | A named set of string variants, compiled to a native database enum. |
-| `generator … { }` | Accepted and ignored, so a schema written for a Prisma-shaped toolchain pastes in unchanged. |
-
-## Namespaces — the module boundary
-
-A `namespace` block groups the models that belong to one in-process Seiva module.
-DORM supports namespaces natively and **forbids a relation that crosses a
-namespace**: `dorm validate` rejects a foreign key whose target lives in another
-namespace. A module's data therefore cannot entangle with another module's;
-only identifiers cross the boundary, the same rule Seiva's facade layer enforces
-on the API side.
-
-`seiva module new <m>` appends a `namespace <m>` block with a starter model.
-A schema with no `namespace` blocks compiles exactly as before — namespaces are
-additive.
-
-## Fields and types
-
-A field is `name Type [@attr …]`. The type determines the column type; a trailing
-`?` makes it nullable (`Option<T>` in Rust).
-
-| Schema | Rust | SQL (PostgreSQL) |
+| Schema | Rust | PostgreSQL |
 |---|---|---|
-| `Int` | `i32` | `INTEGER` — `@id @default(autoincrement())` promotes it to `i64` / `BIGSERIAL` |
-| `BigInt` | `i64` | `BIGINT` |
-| `String` | `String` | `TEXT` — `@db.VarChar(n)` sets a max length |
-| `Boolean` | `bool` | `BOOLEAN` |
-| `DateTime` | `DateTime<Utc>` | `TIMESTAMPTZ` |
-| `Decimal` | `rust_decimal::Decimal` | `NUMERIC` |
-| `Json` | `serde_json::Value` | `JSONB` |
-| `Uuid` | `uuid::Uuid` | `UUID` |
-| `Inet` / `Cidr` / `MacAddr` | `IpAddr` / `IpCidr` / `MacAddress` | `INET` / `CIDR` / `MACADDR` — PostgreSQL only |
-| `<Model>` | `ForeignKey<Model>` | a to-one relation; needs `@relation` |
-| `<Model>[]` | *(no column)* | a to-many back-relation; names the `related_name` |
-| `<Enum>` | `String` | a native database enum (see below) |
+| `Int` | `i32`, or `i64` with `autoincrement()` | `integer`, `bigint` |
+| `BigInt` | `i64` | `bigint` |
+| `Float` | `f64` | `double precision` |
+| `Decimal` | `Decimal` | `numeric` |
+| `String` | `String` | `text`, or `varchar(n)` with `@db.VarChar(n)` |
+| `Boolean` | `bool` | `boolean` |
+| `DateTime` | `DateTime<Utc>` | `timestamptz` |
+| `Uuid` | `Uuid` | `uuid` |
+| `Json` | `serde_json::Value` | `jsonb` |
+| `Bytes` | `Vec<u8>` | `bytea` |
+| `Inet`, `Cidr`, `MacAddr` | `IpAddr`, `IpNet`, `MacAddress` | `inet`, `cidr`, `macaddr` |
+| an `enum` | `String` | an enum type |
+| another model | `ForeignKey<Model>` | the type of its key |
 
-The set is deliberately **closed**. An open set would leave the migration
-generator unable to name a column's type and would let the dynamic query API ask
-for a column the compiler cannot describe.
+A `?` after the type makes it nullable, and an `Option` in Rust. The types that are not in the
+standard library are in `seiva::orm::types`.
 
-## Field attributes
-
-| Attribute | Effect |
-|---|---|
-| `@id` | primary key |
-| `@default(autoincrement())` | serial key — `i64` / `BIGSERIAL`, database-filled |
-| `@default(now())` | set on insert (`auto_now_add`) |
-| `@updatedAt` | refreshed on every write (`auto_now`) |
-| `@default(<literal>)` | a raw SQL default (`'active'`, `0`, `true`) |
-| `@unique` | a unique column |
-| `@index` | a secondary index |
-| `@db.VarChar(n)` / `@db.Text` | a max length / an explicit text type |
-| `@map("col")` | store under a different column name |
-| `@relation(onDelete: Cascade\|Restrict\|SetNull\|NoAction)` | the foreign key's delete action |
-
-## Block attributes
+## Attributes
 
 | Attribute | Effect |
 |---|---|
-| `@@map("table")` | rename the table |
-| `@@id([a, b])` | a composite primary key |
-| `@@unique([a, b])` | a composite unique constraint |
-| `@@index([a, b])` | a composite index (built `CONCURRENTLY` by `migrate`/`push`) |
-| `@@rag(…)` | opt the model into DORM's optional retrieval layer |
+| `@id`, `@@id([a, b])` | The primary key |
+| `@default(…)` | A value from the database: `autoincrement()`, `now()`, or a literal |
+| `@updatedAt` | The time of the last write |
+| `@version` | [The second of two saves is refused](transactions.md#concurrent-writers) |
+| `@unique`, `@@unique([a, b])` | No two rows alike |
+| `@index`, `@@index([a, b])` | An index |
+| `@map("column")`, `@@map("table")` | Another name in the database |
+| `@relation(onDelete: …)` | `Cascade`, `Restrict`, `SetNull` or `NoAction` |
+| `@@check("sql")` | A condition every row obeys |
+| `@@tenantScoped` | Every query is filtered by tenant |
+| `@@softDelete` | A delete hides the row, and does not remove it |
 
-A column named by `@@id` / `@@unique` / `@@index` must be a real column of the
-model, or `dorm validate` names the typo.
-
-### A note on `@version`
-
-Seiva's scaffold marks an optimistic-concurrency column with `@version`. DORM's
-current schema parser does **not** accept that attribute: the data-layer sync
-drops it and the integer `version` column is still created, but the concurrency
-*enforcement* arrives when DORM recognizes the attribute. Treat `@version` today
-as a convention plus a plain column, not an enforced constraint. See
-[transactions](transactions.md).
-
-## Enums
-
-A top-level `enum` block declares a named set of string variants, compiled to a
-**native database enum** — a `String` column backed by `CREATE TYPE … AS ENUM`:
-
-```
-enum OrderStatus {
-  pending
-  paid
-  shipped
-}
-
-model Order {
-  id     Int          @id @default(autoincrement())
-  status OrderStatus
-  note   OrderStatus?
-}
-```
-
-The SQL type name is the snake_case of the enum name (`OrderStatus` →
-`order_status`); the variants are emitted exactly as declared. The value is a
-plain `String` in Rust, but the database rejects any value outside the set.
-`dorm validate` rejects an enum with no variants, a duplicate variant, or a name
-that collides with a model. Adding a variant to a live enum
-(`ALTER TYPE … ADD VALUE`) is not yet generated as a migration step.
+An attribute that is not in this table is an error with its line.
 
 ## The generated model
 
-For a `model Author`, the derive macro emits:
+`models.rs` is written again each time, so change the schema and not the file. For `Post` it gives:
 
-- `impl Model for Author`, carrying its `&'static ModelMeta`;
-- `Author::objects()` — the entry point for [queries](queries.md);
-- `mod author` — one typed field handle, so `author::name.eq("ada")`;
-- `struct NewAuthor` — the insert shape, carrying **only** caller-supplied
-  columns. Columns the database fills in (a serial key, a `@default`, an
-  `auto_now_add` stamp) are absent on purpose: there is no value for you to
-  invent.
+- **`Post`**, the struct, with `Post::objects()`, `save` and `delete`;
+- **`post`**, a module with a typed handle for each column: `post::title.eq("Rust")`;
+- **`NewPost`**, the row to insert. Columns that the database always fills are not in it. One
+  with a literal default is an `Option`: `None` leaves the value to the database.
+
+## Write the struct by hand
+
+The schema is optional. The derive works on a struct of yours:
 
 ```rust
-use dorm_core::prelude::*;
-use dorm_derive::Model;
+use seiva::orm::prelude::*;
 
 #[derive(Model, Debug, Clone)]
 #[model(table = "authors", ordering = "name")]
-struct Author {
+pub struct Author {
     #[field(primary_key)]
-    id: i64,
+    pub id: i64,
     #[field(unique, max_length = 120)]
-    name: String,
+    pub name: String,
 }
 ```
 
-A model cannot be generic and must have named fields — its metadata is one
-`static`, and a tuple struct gives nothing to name a column after. The `#[model]`
-attribute carries table-level choices (`table`, `ordering`, `unique_together`,
-`check`, `tenant_scoped`); `#[field]` carries per-column choices mirroring the
-schema attributes above (`primary_key`, `unique`, `index`, `max_length`,
-`column`, `default`, `auto_now`, `foreign_key`, `on_delete`, `related_name`).
-
-## What is not in the schema language yet
-
-Table-level `@@check`, default-ordering, partial/expression indexes, and
-multi-file schemas are roadmap. A composite `@@index` added to an *existing*
-table is applied by `push`/`sync` but not yet emitted as a versioned incremental
-migration step. `Cidr`/`MacAddr` work on a hand-written model but not yet from a
-schema type. All of these are additive, and writing Rust models by hand remains
-fully supported — the schema is simply the tooled path.
+`#[model]` takes `table`, `ordering`, `tenant_scoped`, `soft_delete`, `unique_together`,
+`index_together` and `check`. `#[field]` takes `primary_key`, `unique`, `index`, `max_length`,
+`column`, `default`, `auto_now`, `auto_now_add`, `version`, `foreign_key`, `on_delete` and
+`related_name`. The table is then yours to create.
 
 ## Related
 
-- [Making queries](queries.md) · [Relations](relations.md) ·
-  [Migrations](migrations.md)
-- The framework-level view: [Models and schema](../topics/data-layer/models.md)
+- [Making queries](queries.md) · [Relations](relations.md) · [Migrations](migrations.md)
+- [Models and schema](../topics/data-layer/models.md), on every data layer
 
 ---
 

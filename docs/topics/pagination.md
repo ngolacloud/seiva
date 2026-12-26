@@ -29,7 +29,7 @@ Ask for one row more than the page size: if it comes back, there is a next page.
 the limit a client may ask for. A cursor is input like any other, so keep the tenant
 filter in the query even when the cursor came from you.
 
-With DORM, keyset cursors are built in and signed with the key `connect` requires.
+With DORM, keyset cursors are built in and signed: see [its pages](../dorm/queries.md#pages).
 
 ## Shape
 

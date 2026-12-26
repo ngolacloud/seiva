@@ -206,6 +206,4 @@ localmente em vez de falhar na CI.
   projecto `shop`, construído módulo a módulo.
 - [Guia de arquitectura](architecture.md) — as camadas, o contrato e o papel de
   cada crate.
-- O DORM é público ([ngolacloud/dorm](https://github.com/ngolacloud/dorm),
-  Apache-2.0, `dorm-core` no crates.io) e não precisa de credenciais; ver «DORM:
-  experimental, optional, and isolated» no guia de arquitectura.
+- [DORM](dorm/index.md) — o ORM nativo, se preferes consultas tipadas a SQL.

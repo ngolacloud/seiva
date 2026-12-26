@@ -37,8 +37,8 @@ A write goes through `with_current_tx`, so it commits with the rest of the use c
 
 ## On DORM
 
-Use `db::sql` to read and `db::sql_execute` to write, both with bound values, inside
-the active session. See [DORM's raw SQL page](../../dorm/raw-sql.md).
+Use `db::sql` to read and `db::execute` to write, both with bound values. They run in the open
+transaction, as `with_current_tx` does. See [DORM's raw SQL page](../../dorm/raw-sql.md).
 
 ## Related
 

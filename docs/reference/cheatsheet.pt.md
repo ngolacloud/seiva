@@ -55,8 +55,8 @@ $ seiva check                         # antes de um pull request
 | Comando | O que faz |
 |---|---|
 | `seiva db init` | Prepara a camada de dados, uma vez por projecto |
-| `seiva db dev <nome>` | Cria a próxima migração (o DORM também a aplica) |
-| `seiva schema sync --name <nome>` | Em sqlx, escreve-a a partir do que mudou no esquema ou nas linhas |
+| `seiva db dev <nome>` | Cria a próxima migração |
+| `seiva schema sync --name <nome>` | Em sqlx e DORM, escreve-a a partir do que mudou no esquema ou nas linhas |
 | `seiva schema check` | Falha quando um sync tem que fazer, para a CI |
 | `seiva db migrate` | Aplica as migrações |
 | `seiva db status` | Mostra as migrações já aplicadas |

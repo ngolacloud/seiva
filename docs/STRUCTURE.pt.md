@@ -29,7 +29,7 @@ diferentes ou estão fora de âmbito por agora).
 
 | Preocupação | Tópico do Seiva | Estado |
 | --- | --- | --- |
-| A camada de dados | [A camada de dados](topics/data-layer/index.md) | sqlx por omissão; SeaORM, uma fonte externa ou o [DORM](dorm/index.md) (experimental) por escolha |
+| A camada de dados | [A camada de dados](topics/data-layer/index.md) | sqlx por omissão; o [DORM](dorm/index.md) (o ORM nativo, experimental), o SeaORM ou uma fonte externa por escolha |
 | A camada de transporte | [A camada de transporte](topics/transport/index.md) | fachadas + controladores, gerados — não vistas escritas à mão |
 | Documentos de API | [Documentos de API](topics/api-documents.md) | **distintivo:** o Seiva é API-first → OpenAPI/UI de docs/proto em vez de templates HTML |
 | Validação | [Validação e DTOs](topics/validation.md) | `Valid<T>` + `Validate`, erros RFC 9457 |

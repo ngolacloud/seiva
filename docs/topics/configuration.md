@@ -68,10 +68,7 @@ The project schema, `schema/<project>.schema`, names the project's databases for
 every data layer (ADR 0055). Its `datasource db` is the monolith's database, read
 from **`DATABASE_URL`** in a new project. A split module's own database is
 `datasource <module>`, read from **`<MODULE>_DATABASE_URL`**
-(`ORDERS_DATABASE_URL`). DORM reads its DSN only from **`DELONIX_ORM_DSN`**:
-`seiva db` exports the variable that `datasource db` names under that name for the
-DORM tools it runs, and a schema without a `url` (older projects) still means
-`DELONIX_ORM_DSN`. See [the data layer](data-layer/index.md) and
+(`ORDERS_DATABASE_URL`). See [the data layer](data-layer/index.md) and
 [multiple databases](data-layer/multiple-databases.md).
 
 ## The twelve-factor posture
