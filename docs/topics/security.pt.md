@@ -21,6 +21,9 @@ Todo o serviço construído sobre `router_with_modules` ganha, sem configuraçã
   cabeçalhos é a mais externa.
 - **Um limitador de taxa** (300 pedidos por minuto por cliente) e CORS opcional (mesma
   origem a menos que adiciones origens).
+- **Um limite às credenciais recusadas** — cada uma é um `WARN` no log e conta para o seu
+  endereço. Depois de tantas quantas o limite de taxa permite, esse endereço recebe um `429`
+  e as suas credenciais não são verificadas até a janela acabar.
 - **Limites de tempo e tamanho** — 30 s até a resposta começar (`408`), 75 s para o
   cabeçalho do pedido, 1 MiB de corpo (`413`).
 - **Um `request-id` de correlação** em cada pedido/resposta.
@@ -35,7 +38,8 @@ Todo o serviço construído sobre `router_with_modules` ganha, sem configuraçã
 Mais externa primeiro: `request_id` → `security_headers` → `authn` → limite de taxa →
 CORS → limite de tempo → limite de tamanho de corpo → rota. Os cabeçalhos e o request-id ficam **fora**
 do authn para que um `401` ainda os carregue; o authn fica **fora** das rotas para
-que corra antes da guarda de cada rota. E os módulos são fundidos **antes** da
+que corra antes da guarda de cada rota. O limitador precisa do tenant que o authn
+encontra, por isso é o próprio authn que conta as credenciais que recusa. E os módulos são fundidos **antes** da
 camada (`router_with_modules`) — caso contrário as rotas de módulo escapariam a tudo
 o acima. Ver [Middleware e camadas](transport/middleware-layers.md).
 
@@ -44,7 +48,7 @@ o acima. Ver [Middleware e camadas](transport/middleware-layers.md).
 | | Controlo no Seiva |
 | --- | --- |
 | API1 Broken Object Level Auth | `Scoped<T>`, fail-closed por tipo |
-| API2 Broken Authentication | `seiva::identity`, JWT/OIDC verificado, negação por omissão |
+| API2 Broken Authentication | `seiva::identity`, JWT/OIDC verificado, negação por omissão, um limite às credenciais recusadas |
 | API3 Broken Object Property Level Auth | DTOs são tipos de fio explícitos; um campo não declarado é recusado com `422` |
 | API4 Unrestricted Resource Consumption | limite de taxa, limites de tempo e de corpo, todos ligados por omissão |
 | API5 Broken Function Level Auth | `#[requires]` + `permission_guard` |

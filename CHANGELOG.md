@@ -25,6 +25,25 @@ While the project is pre-1.0, the public API may change in a minor release.
   because the table never had one.
 - The database in a service's `compose.yaml` has a volume and a health check.
 
+### Security
+
+- **Guessing a credential is limited.** A refused bearer token or API key never reached the rate
+  limiter, so an address could try without end. The refusals are now counted per address, with
+  the numbers of the rate limit; past them the answer is `429` and nothing is verified until the
+  window ends. The MCP server and the AI gateway do the same, with 300 a minute:
+  `McpServerBuilder::auth_failures` and `ServerState::with_auth_failures` change it. Serve them
+  with the peer address, as `seiva::server` does, and behind a proxy turn on
+  `trusting_forwarded_for`, or every client shares one count.
+- **`seiva::egress` refuses more addresses**: an IPv4 address inside an IPv6 one is judged as
+  IPv4 (NAT64 `64:ff9b::/96`, 6to4), so `64:ff9b::a9fe:a9fe` no longer reaches the metadata
+  service. Multicast, reserved, benchmarking, site-local, Teredo and the other special-purpose
+  ranges are blocked. `permit_blocked_cidr` still opens a range you need.
+- **A document title cannot leave `<untrusted_data>`** in the prompt of `seiva::rag`, and a
+  closing tag is escaped in any case or spacing, in documents and in tool results.
+- **A refused credential is logged**: a `WARN` on the target `seiva::auth` with the address, the
+  path and the request id, never the credential. `seiva_http_requests_rejected_total` counts
+  `401` too.
+
 ## [0.6.0] - 2026-12-25
 
 One framework, four crates: `seiva`, `seiva-core`, `seiva-macros` and `seiva-cli` (ADR 0061).

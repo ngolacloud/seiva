@@ -10,7 +10,9 @@
 //! - **A present-but-invalid credential** (bad signature, wrong `aud`/`iss`,
 //!   expired, unknown/revoked key, disallowed algorithm, or an empty/garbled
 //!   header) → `401` RFC 9457 [`Problem`] with a `WWW-Authenticate` header. The
-//!   request never reaches the route.
+//!   request never reaches the route. The refusal is logged and counted: an address
+//!   that keeps presenting refused credentials gets a `429`, and its credentials are
+//!   not verified until the window rolls over (see [`AuthFailures`]).
 //!
 //! Two credential sources, each with its own authenticator, run side by side
 //! (ADR 0006): an opaque `X-API-Key` (checked first) and `Authorization: Bearer`.
@@ -32,10 +34,12 @@ use axum::response::{IntoResponse, Response};
 
 use crate::identity::{Authenticator, Principal};
 
+use crate::http::auth_failures::{log_refused, request_id_of, AuthFailures};
 use crate::http::guard::ChallengeScheme;
 #[cfg(feature = "mtls")]
 use crate::http::mtls::{CertificateAuthenticator, PeerCertificate};
 use crate::http::problem::{problem_type, Problem, ProblemResponse};
+use crate::http::rate_limit::{client_ip, rate_limited_response};
 use crate::http::request_id::RequestIdExt;
 
 /// The `X-API-Key` request header carrying an opaque API key.
@@ -56,9 +60,18 @@ pub struct Authn {
     api_key: Option<Arc<dyn Authenticator>>,
     #[cfg(feature = "mtls")]
     client_cert: Option<Arc<dyn CertificateAuthenticator>>,
+    failures: Option<AuthFailures>,
 }
 
 impl Authn {
+    /// Limits how many refused credentials one client address may present (see
+    /// [`AuthFailures`]). The `router_with_*` builders set it from the rate limit.
+    #[must_use]
+    pub fn limiting_failures(mut self, failures: AuthFailures) -> Self {
+        self.failures = Some(failures);
+        self
+    }
+
     /// Authenticate only `Authorization: Bearer` (no `X-API-Key` path). An
     /// `X-API-Key` header, if any, is ignored and the request falls through to the
     /// bearer/anonymous path.
@@ -69,6 +82,7 @@ impl Authn {
             api_key: None,
             #[cfg(feature = "mtls")]
             client_cert: None,
+            failures: None,
         }
     }
 
@@ -82,6 +96,7 @@ impl Authn {
             api_key: Some(api_key),
             #[cfg(feature = "mtls")]
             client_cert: None,
+            failures: None,
         }
     }
 }
@@ -163,6 +178,7 @@ impl AuthConfig {
             api_key: self.api_key,
             #[cfg(feature = "mtls")]
             client_cert: self.client_cert,
+            failures: None,
         })
     }
 }
@@ -175,6 +191,34 @@ impl From<Option<Arc<dyn Authenticator>>> for AuthConfig {
             bearer,
             ..Self::default()
         }
+    }
+}
+
+impl Authn {
+    /// The `429` for a client with no refused credentials left. It comes before the
+    /// verification, so a guess costs no signature check and gets no answer.
+    fn out_of_attempts(&self, request: &Request) -> Option<Response> {
+        let failures = self.failures.as_ref()?;
+        let wait = failures.exhausted(failures.client(request))?;
+        let request_id = request.extensions().request_id();
+        Some(rate_limited_response(
+            wait,
+            request.uri().path(),
+            request_id,
+        ))
+    }
+
+    /// Counts and logs a refused credential, and answers its `401`.
+    fn refuse(&self, request: Request, scheme: &'static str) -> Response {
+        let path = request.uri().path();
+        let request_id = request_id_of(&request);
+        match &self.failures {
+            Some(failures) => {
+                failures.refused(failures.client(&request), scheme, path, &request_id);
+            }
+            None => log_refused(client_ip(&request, false), scheme, path, &request_id),
+        }
+        unauthorized(request, scheme)
     }
 }
 
@@ -206,12 +250,15 @@ pub async fn authn(State(authn): State<Authn>, mut request: Request, next: Next)
             .map(str::trim)
             .map(str::to_owned)
         {
+            if let Some(refusal) = authn.out_of_attempts(&request) {
+                return refusal;
+            }
             return match api_key_auth.authenticate(&key) {
                 Ok(principal) => {
                     request.extensions_mut().insert(Arc::new(principal));
                     next.run(request).await
                 }
-                Err(_) => unauthorized(request, "ApiKey"),
+                Err(_) => authn.refuse(request, "ApiKey"),
             };
         }
     }
@@ -239,11 +286,15 @@ pub async fn authn(State(authn): State<Authn>, mut request: Request, next: Next)
         return next.run(request).await;
     };
 
+    if let Some(refusal) = authn.out_of_attempts(&request) {
+        return refusal;
+    }
+
     // A credential WAS presented: it must authenticate, or the request is refused.
     // With no bearer authenticator configured (an `X-API-Key`-only deployment),
     // there is nothing to validate it against — deny, rather than fall through.
     let Some(bearer_auth) = authn.bearer.as_ref() else {
-        return unauthorized(request, "Bearer");
+        return authn.refuse(request, "Bearer");
     };
 
     let bearer = header
@@ -263,10 +314,23 @@ pub async fn authn(State(authn): State<Authn>, mut request: Request, next: Next)
             request.extensions_mut().insert(Arc::new(principal));
             next.run(request).await
         }
-        Ok(Err(_)) => unauthorized(request, "Bearer"),
+        Ok(Err(_)) => authn.refuse(request, "Bearer"),
         // The verification task panicked — an internal fault, never an auth pass.
         Err(_) => auth_unavailable(request),
     }
+}
+
+/// Logs a refused certificate and answers its `401`. It is not counted: the handshake
+/// proved the key, so there is nothing to guess.
+#[cfg(feature = "mtls")]
+fn refuse_certificate(request: Request) -> Response {
+    log_refused(
+        client_ip(&request, false),
+        CERTIFICATE_SCHEME,
+        request.uri().path(),
+        &request_id_of(&request),
+    );
+    unauthorized(request, CERTIFICATE_SCHEME)
 }
 
 /// The client-certificate path of [`authn`] (ADR 0047).
@@ -278,13 +342,13 @@ async fn certificate_authn(
     next: Next,
 ) -> Response {
     let PeerCertificate::Verified(certificate) = peer else {
-        return unauthorized(request, CERTIFICATE_SCHEME);
+        return refuse_certificate(request);
     };
     // One request, one identity: a header credential next to a verified
     // certificate is ambiguous (which caller is this?), so refuse it rather
     // than silently pick one.
     if request.headers().contains_key(AUTHORIZATION) || request.headers().contains_key(&X_API_KEY) {
-        return unauthorized(request, CERTIFICATE_SCHEME);
+        return refuse_certificate(request);
     }
     // The application's mapping may consult a store (enrolment, revocation):
     // keep it off the async executor, like the bearer path.
@@ -293,7 +357,7 @@ async fn certificate_authn(
             request.extensions_mut().insert(Arc::new(principal));
             next.run(request).await
         }
-        Ok(Err(_)) => unauthorized(request, CERTIFICATE_SCHEME),
+        Ok(Err(_)) => refuse_certificate(request),
         Err(_) => auth_unavailable(request),
     }
 }

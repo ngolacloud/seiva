@@ -22,6 +22,7 @@ audit = "/var/log/seiva-ai-gateway/audit.jsonl"   # or "stdout"; JSON lines, 060
 [limits]                      # optional
 max_tokens_cap = 64000
 body_limit_mb = 8
+trust_forwarded_for = false   # true only behind one trusted proxy: counts wrong keys per client
 
 [budget]
 period_secs = 86400

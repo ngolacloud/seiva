@@ -229,6 +229,10 @@ de que área. As chaves dos fornecedores ficam no ambiente do gateway. Um agente
 programação (Claude Code, um IDE) oferece as ferramentas que ele próprio corre: dá à sua
 chave a permissão `any_tool` do gateway.
 
+Um endereço que apresente 300 chaves erradas num minuto recebe um `429` até o minuto acabar.
+Atrás de um proxy, define `trust_forwarded_for = true` em `[limits]`, ou todos os clientes
+partilham a contagem do proxy.
+
 No ficheiro TOML, uma rota diz `kind = "embedding"` (ou `"chat+embedding"`); os
 fornecedores OpenAI, Gemini e compatíveis com OpenAI servem os dois tipos, o Anthropic só
 chat. Qualquer cliente de embeddings OpenAI funciona contra `/v1/embeddings` — incluindo o

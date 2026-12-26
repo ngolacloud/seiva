@@ -53,6 +53,7 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use seiva_core::ports::Clock;
 
+use crate::http::auth_failures::AuthFailures;
 use crate::http::problem::{problem_type, Problem, ProblemResponse};
 use crate::http::request_id::RequestIdExt;
 
@@ -99,7 +100,7 @@ impl Clock for SystemClock {
 /// independent budgets (multi-tenant API4 isolation); an unauthenticated caller is
 /// scoped by peer IP alone.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum ClientKey {
+pub(crate) enum ClientKey {
     /// Authenticated caller: `(tenant, peer IP)`.
     Tenant { tenant: String, ip: IpAddr },
     /// Unauthenticated (or untenanted) caller: peer IP only.
@@ -185,13 +186,29 @@ impl RateLimiter {
         self
     }
 
+    /// Whether this limiter keys on the forwarded address.
+    pub(crate) fn trusts_forwarded_for(&self) -> bool {
+        self.trust_forwarded_for
+    }
+
+    /// The time until `key` has budget again, or `None` while it has some. Counts
+    /// nothing.
+    pub(crate) fn exhausted(&self, key: &ClientKey) -> Option<Duration> {
+        let now = self.clock.now();
+        let windows = self.windows.lock().unwrap_or_else(|e| e.into_inner());
+        let window = windows.get(key)?;
+        let elapsed = now.duration_since(window.start).unwrap_or(Duration::ZERO);
+        (elapsed < self.limit.window && window.count >= self.limit.max_requests)
+            .then(|| self.limit.window - elapsed)
+    }
+
     /// Records a request from `key` and reports whether it is permitted.
     ///
     /// Returns `Ok(())` when within the window's budget. When the budget is
     /// exhausted it returns `Err(retry_after)`, the time until the current
     /// window rolls over, without incrementing (so a flood does not keep
     /// pushing the reset further out).
-    fn check(&self, key: ClientKey) -> Result<(), Duration> {
+    pub(crate) fn check(&self, key: ClientKey) -> Result<(), Duration> {
         let now = self.clock.now();
         let mut windows = self.windows.lock().unwrap_or_else(|e| e.into_inner());
 
@@ -268,14 +285,11 @@ fn forwarded_client_ip(headers: &HeaderMap) -> Option<IpAddr> {
         .find_map(|entry| entry.trim().parse::<IpAddr>().ok())
 }
 
-/// The key a request is rate-limited under. The peer IP is the trusted forwarded
-/// client IP when `trust_forwarded_for` is set and present, else the TCP peer IP,
-/// else the shared [`UNKNOWN_PEER`] fallback. When the request carries an
-/// authenticated tenant (the `authn` layer runs outside the limiter and installs
-/// the [`Principal`]), the key is scoped by `(tenant, IP)` so tenants sharing an
-/// address keep separate budgets; otherwise it is the IP alone.
-fn client_key(request: &Request, trust_forwarded_for: bool) -> ClientKey {
-    let ip = if trust_forwarded_for {
+/// The address a request comes from: the trusted forwarded client IP when
+/// `trust_forwarded_for` is set and present, else the TCP peer IP, else the shared
+/// [`UNKNOWN_PEER`] fallback.
+pub(crate) fn client_ip(request: &Request, trust_forwarded_for: bool) -> IpAddr {
+    if trust_forwarded_for {
         forwarded_client_ip(request.headers())
     } else {
         None
@@ -286,7 +300,15 @@ fn client_key(request: &Request, trust_forwarded_for: bool) -> ClientKey {
             .get::<ConnectInfo<SocketAddr>>()
             .map(|ci| ci.0.ip())
     })
-    .unwrap_or(UNKNOWN_PEER);
+    .unwrap_or(UNKNOWN_PEER)
+}
+
+/// The key a request is rate-limited under: its [`client_ip`]. When the request carries an
+/// authenticated tenant (the `authn` layer runs outside the limiter and installs
+/// the [`Principal`]), the key is scoped by `(tenant, IP)` so tenants sharing an
+/// address keep separate budgets; otherwise it is the IP alone.
+fn client_key(request: &Request, trust_forwarded_for: bool) -> ClientKey {
+    let ip = client_ip(request, trust_forwarded_for);
 
     match request
         .extensions()
@@ -330,7 +352,7 @@ pub async fn rate_limit(
 
 /// The `429` problem response carrying a `Retry-After` header (whole seconds,
 /// rounded up) — shared by the in-process and the distributed limiters.
-fn rate_limited_response(
+pub(crate) fn rate_limited_response(
     retry_after: Duration,
     path: &str,
     request_id: Option<String>,
@@ -415,6 +437,12 @@ impl DistributedRateLimit {
     pub fn on_store_error(mut self, policy: StoreErrorPolicy) -> Self {
         self.on_store_error = policy;
         self
+    }
+
+    /// The limit on refused credentials that goes with this limiter. It counts in this
+    /// process: the store has no way to ask without counting.
+    pub(crate) fn auth_failures(&self) -> AuthFailures {
+        AuthFailures::new(self.limit).trusting_forwarded_for(self.trust_forwarded_for)
     }
 }
 

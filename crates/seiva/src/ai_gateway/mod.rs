@@ -69,7 +69,7 @@ mod budget;
 pub mod detect;
 mod error;
 mod gateway;
-mod guard;
+pub(crate) mod guard;
 mod mask;
 #[cfg(feature = "ai-gateway-server")]
 pub mod server;

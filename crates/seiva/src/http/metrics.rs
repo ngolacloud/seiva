@@ -43,7 +43,8 @@ pub const REQUEST_DURATION_SECONDS: &str = "seiva_http_request_duration_seconds"
 /// The in-flight gauge: requests currently being handled (unlabelled).
 pub const REQUESTS_IN_FLIGHT: &str = "seiva_http_requests_in_flight";
 /// The refusals the framework's controls answer with (ADR 0027), by `method`,
-/// `route` and the exact `status`: `403` (the permission guard), `429` (the rate
+/// `route` and the exact `status`: `401` (a refused or missing credential), `403`
+/// (the permission guard), `429` (the rate
 /// limiter), `503`/`504` (load shedding and the route deadline). The request
 /// counter only sees `4xx`/`5xx`; this one tells a throttled caller from a denied
 /// one. The status set is fixed, so the label stays bounded.
@@ -106,6 +107,7 @@ impl Drop for InFlightGuard {
 /// `None` for any other status (which only the class-labelled counter records).
 fn rejection(status: u16) -> Option<&'static str> {
     match status {
+        401 => Some("401"),
         403 => Some("403"),
         429 => Some("429"),
         503 => Some("503"),
@@ -308,10 +310,16 @@ mod tests {
 
     #[test]
     fn only_the_controls_refusals_get_an_exact_status() {
-        for (code, label) in [(403, "403"), (429, "429"), (503, "503"), (504, "504")] {
+        for (code, label) in [
+            (401, "401"),
+            (403, "403"),
+            (429, "429"),
+            (503, "503"),
+            (504, "504"),
+        ] {
             assert_eq!(rejection(code), Some(label));
         }
-        for code in [200, 201, 400, 401, 404, 408, 409, 422, 500, 502] {
+        for code in [200, 201, 400, 404, 408, 409, 422, 500, 502] {
             assert_eq!(rejection(code), None, "{code} is not a control's refusal");
         }
     }

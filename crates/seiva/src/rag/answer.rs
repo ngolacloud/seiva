@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, OnceLock};
 
+use crate::ai_gateway::guard::escape_untrusted;
 use crate::ai_gateway::{Caller, Gateway, UNTRUSTED_NOTICE};
 use crate::llm::{ChatRequest, Embedder, LlmError};
 use regex::Regex;
@@ -143,18 +144,34 @@ pub async fn answer(
     Ok(cite(gated.response.text(), hits))
 }
 
-/// The numbered documents, each wrapped as untrusted data (a closing tag inside
-/// one is escaped, so a document cannot break out — OWASP LLM01).
+/// `text` as the value of an attribute, on one line: a title comes from whoever wrote
+/// the document, so it must not close the attribute or the tag.
+fn attribute(text: &str) -> String {
+    text.chars()
+        .fold(String::with_capacity(text.len()), |mut out, c| {
+            match c {
+                '"' => out.push('\''),
+                '<' => out.push_str("&lt;"),
+                '>' => out.push_str("&gt;"),
+                c if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') => out.push(' '),
+                c => out.push(c),
+            }
+            out
+        })
+}
+
+/// The numbered documents, each wrapped as untrusted data (its title and a closing
+/// tag inside it are escaped, so a document cannot break out — OWASP LLM01).
 pub fn documents_block(hits: &[Hit]) -> String {
     hits.iter()
         .enumerate()
         .map(|(i, h)| {
-            let safe = h.chunk.text.replace("</untrusted_data", "&lt;/untrusted_data");
+            let safe = escape_untrusted(&h.chunk.text);
             let title = h.chunk.title.as_deref().unwrap_or(&h.chunk.document);
             format!(
                 "<untrusted_data source=\"document\" n=\"{}\" title=\"{}\">\n{safe}\n</untrusted_data>",
                 i + 1,
-                title.replace('"', "'")
+                attribute(title)
             )
         })
         .collect::<Vec<_>>()

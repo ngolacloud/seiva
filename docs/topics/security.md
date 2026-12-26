@@ -20,6 +20,9 @@ Every service built on `router_with_modules` gets, with no configuration:
   (a `429`, a `401`, a CORS preflight), because the header layer is outermost.
 - **A rate limiter** (300 requests a minute per client) and optional CORS
   (same-origin unless you add origins).
+- **A limit on refused credentials** — each one is a `WARN` in the log and counts against
+  its address. After as many as the rate limit allows, that address gets a `429` and its
+  credentials are not verified until the window ends.
 - **Time and size limits** — 30 s until a response starts (`408`), 75 s for the request
   head, 1 MiB of body (`413`).
 - **A correlation `request-id`** on every request/response.
@@ -33,7 +36,8 @@ Every service built on `router_with_modules` gets, with no configuration:
 Outermost-first: `request_id` → `security_headers` → `authn` → rate limit → CORS →
 timeout → body-size limit → route. Headers and request-id sit **outside** authn so a `401`
 still carries them; authn sits **outside** the routes so it runs before each
-route's guard. And modules are merged **before** layering (`router_with_modules`) —
+route's guard. The rate limiter needs the tenant that authn finds, so authn counts the
+credentials it refuses itself. And modules are merged **before** layering (`router_with_modules`) —
 otherwise module routes would escape all of the above. See
 [Middleware and layers](transport/middleware-layers.md).
 
@@ -42,7 +46,7 @@ otherwise module routes would escape all of the above. See
 | | Control in Seiva |
 | --- | --- |
 | API1 Broken Object Level Auth | `Scoped<T>`, fail-closed by type |
-| API2 Broken Authentication | `seiva::identity`, verified JWT/OIDC, deny-by-default |
+| API2 Broken Authentication | `seiva::identity`, verified JWT/OIDC, deny-by-default, a limit on refused credentials |
 | API3 Broken Object Property Level Auth | DTOs are explicit wire types; an undeclared field is refused with `422` |
 | API4 Unrestricted Resource Consumption | rate limit, timeouts, body limit, all on by default |
 | API5 Broken Function Level Auth | `#[requires]` + `permission_guard` |
