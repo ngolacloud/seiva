@@ -25,6 +25,13 @@ code and the migrations equal. The published DORM is gone.
   `docs/topics/data-layer/migrations.md` says. Without them events are delivered as before.
 - **Refused credentials now count towards a limit per address.** Behind a proxy, turn on
   `trusting_forwarded_for`, or every client shares one count. See Security below.
+- **Set `APP_ENV` everywhere.** Without it a service now runs as `production`: it loads no demo data,
+  drains for 5 s when it stops, and does not start with `SEIVA_EXPOSE_ERROR_DETAILS=true`. For a plain
+  `cargo run`, set `APP_ENV=development`; `seiva start` does it for you.
+- **To publish the API documents in production, set `SEIVA_EXPOSE_DOCS=true`.** `/docs`, `/redoc`,
+  `/scalar` and `/openapi.json` now answer `404` there.
+- **The admin console reads `/admin/openapi.json`**, and no longer `/openapi.json`. Add it if your proxy
+  lists the paths of the console.
 
 ### Added
 
