@@ -296,8 +296,9 @@ pub fn authenticate_password(
 /// has that username.
 ///
 /// The answer is then the same [`LoginError::BadCredentials`], after the same work and
-/// counted against `key` in the same way, so neither the reply, nor its time, nor the lockout
-/// says which usernames exist. While old hashes made with other parameters or another
+/// counted against `key` in the same way, so neither the reply nor its time says which
+/// usernames exist. The lockout says it in one case: when the owner logs in during an attack
+/// the count of that account starts again, and that of a name nobody has does not. While old hashes made with other parameters or another
 /// algorithm remain, those accounts still take a different time: see
 /// [`needs_rehash`](PasswordHashers::needs_rehash).
 ///
@@ -969,6 +970,22 @@ mod tests {
             .authenticate(&hashers, "alice", "right", stored)
             .await
             .is_ok());
+    }
+
+    #[tokio::test]
+    async fn the_store_key_is_short_and_keeps_tenants_and_names_apart() {
+        use seiva_core::testing::InMemoryRateLimitStore;
+        let store = std::sync::Arc::new(InMemoryRateLimitStore::new());
+        let key = |tenant: &str, name: &str| {
+            SharedLoginThrottle::new(store.clone(), tenant).store_key(name)
+        };
+        let name = "alice@example.com".repeat(60_000);
+        assert_eq!(key("acme", &name).len(), "login:".len() + 64);
+        assert!(!key("acme", "alice").contains("alice"));
+        assert_eq!(key("acme", "alice"), key("acme", "alice"));
+        assert_ne!(key("acme", "alice"), key("acme", "bob"));
+        assert_ne!(key("a:b", "c"), key("a", "b:c"));
+        assert_ne!(key("ab", "c"), key("a", "bc"));
     }
 
     #[tokio::test]

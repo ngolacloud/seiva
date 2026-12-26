@@ -9,7 +9,7 @@ delivered from a compiled contract.
 
 ## OpenAPI 3.1 (`/openapi.json`)
 
-Every running service serves `GET /openapi.json`, generated from **every facade
+Outside production, a running service serves `GET /openapi.json`, generated from **every facade
 linked into the binary** via the link-time inventory (no central list — OWASP
 API9). It is *faithful*: a write body is the DTO directly (no `{cmd:…}` envelope),
 and each DTO's real fields come from its `WireSchema` derive — not an opaque
@@ -37,8 +37,8 @@ operation. See [the CLI](../reference/cli.md).
 
 ## The interactive docs UIs (`/docs`, `/redoc`, `/scalar`)
 
-Every running service serves three interactive reference pages over its own
-`/openapi.json`, mounted by default — Swagger UI and ReDoc, plus a bonus
+Outside production, a running service has three interactive reference pages over its own
+`/openapi.json` — Swagger UI and ReDoc, plus a bonus
 renderer:
 
 | Route      | Renderer     | Notes    |
@@ -56,6 +56,7 @@ default.
 These pages and `/openapi.json` ask for no credential. In development and staging they
 are on. In production they answer `404` until you set `SEIVA_EXPOSE_DOCS=true`; `false`
 turns them off anywhere. Your routes are not affected.
+This is what `config.security` carries: an `HttpSecurity` you build yourself has them on.
 
 ## The admin console (`/admin`) — an optional extension
 
@@ -83,7 +84,8 @@ A resource appears only when a module **registers** it with
 `seiva::register_admin!` *and* the caller holds its `view` permission —
 being in `/openapi.json` is never enough (ADR 0009). The console reads a
 server-filtered `GET /admin/registry.json`, so an unauthorized caller sees
-neither the resource nor its existence; write forms are hidden unless the caller
+neither the resource nor its existence, and takes the contract from
+`GET /admin/openapi.json`, which is empty for that caller. So it works in production too; write forms are hidden unless the caller
 holds the create/change permission (and the server guard enforces it regardless).
 A module that registers nothing stays private to the console.
 

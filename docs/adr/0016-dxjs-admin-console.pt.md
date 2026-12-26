@@ -138,3 +138,11 @@ oferecida opt-in como o caminho para uma consola mais rica, exactamente quais
 propriedades de segurança são preservadas vs. trocadas (hash por-byte → verificação
 de CI do bundle commitado), e que um cutover completo é uma decisão posterior
 deliberada — não esta.
+
+## Emenda (2026-12-26) — a consola tem a sua própria rota do contrato
+
+O `/openapi.json` está fechado em produção, e as duas páginas liam-no. Agora lêem o
+`GET /admin/openapi.json` com o token de quem chama: o documento para quem pode ver um
+recurso registado, e um sem caminhos para os restantes. O `assets/dx.js` copiado foi editado
+aqui para isto, numa função e na sua chamada, e com ele o hash registado. A próxima cópia a
+partir do repositório dxjs tem de trazer a mesma mudança.

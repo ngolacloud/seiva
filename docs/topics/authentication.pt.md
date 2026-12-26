@@ -114,17 +114,21 @@ let login = SharedLoginThrottle::new(store, tenant)
 
 - **`PasswordPolicy`** segue o NIST SP 800-63B: 15 caracteres ou mais (8 com
   `with_second_factor()`), nenhuma regra sobre algarismos ou símbolos, e a recusa de
-  palavras-passe comuns, repetidas e em sequência, e do nome de utilizador. Conhece uma
+  palavras-passe comuns, repetidas e em sequência, ou quase, e do nome de utilizador. Conhece uma
   lista curta, não as palavras-passe divulgadas; junta as tuas com `refusing`. Está
   também em `seiva_core::password`, para uma `application`.
 - **`SharedLoginThrottle`** permite 10 tentativas em 15 minutos por nome de utilizador,
   contadas num armazém que todas as réplicas partilham (feature `ratelimit-redis`). Se o
-  armazém não responder, o login é recusado.
+  armazém não responder, o login é recusado. Passa o nome de utilizador escrito de uma só
+  maneira, por exemplo em minúsculas. Quem conhece um nome de utilizador pode gastar as
+  tentativas dele e deixar o dono de fora: para o evitar, junta à chave o endereço do
+  cliente e mantém um segundo limite, mais largo, só com o nome.
 - **`authenticate_account`** é a mesma verificação para um só processo, com o bloqueio do
   `LoginThrottle` em memória.
 
 Ambos calculam um hash mesmo quando a conta não existe, por isso nem a resposta nem o seu
-tempo dizem que nomes de utilizador existem. Mantém isso no teu endpoint: responde a todos
+tempo dizem que nomes de utilizador existem. O `authenticate_account` ainda o mostra num
+caso: um login do dono durante um ataque recomeça essa contagem. Mantém isso no teu endpoint: responde a todos
 os `BadCredentials` da mesma maneira.
 
 ## Segundos factores, passkeys e aprovisionamento

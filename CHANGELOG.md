@@ -59,7 +59,11 @@ While the project is pre-1.0, the public API may change in a minor release.
   and accepted `SEIVA_EXPOSE_ERROR_DETAILS`. `seiva start` still sets `development`; for a plain
   `cargo run`, set it yourself.
 - **`/docs`, `/redoc`, `/scalar` and `/openapi.json` answer `404` in production.** Set
-  `SEIVA_EXPOSE_DOCS=true` to publish them. Development and staging still serve them.
+  `SEIVA_EXPOSE_DOCS=true` to publish them. Development and staging still serve them, and so does
+  an `HttpSecurity` built by hand.
+- **The admin console reads its contract from `/admin/openapi.json`**, so it works in production.
+  Only a caller who may view a registered resource gets the document. A proxy that lists the
+  console's paths needs the new one.
 - **`--data dorm` no longer means the published DORM** (ADR 0063). `seiva db init` creates the
   database, and lost `--dir` and `--backend`; a new service does not get `DELONIX_ORM_DSN`.
 - **The sample model of a new module is `<Module>Record`**, on the table `<module>_records`. It was
@@ -110,7 +114,7 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 - **A login no longer says which accounts exist.** `seiva::auth::authenticate_account` takes the
   stored hash as an `Option`, and without an account it does the same work and gives the same
-  answer. `authenticate_password` is unchanged.
+  answer. `authenticate_password` is unchanged, so a login endpoint has to move to the new one.
 - **A login limit shared by the replicas**: `seiva::auth::SharedLoginThrottle` counts the attempts
   in a `RateLimitStore`, such as the Redis one. `LoginThrottle` counts in one process.
 - **A policy for new passwords**, `seiva_core::password::PasswordPolicy`, from NIST SP 800-63B: 15

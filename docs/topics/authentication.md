@@ -111,17 +111,20 @@ let login = SharedLoginThrottle::new(store, tenant)
 
 - **`PasswordPolicy`** follows NIST SP 800-63B: 15 characters or more (8 with
   `with_second_factor()`), no rule about digits or symbols, and a refusal of common,
-  repeated and sequential passwords and of the username. It knows a short list, not the
+  repeated and sequential passwords, or nearly, and of the username. It knows a short list, not the
   leaked passwords; add yours with `refusing`. It is also in `seiva_core::password`, for
   an `application`.
 - **`SharedLoginThrottle`** allows 10 attempts in 15 minutes for each username, counted
   in a store that every replica shares (feature `ratelimit-redis`). If the store does not
-  answer, the login is refused.
+  answer, the login is refused. Pass the username written one way, such as lower case.
+  Whoever knows a username can spend its attempts and keep its owner out: to avoid that,
+  put the client's address in the key too, and keep a second, wider limit on the username.
 - **`authenticate_account`** is the same check for a single process, with the lockout of
   `LoginThrottle` in memory.
 
 Both hash a password even when the account does not exist, so neither the answer nor its
-time says which usernames do. Keep that in your endpoint: answer every `BadCredentials`
+time says which usernames do. `authenticate_account` still shows it in one case: a login
+by the owner during an attack restarts that count. Keep that in your endpoint: answer every `BadCredentials`
 alike.
 
 ## Second factors, passkeys and provisioning

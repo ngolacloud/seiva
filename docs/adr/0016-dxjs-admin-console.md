@@ -134,3 +134,11 @@ stays the zero-build hash-pinned page, that a strict-CSP dxjs SPA is offered opt
 as the path to a richer console, exactly which security properties are preserved
 vs. traded (per-byte hash → committed-bundle CI check), and that a full cutover is
 a deliberate later decision — not this one.
+
+## Amendment (2026-12-26) — the console has its own contract route
+
+`/openapi.json` is closed in production, and both pages read it. They now read
+`GET /admin/openapi.json` with the caller's token: the document for a caller who may view a
+registered resource, and one with no paths for anybody else. The vendored `assets/dx.js` was
+edited here for this, in one function and its call, and its recorded hash with it. The next
+vendoring from the dxjs repository has to bring the same change.

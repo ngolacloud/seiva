@@ -1084,6 +1084,34 @@ mod tests {
         ]));
     }
 
+    /// The routes themselves, not only the flag that closes them.
+    #[tokio::test]
+    async fn the_four_reference_routes_answer_404_in_production() {
+        let statuses = |vars: &[(&str, &str)]| {
+            let config: ServerConfig = load_from(map(vars)).expect("valid env");
+            let app = crate::http::router_with_modules(
+                Health::starting(),
+                &config.security,
+                None,
+                axum::Router::new(),
+            );
+            async move {
+                let mut statuses = Vec::new();
+                for path in ["/openapi.json", "/docs", "/redoc", "/scalar"] {
+                    let request = Request::builder().uri(path).body(Body::empty()).unwrap();
+                    let response = app.clone().oneshot(request).await.unwrap();
+                    statuses.push(response.status().as_u16());
+                }
+                statuses
+            }
+        };
+        assert_eq!(statuses(&[]).await, [404; 4], "APP_ENV unset");
+        assert_eq!(statuses(&[("APP_ENV", "production")]).await, [404; 4]);
+        assert_eq!(statuses(&[("APP_ENV", "development")]).await, [200; 4]);
+        let asked = [("APP_ENV", "production"), (EXPOSE_DOCS_VAR, "true")];
+        assert_eq!(statuses(&asked).await, [200; 4]);
+    }
+
     #[test]
     fn an_unset_app_env_gets_the_production_guard() {
         let cfg: ServerConfig = load_from(map(&[])).expect("empty env is valid");

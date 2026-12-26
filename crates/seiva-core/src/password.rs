@@ -127,7 +127,7 @@ pub enum PasswordRefusal {
     },
     /// A password an attacker tries first, whatever digits and symbols surround it.
     Common,
-    /// One piece repeated (`abcabcabc`) or a run (`123456789`).
+    /// One piece repeated (`abcabcabc`) or a run (`123456789`), or little more than that.
     Predictable,
     /// Little more than the account's own name.
     ContainsIdentity,
@@ -227,14 +227,14 @@ impl PasswordPolicy {
 
         let lower = password.to_lowercase();
         let letters = letters_of(&lower);
-        if self.is_common(&lower) || self.is_common(&letters) {
+        if self.is_common(&lower) || self.is_common(&letters) || without_common(&letters) < 4 {
             return Err(PasswordRefusal::Common);
         }
         let chars: Vec<char> = lower.chars().collect();
         if repeating_unit(&chars).is_some() || is_run(&chars) {
             return Err(PasswordRefusal::Predictable);
         }
-        if identity.iter().any(|id| is_mostly(&letters, id)) {
+        if identity.iter().any(|id| is_identity(&lower, &letters, id)) {
             return Err(PasswordRefusal::ContainsIdentity);
         }
         Ok(())
@@ -254,38 +254,67 @@ fn letters_of(text: &str) -> String {
     text.chars().filter(|c| c.is_alphabetic()).collect()
 }
 
+/// How many letters are left once the common words are taken out: 2 for `mypassword`. A
+/// password with none of them, or with no letters, is not judged by this.
+fn without_common(letters: &str) -> usize {
+    let mut words: Vec<&str> = COMMON.iter().copied().filter(|w| w.len() >= 5).collect();
+    words.sort_by_key(|word| std::cmp::Reverse(word.len()));
+    let mut left = letters.to_owned();
+    for word in words {
+        left = left.replace(word, "");
+    }
+    if left.len() == letters.len() {
+        return usize::MAX;
+    }
+    left.chars().count()
+}
+
 /// The length of the shortest piece that `chars` repeats at least twice; the last copy may
 /// be cut.
 fn repeating_unit(chars: &[char]) -> Option<usize> {
     (1..=chars.len() / 2).find(|&unit| chars.iter().zip(&chars[unit..]).all(|(a, b)| a == b))
 }
 
-/// Every character follows the one before it, up or down; digits go round (`8901`).
+/// Whether a few steps describe the whole password: `aaaaaaaaaaaaaaab`,
+/// `123456789012345!`. It counts the characters that do **not** follow from the one before,
+/// as the same one, the next one up or down, or a pair already seen.
 fn is_run(chars: &[char]) -> bool {
-    let step = |from: char, to: char| match (from.to_digit(10), to.to_digit(10)) {
-        (Some(a), Some(b)) if (a + 1) % 10 == b => 1,
-        (Some(a), Some(b)) if (b + 1) % 10 == a => -1,
-        _ => i64::from(u32::from(to)) - i64::from(u32::from(from)),
+    let next = |from: char, to: char| match (from.to_digit(10), to.to_digit(10)) {
+        // Digits go round: `8901`.
+        (Some(a), Some(b)) => a == b || (a + 1) % 10 == b || (b + 1) % 10 == a,
+        _ => u32::from(from).abs_diff(u32::from(to)) <= 1,
     };
-    let mut steps = chars.windows(2).map(|pair| step(pair[0], pair[1]));
-    match steps.next() {
-        Some(first) if first.abs() == 1 => steps.all(|s| s == first),
-        _ => false,
-    }
+    let mut seen = BTreeSet::new();
+    let fresh = chars
+        .windows(2)
+        .filter(|pair| seen.insert((pair[0], pair[1])) && !next(pair[0], pair[1]))
+        .count();
+    // The first character is always new.
+    fresh + 1 < chars.len().div_ceil(3).min(5)
 }
 
-/// Whether fewer than four letters are left once `identity` is taken out. For an email the
-/// part before the `@` counts too.
-fn is_mostly(letters: &str, identity: &str) -> bool {
+/// Whether `name` is all there is to `letters`, but for three letters at most.
+fn is_mostly(letters: &str, name: &str) -> bool {
+    let name = letters_of(name);
+    name.chars().count() >= 3
+        && letters.contains(&name)
+        && letters.replace(&name, "").chars().count() < 4
+}
+
+/// Whether the password is the name of the account, in any case and with any punctuation, or
+/// little more than it. For an email the part before the `@` counts too.
+fn is_identity(lower: &str, letters: &str, identity: &str) -> bool {
+    let bare = |text: &str| -> String { text.chars().filter(|c| c.is_alphanumeric()).collect() };
     let identity = identity.to_lowercase();
     let local = identity.split('@').next().unwrap_or_default();
-    let covers = |name: &str| {
-        let name = letters_of(name);
-        name.chars().count() >= 3
-            && letters.contains(&name)
-            && letters.replace(&name, "").chars().count() < 4
-    };
-    covers(&identity) || covers(local)
+    [&identity, local]
+        .iter()
+        .any(|name| lower == *name || same(&bare(lower), &bare(name)) || is_mostly(letters, name))
+}
+
+/// Equal, and not both empty: a password of symbols has no letters or digits to compare.
+fn same(a: &str, b: &str) -> bool {
+    !a.is_empty() && a == b
 }
 
 #[cfg(test)]
@@ -306,6 +335,8 @@ mod tests {
             "xK9#mQ2$vL7@pR4!",
             "739201746352891",
             "alice prefers mangoes in June",
+            "monkeys like the yellow ones",
+            "8f3a1c9e7b2d4056",
         ] {
             assert_eq!(refusal(password), None, "{password}");
         }
@@ -351,6 +382,8 @@ mod tests {
             "!!!QWERTY-2026!!!",
             "1q2w3e4r5t6y7u8i9o0p",
             "PalavraPasse12345",
+            "mypassword12345",
+            "passwordadmin123",
         ] {
             assert_eq!(
                 refusal(password),
@@ -368,6 +401,11 @@ mod tests {
             "123456789012345",
             "987654321098765",
             "abcdefghijklmnop",
+            "aaaaaaaaaaaaaaab",
+            "1111111111111112",
+            "123456789012346",
+            "123456789012345!",
+            "aaaabbbbccccdddd",
         ] {
             assert_eq!(
                 refusal(password),
@@ -386,6 +424,25 @@ mod tests {
                 "{password}"
             );
         }
+    }
+
+    #[test]
+    fn an_account_name_without_letters_is_refused_too() {
+        let policy = PasswordPolicy::default();
+        for (account, password) in [
+            ("724923456781934", "724923456781934"),
+            ("+244923456789", "+244 923 456 789"),
+            ("724923456781934@example.com", "7249-2345-6781-934"),
+        ] {
+            assert_eq!(
+                policy.check(password, &[account]),
+                Err(PasswordRefusal::ContainsIdentity),
+                "{account}"
+            );
+        }
+        // Somebody else's number, and a password of symbols only, are judged alone.
+        assert_eq!(policy.check("724923456781934", &["923000111"]), Ok(()));
+        assert_eq!(policy.check("#$%&/()=?*+-_.:;", &["+-"]), Ok(()));
     }
 
     #[test]

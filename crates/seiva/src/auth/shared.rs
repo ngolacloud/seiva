@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use seiva_core::ports::{BoxError, RateLimitDecision, RateLimitStore};
+use sha2::{Digest, Sha256};
 
 use super::{AuthError, Authenticated, PasswordHashers};
 
@@ -98,12 +99,31 @@ impl SharedLoginThrottle {
         self
     }
 
+    /// The key of the store: a digest, so that a name of any size costs the same memory and
+    /// no username is left in the store. The length keeps `a:b` + `c` and `a` + `b:c` apart.
+    pub(super) fn store_key(&self, key: &str) -> String {
+        let mut digest = Sha256::new();
+        digest.update((self.namespace.len() as u64).to_be_bytes());
+        digest.update(&self.namespace);
+        digest.update(key);
+        let hex: String = digest
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        format!("login:{hex}")
+    }
+
     /// Spends one attempt of `key`, then checks `password` against `stored_phc`: the
     /// [`authenticate_account`](super::authenticate_account) of a service with replicas.
     ///
     /// The key is what the caller chooses, usually the username. Write it the same way every
-    /// time (one case), or each spelling has its own budget. The password hash is computed on
-    /// the calling task.
+    /// time (one case, no spaces around), or each spelling has its own budget. The password hash
+    /// is computed on the calling task.
+    ///
+    /// With the username alone, anybody who knows it can spend its attempts and keep its owner
+    /// out. The username with the address of the client, in one key, avoids that; then keep a
+    /// second and wider throttle on the username alone, against guesses from many addresses.
     ///
     /// # Errors
     ///
@@ -115,9 +135,7 @@ impl SharedLoginThrottle {
         password: &str,
         stored_phc: Option<&str>,
     ) -> Result<Authenticated, SharedLoginError> {
-        // The length keeps `a:b` + `c` and `a` + `b:c` apart.
-        let namespace = &self.namespace;
-        let store_key = format!("login:{}:{namespace}:{key}", namespace.len());
+        let store_key = self.store_key(key);
         match self
             .store
             .check(&store_key, self.attempts, self.window)

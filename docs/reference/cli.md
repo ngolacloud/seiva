@@ -305,7 +305,7 @@ command (`seiva run` is the same command). It reloads on change when `cargo-watc
 installed; `--watch` makes that a requirement and `--no-watch` turns it off.
 
 ```console
-$ seiva start                 # or, directly: dx run -p polls-site-api / cargo run -p polls-site-api
+$ seiva start                 # or, directly: dx run -p polls-site-api / APP_ENV=development cargo run -p polls-site-api
 seiva: serving on http://127.0.0.1:8080
 $ seiva start --port 3000     # another port for this run
 $ seiva start --service polls # a module's own service, on its own port (see §7)
@@ -451,6 +451,8 @@ $ seiva db reset --yes                # drop, recreate, migrate (never in produc
 
 `reset` without `--yes` does nothing, and it always refuses when `APP_ENV` means
 production (`production`, `prod`, `prd` or `live`), in the environment or in `.env`.
+Unset does not count here as it does for a server: this command runs on a workstation, so
+what protects you then is `--yes` and the name of the database.
 It prints the database it is about to drop. One that is not on this machine must be
 named as the refusal prints it: `--confirm-target db.staging:5432/polls`.
 

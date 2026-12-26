@@ -311,7 +311,7 @@ alteração quando o `cargo-watch` está instalado; o `--watch` torna isso obrig
 `--no-watch` desliga-o.
 
 ```console
-$ seiva start                 # or, directly: dx run -p polls-site-api / cargo run -p polls-site-api
+$ seiva start                 # or, directly: dx run -p polls-site-api / APP_ENV=development cargo run -p polls-site-api
 seiva: serving on http://127.0.0.1:8080
 $ seiva start --port 3000     # outra porta para esta execução
 $ seiva start --service polls # o serviço próprio de um módulo, na sua porta (ver §7)
@@ -459,7 +459,9 @@ $ seiva db reset --yes                # apaga, recria, migra (nunca em produçã
 ```
 
 O `reset` sem `--yes` não faz nada, e recusa sempre quando o `APP_ENV` significa produção
-(`production`, `prod`, `prd` ou `live`), no ambiente ou no `.env`. Imprime a base de dados
+(`production`, `prod`, `prd` ou `live`), no ambiente ou no `.env`. Por definir não conta
+aqui como conta para um servidor: este comando corre numa estação de trabalho, por isso o que
+te protege então é o `--yes` e o nome da base de dados. Imprime a base de dados
 que vai apagar. Uma que não esteja nesta máquina tem de ser nomeada tal como a recusa a
 imprime: `--confirm-target db.staging:5432/polls`.
 
