@@ -78,12 +78,10 @@ esquema e as migrações como sujeitas a mudar sem as garantias acima.
 O `seiva project new` gera **sqlx** a não ser que peça outra coisa, que é o
 caminho provado em produção.
 
-**Cinco dos nove crates da árvore nunca foram publicados**. São os de `adapters/`, e não carregam promessa nenhuma de compatibilidade. A
+**Três dos sete crates da árvore nunca foram publicados**. São os de `adapters/`, e não carregam promessa nenhuma de compatibilidade. A
 [ADR 0061](adr/0061-four-published-crates.md) não acrescenta nomes ao crates.io, por isso
 nenhum deles será publicado com o seu:
 
-- O `seiva-mcp` e o `seiva-rag-worker` dependem do DORM por **revisão de git**, e
-  o crates.io recusa isso à partida.
 - O `seiva-persistence` traz `publish = false`. Guarda a fronteira do DORM e a camada
   SeaORM ([ADR 0062](adr/0062-one-persistence-contract.md)).
 - O `seiva-analytics` e o `seiva-passkeys` ficam no repositório: o primeiro compila uma

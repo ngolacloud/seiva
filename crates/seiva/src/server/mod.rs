@@ -27,10 +27,8 @@
 //!
 //! # DORM-free
 //!
-//! This crate depends on no `dorm-*` crate and on none of the excluded,
-//! DORM-git-coupled Seiva crates (`seiva-persistence`,
-//! `seiva-rag-worker`, `seiva-mcp`). It declares no cargo feature that could pull
-//! any of them in. [`run_workers`] therefore ships a no-op demonstration pass
+//! This crate depends on no `dorm-*` crate and not on `seiva-persistence`, and it
+//! declares no cargo feature that could pull them in. [`run_workers`] therefore ships a no-op demonstration pass
 //! today; the real transactional-outbox relay pass is injected here behind the
 //! framework's `dorm` feature once that feature is wired.
 //!

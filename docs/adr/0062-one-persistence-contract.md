@@ -130,15 +130,27 @@ SeaORM service delivers its events.
   monolith do not change. `service_data.rs` generates a project, builds it, and runs the
   monolith on sqlx and the service on SeaORM at the same time, each with its own database.
 
+- **Slice 4.** `seiva::rag::IndexSubscriber` keeps an index current from the outbox. It is an
+  `EventSubscriber`, so the relays of the three layers feed it, and there is no worker of its
+  own. The event names the document; the text is read from the module after the event and
+  again after the write, because a relay delivers twice and out of order. Proven against
+  PostgreSQL: sqlx with four replicas and pgvector, SeaORM with pgvector over its own
+  connection (`pg_pool`), and DORM. `seiva-rag-worker` and `seiva-mcp` are gone.
+  `Ingestor` took over two of their guarantees: it does not embed unchanged text again
+  (`refresh`), and it refuses the vectors of another model (`pin_upstream`).
+- **What went with them.** The DORM tools for database models are no longer served over HTTP;
+  `seiva::mcp_server` serves facades. `DormRagIndex` decided access by joining the model's
+  rows, so a lost permission or a deletion took effect at once. The general index keeps the
+  access beside the chunk, and it takes effect when the event is handled.
 ### Not built
 
 - `--data dorm` for a module that persists is refused. DORM is being rebuilt over
   `SqlxUnitOfWork`, so code generated for the older one would be replaced soon.
 - `--data seaorm` for such a module needs the framework from git or from a checkout, because
   `seiva-persistence` is not published.
-- Slices 4 and 5. `seiva::sqlx` keeps its name, and `seiva-rag-worker` and `seiva-mcp` still serve DORM only.
+- Slice 5. `seiva::sqlx` keeps its name.
 - DORM is in the shared suite and not in the test of two layers at once.
-- The job queue and the vector index have not been run over a SeaORM connection.
+- The job queue has not been run over a SeaORM connection.
 - An expired key that was not purged still answers as if it were valid, in the three layers
   and in the double. The suite asks only that `purge_expired` frees it.
 - A payload that is not JSON is refused by DORM when it is published, and by the sqlx relay

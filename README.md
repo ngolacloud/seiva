@@ -165,10 +165,8 @@ separate build (see the architecture guide). DORM itself is public
 
 [The crates](docs/reference/crates/index.md) describes each one.
 
-The DORM-coupled crates (`seiva-persistence`,
-`seiva-rag-worker`, `seiva-mcp`) live in the tree but are excluded from the
-default build; they compile against public DORM (crates.io, plus a pinned git
-revision for the RAG/MCP companions) in dedicated CI jobs that need no secret.
+`seiva-persistence`, which holds the DORM and SeaORM layers, lives in the tree but is
+excluded from the default build; dedicated CI jobs compile it, against DORM from crates.io.
 
 ## Seiva vs other Rust frameworks
 

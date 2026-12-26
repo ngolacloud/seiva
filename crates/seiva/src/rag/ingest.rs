@@ -1,5 +1,6 @@
 //! Ingestion: documents into chunks, embedded and indexed — only with provenance.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::llm::{Embedder, LlmError};
@@ -96,6 +97,7 @@ pub struct Ingestor {
     model: String,
     index: Arc<dyn VectorIndex>,
     chunking: Chunking,
+    upstream: Option<String>,
 }
 
 impl Ingestor {
@@ -110,6 +112,7 @@ impl Ingestor {
             model: model.into(),
             index,
             chunking: Chunking::default(),
+            upstream: None,
         }
     }
 
@@ -120,10 +123,36 @@ impl Ingestor {
         self
     }
 
+    /// Refuse vectors that another model produced: `upstream` is the `provider/model` that
+    /// answered ([`Embeddings::upstream`](crate::llm::Embeddings::upstream)). A route that
+    /// falls back to a second model would otherwise mix two vector spaces in one index.
+    #[must_use]
+    pub fn pin_upstream(mut self, upstream: impl Into<String>) -> Self {
+        self.upstream = Some(upstream.into());
+        self
+    }
+
     /// Index `document`, replacing an earlier version with the same id. Refused
     /// without an id, a source and a writer (OWASP LLM04): a chunk nobody can
     /// trace back is not indexed.
     pub async fn ingest(&self, document: &Document) -> Result<IngestReport, RagError> {
+        self.write(document, false).await
+    }
+
+    /// [`ingest`](Self::ingest), embedding only the chunks whose text the index does not
+    /// have from this model yet. A document whose title or readers changed costs no call.
+    ///
+    /// The model is known by its name: after pointing the same name at another model, use
+    /// `ingest` to embed everything again.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`ingest`](Self::ingest).
+    pub async fn refresh(&self, document: &Document) -> Result<IngestReport, RagError> {
+        self.write(document, true).await
+    }
+
+    async fn write(&self, document: &Document, reuse: bool) -> Result<IngestReport, RagError> {
         if document.id.trim().is_empty() {
             return Err(RagError::Invalid("a document needs an id".into()));
         }
@@ -148,32 +177,33 @@ impl Ingestor {
                 document.id
             )));
         }
-        let embeddings = self
-            .embedder
-            .embed(&self.model, &texts)
-            .await
-            .map_err(RagError::Embedding)?;
-        if embeddings.vectors.len() != texts.len() {
-            return Err(RagError::Embedding(LlmError::Decode(format!(
-                "expected {} vectors, got {}",
-                texts.len(),
-                embeddings.vectors.len()
-            ))));
+        let mut vectors = if reuse {
+            self.index
+                .vectors(&document.id, &self.model, &texts)
+                .await?
+        } else {
+            HashMap::new()
+        };
+        let mut missing = texts.clone();
+        missing.retain(|text| !vectors.contains_key(text));
+        if !missing.is_empty() {
+            let embedded = self.embed(&missing).await?;
+            vectors.extend(missing.into_iter().zip(embedded));
         }
         let chunks: Vec<Chunk> = texts
             .into_iter()
-            .zip(embeddings.vectors)
             .enumerate()
-            .map(|(ordinal, (text, vector))| Chunk {
+            .map(|(ordinal, text)| Chunk {
                 id: format!("{}#{ordinal}", document.id),
                 document: document.id.clone(),
                 ordinal,
                 title: document.title.clone(),
+                // Every text was found or embedded just above.
+                vector: vectors.get(&text).cloned().unwrap_or_default(),
                 text,
                 access: document.access.clone(),
                 source: document.source.clone(),
                 model: self.model.clone(),
-                vector,
             })
             .collect();
         let n = chunks.len();
@@ -182,6 +212,27 @@ impl Ingestor {
             document: document.id.clone(),
             chunks: n,
         })
+    }
+
+    /// One vector for each of `texts`, from the pinned model when there is one.
+    async fn embed(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, RagError> {
+        let answer = self.embedder.embed(&self.model, texts).await?;
+        if self.upstream.is_some() && answer.upstream != self.upstream {
+            return Err(RagError::Embedding(LlmError::Config(format!(
+                "`{}` was answered by `{}` and not by the pinned `{}`",
+                self.model,
+                answer.upstream.as_deref().unwrap_or("an unnamed model"),
+                self.upstream.as_deref().unwrap_or_default(),
+            ))));
+        }
+        if answer.vectors.len() != texts.len() {
+            return Err(RagError::Embedding(LlmError::Decode(format!(
+                "expected {} vectors, got {}",
+                texts.len(),
+                answer.vectors.len()
+            ))));
+        }
+        Ok(answer.vectors)
     }
 
     /// Remove `document` from the index.

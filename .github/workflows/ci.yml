@@ -294,7 +294,8 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        # With pgvector: the SeaORM layer feeds a vector index in its own database.
+        image: pgvector/pgvector:pg16
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: seiva_adapters
@@ -769,12 +770,10 @@ jobs:
           grep -q 'a_remote_frame_is_delivered_locally_and_never_echoed_back \.\.\. ok' realtime-redis.log
           grep -q 'two_prefixes_are_two_clusters \.\.\. ok' realtime-redis.log
 
-  # The DORM-coupled crates (the DORM data-layer gateway and its relay/RAG/MCP
-  # companions) are EXCLUDED from the workspace, so the jobs above stay DORM-free.
-  # This job builds and tests them against DORM, which is public (Apache-2.0):
-  # `dorm-core`/`dorm-outbox` come from crates.io, and the crates still pinned to
-  # a DORM git revision (`seiva-mcp`, `seiva-rag-worker`) fetch it anonymously
-  # from github.com/ngolacloud/dorm. No secret is needed, so the job always runs.
+  # The DORM-coupled crates are EXCLUDED from the workspace, so the jobs above stay
+  # DORM-free. `adapter (dorm)` tests the data layer; this job builds and tests the webhook
+  # service over it, and audits every lockfile with DORM in it. DORM comes from crates.io, so
+  # no secret is needed.
   dorm-gateway:
     runs-on: ubuntu-latest
     steps:
@@ -789,11 +788,10 @@ jobs:
       - name: Build, lint and test the DORM-coupled crates
         run: |
           set -euo pipefail
-          # seiva-rag-worker has its own job (`rag-worker`), with a pgvector service.
           # apps/webhook-delivery-service is the webhook-delivery worker binary (over
           # seiva-persistence);
           # its live drain test skips without SEIVA_DORM_TEST_DSN.
-          for dir in adapters/seiva-mcp apps/webhook-delivery-service; do
+          for dir in apps/webhook-delivery-service; do
             echo "::group::$dir"
             cargo fmt --manifest-path "$dir/Cargo.toml" --all --check
             cargo clippy --manifest-path "$dir/Cargo.toml" --all-targets --all-features --locked -- -D warnings
@@ -808,55 +806,13 @@ jobs:
       - name: cargo-deny — advisories for the DORM-coupled lockfiles
         run: |
           set -euo pipefail
-          for crate in adapters/seiva-persistence adapters/seiva-rag-worker \
-                       adapters/seiva-mcp apps/dorm-e2e \
+          for crate in adapters/seiva-persistence apps/dorm-e2e \
                        apps/admin-data-e2e apps/webhook-delivery-service; do
             echo "::group::deny $crate"
             cargo deny --manifest-path "$crate/Cargo.toml" \
               --config deny.excluded.toml check advisories
             echo "::endgroup::"
           done
-
-  # The DORM RAG worker (ADR 0048, G8): DORM's `run_once` embedding through a real
-  # in-process AI gateway (`LlmEmbedder`), and DORM's shadow tables searched through
-  # `seiva::rag::VectorIndex` (`DormRagIndex`) with the reader's tenant and permission in
-  # the SQL WHERE — proven against a real `pgvector/pgvector:pg16` service. Like
-  # `dorm-gateway` it needs no secret (DORM is public). The live test reads
-  # `SEIVA_RAG_WORKER_TEST_DSN` and skips without it.
-  rag-worker:
-    name: rag-worker
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: pgvector/pgvector:pg16
-        env:
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: seiva_rag
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-    env:
-      MANIFEST: adapters/seiva-rag-worker/Cargo.toml
-    steps:
-      - uses: actions/checkout@v7
-      - name: Install the toolchain
-        run: rustup toolchain install stable --component rustfmt --component clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: adapters/seiva-rag-worker
-      - name: Format, lint and test (live indexing and search against pgvector)
-        env:
-          SEIVA_RAG_WORKER_TEST_DSN: "host=localhost port=5432 user=postgres password=postgres dbname=seiva_rag sslmode=disable"
-        run: |
-          set -euo pipefail
-          cargo fmt --manifest-path "$MANIFEST" --all --check
-          cargo clippy --manifest-path "$MANIFEST" --all-targets --all-features --locked -- -D warnings
-          cargo test --manifest-path "$MANIFEST" --all-features --locked
-          RUSTDOCFLAGS="-D warnings" cargo doc --manifest-path "$MANIFEST" --no-deps --locked
 
   # The DORM end-to-end proof (`apps/dorm-e2e`): the real "main" composing the
   # gateway, the transactional-outbox relay and the HTTP server over real DORM

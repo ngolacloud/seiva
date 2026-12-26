@@ -59,8 +59,9 @@ tokio = { version = "1", features = ["sync", "rt", "macros"], optional = true }
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
 seiva-core = { path = "../../crates/seiva-core", features = ["testing"] }
-# `tracing-otlp` turns the trace-context facade on, for the propagation proof.
-seiva = { path = "../../crates/seiva", default-features = false, features = ["testing", "tracing-otlp"] }
+# `tracing-otlp` turns the trace-context facade on, for the propagation proof; `rag` is the
+# index that each layer feeds.
+seiva = { path = "../../crates/seiva", default-features = false, features = ["rag", "testing", "tracing-otlp"] }
 # SeaORM: a use case of a real module, over the adapter.
 notes-domain = { path = "../../examples/notes/domain" }
 notes-facade = { path = "../../examples/notes/facade" }

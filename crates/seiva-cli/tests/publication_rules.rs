@@ -30,7 +30,7 @@ fn no_published_crate_depends_on_something_unpublishable() {
     // A silently-empty scan — a renamed directory, a path typo — would make this
     // gate vacuously pass, so the absurd result is refused first.
     assert!(
-        crates.len() >= 9,
+        crates.len() >= 7,
         "expected to discover the workspace's crates, found {}: {:?}",
         crates.len(),
         crates.iter().map(|c| &c.name).collect::<Vec<_>>()
@@ -40,11 +40,8 @@ fn no_published_crate_depends_on_something_unpublishable() {
         "expected at least one `publish = false` crate; if none is found the \
          unpublishable-path half of this gate is measuring nothing"
     );
-    assert!(
-        crates.iter().any(|c| !c.git_deps.is_empty()),
-        "expected at least one git dependency somewhere in crates/; if none is \
-         found the git half of this gate is measuring nothing"
-    );
+    // No crate depends on git since ADR 0062 removed `seiva-mcp` and `seiva-rag-worker`, so
+    // the tree cannot show that half of the gate working: `pinned`, in the fixture below, does.
 
     let violations = check_publication_rules(&crates);
     assert!(

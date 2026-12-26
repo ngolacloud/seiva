@@ -1,6 +1,6 @@
 //! The index port: chunks, the access filter, and the only search there is.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, RwLock};
 
 use crate::identity::Principal;
@@ -125,6 +125,21 @@ pub trait VectorIndex: Send + Sync {
     /// Replace every chunk of `document` with `chunks` (an empty list deletes it).
     async fn replace_document(&self, document: &str, chunks: Vec<Chunk>) -> Result<(), RagError>;
 
+    /// The vectors that `document` already has from `model` for any of `texts`, by text:
+    /// what [`Ingestor::refresh`](crate::rag::Ingestor::refresh) does not embed again.
+    ///
+    /// It takes no [`AccessFilter`] because it reveals no text: whoever asks holds it. An
+    /// index that keeps the default embeds everything again, and is still right.
+    async fn vectors(
+        &self,
+        document: &str,
+        model: &str,
+        texts: &[String],
+    ) -> Result<HashMap<String, Vec<f32>>, RagError> {
+        let _ = (document, model, texts);
+        Ok(HashMap::new())
+    }
+
     /// The `k` nearest chunks the reader may see, best first.
     async fn search(&self, query: &SearchQuery<'_>) -> Result<Vec<Hit>, RagError>;
 }
@@ -169,6 +184,23 @@ impl VectorIndex for InMemoryIndex {
             docs.insert(document.to_owned(), chunks);
         }
         Ok(())
+    }
+
+    async fn vectors(
+        &self,
+        document: &str,
+        model: &str,
+        texts: &[String],
+    ) -> Result<HashMap<String, Vec<f32>>, RagError> {
+        let docs = self
+            .documents
+            .read()
+            .map_err(|_| RagError::Index("index poisoned".into()))?;
+        let chunks = docs.get(document).into_iter().flatten();
+        Ok(chunks
+            .filter(|c| c.model == model && texts.contains(&c.text))
+            .map(|c| (c.text.clone(), c.vector.clone()))
+            .collect())
     }
 
     async fn search(&self, query: &SearchQuery<'_>) -> Result<Vec<Hit>, RagError> {

@@ -200,12 +200,11 @@ trazido para dentro como ORM nativo, `seiva-orm`, e o exemplo
 O DORM é uma camada de dados experimental (o scaffold usa o sqlx por omissão) e entra através de exactamente um crate,
 `seiva-persistence` (o padrão Gateway), por trás da feature `dorm`. Desligar a camada
 de dados é simplesmente não compilar esse crate. Para que o build por omissão não
-puxe ORM nenhum, o gateway e os seus companheiros (`seiva-rag-worker`, `seiva-mcp`) são **excluídos do workspace por omissão**.
+puxe ORM nenhum, o gateway é **excluído do workspace por omissão**.
 
 O DORM é público ([ngolacloud/dorm](https://github.com/ngolacloud/dorm),
-Apache-2.0): o gateway depende do `dorm-core`/`dorm-outbox` publicados no crates.io,
-e o `seiva-rag-worker`/`seiva-mcp` fixam uma revisão git pública. Jobs de CI
-dedicados (`dorm-gateway`, `rag-worker`, `dorm-e2e`) compilam e testam esses crates
+Apache-2.0): o gateway depende do `dorm-core`/`dorm-outbox` publicados no crates.io.
+Jobs de CI dedicados (`adapter (dorm)`, `dorm-gateway`, `dorm-e2e`) compilam-no e testam-no
 sem segredo nenhum. A feature `dorm` continua por ligar no build por omissão: o job
 de lint corre `cargo clippy --all-features`, por isso ligá-la puxaria o DORM para o
 build por omissão. Isso já não é um problema de credenciais, só uma decisão sobre o

@@ -18,6 +18,8 @@
 //!   untrusted data, asks through the gateway (masking, budget, audit), and checks
 //!   the `[n]` markers of the reply: [`RagAnswer::uncited`] marks an answer with
 //!   no source, [`RagAnswer::unknown_markers`] an invented one (OWASP LLM09).
+//! - **Kept current.** With the feature `events`, [`IndexSubscriber`] refreshes a document
+//!   when the outbox says it changed, whatever data layer wrote it.
 //! - **For agents.** With the `agent` feature, `SearchTool` is a
 //!   `search_documents` tool for `seiva::agent`, searching as the person.
 //!
@@ -31,6 +33,8 @@
 mod answer;
 mod index;
 mod ingest;
+#[cfg(feature = "events")]
+mod subscriber;
 #[cfg(feature = "agent")]
 mod tool;
 
@@ -41,6 +45,8 @@ pub use index::{
     cosine, Access, AccessFilter, Chunk, Hit, InMemoryIndex, Provenance, SearchQuery, VectorIndex,
 };
 pub use ingest::{Chunking, Document, IngestReport, Ingestor};
+#[cfg(feature = "events")]
+pub use subscriber::{DocumentSource, IndexSubscriber};
 #[cfg(feature = "agent")]
 pub use tool::SearchTool;
 

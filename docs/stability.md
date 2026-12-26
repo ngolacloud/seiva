@@ -75,13 +75,11 @@ the guarantees above.
 `seiva project new` scaffolds **sqlx** unless you ask for something else, which
 is the production-proven path.
 
-**Five of the nine crates in the tree have never been published**. They are the ones in
+**Three of the seven crates in the tree have never been published**. They are the ones in
 `adapters/`, and they carry no compatibility promise at all.
 [ADR 0061](adr/0061-four-published-crates.md) adds no new name to crates.io, so none of
 them will be published under its own:
 
-- `seiva-mcp` and `seiva-rag-worker` depend on DORM by **git revision**, which
-  crates.io refuses outright.
 - `seiva-persistence` carries `publish = false`. It holds the DORM boundary and the SeaORM
   layer ([ADR 0062](adr/0062-one-persistence-contract.md)).
 - `seiva-analytics` and `seiva-passkeys` stay in the repository: the first compiles a C++

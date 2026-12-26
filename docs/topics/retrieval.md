@@ -32,6 +32,48 @@ model call. Masking changes what is embedded (`‹TAX_ID_1›`, not the number),
 for the exact value of a masked identifier will not find it; where that matters, embed on
 an `in_country` route with in-country masking off.
 
+## Keep the index current
+
+With the feature `events`, `IndexSubscriber` refreshes a document when the outbox says it
+changed. The same subscriber serves a service on sqlx, SeaORM or DORM, because the relay of
+each layer delivers to it:
+
+```rust
+struct ArticleSource { pool: PgPool }
+
+#[async_trait]
+impl DocumentSource for ArticleSource {
+    fn changed(&self, event: &CloudEvent) -> PortResult<Vec<String>> {
+        Ok(vec![event.data["id"].as_str().ok_or("the event has no id")?.to_owned()])
+    }
+    async fn load(&self, id: &str) -> PortResult<Option<Document>> {
+        // SELECT … WHERE id = $1, with the tenant and the permission of the row in `access`
+    }
+}
+
+let ingestor = Ingestor::new(embedder, "embed-model", index).pin_upstream("provider/model");
+let subscriber = IndexSubscriber::new("articles-index", ingestor, ArticleSource { pool });
+registry.register("articles.changed.v1", Arc::new(subscriber));   // the registry of the outbox relay
+```
+
+- **The event says which document, never what it says.** Events can arrive twice or out of
+  order, so the text is read from the module's tables, and read again after the index was
+  written. Replicas that handle two changes of one document at once both end on the last.
+- **A document that is gone, or has no text, leaves the index.** So write an event when you
+  delete.
+- **Only new text is embedded.** A change of title, tenant or permission calls no model.
+  After pointing the same model name at another model, call `ingest` for each document.
+- **`pin_upstream` refuses another model's vectors**, for a route that may fall back.
+- **A failure is retried** with the relay's backoff, and set aside after the last attempt.
+
+The index is behind the database until the event is handled. In that time a search still
+finds the old text, **for the old readers**: do not use it to take access away at once.
+
+Embedding calls a model, and on sqlx and SeaORM the relay keeps a transaction open while a
+subscriber runs. Register the index last for its event, and where the model is slow, enqueue
+a [job](durable-jobs.md) that calls `subscriber.refresh(id)`. The same method, once per
+document, fills a new index.
+
 ## Search as the reader
 
 ```rust
