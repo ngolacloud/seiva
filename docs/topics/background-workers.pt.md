@@ -25,7 +25,7 @@ trabalho, por isso o intervalo é só a espera de uma fila vazia.
 Um projecto gerado liga a feature na raiz de composição:
 
 ```toml
-seiva = { version = "0.6", default-features = false, features = ["worker"] }
+seiva = { version = "0.7", default-features = false, features = ["worker"] }
 ```
 
 ## Que ferramenta para que trabalho

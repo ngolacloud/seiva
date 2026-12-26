@@ -8,6 +8,31 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-26
+
+A native ORM, one contract for every data layer, and one command that keeps the schema, the Rust
+code and the migrations equal. The published DORM is gone.
+
+### Upgrading
+
+- **Run `seiva upgrade`, then `cargo update` and `seiva check`.** It moves the version to `0.7` and
+  `seiva::sqlx` to `seiva::persistence::sqlx`.
+- **A project with `data/dorm.schema` stays on 0.6 until it moves.** The steps are in
+  `docs/howto/switch-to-dorm.md`.
+- **Delete the feature `dorm`** of `seiva` or `seiva-cli` from your manifest, if it is there. Cargo
+  refuses a feature that does not exist.
+- **To keep traces across the outbox**, add two columns to `seiva_outbox`, as
+  `docs/topics/data-layer/migrations.md` says. Without them events are delivered as before.
+- **Refused credentials now count towards a limit per address.** Behind a proxy, turn on
+  `trusting_forwarded_for`, or every client shares one count. See Security below.
+- **Set `APP_ENV` everywhere.** Without it a service now runs as `production`: it loads no demo data,
+  drains for 5 s when it stops, and does not start with `SEIVA_EXPOSE_ERROR_DETAILS=true`. For a plain
+  `cargo run`, set `APP_ENV=development`; `seiva start` does it for you.
+- **To publish the API documents in production, set `SEIVA_EXPOSE_DOCS=true`.** `/docs`, `/redoc`,
+  `/scalar` and `/openapi.json` now answer `404` there.
+- **The admin console reads `/admin/openapi.json`**, and no longer `/openapi.json`. Add it if your proxy
+  lists the paths of the console.
+
 ### Added
 
 - **A native ORM, `seiva::orm`, behind the feature `orm`** (ADR 0063). It is DORM's typed,
@@ -1390,7 +1415,8 @@ dual MIT/Apache licence.
   store, in-process event choreography.
 - Two reference five-layer modules (`notes`, `accounts`) and a shop tutorial.
 
-[Unreleased]: https://github.com/ngolacloud/seiva/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/ngolacloud/seiva/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/ngolacloud/seiva/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/ngolacloud/seiva/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/ngolacloud/seiva/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/ngolacloud/seiva/compare/v0.4.0...v0.5.0

@@ -5,7 +5,7 @@ edition = "2021"
 
 [dependencies]
 # The framework. Its default features are the HTTP server.
-seiva = "0.6"
+seiva = "0.7"
 # The composition root holds the merged module routes as an `axum::Router`.
 axum = "0.8"
 serde_json = "1"

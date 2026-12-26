@@ -106,30 +106,44 @@ fn a_persisted_module_and_its_service_build_in_both_shapes() {
     assert!(status.success(), "the generated project does not build");
 }
 
+/// `PATH` with a stand-in for `sqlx migrate add -r <name>` at its end, so a real one wins.
+/// `seiva db dev` runs the tool only when the clock is past the last migration, as when a
+/// minute ends between the two: from `…59` it goes to `…00`, past `…60` and `…61`.
+#[cfg(unix)]
+fn with_a_sqlx(root: &Path) -> String {
+    use std::os::unix::fs::PermissionsExt as _;
+    let bin = root.join("fake-bin");
+    std::fs::create_dir_all(&bin).expect("fake-bin");
+    let tool = bin.join("sqlx");
+    let script = "#!/bin/sh\nv=$(date -u +%Y%m%d%H%M%S)\n\
+                  : > \"migrations/${v}_$4.up.sql\"\n: > \"migrations/${v}_$4.down.sql\"\n";
+    std::fs::write(&tool, script).expect("a tool");
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let path = std::env::var("PATH").unwrap_or_default();
+    format!("{path}:{}", bin.display())
+}
+
 /// Modules created one after the other number their migrations ahead of the clock, and
-/// `sqlx migrate add` goes by the clock. `db dev` then numbers its own and does not call
-/// `sqlx`, so this test needs none installed.
+/// `sqlx migrate add` goes by the clock.
+#[cfg(unix)]
 #[test]
 fn a_migration_written_right_after_a_module_comes_after_its_own() {
     let root = project("numbers");
     for name in ["a", "b", "c"] {
         seiva(&root, &["module", "new", name, "--persist"]);
     }
-    // The last one goes far ahead: when a minute ends here, the clock jumps from `…59` to
-    // `…00` of the next, past the numbers `…60` and `…61` of the modules.
-    let migrations = root.join("migrations");
-    for entry in std::fs::read_dir(&migrations).expect("migrations") {
-        let path = entry.unwrap().path();
-        let name = path.file_name().unwrap().to_str().unwrap();
-        if let Some((_, rest)) = name.split_once("_create_c_records.") {
-            let ahead = format!("29991231235959_create_c_records.{rest}");
-            std::fs::rename(&path, migrations.join(ahead)).expect("a later number");
-        }
-    }
+    let path = with_a_sqlx(&root);
     for name in ["first", "second"] {
-        seiva(&root, &["db", "dev", name]);
+        let out = Command::new(env!("CARGO_BIN_EXE_seiva"))
+            .args(["db", "dev", name])
+            .current_dir(&root)
+            .env("PATH", &path)
+            .output()
+            .expect("running seiva");
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "`seiva db dev {name}`: {error}");
     }
-    let mut files: Vec<String> = std::fs::read_dir(&migrations)
+    let mut files: Vec<String> = std::fs::read_dir(root.join("migrations"))
         .expect("migrations")
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .filter(|name| name.ends_with(".up.sql"))
