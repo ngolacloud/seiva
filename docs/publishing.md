@@ -6,9 +6,9 @@ version from crates.io. The scaffold emits version requirements (`seiva = "0.7"`
 `seiva-core = "0.7"`, …; the project's own layers stay `path`), so what matters
 is whether the registry has them.
 
-## State, measured on 2026-12-25
+## State, measured on 2026-12-26
 
-**Four crates are on crates.io at `0.6.0`**, under the dual MIT/Apache licence: `seiva`,
+**Four crates are on crates.io at `0.7.0`**, under the dual MIT/Apache licence: `seiva`,
 `seiva-core`, `seiva-macros` and `seiva-cli`. The 32 that became modules of `seiva` and
 `seiva-core`, or part of `seiva-cli`, stay there at `0.4.1`, their last release, none of them yanked. Measured against
 the registry's index, not against a list kept by hand:
@@ -139,6 +139,8 @@ job runs `cargo-semver-checks` on every pull request against its own base, and t
 - **2026-12-25** — `0.4.1`: the last patch of the 32 retired crates
   ([#264](https://github.com/ngolacloud/seiva/pull/264)). Same code as `0.4.0`; the description and the README point to `seiva`,
   `seiva-core` or `seiva-cli`.
+- **2026-12-26** — `0.7.0`: `seiva::orm`, one contract for every data layer, and production as
+  the default environment.
 
 ## Note
 
