@@ -49,7 +49,7 @@ interface ─▶ application ─▶ domain
 - **domain** — entidades e regras; não depende de nada além do kernel partilhado.
 - **application** — o caso de uso sobre *portas* só-trait; livre de transporte e de
   camada de dados, por isso testa-se em unidade sem servidor nem base de dados.
-- **infrastructure** — adaptadores (um módulo novo começa em memória; `seiva::sqlx`
+- **infrastructure** — adaptadores (um módulo novo começa em memória; `seiva::persistence::sqlx`
   para Postgres).
 - **interface** — o `#[seiva::controller]` e a geração do OpenAPI.
 

@@ -70,7 +70,10 @@ fn a_service_on_another_layer_comes_and_goes_without_touching_the_module() {
 
     seiva(&root, &add);
     let main = read(&root, "apps/orders-service/src/main.rs");
-    assert!(!main.contains("seiva::sqlx"), "a leftover of sqlx:\n{main}");
+    assert!(
+        !main.contains("seiva::persistence::sqlx"),
+        "a leftover of sqlx:\n{main}"
+    );
     assert!(
         main.contains("sqlx::migrate!()"),
         "it applies its own migrations"

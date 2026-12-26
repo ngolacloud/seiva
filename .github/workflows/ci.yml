@@ -356,7 +356,7 @@ jobs:
       - name: cargo-deny — advisories for this feature's own tree
         run: cargo deny --manifest-path "$MANIFEST" --features ${{ matrix.features }} ${{ matrix.deny_flags }} --config "${{ matrix.deny_config }}" check advisories
 
-  # The default data layer, `seiva::sqlx` (ADR 0030), against a real Postgres: the unit of
+  # The default data layer, `seiva::persistence::sqlx` (ADR 0030), against a real Postgres: the unit of
   # work, the native ORM (ADR 0063), the outbox and its relay, idempotency, audit, sessions, row-level security and
   # notifications; the job queue (ADR 0034); and the vector index (ADR 0048, G7), which is
   # why the image is the one with pgvector. `check` formats, lints and audits the code, and

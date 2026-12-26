@@ -23,7 +23,7 @@ use seiva::ambient_tx::{
     boxed, current_scope as shared_current_scope, with_current_tx_ref, TxState,
 };
 use seiva::events::{RelayPolicy, SubscriberRegistry};
-use seiva::sqlx::SqlxOutboxRelay;
+use seiva::persistence::sqlx::SqlxOutboxRelay;
 use seiva_core::ports::{
     AuditEntry, AuditLog, AuditQuery, AuditSink, BoxError, EventPublisher, IdempotencyOutcome,
     IdempotencyStore, PortResult, Scope, UnitOfWork,
@@ -150,17 +150,17 @@ impl UnitOfWork for SeaOrmUnitOfWork {
     }
 }
 
-/// The DDL for the transactional outbox (`seiva_outbox`): the table of `seiva::sqlx`, whose
+/// The DDL for the transactional outbox (`seiva_outbox`): the table of `seiva::persistence::sqlx`, whose
 /// relay delivers it ([`outbox_relay`]). `IF NOT EXISTS`, and a table made by an older
 /// version gains the columns it lacks.
 #[must_use]
 pub fn outbox_migrations() -> Vec<String> {
-    seiva::sqlx::outbox_migrations()
+    seiva::persistence::sqlx::outbox_migrations()
 }
 
 /// The PostgreSQL pool under `conn`.
 ///
-/// SeaORM runs on sqlx, so what `seiva::sqlx` keeps in a table of its own serves a SeaORM
+/// SeaORM runs on sqlx, so what `seiva::persistence::sqlx` keeps in a table of its own serves a SeaORM
 /// service over the same connections: the outbox relay, the job queue, the vector index.
 /// They open their own transactions and do not join that of a [`SeaOrmUnitOfWork`].
 ///

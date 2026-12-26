@@ -4,9 +4,9 @@
 //! | Feature | Module | What it is |
 //! |---|---|---|
 //! | `dorm` | `dorm` | The Delonix ORM, experimental; its relay is `dorm::relay` |
-//! | `seaorm` | `seaorm` | SeaORM 2 on PostgreSQL; its events go out by the relay of `seiva::sqlx` |
+//! | `seaorm` | `seaorm` | SeaORM 2 on PostgreSQL; its events go out by the relay of `seiva::persistence::sqlx` |
 //!
-//! The default layer is `seiva::sqlx`, in the framework.
+//! The default layer is `seiva::persistence::sqlx`, in the framework.
 //!
 //! A use case names none of them. It is written against `UnitOfWork`, `EventPublisher`,
 //! `IdempotencyStore`, `AuditSink` and `AuditLog`, and the composition root of each service

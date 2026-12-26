@@ -1,4 +1,4 @@
-//! Delivering what [`SqlxOutboxPublisher`](crate::sqlx::SqlxOutboxPublisher) wrote: the read
+//! Delivering what [`SqlxOutboxPublisher`](crate::persistence::sqlx::SqlxOutboxPublisher) wrote: the read
 //! side of `seiva_outbox` (ADR 0021).
 
 use std::sync::{Arc, Mutex};
@@ -9,7 +9,7 @@ use crate::messaging::CloudEvent;
 use seiva_core::ports::{BoxError, PortResult, Scope, UnitOfWork};
 use sqlx::PgPool;
 
-use crate::sqlx::{with_current_tx, SqlxIdempotencyStore, SqlxUnitOfWork};
+use crate::persistence::sqlx::{with_current_tx, SqlxIdempotencyStore, SqlxUnitOfWork};
 
 /// Dispatches the events of `seiva_outbox` to the subscribers of this process.
 ///

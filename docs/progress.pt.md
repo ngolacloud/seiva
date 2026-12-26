@@ -15,7 +15,7 @@ hoje no `seiva schema sync` da ADR 0064. Faltam o `--data dorm` e a retirada do 
 ## Estado (2026-12-26) — um só contrato de persistência (ADR 0062)
 
 A [ADR 0062](adr/0062-one-persistence-contract.md) decide que o DORM, o SeaORM e o sqlx são
-implementações do mesmo contrato, escolhidas por serviço. Construídas as fatias 1 a 4, no branch
+implementações do mesmo contrato, escolhidas por serviço. Construídas as cinco fatias, no branch
 `feat/persistence-contract`: a suite `seiva_core::testing::persistence`, que as três camadas
 passam contra o PostgreSQL; o `abort` do DORM e o `purge_expired` do duplo, que falhavam nela;
 e a entrega de eventos do SeaORM. A fatia 2 juntou o
@@ -23,8 +23,9 @@ e a entrega de eventos do SeaORM. A fatia 2 juntou o
 passou os crates não publicados para `adapters/`. A fatia 3 deu o `--data` ao `service add`: o
 serviço de um módulo com `--persist` pode correr em SeaORM enquanto o monólito corre em sqlx;
 em DORM é recusado até ao ORM nativo. A fatia 4 deu ao `seiva::rag` um índice que segue o outbox
-de qualquer camada (`IndexSubscriber`), e retirou o `seiva-rag-worker` e o `seiva-mcp`. Falta o
-`seiva::persistence::sqlx`.
+de qualquer camada (`IndexSubscriber`), e retirou o `seiva-rag-worker` e o `seiva-mcp`. A fatia 5
+passou o `seiva::sqlx` a `seiva::persistence::sqlx`; o nome antigo fica uma versão, obsoleto. Falta
+o `--data dorm` num módulo persistido, que espera pelo ORM nativo.
 
 ## Estado (2026-12-26) — uma estrutura, dois lados, e serviços publicáveis sozinhos (ADR 0064)
 

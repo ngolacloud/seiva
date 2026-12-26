@@ -26,7 +26,7 @@ e os comandos `seiva db` conduzem a ferramenta própria dessa camada.
 
 | Camada | O que é | Adaptador | `seiva db` conduz |
 |---|---|---|---|
-| `sqlx` (por omissão) | SQL escrito por ti, em PostgreSQL | `seiva::sqlx` | `sqlx` |
+| `sqlx` (por omissão) | SQL escrito por ti, em PostgreSQL | `seiva::persistence::sqlx` | `sqlx` |
 | `seaorm` | Um ORM; adaptador de referência, não publicado | `seiva_persistence::seaorm` | `sea-orm-cli` |
 | `dorm` | O ORM do Delonix; experimental | `seiva_persistence::dorm` | `dorm` |
 | `external` | A persistência é contigo | o teu | nada |
@@ -35,7 +35,7 @@ Todas implementam as mesmas portas e passam a mesma suite de testes
 ([ADR 0062](../../adr/0062-one-persistence-contract.md)). Dois serviços do mesmo sistema
 podem usar camadas diferentes: vê [várias bases de dados](multiple-databases.md#uma-camada-de-dados-por-servico).
 
-## O que o `seiva::sqlx` te dá
+## O que o `seiva::persistence::sqlx` te dá
 
 | Peça | O que faz |
 |---|---|
@@ -49,7 +49,7 @@ podem usar camadas diferentes: vê [várias bases de dados](multiple-databases.m
 | `rls` | Segurança ao nível da linha, como segunda barreira entre inquilinos |
 
 Liga-se com a feature `sqlx` do `seiva`. Destina-se ao PostgreSQL e precisa do Rust 1.94
-ou posterior.
+ou posterior. Na 0.6 o caminho é `seiva::sqlx`; o `seiva upgrade` reescreve-o.
 
 !!! warning "O filtro por inquilino é contigo"
     O adaptador não acrescenta uma condição de inquilino às tuas consultas. Filtra por

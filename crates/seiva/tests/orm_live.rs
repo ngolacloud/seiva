@@ -12,7 +12,9 @@ use futures_util::StreamExt as _;
 use seiva::orm::db;
 use seiva::orm::prelude::*;
 use seiva::orm::types::{DateTime, Decimal, IpNet, MacAddress, Utc, Uuid};
-use seiva::sqlx::{outbox_migrations, with_current_tx, SqlxOutboxPublisher, SqlxUnitOfWork};
+use seiva::persistence::sqlx::{
+    outbox_migrations, with_current_tx, SqlxOutboxPublisher, SqlxUnitOfWork,
+};
 use seiva_core::ports::{BoxError, EventPublisher, Scope, UnitOfWork};
 use sqlx::postgres::{PgPool, PgPoolOptions};
 use sqlx::AssertSqlSafe;

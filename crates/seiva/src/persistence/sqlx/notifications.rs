@@ -52,7 +52,7 @@ pub fn notification_migrations() -> Vec<String> {
 /// The sqlx-backed [`NotificationStore`].
 ///
 /// It works on its own pooled connections, not in the ambient
-/// [`SqlxUnitOfWork`](crate::sqlx::SqlxUnitOfWork) transaction: a notification is normally
+/// [`SqlxUnitOfWork`](crate::persistence::sqlx::SqlxUnitOfWork) transaction: a notification is normally
 /// written by the subscriber of an event, after the change it tells about.
 #[derive(Clone, Debug)]
 pub struct SqlxNotificationStore {
@@ -62,7 +62,7 @@ pub struct SqlxNotificationStore {
 const COLUMNS: &str = "id, recipient, kind, actor, subject, data, dedupe_key, created_at, read_at";
 
 impl SqlxNotificationStore {
-    /// Wraps a [`connect`](crate::sqlx::connect)-built pool.
+    /// Wraps a [`connect`](crate::persistence::sqlx::connect)-built pool.
     #[must_use]
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
@@ -221,7 +221,7 @@ pub struct SqlxNotificationPreferences {
 }
 
 impl SqlxNotificationPreferences {
-    /// Wraps a [`connect`](crate::sqlx::connect)-built pool.
+    /// Wraps a [`connect`](crate::persistence::sqlx::connect)-built pool.
     #[must_use]
     pub fn new(pool: PgPool) -> Self {
         Self { pool }

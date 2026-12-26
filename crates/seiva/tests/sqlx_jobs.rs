@@ -25,7 +25,7 @@ use std::time::{Duration, SystemTime};
 
 use seiva::jobs::{DeadLetterQueue, DEFAULT_DEAD_PAGE};
 use seiva::jobs::{Enqueued, JobError, JobQueue, NewJob, LEASE_LAPSED_WITH_NO_ATTEMPTS_LEFT};
-use seiva::sqlx::jobs::{PgJobQueue, PgJobsConfig};
+use seiva::persistence::sqlx::jobs::{PgJobQueue, PgJobsConfig};
 use seiva_core::ports::Scope;
 use sqlx::PgPool;
 

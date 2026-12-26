@@ -23,7 +23,7 @@
 //! - **For agents.** With the `agent` feature, `SearchTool` is a
 //!   `search_documents` tool for `seiva::agent`, searching as the person.
 //!
-//! [`InMemoryIndex`] ships; `seiva::sqlx::pgvector` implements the same
+//! [`InMemoryIndex`] ships; `seiva::persistence::sqlx::pgvector` implements the same
 //! [`VectorIndex`] on Postgres + pgvector (G7), with the feature `sqlx` too. Embed through the gateway
 //! (`seiva::ai_gateway::Gateway::embedder`) so the texts are masked, budgeted and
 //! audited like any model call.

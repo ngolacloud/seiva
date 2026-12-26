@@ -74,7 +74,7 @@ partilhada.
 
 | Camada | Motores |
 |---|---|
-| sqlx (`seiva::sqlx`) | PostgreSQL |
+| sqlx (`seiva::persistence::sqlx`) | PostgreSQL |
 | SeaORM (`seiva_persistence::seaorm`) | PostgreSQL |
 | DORM | PostgreSQL, MySQL e SQLite (`seiva db init --backend …`) |
 | `external` | O que o teu adaptador falar |

@@ -130,6 +130,7 @@ SeaORM service delivers its events.
   repository in the service, over the tables of the module's migrations; the module and the
   monolith do not change. `service_data.rs` generates a project, builds it, and runs the
   monolith on sqlx and the service on SeaORM at the same time, each with its own database.
+
 - **Slice 4.** `seiva::rag::IndexSubscriber` keeps an index current from the outbox. It is an
   `EventSubscriber`, so the relays of the three layers feed it, and there is no worker of its
   own. The event names the document; the text is read from the module after the event and
@@ -142,6 +143,11 @@ SeaORM service delivers its events.
   `seiva::mcp_server` serves facades. `DormRagIndex` decided access by joining the model's
   rows, so a lost permission or a deletion took effect at once. The general index keeps the
   access beside the chunk, and it takes effect when the event is handled.
+- **Slice 5.** The layer is `seiva::persistence::sqlx`, and so are its files. `seiva::sqlx` is
+  a deprecated module with the same items, for one release: the policy in
+  [stability](../stability.md) asks for that, so the move breaks nobody. `seiva upgrade`
+  rewrites a project, and a project that still has the old path keeps one pool when another
+  module is persisted. The lint refuses both paths outside `infrastructure`.
 
 ### Not built
 
@@ -149,7 +155,7 @@ SeaORM service delivers its events.
   `SqlxUnitOfWork`, so code generated for the older one would be replaced soon.
 - `--data seaorm` for such a module needs the framework from git or from a checkout, because
   `seiva-persistence` is not published.
-- Slice 5. `seiva::sqlx` keeps its name.
+- `seiva::sqlx` is still there, deprecated. It goes in the release after 0.7.
 - DORM is in the shared suite and not in the test of two layers at once.
 - The job queue has not been run over a SeaORM connection.
 - An expired key that was not purged still answers as if it were valid, in the three layers

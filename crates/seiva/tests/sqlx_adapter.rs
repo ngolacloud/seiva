@@ -5,7 +5,7 @@
 
 #![cfg(feature = "sqlx")]
 
-use seiva::sqlx::{
+use seiva::persistence::sqlx::{
     audit_migrations, connect, current_scope, idempotency_migrations, outbox_migrations,
     with_current_tx, SqlxAuditLog, SqlxAuditSink, SqlxConfig, SqlxIdempotencyStore,
     SqlxOutboxPublisher, SqlxUnitOfWork,

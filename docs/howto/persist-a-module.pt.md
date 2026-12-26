@@ -92,7 +92,7 @@ O `seiva schema sync` recusa o que perderia dados ou pede uma decisão, e diz o 
 dizer. Para o resto, escreve uma migração à mão com `seiva db dev <name>`.
 
 Mantém duas regras quando escreveres as tuas consultas. As escritas passam por
-`seiva::sqlx::with_current_tx`, que entra na transacção do caso de uso e recusa correr
+`seiva::persistence::sqlx::with_current_tx`, que entra na transacção do caso de uso e recusa correr
 fora de uma. As leituras usam a pool.
 
 ## Um módulo que já existe

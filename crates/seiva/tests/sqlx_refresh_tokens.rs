@@ -5,7 +5,9 @@
 
 use std::time::{Duration, SystemTime};
 
-use seiva::sqlx::{connect, refresh_token_migrations, SqlxConfig, SqlxRefreshTokenStore};
+use seiva::persistence::sqlx::{
+    connect, refresh_token_migrations, SqlxConfig, SqlxRefreshTokenStore,
+};
 use seiva_core::ports::{Id, RefreshTokenRecord, RefreshTokenStore};
 
 async fn store() -> Option<SqlxRefreshTokenStore> {

@@ -4,7 +4,7 @@ Um trabalho (job) é algo que não queres dentro de um pedido: uma transcodifica
 relatório, um email. A fila é uma tabela PostgreSQL, por isso um trabalho sobrevive a um
 reinício e não precisa de outro servidor.
 
-O `seiva::jobs` (feature `jobs`) tem os tipos e o ciclo; o `seiva::sqlx::jobs`
+O `seiva::jobs` (feature `jobs`) tem os tipos e o ciclo; o `seiva::persistence::sqlx::jobs`
 (também com a feature `sqlx`) tem a fila PostgreSQL.
 
 ## Pôr na fila

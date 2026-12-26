@@ -1,7 +1,7 @@
 # Retrieval (RAG)
 
 > **Status: phases G6 and G7 of [ADR 0048](../adr/0048-ai-gateway-and-llm-harness.md)**,
-> in `seiva::rag` (feature `rag`) and `seiva::sqlx::pgvector` (feature
+> in `seiva::rag` (feature `rag`) and `seiva::persistence::sqlx::pgvector` (feature
 > `sqlx` too).
 
 Retrieval-augmented generation answers from the organisation's own documents. Two things
@@ -91,7 +91,7 @@ shared documents.
 ## On Postgres: pgvector
 
 ```rust
-use seiva::sqlx::{pgvector::{AnnIndex, PgVectorConfig, PgVectorIndex}, PgPool};
+use seiva::persistence::sqlx::{pgvector::{AnnIndex, PgVectorConfig, PgVectorIndex}, PgPool};
 
 let pool = PgPool::connect(&database_url).await?;
 let index = PgVectorIndex::new(pool, PgVectorConfig::new(1024)?);   // HNSW, cosine
@@ -99,7 +99,7 @@ index.migrate().await?;   // CREATE EXTENSION IF NOT EXISTS vector, the table, t
 let index: Arc<dyn VectorIndex> = Arc::new(index);
 ```
 
-`seiva::sqlx::pgvector` keeps the chunks in one table (provenance columns `NOT NULL`, the
+`seiva::persistence::sqlx::pgvector` keeps the chunks in one table (provenance columns `NOT NULL`, the
 column's dimension checked on every write and query) and puts the reader's filter in the
 SQL `WHERE`, before `ORDER BY embedding <=> $query LIMIT k`. With an approximate index it
 turns on pgvector's iterative index scans (pgvector 0.8 or later), so a selective filter —

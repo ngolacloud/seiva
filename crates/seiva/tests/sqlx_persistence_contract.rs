@@ -1,9 +1,9 @@
-//! `seiva::sqlx` under the suite every data layer runs (ADR 0062). Gated on
+//! `seiva::persistence::sqlx` under the suite every data layer runs (ADR 0062). Gated on
 //! `SEIVA_SQLX_TEST_DSN`.
 
 #![cfg(feature = "sqlx")]
 
-use seiva::sqlx::{
+use seiva::persistence::sqlx::{
     audit_migrations, idempotency_migrations, outbox_migrations, SqlxAuditLog, SqlxAuditSink,
     SqlxIdempotencyStore, SqlxOutboxPublisher, SqlxUnitOfWork,
 };

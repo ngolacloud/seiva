@@ -45,7 +45,7 @@ let note: Note = Scoped::new(row.tenant_id, row.note).owned_by(ctx.principal())?
   `// seiva:allow-global`.
 - **As tuas consultas filtram por tenant.** A camada sqlx não acrescenta filtro nenhum
   por ti. Escreve o `WHERE tenant_id = $1`, e usa a segurança ao nível da linha do
-  Postgres como segunda linha: o `seiva::sqlx::rls` liga o âmbito à transacção, por
+  Postgres como segunda linha: o `seiva::persistence::sqlx::rls` liga o âmbito à transacção, por
   isso uma consulta que esqueça o filtro devolve zero linhas (ADR 0044).
 
 O `Scoped<T>` protege um valor depois de carregado; o filtro e a segurança ao nível da

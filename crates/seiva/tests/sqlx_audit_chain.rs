@@ -8,7 +8,7 @@
 
 #![cfg(feature = "sqlx")]
 
-use seiva::sqlx::{
+use seiva::persistence::sqlx::{
     chained_audit_migrations, connect, SqlxAuditChain, SqlxChainedAuditSink, SqlxConfig,
 };
 use seiva_core::ports::{

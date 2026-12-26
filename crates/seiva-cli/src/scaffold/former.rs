@@ -119,9 +119,9 @@ pub const FORMER_CRATES: &[Former] = &[
     module("seiva-storage", "seiva::storage", &["storage"], &[], &[("s3", "storage-s3"), ("http", "storage-http")]),
     module("seiva-console-admin", "seiva::console_admin", &["console-admin"], &[], &[]),
     module("seiva-ratelimit-redis", "seiva::ratelimit", &["ratelimit-redis"], &[], &[]),
-    module("seiva-data-sqlx", "seiva::sqlx", &["sqlx"], &[], &[("notifications", "notifications")]),
-    module("seiva-jobs-sqlx", "seiva::sqlx::jobs", &["sqlx", "jobs"], &[], &[]),
-    module("seiva-rag-pgvector", "seiva::sqlx::pgvector", &["sqlx", "rag"], &[], &[]),
+    module("seiva-data-sqlx", "seiva::persistence::sqlx", &["sqlx"], &[], &[("notifications", "notifications")]),
+    module("seiva-jobs-sqlx", "seiva::persistence::sqlx::jobs", &["sqlx", "jobs"], &[], &[]),
+    module("seiva-rag-pgvector", "seiva::persistence::sqlx::pgvector", &["sqlx", "rag"], &[], &[]),
     module("seiva-sql-ambient-tx", "seiva::ambient_tx", &["ambient-tx"], &[], &[]),
 ];
 

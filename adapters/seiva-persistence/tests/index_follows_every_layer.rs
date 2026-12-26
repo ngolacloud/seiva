@@ -101,7 +101,7 @@ async fn seaorm_feeds_an_index_in_its_own_database() {
     use sea_orm::sqlx::{self, postgres::PgPoolOptions, AssertSqlSafe};
     use sea_orm::SqlxPostgresConnector;
     use seiva::events::RelayPolicy;
-    use seiva::sqlx::pgvector::{PgVectorConfig, PgVectorIndex};
+    use seiva::persistence::sqlx::pgvector::{PgVectorConfig, PgVectorIndex};
     use seiva_persistence::seaorm::{
         idempotency_migrations, outbox_migrations, outbox_relay, pg_pool, SeaOrmOutboxPublisher,
         SeaOrmUnitOfWork,

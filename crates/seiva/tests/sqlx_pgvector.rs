@@ -11,11 +11,11 @@ use std::sync::Arc;
 
 use seiva::identity::Principal;
 use seiva::llm::testing::HashEmbedder;
+use seiva::persistence::sqlx::pgvector::{AnnIndex, PgVectorConfig, PgVectorIndex};
 use seiva::rag::{
     Access, AccessFilter, Chunk, Document, InMemoryIndex, Ingestor, Provenance, RagError,
     SearchQuery, VectorIndex,
 };
-use seiva::sqlx::pgvector::{AnnIndex, PgVectorConfig, PgVectorIndex};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{self, PgPool};
 

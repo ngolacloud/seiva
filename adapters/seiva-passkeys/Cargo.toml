@@ -40,7 +40,7 @@ redis = ["dep:redis"]
 # reasoning as `redis` for living HERE: `StoredCredential` carries `webauthn-rs`'s
 # `Passkey`, so a crate of its own would link `webauthn-rs` (MPL-2.0, Rust 1.89)
 # anyway, and would only add a second excluded crate and a second CI job. `sqlx`
-# and not DORM, as `seiva::sqlx::jobs` and `seiva::sqlx::pgvector` are.
+# and not DORM, as `seiva::persistence::sqlx::jobs` and `seiva::persistence::sqlx::pgvector` are.
 postgres = ["dep:sqlx"]
 
 [dependencies]
@@ -70,7 +70,7 @@ redis = { version = "0.27", default-features = false, features = [
     "connection-manager",
 ], optional = true }
 # The durable passkey directory, behind the `postgres` feature. Same version and
-# features as `seiva::sqlx`, so one deployment runs one Postgres driver; the
+# features as `seiva::persistence::sqlx`, so one deployment runs one Postgres driver; the
 # `uuid` feature because a subject is a `Uuid` and belongs in a `UUID` column, and
 # no `json` feature because the passkey travels as text and is cast to `JSONB` in
 # the statement — the store reads `passkey->'cred'->>'counter'` in SQL, which is

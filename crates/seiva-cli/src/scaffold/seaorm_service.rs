@@ -248,11 +248,11 @@ pub fn seaorm_service(
                 "mod repository;\n\nuse axum::Router;\n",
             )?;
             swap(
-                "    let database = seiva::sqlx::SqlxConfig { dsn, pool_max: 10 };\n    let pool = match seiva::sqlx::connect(&database).await {\n        Ok(pool) => pool,\n",
+                "    let database = seiva::persistence::sqlx::SqlxConfig { dsn, pool_max: 10 };\n    let pool = match seiva::persistence::sqlx::connect(&database).await {\n        Ok(pool) => pool,\n",
                 "    let database = seaorm::SeaOrmConfig { dsn, pool_max: 10 };\n    let connection = match seaorm::connect(&database).await {\n        Ok(connection) => connection,\n",
             )?;
             swap(
-                "    let relay = seiva::sqlx::SqlxOutboxRelay::new(\n        pool.clone(),\n        env!(\"CARGO_PKG_NAME\"),\n        subscribers,\n        seiva::events::RelayPolicy::default(),\n    );\n",
+                "    let relay = seiva::persistence::sqlx::SqlxOutboxRelay::new(\n        pool.clone(),\n        env!(\"CARGO_PKG_NAME\"),\n        subscribers,\n        seiva::events::RelayPolicy::default(),\n    );\n",
                 "    let relay = match seaorm::outbox_relay(\n        &connection,\n        env!(\"CARGO_PKG_NAME\"),\n        subscribers,\n        seiva::events::RelayPolicy::default(),\n    ) {\n        Ok(relay) => relay,\n        Err(error) => {\n            tracing::error!(%error, \"cannot read the outbox\");\n            return ExitCode::FAILURE;\n        }\n    };\n",
             )?;
             // `migrate` runs over the pool that SeaORM holds.
@@ -267,12 +267,12 @@ pub fn seaorm_service(
             // The seed's transaction, and then the use case's.
             for _ in 0..2 {
                 swap(
-                    "seiva::sqlx::SqlxUnitOfWork::new(pool.clone())",
+                    "seiva::persistence::sqlx::SqlxUnitOfWork::new(pool.clone())",
                     "seaorm::SeaOrmUnitOfWork::new(connection.clone())",
                 )?;
             }
             swap(
-                "seiva::sqlx::SqlxOutboxPublisher",
+                "seiva::persistence::sqlx::SqlxOutboxPublisher",
                 "seaorm::SeaOrmOutboxPublisher",
             )?;
             swap(
