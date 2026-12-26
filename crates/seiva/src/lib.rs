@@ -10,7 +10,7 @@
 //! application codes against are re-exported here from [`seiva_core::ports`] so
 //! downstream code has a single import.
 //!
-//! The data layer is behind features: `sqlx`, and [`orm`] over it (ADR 0062, 0063).
+//! The data layer is behind features: `sqlx`, and `orm` over it (ADR 0062, 0063).
 
 #![forbid(unsafe_code)]
 
