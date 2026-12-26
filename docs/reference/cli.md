@@ -443,6 +443,7 @@ commented out. A choice you already made (a member, another driver) is kept.
 $ export DATABASE_URL=postgres://me@localhost/polls
 $ seiva db init                       # create the database
 $ seiva db dev initial                # author the next migration
+$ seiva db dev initial --from-schema  # the same, with the SQL written from the schema (sqlx)
 $ seiva db migrate                    # apply pending migrations
 $ seiva db status                     # applied vs pending
 $ seiva db rollback                   # undo the last migration

@@ -4,6 +4,7 @@
 - Date: 2026-12-26
 - Deciders: NgolaCloud
 - Amends: ADR 0056 (independence from the ORM is a property of the product again), ADR 0061 (decision 4: the names and the folder of the unpublished crates)
+- Amended by: [ADR 0063](0063-native-orm-over-sqlx.md) (2026-12-26; decision 3: DORM leaves `seiva-persistence` once it is native)
 - Follows: ADR 0002 (ports and doubles), ADR 0030 (the pluggable data layer), ADR 0061 (four published crates)
 
 ## Context

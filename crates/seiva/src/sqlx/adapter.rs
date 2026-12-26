@@ -5,13 +5,14 @@ use crate::ambient_tx::{
 };
 use async_trait::async_trait;
 use seiva_core::ports::{
-    AuditEntry, AuditLog, AuditQuery, AuditSink, BoxError, EventPublisher, IdempotencyOutcome,
+    AuditEntry, AuditLog, AuditQuery, AuditSink, EventPublisher, IdempotencyOutcome,
     IdempotencyStore, PortResult, Scope, UnitOfWork,
 };
 use sqlx::postgres::{PgPool, PgPoolOptions};
 use sqlx::{Postgres, Transaction};
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -21,6 +22,164 @@ tokio::task_local! {
     /// / [`current_scope`]. A `static` cannot be generic, so each adapter declares its
     /// own key over its concrete handle type.
     static CURRENT: Arc<TxState<Transaction<'static, Postgres>>>;
+    /// What else is known of that transaction.
+    static OPEN: Arc<Open>;
+}
+
+/// The transaction of the task, beside its handle.
+struct Open {
+    /// The pool it was opened from.
+    #[cfg(feature = "orm")]
+    pool: PgPool,
+    /// Whether a statement of `seiva::orm` failed in it. PostgreSQL then refuses every other
+    /// statement, and answers a `COMMIT` by rolling back without an error.
+    aborted: AtomicBool,
+}
+
+/// What can go wrong with a transaction, apart from its body.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum Fault {
+    #[error(transparent)]
+    Sqlx(#[from] sqlx::Error),
+    #[error("the transaction is gone: a nested one was dropped before it ended")]
+    Lost,
+    #[error("the transaction was rolled back: a statement in it failed and its error was ignored")]
+    Aborted,
+}
+
+/// Runs `work` with `tx` as the ambient transaction, then commits on `Ok` and rolls back on
+/// `Err`. The error of `work` comes back unchanged: a rollback that fails does not mask it.
+async fn run<T, E, Fut>(
+    #[cfg_attr(not(feature = "orm"), allow(unused_variables))] pool: &PgPool,
+    tx: Transaction<'static, Postgres>,
+    scope: Option<Scope>,
+    work: impl FnOnce() -> Fut,
+    fault: impl Fn(Fault) -> E,
+) -> Result<T, E>
+where
+    Fut: Future<Output = Result<T, E>>,
+{
+    let state = TxState::with_scope(tx, scope);
+    let open = Arc::new(Open {
+        #[cfg(feature = "orm")]
+        pool: pool.clone(),
+        aborted: AtomicBool::new(false),
+    });
+    let bound = OPEN.scope(Arc::clone(&open), async { work().await });
+    let result = CURRENT.scope(Arc::clone(&state), bound).await;
+    // Taken back whatever the outcome. It is missing when a nested transaction was dropped
+    // halfway, and that drop has rolled it back already.
+    let tx = state.take().await;
+    let value = result?;
+    let tx = tx.ok_or_else(|| fault(Fault::Lost))?;
+    if open.aborted.load(Ordering::Relaxed) {
+        return Err(fault(Fault::Aborted));
+    }
+    tx.commit().await.map_err(|e| fault(e.into()))?;
+    Ok(value)
+}
+
+/// The ambient transaction, as `seiva::orm` uses it.
+#[cfg(feature = "orm")]
+pub(crate) mod ambient {
+    use super::{run, Arc, AtomicBool, Fault, Future, Open, Ordering, Pin, TxState};
+    use super::{PgPool, Postgres, Scope, Transaction, CURRENT, OPEN};
+    use crate::orm::{Error, Result};
+    use sqlx::Executor as _;
+
+    type Tx = Transaction<'static, Postgres>;
+
+    impl From<Fault> for Error {
+        fn from(fault: Fault) -> Self {
+            match fault {
+                Fault::Sqlx(e) => e.into(),
+                Fault::Lost => Error::TransactionLost,
+                Fault::Aborted => Error::TransactionAborted,
+            }
+        }
+    }
+
+    pub(crate) fn is_open() -> bool {
+        CURRENT.try_with(|_| ()).is_ok()
+    }
+
+    /// Whether the open transaction belongs to `pool`.
+    pub(crate) fn is_of(pool: &PgPool) -> bool {
+        // Two clones of one pool share the options they were built with.
+        OPEN.try_with(|open| std::ptr::eq(open.pool.options(), pool.options()))
+            .unwrap_or(false)
+    }
+
+    /// Runs one statement in the open transaction.
+    pub(crate) async fn with_tx<R>(
+        statement: impl for<'c> FnOnce(
+            &'c mut Tx,
+        ) -> Pin<
+            Box<dyn Future<Output = std::result::Result<R, sqlx::Error>> + Send + 'c>,
+        >,
+    ) -> Result<R> {
+        let state = CURRENT.with(Arc::clone);
+        let mut handle = state.handle().await;
+        let tx = handle.as_mut().ok_or(Error::TransactionLost)?;
+        let outcome = statement(tx).await;
+        if matches!(outcome, Err(sqlx::Error::Database(_))) {
+            OPEN.with(|open| open.aborted.store(true, Ordering::Relaxed));
+        }
+        Ok(outcome?)
+    }
+
+    /// Runs `body` in `tx`, opened from `pool`.
+    pub(crate) async fn outermost<T, Fut>(
+        pool: &PgPool,
+        tx: Tx,
+        scope: Option<Scope>,
+        body: impl FnOnce() -> Fut,
+    ) -> Result<T>
+    where
+        Fut: Future<Output = Result<T>>,
+    {
+        run(pool, tx, scope, body, Error::from).await
+    }
+
+    /// Runs `body` in a savepoint of the open transaction.
+    ///
+    /// The handle leaves the outer transaction while `body` runs, and its lock is held. So a
+    /// sibling future waits, and a future dropped halfway leaves nothing behind to commit.
+    pub(crate) async fn nested<T, Fut>(body: impl FnOnce() -> Fut) -> Result<T>
+    where
+        Fut: Future<Output = Result<T>>,
+    {
+        let outer = CURRENT.with(Arc::clone);
+        let mut slot = outer.handle().await;
+        let mut tx = slot.take().ok_or(Error::TransactionLost)?;
+        if let Err(e) = tx.execute("SAVEPOINT seiva_orm").await {
+            *slot = Some(tx);
+            OPEN.with(|open| open.aborted.store(true, Ordering::Relaxed));
+            return Err(e.into());
+        }
+
+        let inner = TxState::with_scope(tx, outer.scope());
+        let open = Arc::new(Open {
+            pool: OPEN.with(|open| open.pool.clone()),
+            aborted: AtomicBool::new(false),
+        });
+        let bound = OPEN.scope(Arc::clone(&open), async { body().await });
+        let mut outcome = CURRENT.scope(Arc::clone(&inner), bound).await;
+        let mut tx = inner.take().await.ok_or(Error::TransactionLost)?;
+        if outcome.is_ok() && open.aborted.load(Ordering::Relaxed) {
+            outcome = Err(Error::TransactionAborted);
+        }
+        // The name can repeat: PostgreSQL takes the latest, which is this one. If the end of
+        // the savepoint fails, the handle does not go back and nothing can be committed.
+        tx.execute(if outcome.is_ok() {
+            "RELEASE SAVEPOINT seiva_orm"
+        } else {
+            "ROLLBACK TO SAVEPOINT seiva_orm; RELEASE SAVEPOINT seiva_orm"
+        })
+        .await?;
+        *slot = Some(tx);
+        outcome
+    }
 }
 
 /// The sqlx connection configuration a composition root hands the adapter.
@@ -116,26 +275,11 @@ impl UnitOfWork for SqlxUnitOfWork {
         let pool = self.pool.clone();
         Box::pin(async move {
             let tx = pool.begin().await.map_err(boxed)?;
-            let state = TxState::new(tx, scope);
-            // Run the body with the transaction bound as the ambient one, then take
-            // the handle back out to commit/roll back once the body has returned.
-            let result = CURRENT.scope(Arc::clone(&state), work()).await;
-            let tx = state
-                .take()
-                .await
-                .ok_or_else(|| BoxError::from("ambient transaction already consumed"))?;
-            match result {
-                Ok(value) => {
-                    tx.commit().await.map_err(boxed)?;
-                    Ok(value)
-                }
-                Err(err) => {
-                    // Best-effort rollback; preserve the caller's ORIGINAL typed
-                    // error either way (a rollback error must not mask a 404/409).
-                    let _ = tx.rollback().await;
-                    Err(err)
-                }
-            }
+            run(&pool, tx, Some(scope), work, |fault| match fault {
+                Fault::Sqlx(e) => boxed(e),
+                other => boxed(other),
+            })
+            .await
         })
     }
 }
@@ -522,7 +666,9 @@ mod tests {
             published.is_err(),
             "publish outside a transaction must error"
         );
-        let claimed = with_current_tx(|_tx| Box::pin(async { Ok::<(), BoxError>(()) })).await;
+        let claimed =
+            with_current_tx(|_tx| Box::pin(async { Ok::<(), seiva_core::ports::BoxError>(()) }))
+                .await;
         assert!(
             claimed.is_err(),
             "with_current_tx outside a transaction must error"

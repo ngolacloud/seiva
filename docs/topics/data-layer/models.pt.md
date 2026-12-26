@@ -2,13 +2,13 @@
 
 Dois ficheiros descrevem os dados de um módulo. O `schema/<project>.schema` lista as
 bases de dados do projecto e os modelos de cada módulo, em qualquer camada de dados
-(ADR 0055). As **tabelas** vêm das migrações: em sqlx e SeaORM és tu que as escreves,
-em DORM são geradas a partir do esquema.
+(ADR 0055). As **tabelas** vêm das migrações. Em sqlx escreve-las ou gera-las a
+partir do esquema; em SeaORM escreve-las; em DORM são geradas.
 
 ## O ficheiro de esquema
 
 O `seiva new` cria-o com uma datasource; o `seiva module new <m>` acrescenta um bloco
-`namespace <m>` com um modelo `Record` inicial:
+`namespace <m>` com um modelo inicial:
 
 ```
 datasource db {
@@ -17,10 +17,12 @@ datasource db {
 }
 
 namespace notes {
-  model Record {
+  model NotesRecord {
     id      Uuid   @id
     title   String
     version Int    @version
+
+    @@map("notes_records")
   }
 }
 ```
@@ -32,12 +34,55 @@ namespace notes {
 - **`namespace <module>`** — a fronteira do módulo. Só identificadores a atravessam: os
   dados de um módulo nunca se relacionam com as tabelas de outro.
 - **`model`** — uma tabela. Os campos são `name Type [@attr …]`. Os tipos incluem
-  `Uuid`, `String`, `Int`, `BigInt`, `Boolean`, `DateTime`, `Decimal`, `Json`.
+  `Uuid`, `String`, `Int`, `BigInt`, `Float`, `Boolean`, `DateTime`, `Decimal`, `Json`,
+  `Bytes`.
 
-## Em sqlx: a tabela está na migração
+## Em sqlx: a partir do esquema
 
-Aqui o esquema é uma descrição; nada o lê para criar tabelas, e nada verifica se os
-dois concordam. Escreve a tabela numa [migração](migrations.md):
+O `seiva db dev <name> --from-schema` escreve a migração a partir do que mudou no esquema
+([Migrações](migrations.md#a-partir-do-esquema)). Se a dependência `seiva` do módulo tiver a
+feature `orm`, também escreve as structs do `seiva::orm` em `models.rs`, ao lado do
+repositório; o `mod models;` és tu que o acrescentas.
+
+```
+namespace orders {
+  enum Status { open paid }
+
+  model Order {
+    id        Int      @id @default(autoincrement())
+    tenant    String   @db.VarChar(63)
+    status    Status   @default(open)
+    total     Decimal
+    version   Int      @version
+    createdAt DateTime @default(now())
+    lines     Line[]
+
+    @@tenantScoped
+    @@index([tenant, createdAt])
+    @@check("total >= 0")
+  }
+
+  model Line {
+    id    Uuid  @id
+    order Order @relation(onDelete: Cascade)
+    sku   String
+    @@unique([order, sku])
+  }
+}
+```
+
+- Os campos aceitam `@id`, `@default(…)`, `@unique`, `@index`, `@updatedAt`, `@version`,
+  `@map("column")`, `@db.VarChar(n)` e `@relation(onDelete: …)`. Os modelos aceitam `@@map`,
+  `@@id`, `@@unique`, `@@index`, `@@check`, `@@tenantScoped` e `@@softDelete`.
+- Tudo o resto é um erro com a sua linha. Nada é saltado em silêncio.
+- **Os nomes dos modelos e das tabelas são únicos no projecto**, entre módulos.
+- **Uma relação não sai do seu módulo.** Para apontar para outro módulo, guarda o id num
+  campo simples.
+
+## Em sqlx: à mão
+
+Sem o `--from-schema`, o esquema é só uma descrição: nada verifica se concorda com as
+tabelas. Escreve a tabela numa [migração](migrations.md):
 
 ```sql
 CREATE TABLE notes_records (

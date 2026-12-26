@@ -67,6 +67,8 @@ pub mod notifications;
 pub mod oauth;
 pub mod observability;
 pub mod openapi;
+#[cfg(feature = "orm")]
+pub mod orm;
 #[cfg(feature = "rag")]
 pub mod rag;
 #[cfg(feature = "ratelimit-redis")]

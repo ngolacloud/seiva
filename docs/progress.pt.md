@@ -4,6 +4,14 @@
 > este ficheiro. O lado DORM da campanha tem o seu tracker em
 > `../DORM/docs/progress-dorm-seiva.md`.
 
+## Estado (2026-12-26) — ORM nativo sobre sqlx (ADR 0063)
+
+A [ADR 0063](adr/0063-native-orm-over-sqlx.md) decide que o DORM passa a `seiva::orm`: a API do
+Django, com o sqlx como motor, na transacção do `SqlxUnitOfWork`. Construídas a fatia 1 (consultas,
+relações, bloqueios, versões e transacções aninhadas, com provas de concorrência contra o
+PostgreSQL) e a fatia 2: o `seiva db dev --from-schema` escreve as migrações do sqlx e as structs a
+partir do esquema do projecto. Faltam o `--data dorm` e a retirada do DORM publicado.
+
 ## Estado (2026-12-26) — um só contrato de persistência (ADR 0062)
 
 A [ADR 0062](adr/0062-one-persistence-contract.md) decide que o DORM, o SeaORM e o sqlx são

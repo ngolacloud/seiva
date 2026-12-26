@@ -10,6 +10,15 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Added
 
+- **A native ORM, `seiva::orm`, behind the feature `orm`** (ADR 0063). It is DORM's typed,
+  Django-like query API, over sqlx and PostgreSQL. It runs in the transaction of
+  `SqlxUnitOfWork`, with the same outbox, and filters by the tenant of the scope. For concurrent
+  writers it has `F`, `#[field(version)]`, `select_for_update` and `serializable`. A column with a
+  SQL default is an `Option` when a row is created.
+- **`seiva db dev <name> --from-schema`** (ADR 0063) writes the next sqlx migration, up and down,
+  from what changed in `schema/<project>.schema`, and the structs of `seiva::orm` for a module
+  with that feature. `--rename` keeps the data of what has a new name, and `--baseline` starts
+  from a database that already has the tables. An unknown attribute in the schema is an error.
 - **One suite of tests for every data layer** (ADR 0062): `seiva_core::testing::persistence`
   holds what `UnitOfWork`, `EventPublisher`, `IdempotencyStore`, `AuditSink` and `AuditLog`
   promise, as functions an adapter runs against its database. sqlx, SeaORM and DORM pass it.
@@ -27,6 +36,8 @@ While the project is pre-1.0, the public API may change in a minor release.
   They were never on crates.io, so this concerns only a project that takes them from git or
   from a path. The lint knows the new name.
 - **An index that follows the outbox** (ADR 0062): `seiva::rag::IndexSubscriber`, with the
+- **The sample model of a new module is `<Module>Record`**, on the table `<module>_records`. It was
+  `Record` in every module, so two modules clashed.
   features `rag` and `events`, refreshes a document when an event says it changed, over sqlx,
   SeaORM or DORM. A module implements `DocumentSource`. `Ingestor::refresh` embeds only text
   the index does not have, and `Ingestor::pin_upstream` refuses the vectors of another model.

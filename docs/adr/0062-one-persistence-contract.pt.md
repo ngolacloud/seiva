@@ -4,6 +4,7 @@
 - Data: 2026-12-26
 - Decisores: NgolaCloud
 - Emenda: ADR 0056 (a independência do ORM volta a ser uma propriedade do produto), ADR 0061 (decisão 4: os nomes e a pasta dos crates não publicados)
+- Emendada por: [ADR 0063](0063-native-orm-over-sqlx.md) (2026-12-26; decisão 3: o DORM sai do `seiva-persistence` quando for nativo)
 - Segue: ADR 0002 (ports e duplos), ADR 0030 (a camada de dados substituível), ADR 0061 (quatro crates publicados)
 
 ## Contexto

@@ -56,6 +56,7 @@ $ seiva check                         # antes de um pull request
 |---|---|
 | `seiva db init` | Prepara a camada de dados, uma vez por projecto |
 | `seiva db dev <nome>` | Cria a próxima migração (o DORM também a aplica) |
+| `seiva db dev <nome> --from-schema` | O mesmo em sqlx, com o SQL escrito a partir do esquema |
 | `seiva db migrate` | Aplica as migrações |
 | `seiva db status` | Mostra as migrações já aplicadas |
 | `seiva db rollback` | Desfaz a última migração (sqlx, SeaORM) |

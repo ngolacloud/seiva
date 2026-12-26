@@ -452,6 +452,7 @@ Uma escolha já feita (membro do workspace, outro driver) é mantida.
 $ export DATABASE_URL=postgres://me@localhost/polls
 $ seiva db init                       # cria a base de dados
 $ seiva db dev initial                # escreve a próxima migração
+$ seiva db dev initial --from-schema  # o mesmo, com o SQL escrito a partir do esquema (sqlx)
 $ seiva db migrate                    # aplica as migrações pendentes
 $ seiva db status                     # aplicadas vs pendentes
 $ seiva db rollback                   # desfaz a última migração

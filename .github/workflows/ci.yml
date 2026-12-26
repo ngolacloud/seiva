@@ -43,7 +43,7 @@ jobs:
                          jobs webhooks webhook-delivery realtime realtime-ws realtime-redis \
                          mail mail-smtp mail-dns mail-templates notifications \
                          llm llm-client ai-gateway ai-gateway-server mcp-server agent rag \
-                         testing; do
+                         sqlx orm testing; do
             echo "::group::seiva --features '$feature'"
             cargo clippy -p seiva --no-default-features --features "$feature" -- -D warnings
             echo "::endgroup::"
@@ -357,7 +357,7 @@ jobs:
         run: cargo deny --manifest-path "$MANIFEST" --features ${{ matrix.features }} ${{ matrix.deny_flags }} --config "${{ matrix.deny_config }}" check advisories
 
   # The default data layer, `seiva::sqlx` (ADR 0030), against a real Postgres: the unit of
-  # work, the outbox and its relay, idempotency, audit, sessions, row-level security and
+  # work, the native ORM (ADR 0063), the outbox and its relay, idempotency, audit, sessions, row-level security and
   # notifications; the job queue (ADR 0034); and the vector index (ADR 0048, G7), which is
   # why the image is the one with pgvector. `check` formats, lints and audits the code, and
   # there every test of this job skips. `main` requires a check of this name.
@@ -393,7 +393,7 @@ jobs:
         # because `tee` would hide a failure of the tests.
         run: |
           set -o pipefail
-          cargo test -p seiva --no-default-features --features sqlx,jobs,notifications,rag,testing --lib --test 'sqlx_*' --locked -- --test-threads=1 --nocapture | tee sqlx.log
+          cargo test -p seiva --no-default-features --features sqlx,orm,jobs,notifications,rag,testing --lib --test 'sqlx_*' --test 'orm_*' --locked -- --test-threads=1 --nocapture | tee sqlx.log
       # Every live test passes without a database too: it prints `skipping` and returns.
       - name: The live tests really ran
         run: |
@@ -403,6 +403,17 @@ jobs:
             exit 1
           fi
           grep -q 'a_job_outlives_the_process_that_enqueued_it \.\.\. ' sqlx.log
+          grep -q 'of_two_saves_of_one_version_exactly_one_wins \.\.\. ' sqlx.log
+      - name: Install the sqlx command
+        run: cargo install sqlx-cli --version 0.9.1 --locked --no-default-features --features rustls,postgres
+      - name: Migrations written from the schema (ADR 0063)
+        run: |
+          set -o pipefail
+          cargo test -p seiva-cli --test from_schema --locked -- --nocapture 2>&1 | tee from-schema.log
+          if grep 'skipping: set SEIVA_' from-schema.log; then
+            echo "::error::the migrations were written and never run"
+            exit 1
+          fi
       - name: Generated services on two data layers at once (ADR 0062)
         run: |
           set -o pipefail

@@ -4,6 +4,7 @@
 //! | --- | --- |
 //! | [`scaffold`] | the generators: projects, modules, services |
 //! | [`manifest`] | `module.toml` |
+//! | [`schema`] | the project's schema: its migrations and its models |
 //! | [`lint`] | the architecture rules `seiva lint` and `cargo seiva lint` check |
 //!
 //! It is a library so that the tests and both binaries share one implementation.
@@ -14,3 +15,4 @@
 pub mod lint;
 pub mod manifest;
 pub mod scaffold;
+pub mod schema;
