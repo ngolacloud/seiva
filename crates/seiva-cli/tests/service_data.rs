@@ -215,10 +215,37 @@ fn both_layers_serve_at_once(root: &Path, target: &Path, server: &str) {
         psql(&maintenance, &format!("DROP DATABASE IF EXISTS {database}"));
         psql(&maintenance, &format!("CREATE DATABASE {database}"));
         let dsn = format!("{server}/{database}");
+        // As `seiva start` builds it: alone, a binary has other features than in the
+        // workspace build above, and what waits below is for a service, not for rustc.
+        let service = database != "service_data_shop";
+        let bin = if service {
+            "products-service"
+        } else {
+            "shop-api"
+        };
+        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
+        let mut command = Command::new(cargo);
+        command.args([
+            if service { "run" } else { "build" },
+            "--quiet",
+            "--bin",
+            bin,
+        ]);
+        if service {
+            // The service creates its own tables (ADR 0064), and again changes nothing.
+            command.args(["--", "migrate"]);
+        }
+        command
+            .current_dir(root)
+            .env("CARGO_TARGET_DIR", target)
+            .env(env, &dsn);
+        for _ in 0..if service { 2 } else { 1 } {
+            assert!(command.status().expect("running cargo").success(), "{bin}");
+        }
         let mut migrations: Vec<PathBuf> = std::fs::read_dir(root.join("migrations"))
             .expect("migrations")
             .map(|entry| entry.expect("a file").path())
-            .filter(|path| path.to_string_lossy().ends_with(".up.sql"))
+            .filter(|path| !service && path.to_string_lossy().ends_with(".up.sql"))
             .collect();
         migrations.sort();
         for migration in migrations {

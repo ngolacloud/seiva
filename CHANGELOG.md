@@ -20,6 +20,10 @@ While the project is pre-1.0, the public API may change in a minor release.
 - The SeaORM layer delivers its events: `outbox_relay` is the relay of `seiva::sqlx` over the
   SeaORM connection, and `pg_pool` gives that pool to the job queue and the vector index. Run
   `outbox_migrations()` again: it adds the columns the relay needs.
+- **An index that follows the outbox** (ADR 0062): `seiva::rag::IndexSubscriber`, with the
+  features `rag` and `events`, refreshes a document when an event says it changed, over sqlx,
+  SeaORM or DORM. A module implements `DocumentSource`. `Ingestor::refresh` embeds only text
+  the index does not have, and `Ingestor::pin_upstream` refuses the vectors of another model.
 - **`seiva schema sync` and `seiva schema check`** (ADR 0064). For a module created with
   `--persist`, a change to a column in `schema/<project>.schema` reaches the Rust rows, a change
   to a field of a row reaches the schema, and either one writes the migration.
@@ -33,10 +37,6 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **The unpublished crates have role names and a folder of their own, `adapters/`** (ADR 0062).
   They were never on crates.io, so this concerns only a project that takes them from git or
   from a path. The lint knows the new name.
-- **An index that follows the outbox** (ADR 0062): `seiva::rag::IndexSubscriber`, with the
-  features `rag` and `events`, refreshes a document when an event says it changed, over sqlx,
-  SeaORM or DORM. A module implements `DocumentSource`. `Ingestor::refresh` embeds only text
-  the index does not have, and `Ingestor::pin_upstream` refuses the vectors of another model.
 
   | Before | Now |
   | --- | --- |
@@ -51,6 +51,12 @@ While the project is pre-1.0, the public API may change in a minor release.
   because the table never had one.
 - The database in a service's `compose.yaml` has a volume and a health check.
 
+### Removed
+
+- **`seiva-rag-worker` and `seiva-mcp`** (ADR 0062). They were never on crates.io and served
+  DORM only. Index with `seiva::rag::IndexSubscriber`, and serve MCP with `seiva::mcp_server`,
+  whose tools are your facades. The DORM tools for database models stay in DORM, over stdio.
+
 ### Fixed
 
 - `DormIdempotencyStore::abort` releases the claim. It did nothing, so an effect that failed was
@@ -62,12 +68,6 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 One framework, four crates: `seiva`, `seiva-core`, `seiva-macros` and `seiva-cli` (ADR 0061).
 The other `seiva-*` crates are modules of `seiva` behind a feature, and `seiva upgrade` moves a
-### Removed
-
-- **`seiva-rag-worker` and `seiva-mcp`** (ADR 0062). They were never on crates.io and served
-  DORM only. Index with `seiva::rag::IndexSubscriber`, and serve MCP with `seiva::mcp_server`,
-  whose tools are your facades. The DORM tools for database models stay in DORM, over stdio.
-
 project to them. Coming from 0.4.0, read the 0.5.0 section too: 0.5 was never on crates.io.
 
 ### Upgrading
