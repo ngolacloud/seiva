@@ -80,7 +80,7 @@ O sqlx é o predefinido. Os adaptadores marcados *não publicado* só se compila
 | Crate | Detém |
 | --- | --- |
 | `seiva::identity` | Quem está a chamar: autenticadores de JWT e de chaves de API, rotação de JWKS, tokens de acesso e refresh tokens. |
-| `seiva::auth` | Hashing de palavras-passe (Argon2id). |
+| `seiva::auth` | Hashing de palavras-passe (Argon2id), a política para uma nova e o bloqueio do login. |
 | `seiva::mfa` | Códigos TOTP, códigos de recuperação e step-up. |
 | `seiva-passkeys` | Passkeys. *Não publicado.* |
 | `seiva::oauth` | A lógica de um servidor de autorização OAuth 2.1, sem os endpoints HTTP. |

@@ -624,7 +624,7 @@ um datasource por módulo com serviço próprio. Dá o `url` a um `datasource db
 ## 10. Utilizadores — `seiva user create --username <NAME>`
 
 ```console
-$ seiva user create --username alice  # an Argon2id credential record; the password is read from STDIN
+$ seiva user create --username alice  # an Argon2id credential record; the password (15 characters or more) is read from STDIN
 ```
 
 ## Relacionado

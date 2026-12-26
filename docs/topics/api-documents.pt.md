@@ -53,8 +53,9 @@ página define a sua própria Content-Security-Policy delimitada para que o estr
 `default-src 'none'` do plano de dados não a deixe em branco, enquanto cada resposta
 de API/JSON mantém essa predefinição estrita.
 
-Estas páginas e o `/openapi.json` são públicos. `SEIVA_EXPOSE_DOCS=false` desliga os
-quatro (`404`) e não mexe nas tuas rotas.
+Estas páginas e o `/openapi.json` não pedem credencial. Em desenvolvimento e staging
+estão ligados. Em produção respondem `404` até definires `SEIVA_EXPOSE_DOCS=true`; `false`
+desliga-os em qualquer ambiente. As tuas rotas não são afectadas.
 
 ## A consola de administração (`/admin`) — uma extensão opcional
 

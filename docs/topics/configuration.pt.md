@@ -23,7 +23,9 @@ Variáveis centrais:
   alojamento; sem nenhum dos dois, o serviço escuta em `127.0.0.1:8080`.
 - **`APP_ENV`** — o ambiente (`development` / `staging` / `production`). Conduz a guarda de
   segurança de produção `AppEnv`: a produção recusa predefinições inseguras que são
-  aceitáveis em desenvolvimento.
+  aceitáveis em desenvolvimento, e fecha o `/docs` e o `/openapi.json`. Por definir, é
+  `production`, para que uma instalação que se esqueça dela fique fechada; o `seiva start`
+  define `development`, e um simples `cargo run` precisa de `APP_ENV=development`.
 - **`SEIVA_SHUTDOWN_DRAIN_SECS`** — o atraso de drenagem no encerramento. Com
   `SIGTERM`, `/health/ready` passa logo a `503`, mas o serviço continua a servir
   durante estes segundos enquanto o Kubernetes retira o pod dos endpoints (o que

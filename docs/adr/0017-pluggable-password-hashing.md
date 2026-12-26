@@ -95,6 +95,16 @@ Enforcement:
   `authenticate_password` is covered for lockout, success-clears-throttle and
   rehash-on-login. `seiva-security-review` (API2/API3) runs on the change.
 
+## Amendment (2026-12-26) — an unknown account, a shared limit and a policy
+
+`authenticate_password` needs a stored hash, so an endpoint answered at once when the
+username did not exist, and the time said so. `authenticate_account` takes
+`Option<&str>` and hashes the password all the same when there is no account. The lockout
+was also counted by each process: `SharedLoginThrottle` counts in the `RateLimitStore` of
+[ADR 0015](0015-distributed-rate-limit.md), attempts and not failures, and refuses the
+login when the store does not answer. `PasswordPolicy`, in `seiva_core::password`, is the
+rule for a new password.
+
 ## Legibility verdict
 
 Readable without the codebase: an outside Rust developer learns that Seiva adopts

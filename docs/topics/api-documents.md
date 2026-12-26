@@ -53,8 +53,9 @@ its own scoped Content-Security-Policy so the strict `default-src 'none'` of the
 data plane does not blank it out, while every API/JSON response keeps that strict
 default.
 
-These pages and `/openapi.json` are public. `SEIVA_EXPOSE_DOCS=false` turns all four
-off (`404`) and leaves your routes alone.
+These pages and `/openapi.json` ask for no credential. In development and staging they
+are on. In production they answer `404` until you set `SEIVA_EXPOSE_DOCS=true`; `false`
+turns them off anywhere. Your routes are not affected.
 
 ## The admin console (`/admin`) — an optional extension
 

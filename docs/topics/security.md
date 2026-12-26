@@ -46,12 +46,12 @@ otherwise module routes would escape all of the above. See
 | | Control in Seiva |
 | --- | --- |
 | API1 Broken Object Level Auth | `Scoped<T>`, fail-closed by type |
-| API2 Broken Authentication | `seiva::identity`, verified JWT/OIDC, deny-by-default, a limit on refused credentials |
+| API2 Broken Authentication | `seiva::identity`, verified JWT/OIDC, deny-by-default, a limit on refused credentials; for passwords, `PasswordPolicy` and a login that does not say which accounts exist |
 | API3 Broken Object Property Level Auth | DTOs are explicit wire types; an undeclared field is refused with `422` |
 | API4 Unrestricted Resource Consumption | rate limit, timeouts, body limit, all on by default |
 | API5 Broken Function Level Auth | `#[requires]` + `permission_guard` |
 | API7 SSRF | `seiva::egress` checks every outbound call you route through it |
-| API8 Security Misconfiguration | secure headers always on; AppEnv production guard; `SEIVA_EXPOSE_DOCS=false` hides the contract |
+| API8 Security Misconfiguration | secure headers always on; AppEnv production guard, in force when `APP_ENV` is unset; the contract is not public in production |
 | API9 Improper Inventory | `/openapi.json` from link-time facade discovery |
 
 ## Tuning it from the environment
@@ -64,7 +64,8 @@ proxy's rate-limit budget. The names and defaults are in the
 
 The limiter counts per process. To share one budget between replicas, build
 the router with `router_with_modules_distributed` over the store in
-`seiva::ratelimit` (feature `ratelimit-redis`).
+`seiva::ratelimit` (feature `ratelimit-redis`). The login lockout has the same choice:
+[Passwords](authentication.md#passwords).
 
 ## Beyond the request
 

@@ -121,8 +121,8 @@ pub const CORS_ALLOWED_ORIGINS_VAR: &str = "SEIVA_CORS_ALLOWED_ORIGINS";
 pub const TRUST_FORWARDED_FOR_VAR: &str = "SEIVA_TRUST_FORWARDED_FOR";
 
 /// Whether to serve `/openapi.json` and the interactive reference (`/docs`,
-/// `/redoc`, `/scalar`). Defaults to `true` (FastAPI parity); set `false` to stop
-/// publishing the contract to anonymous callers (OWASP API9). See
+/// `/redoc`, `/scalar`). Defaults to `false` in production, which an unset `APP_ENV`
+/// is, and to `true` in development and staging (OWASP API9). See
 /// [`HttpSecurity::expose_docs`].
 pub const EXPOSE_DOCS_VAR: &str = "SEIVA_EXPOSE_DOCS";
 
@@ -146,8 +146,8 @@ pub const REQUEST_TIMEOUT_SECS_VAR: &str = "SEIVA_REQUEST_TIMEOUT_SECS";
 /// `APP_ENV=development`. See [`ServerConfig::shutdown_drain`].
 pub const SHUTDOWN_DRAIN_SECS_VAR: &str = "SEIVA_SHUTDOWN_DRAIN_SECS";
 
-/// The default drain delay outside development (`APP_ENV` `staging` or
-/// `production`): 5 seconds.
+/// The default drain delay outside development (`APP_ENV` `staging`, `production` or
+/// unset): 5 seconds.
 ///
 /// When Kubernetes terminates a pod it removes it from the Service endpoints
 /// *asynchronously*: kube-proxy, ingress controllers and service meshes keep
@@ -238,7 +238,7 @@ fn refuse_ignored_tls(tls_env_read: bool, is_set: impl Fn(&str) -> bool) -> Resu
 #[derive(Debug, Clone)]
 pub struct ServerConfig {
     /// The runtime environment (`APP_ENV`), defaulting to
-    /// [`Development`](AppEnv::Development).
+    /// [`Production`](AppEnv::Production).
     pub env: AppEnv,
     /// The resolved HTTP bind address (see the precedence on [`ServerConfig`]).
     pub http_addr: SocketAddr,
@@ -356,9 +356,10 @@ fn resolve_http_addr(reader: &mut EnvReader) -> Option<SocketAddr> {
 
 /// Builds the [`HttpSecurity`] posture from the environment, honouring the
 /// secure-by-default baseline: an unset variable leaves [`HttpSecurity::default`]
-/// (same-origin only, rate limiting on). A present-but-unparseable numeric or
+/// (same-origin only, rate limiting on), except the API reference, which is
+/// closed in production. A present-but-unparseable numeric or
 /// boolean records a problem (and yields `None`) so a typo fails the boot.
-fn resolve_security(reader: &mut EnvReader) -> Option<HttpSecurity> {
+fn resolve_security(reader: &mut EnvReader, env: AppEnv) -> Option<HttpSecurity> {
     let cors_allowed_origins = reader
         .optional_var(CORS_ALLOWED_ORIGINS_VAR)
         .map(|raw| {
@@ -370,9 +371,9 @@ fn resolve_security(reader: &mut EnvReader) -> Option<HttpSecurity> {
         })
         .unwrap_or_default();
     let trust_forwarded_for = reader.optional_bool(TRUST_FORWARDED_FOR_VAR, false)?;
-    // Contract-discovery surface on by default (FastAPI parity); a deployment
-    // closes it with `SEIVA_EXPOSE_DOCS=false` (OWASP API9).
-    let expose_docs = reader.optional_bool(EXPOSE_DOCS_VAR, true)?;
+    // The full contract is for the developers of the API, not for whoever finds
+    // the address: open outside production, and in production only when asked for.
+    let expose_docs = reader.optional_bool(EXPOSE_DOCS_VAR, !env.is_production())?;
     let max_requests = reader
         .optional_parsed::<u32>(RATE_LIMIT_MAX_REQUESTS_VAR, RateLimit::DEFAULT_MAX_REQUESTS)?;
     let window_secs = reader.optional_parsed::<u64>(
@@ -424,7 +425,7 @@ impl FromEnv for ServerConfig {
         let env = reader.app_env();
         let http_addr = resolve_http_addr(reader);
         let expose_error_details = reader.optional_bool(EXPOSE_ERROR_DETAILS_VAR, false);
-        let security = resolve_security(reader);
+        let security = resolve_security(reader, env);
         let oidc = resolve_oidc(reader);
         let shutdown_drain = resolve_shutdown_drain(reader, env);
 
@@ -1007,11 +1008,11 @@ mod tests {
     // --- Config: parsing from an explicit map (no env races) ----------------
 
     #[test]
-    fn config_defaults_to_loopback_8080_and_development() {
-        let cfg: ServerConfig = load_from(map(&[])).expect("empty env is a valid dev config");
+    fn config_defaults_to_loopback_8080_and_production() {
+        let cfg: ServerConfig = load_from(map(&[])).expect("empty env is a valid config");
         assert_eq!(cfg.http_addr, ServerConfig::default_http_addr());
         assert_eq!(cfg.http_addr.to_string(), "127.0.0.1:8080");
-        assert!(cfg.env.is_development());
+        assert!(cfg.env.is_production());
         assert!(!cfg.expose_error_details);
     }
 
@@ -1057,6 +1058,40 @@ mod tests {
         .expect("dev permits the shortcut");
         assert!(cfg.expose_error_details);
         assert!(cfg.env.is_development());
+    }
+
+    #[test]
+    fn the_docs_are_closed_in_production_and_open_where_the_environment_says_so() {
+        let exposed = |vars: &[(&str, &str)]| {
+            load_from::<ServerConfig>(map(vars))
+                .expect("valid env")
+                .security
+                .expose_docs
+        };
+        assert!(!exposed(&[("APP_ENV", "production")]));
+        assert!(!exposed(&[]), "an unset APP_ENV is production");
+        assert!(exposed(&[("APP_ENV", "development")]));
+        assert!(exposed(&[("APP_ENV", "staging")]));
+
+        // The variable always wins, both ways.
+        assert!(exposed(&[
+            ("APP_ENV", "production"),
+            (EXPOSE_DOCS_VAR, "true")
+        ]));
+        assert!(!exposed(&[
+            ("APP_ENV", "development"),
+            (EXPOSE_DOCS_VAR, "false")
+        ]));
+    }
+
+    #[test]
+    fn an_unset_app_env_gets_the_production_guard() {
+        let cfg: ServerConfig = load_from(map(&[])).expect("empty env is valid");
+        assert!(cfg.env.is_production());
+
+        let err = load_from::<ServerConfig>(map(&[(EXPOSE_ERROR_DETAILS_VAR, "true")]))
+            .expect_err("error details need a stated environment");
+        assert!(err.problems()[0].contains(EXPOSE_ERROR_DETAILS_VAR));
     }
 
     #[test]
@@ -1183,7 +1218,8 @@ mod tests {
 
     #[test]
     fn shutdown_drain_is_zero_in_development_and_five_seconds_elsewhere() {
-        let dev: ServerConfig = load_from(map(&[])).expect("empty env is a valid dev config");
+        let dev: ServerConfig =
+            load_from(map(&[("APP_ENV", "development")])).expect("a valid dev config");
         assert_eq!(dev.shutdown_drain, Duration::ZERO);
 
         for env in ["staging", "production"] {
@@ -1303,7 +1339,9 @@ mod tests {
                     .method("POST")
                     .uri("/v1/accounts/create_user")
                     .header("content-type", "application/json")
-                    .body(Body::from(r#"{"username":"alice","password":"hunter2"}"#))
+                    .body(Body::from(
+                        r#"{"username":"alice","password":"correct horse battery staple"}"#,
+                    ))
                     .unwrap(),
             )
             .await
@@ -1322,7 +1360,9 @@ mod tests {
                         "acme",
                         ["accounts.create"],
                     )))
-                    .body(Body::from(r#"{"username":"alice","password":"hunter2"}"#))
+                    .body(Body::from(
+                        r#"{"username":"alice","password":"correct horse battery staple"}"#,
+                    ))
                     .unwrap(),
             )
             .await
@@ -1335,7 +1375,7 @@ mod tests {
         assert_eq!(body["username"], "alice");
         let rendered = body.to_string();
         assert!(
-            !rendered.contains("hunter2") && !rendered.contains("$argon2id$"),
+            !rendered.contains("correct horse battery staple") && !rendered.contains("$argon2id$"),
             "no secret must appear in the response: {rendered}"
         );
     }

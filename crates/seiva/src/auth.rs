@@ -9,6 +9,9 @@
 //!   drawn per hash, so two hashes of the same password differ.
 //! - [`prompt_password`]: a thin no-echo console prompt (the terminal stops
 //!   echoing keystrokes while the secret is typed).
+//! - [`PasswordPolicy`]: what a new password has to be.
+//! - [`authenticate_account`]: the login check, with a lockout and no hint of which accounts
+//!   exist. [`SharedLoginThrottle`] does it for a service with replicas.
 //! - [`Permission`] and [`PermissionSet`]: a minimal named-permission value
 //!   type (for example `notes.create`) and a set with membership checks.
 //!
@@ -32,6 +35,12 @@ use argon2::Argon2;
 /// The hashing port and its error. They live in `seiva-core` so that an `application`,
 /// which may not name `seiva` (ADR 0061), can take a hasher as a port.
 pub use seiva_core::ports::{PasswordError as AuthError, PasswordHasher};
+
+/// What a new password has to be, for the same reason.
+pub use seiva_core::password::{PasswordPolicy, PasswordRefusal};
+
+mod shared;
+pub use shared::{SharedLoginError, SharedLoginThrottle};
 
 /// Hashes a password with Argon2id and returns a PHC string.
 ///
@@ -197,6 +206,27 @@ impl PasswordHashers {
             true
         }
     }
+
+    /// Checks `password` against the stored hash of an account that may not exist: `None`
+    /// when it does not match or there is no account.
+    ///
+    /// Without an account it computes a hash all the same. An answer that came back at once
+    /// would say which usernames exist.
+    fn verify_account(
+        &self,
+        password: &str,
+        stored_phc: Option<&str>,
+    ) -> Result<Option<Authenticated>, AuthError> {
+        let Some(phc) = stored_phc else {
+            // Hashing costs what verifying does. What it returns, even an error, says
+            // nothing about the password.
+            let _ = std::hint::black_box(self.hash(password));
+            return Ok(None);
+        };
+        Ok(self.verify(password, phc)?.then(|| Authenticated {
+            needs_rehash: self.needs_rehash(phc),
+        }))
+    }
 }
 
 /// The outcome of a successful [`authenticate_password`].
@@ -248,6 +278,9 @@ impl std::error::Error for LoginError {}
 /// # Errors
 /// Returns [`LoginError::LockedOut`] when `key` is locked, [`LoginError::BadCredentials`]
 /// on a mismatch, or [`LoginError::Auth`] when `stored_phc` is unusable.
+///
+/// It needs an account to check. A login endpoint, where the username may not exist, calls
+/// [`authenticate_account`].
 pub fn authenticate_password(
     throttle: &LoginThrottle,
     hashers: &PasswordHashers,
@@ -256,18 +289,41 @@ pub fn authenticate_password(
     stored_phc: &str,
     now: SystemTime,
 ) -> Result<Authenticated, LoginError> {
+    authenticate_account(throttle, hashers, key, password, Some(stored_phc), now)
+}
+
+/// [`authenticate_password`] for a login endpoint: `stored_phc` is `None` when no account
+/// has that username.
+///
+/// The answer is then the same [`LoginError::BadCredentials`], after the same work and
+/// counted against `key` in the same way, so neither the reply, nor its time, nor the lockout
+/// says which usernames exist. While old hashes made with other parameters or another
+/// algorithm remain, those accounts still take a different time: see
+/// [`needs_rehash`](PasswordHashers::needs_rehash).
+///
+/// The lockout is the one of this process. With more than one replica, use
+/// [`SharedLoginThrottle`].
+///
+/// # Errors
+/// The same as [`authenticate_password`].
+pub fn authenticate_account(
+    throttle: &LoginThrottle,
+    hashers: &PasswordHashers,
+    key: &str,
+    password: &str,
+    stored_phc: Option<&str>,
+    now: SystemTime,
+) -> Result<Authenticated, LoginError> {
     // Reserve the attempt under the throttle's lock *before* the slow verify: a
     // separate check-then-record let every concurrent guess pass the check while
     // the first ones were still hashing (40 parallel guesses, 0 lockouts).
     let reservation = throttle.reserve(key, now).map_err(LoginError::LockedOut)?;
-    match hashers.verify(password, stored_phc) {
-        Ok(true) => {
+    match hashers.verify_account(password, stored_phc) {
+        Ok(Some(authenticated)) => {
             throttle.record_success(key);
-            Ok(Authenticated {
-                needs_rehash: hashers.needs_rehash(stored_phc),
-            })
+            Ok(authenticated)
         }
-        Ok(false) => {
+        Ok(None) => {
             throttle.record_failure_inner(key, now, reservation);
             Err(LoginError::BadCredentials)
         }
@@ -814,6 +870,143 @@ mod tests {
         assert!(matches!(err, LoginError::Auth(_)));
         // A data error, not a guess: no failure recorded, the key is still allowed.
         assert!(throttle.check("dave", t0).is_ok());
+    }
+
+    // --- An account that does not exist, and a limit shared by replicas -----
+
+    /// Counts the slow computations, which are what the time of an answer shows.
+    #[derive(Clone, Default)]
+    struct CountingHasher(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+    impl CountingHasher {
+        fn spent(&self) -> usize {
+            self.0.swap(0, std::sync::atomic::Ordering::SeqCst)
+        }
+        fn work(&self) {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+    impl PasswordHasher for CountingHasher {
+        fn id(&self) -> &'static str {
+            "counting"
+        }
+        fn hash(&self, password: &str) -> Result<String, AuthError> {
+            self.work();
+            PlainHasher.hash(password)
+        }
+        fn identifies(&self, phc: &str) -> bool {
+            PlainHasher.identifies(phc)
+        }
+        fn verify(&self, password: &str, phc: &str) -> Result<bool, AuthError> {
+            self.work();
+            PlainHasher.verify(password, phc)
+        }
+        fn needs_rehash(&self, _phc: &str) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn an_unknown_account_costs_and_answers_what_a_wrong_password_does() {
+        let work = CountingHasher::default();
+        let hashers = PasswordHashers::new(work.clone());
+        let throttle = LoginThrottle::new(policy()); // 3 failures → lockout
+        let t0 = SystemTime::UNIX_EPOCH;
+        let login = |key: &str, stored: Option<&str>| {
+            let answer = authenticate_account(&throttle, &hashers, key, "wrong", stored, t0);
+            (answer, work.spent())
+        };
+
+        for attempt in 1..=4 {
+            let known = login("alice", Some("$plain$right"));
+            let unknown = login("nobody", None);
+            assert_eq!(known, unknown, "attempt {attempt}");
+            match attempt {
+                1..=3 => assert_eq!(known, (Err(LoginError::BadCredentials), 1)),
+                _ => assert!(matches!(known, (Err(LoginError::LockedOut(_)), 0))),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn replicas_share_one_login_limit() {
+        use seiva_core::testing::InMemoryRateLimitStore;
+        use std::sync::Arc;
+
+        // One store, two processes.
+        let store = Arc::new(InMemoryRateLimitStore::new());
+        let replica = || {
+            SharedLoginThrottle::new(store.clone(), "acme").with_limit(4, Duration::from_secs(60))
+        };
+        let (a, b) = (replica(), replica());
+        let work = CountingHasher::default();
+        let hashers = PasswordHashers::new(work.clone());
+        let stored = Some("$plain$right");
+
+        for replica in [&a, &b, &a, &b] {
+            let refused = replica
+                .authenticate(&hashers, "alice", "wrong", stored)
+                .await;
+            assert!(matches!(refused, Err(SharedLoginError::BadCredentials)));
+        }
+        assert_eq!(work.spent(), 4);
+        // Neither gives a fifth guess, even a right one, and neither hashes for it.
+        for replica in [&a, &b] {
+            let refused = replica
+                .authenticate(&hashers, "alice", "right", stored)
+                .await;
+            assert!(matches!(refused, Err(SharedLoginError::LockedOut(d)) if !d.is_zero()));
+        }
+        assert_eq!(work.spent(), 0);
+
+        // Another account, and the same name in another tenant, are not affected.
+        assert!(a
+            .authenticate(&hashers, "bob", "right", stored)
+            .await
+            .is_ok());
+        let other = SharedLoginThrottle::new(store.clone(), "umbrella")
+            .with_limit(4, Duration::from_secs(60));
+        assert!(other
+            .authenticate(&hashers, "alice", "right", stored)
+            .await
+            .is_ok());
+    }
+
+    #[tokio::test]
+    async fn the_shared_limit_does_not_tell_an_unknown_account_apart() {
+        use seiva_core::testing::InMemoryRateLimitStore;
+        let work = CountingHasher::default();
+        let hashers = PasswordHashers::new(work.clone());
+        let throttle =
+            SharedLoginThrottle::new(std::sync::Arc::new(InMemoryRateLimitStore::new()), "acme");
+        for stored in [Some("$plain$right"), None] {
+            let refused = throttle.authenticate(&hashers, "x", "wrong", stored).await;
+            assert!(matches!(refused, Err(SharedLoginError::BadCredentials)));
+            assert_eq!(work.spent(), 1, "{stored:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_store_that_is_down_refuses_the_login() {
+        struct Down;
+        #[async_trait::async_trait]
+        impl seiva_core::ports::RateLimitStore for Down {
+            async fn check(
+                &self,
+                _: &str,
+                _: u32,
+                _: Duration,
+            ) -> seiva_core::ports::PortResult<seiva_core::ports::RateLimitDecision> {
+                Err("connection refused".into())
+            }
+        }
+        let work = CountingHasher::default();
+        let hashers = PasswordHashers::new(work.clone());
+        let throttle = SharedLoginThrottle::new(std::sync::Arc::new(Down), "acme");
+        let refused = throttle
+            .authenticate(&hashers, "alice", "right", Some("$plain$right"))
+            .await;
+        assert!(matches!(refused, Err(SharedLoginError::Store(_))));
+        assert_eq!(work.spent(), 0, "the password was not checked");
     }
 
     // --- LoginThrottle (API2: account lockout) ------------------------------

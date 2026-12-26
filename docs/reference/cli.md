@@ -612,7 +612,7 @@ twice, the second run reports the project is up to date.
 ## 10. Users — `seiva user create --username <NAME>`
 
 ```console
-$ seiva user create --username alice  # an Argon2id credential record; the password is read from STDIN
+$ seiva user create --username alice  # an Argon2id credential record; the password (15 characters or more) is read from STDIN
 ```
 
 ## Related

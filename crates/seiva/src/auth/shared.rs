@@ -1,0 +1,150 @@
+//! A login limit that every replica of a service shares.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use seiva_core::ports::{BoxError, RateLimitDecision, RateLimitStore};
+
+use super::{AuthError, Authenticated, PasswordHashers};
+
+/// Why [`SharedLoginThrottle::authenticate`] refused.
+///
+/// `#[non_exhaustive]`: match with a `_` arm.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum SharedLoginError {
+    /// The key spent its attempts; the [`Duration`] is the time until it may try again.
+    /// Answer `429` with a `Retry-After`.
+    LockedOut(Duration),
+    /// Wrong password, or no such account. The two are one variant on purpose: answer
+    /// both alike.
+    BadCredentials,
+    /// The stored hash could not be used: a data error, not a wrong guess.
+    Auth(AuthError),
+    /// The store did not answer, so the password was not checked. Answer `503`.
+    Store(BoxError),
+}
+
+impl std::fmt::Display for SharedLoginError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::LockedOut(d) => write!(f, "too many login attempts; retry in {}s", d.as_secs()),
+            Self::BadCredentials => f.write_str("invalid credentials"),
+            Self::Auth(e) => write!(f, "{e}"),
+            Self::Store(e) => write!(f, "the login limit is unavailable: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for SharedLoginError {}
+
+/// The login limit for a service with more than one replica.
+///
+/// [`LoginThrottle`](super::LoginThrottle) counts in the memory of one process, so behind a
+/// load balancer an attacker gets its budget once per replica. This one counts in a
+/// [`RateLimitStore`], such as `RedisRateLimitStore` (feature `ratelimit-redis`).
+///
+/// It differs in two ways:
+///
+/// - It counts **attempts, not failures**: the store cannot give one back, so a login that
+///   succeeds costs one too. The default, 10 in 15 minutes, leaves room for that.
+/// - A store that does not answer **refuses** the login, because an unlimited guess is worse
+///   than a login that has to be retried.
+///
+/// ```
+/// use std::sync::Arc;
+/// use seiva::auth::{PasswordHashers, SharedLoginError, SharedLoginThrottle};
+/// use seiva_core::ports::RateLimitStore;
+///
+/// async fn login(
+///     store: Arc<dyn RateLimitStore>,
+///     username: &str,
+///     password: &str,
+///     stored: Option<&str>, // `None` when no account has that username
+/// ) -> Result<(), SharedLoginError> {
+///     let throttle = SharedLoginThrottle::new(store, "acme");
+///     throttle
+///         .authenticate(&PasswordHashers::default(), username, password, stored)
+///         .await?;
+///     Ok(())
+/// }
+/// ```
+#[derive(Clone)]
+pub struct SharedLoginThrottle {
+    store: Arc<dyn RateLimitStore>,
+    namespace: String,
+    attempts: u32,
+    window: Duration,
+}
+
+impl SharedLoginThrottle {
+    /// A limit of 10 attempts in 15 minutes for each key, counted under `namespace`: the
+    /// tenant, so that one tenant's attacker cannot lock out another tenant's user.
+    #[must_use]
+    pub fn new(store: Arc<dyn RateLimitStore>, namespace: impl Into<String>) -> Self {
+        Self {
+            store,
+            namespace: namespace.into(),
+            attempts: 10,
+            window: Duration::from_secs(15 * 60),
+        }
+    }
+
+    /// Changes the limit. With 0 `attempts` nobody can log in.
+    #[must_use]
+    pub fn with_limit(mut self, attempts: u32, window: Duration) -> Self {
+        self.attempts = attempts;
+        self.window = window;
+        self
+    }
+
+    /// Spends one attempt of `key`, then checks `password` against `stored_phc`: the
+    /// [`authenticate_account`](super::authenticate_account) of a service with replicas.
+    ///
+    /// The key is what the caller chooses, usually the username. Write it the same way every
+    /// time (one case), or each spelling has its own budget. The password hash is computed on
+    /// the calling task.
+    ///
+    /// # Errors
+    ///
+    /// See [`SharedLoginError`].
+    pub async fn authenticate(
+        &self,
+        hashers: &PasswordHashers,
+        key: &str,
+        password: &str,
+        stored_phc: Option<&str>,
+    ) -> Result<Authenticated, SharedLoginError> {
+        // The length keeps `a:b` + `c` and `a` + `b:c` apart.
+        let namespace = &self.namespace;
+        let store_key = format!("login:{}:{namespace}:{key}", namespace.len());
+        match self
+            .store
+            .check(&store_key, self.attempts, self.window)
+            .await
+            .map_err(SharedLoginError::Store)?
+        {
+            RateLimitDecision::Permitted => {}
+            RateLimitDecision::Limited { retry_after } => {
+                return Err(SharedLoginError::LockedOut(retry_after))
+            }
+            // A decision this build does not know is not a permission.
+            _ => return Err(SharedLoginError::LockedOut(self.window)),
+        }
+        match hashers.verify_account(password, stored_phc) {
+            Ok(Some(authenticated)) => Ok(authenticated),
+            Ok(None) => Err(SharedLoginError::BadCredentials),
+            Err(e) => Err(SharedLoginError::Auth(e)),
+        }
+    }
+}
+
+impl std::fmt::Debug for SharedLoginThrottle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SharedLoginThrottle")
+            .field("namespace", &self.namespace)
+            .field("attempts", &self.attempts)
+            .field("window", &self.window)
+            .finish_non_exhaustive()
+    }
+}

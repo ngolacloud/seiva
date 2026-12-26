@@ -314,7 +314,11 @@ mod tests {
         let scope = Scope::tenant("acme").expect("a non-empty tenant");
 
         let created = api
-            .create_user(scope.clone(), "alice".into(), "hunter2".into())
+            .create_user(
+                scope.clone(),
+                "alice".into(),
+                "correct horse battery staple".into(),
+            )
             .await
             .unwrap();
         assert_eq!(
@@ -332,7 +336,7 @@ mod tests {
         let stored = api.service.repository.users();
         assert_eq!(stored.len(), 1);
         assert!(stored[0].password_hash.starts_with("$argon2id$"));
-        assert!(verify_password("hunter2", &stored[0].password_hash).unwrap());
+        assert!(verify_password("correct horse battery staple", &stored[0].password_hash).unwrap());
 
         // The committed event was recorded through the composed publisher.
         assert_eq!(api.service.events.topics(), ["accounts.user_created"]);
@@ -346,7 +350,9 @@ mod tests {
             .method("POST")
             .uri("/v1/accounts/create_user")
             .header("content-type", "application/json")
-            .body(Body::from(r#"{"username":"alice","password":"hunter2"}"#))
+            .body(Body::from(
+                r#"{"username":"alice","password":"correct horse battery staple"}"#,
+            ))
             .unwrap();
 
         let response = demo_router().oneshot(request).await.unwrap();
@@ -369,7 +375,9 @@ mod tests {
                 "acme",
                 ["accounts.create"],
             )))
-            .body(Body::from(r#"{"username":"alice","password":"hunter2"}"#))
+            .body(Body::from(
+                r#"{"username":"alice","password":"correct horse battery staple"}"#,
+            ))
             .unwrap();
 
         let response = demo_router().oneshot(request).await.unwrap();
@@ -385,7 +393,7 @@ mod tests {
         assert!(body.get("password_hash").is_none());
         let rendered = body.to_string();
         assert!(
-            !rendered.contains("hunter2") && !rendered.contains("$argon2id$"),
+            !rendered.contains("correct horse battery staple") && !rendered.contains("$argon2id$"),
             "no secret must appear in the response: {rendered}"
         );
     }
@@ -403,7 +411,9 @@ mod tests {
                 "user",
                 ["accounts.create"],
             )))
-            .body(Body::from(r#"{"username":"alice","password":"hunter2"}"#))
+            .body(Body::from(
+                r#"{"username":"alice","password":"correct horse battery staple"}"#,
+            ))
             .unwrap();
 
         let response = demo_router().oneshot(request).await.unwrap();
@@ -427,7 +437,9 @@ mod tests {
                 "acme",
                 ["accounts.create"],
             )))
-            .body(Body::from(r#"{"username":"   ","password":"hunter2"}"#))
+            .body(Body::from(
+                r#"{"username":"   ","password":"correct horse battery staple"}"#,
+            ))
             .unwrap();
 
         let response = demo_router().oneshot(request).await.unwrap();
@@ -453,7 +465,9 @@ mod tests {
                 "acme",
                 ["accounts.create"],
             )))
-            .body(Body::from(r#"{"username":"alice","password":"hunter2"}"#))
+            .body(Body::from(
+                r#"{"username":"alice","password":"correct horse battery staple"}"#,
+            ))
             .unwrap();
         let response = app.clone().oneshot(create).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
@@ -516,7 +530,7 @@ mod tests {
             tenanted_post(
                 "/v1/accounts/create_user",
                 "accounts.create",
-                r#"{"username":"alice","password":"hunter2"}"#,
+                r#"{"username":"alice","password":"correct horse battery staple"}"#,
             )
         };
         assert_eq!(
@@ -542,17 +556,25 @@ mod tests {
             api.get_user(scope.clone(), "nobody".into()).await,
             Err(UserError::NotFound)
         );
-        api.create_user(scope.clone(), "alice".into(), "hunter2".into())
-            .await
-            .unwrap();
+        api.create_user(
+            scope.clone(),
+            "alice".into(),
+            "correct horse battery staple".into(),
+        )
+        .await
+        .unwrap();
         assert_eq!(
-            api.create_user(scope.clone(), "alice".into(), "x".into())
-                .await,
+            api.create_user(
+                scope.clone(),
+                "alice".into(),
+                "a different passphrase".into()
+            )
+            .await,
             Err(UserError::UsernameTaken)
         );
         // A broken domain rule keeps the text the domain chose for the caller.
         assert!(matches!(
-            api.create_user(scope, " ".repeat(3), "x".into()).await,
+            api.create_user(scope, " ".repeat(3), "a different passphrase".into()).await,
             Err(UserError::Invalid(msg)) if msg.contains("username")
         ));
     }
