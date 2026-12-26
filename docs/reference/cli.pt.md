@@ -132,9 +132,9 @@ imprime só `seiva <versão>`, para scripts.
 
 ```console
 $ seiva --version
-seiva 0.6.0
+seiva 0.7.0
 Delonix Seiva — a Rust backend framework for robust, high-criticality systems
-commit: 1f5815d86 · built: 2026-12-25 · rustc 1.100.1 · MIT OR Apache-2.0
+commit: c1cdcc320 · built: 2026-12-26 · rustc 1.100.1 · MIT OR Apache-2.0
 …
 ```
 

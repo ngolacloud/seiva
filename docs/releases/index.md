@@ -3,6 +3,39 @@
 What changed, when. The running engineering log lives in
 [progress.md](../progress.md); this page records the per-release summaries.
 
+## 0.7.0 — a native ORM, and production by default (2026-12-26)
+
+The four crates are on [crates.io](https://crates.io/crates/seiva) at `0.7.0`.
+
+```toml
+seiva = { version = "0.7", features = ["orm", "auth"] }
+```
+
+- **[`seiva::orm`](../dorm/index.md)** is DORM as a module of Seiva, over sqlx and in its
+  transactions. It is experimental. The published DORM is gone.
+- **One command for the schema.** `seiva schema sync` keeps the schema, the Rust code and the
+  migrations equal.
+- **A trace crosses the outbox**, from the request to the subscriber of its event.
+- **Safer by default.** Refused credentials are limited and logged, and a login no longer says which
+  accounts exist.
+
+To move a project from 0.6, run this at its root:
+
+```console
+$ cargo install seiva-cli --locked
+$ seiva upgrade && cargo update && seiva check
+```
+
+Two defaults changed, and `seiva upgrade` does not set them for you:
+
+- **Without `APP_ENV` a service runs as `production`.** For a plain `cargo run`, set
+  `APP_ENV=development`; `seiva start` does it for you.
+- **`/docs`, `/redoc`, `/scalar` and `/openapi.json` answer `404` in production.** Set
+  `SEIVA_EXPOSE_DOCS=true` to publish them.
+
+A project with `data/dorm.schema` has [steps of its own](../howto/switch-to-dorm.md#from-the-published-dorm).
+The [CHANGELOG](https://github.com/ngolacloud/seiva/blob/main/CHANGELOG.md) has the details.
+
 ## 0.6.0 — one framework, four crates (2026-12-25)
 
 [crates.io](https://crates.io/crates/seiva) has four Seiva crates at `0.6.0`: `seiva`,

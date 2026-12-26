@@ -6,9 +6,9 @@ por versão a partir do crates.io. O scaffold emite requisitos por versão
 (`seiva = "0.7"`, `seiva-core = "0.7"`, …; as camadas do próprio projecto ficam
 `path`), por isso o que conta é se o registo os tem.
 
-## Estado, medido a 2026-12-25
+## Estado, medido a 2026-12-26
 
-**Quatro crates estão no crates.io na `0.6.0`**, sob a licença dupla MIT/Apache: `seiva`,
+**Quatro crates estão no crates.io na `0.7.0`**, sob a licença dupla MIT/Apache: `seiva`,
 `seiva-core`, `seiva-macros` e `seiva-cli`. Os 32 que passaram a módulos do `seiva` e do
 `seiva-core`, ou a parte do `seiva-cli`, ficam lá na `0.4.1`, a última versão deles, nenhum com `yank`. Medido contra
 o índice do registo, e não contra uma lista mantida à mão:
@@ -143,6 +143,9 @@ secção «Upgrading» do CHANGELOG diz como migrar.
 - **2026-12-25** — `0.4.1`: o último patch dos 32 crates retirados
   ([#264](https://github.com/ngolacloud/seiva/pull/264)). O mesmo código da `0.4.0`; a descrição e o README apontam para o `seiva`, o
   `seiva-core` ou o `seiva-cli`.
+- **2026-12-26** — `0.7.0`: o `seiva::orm`, um só contrato para todas as camadas de dados, e a
+  produção como ambiente por omissão. O
+  [canário de adopção](https://github.com/ngolacloud/seiva/actions/runs/51990050156) passou no mesmo dia.
 
 ## Nota
 

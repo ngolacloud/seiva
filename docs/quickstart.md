@@ -28,7 +28,7 @@ environment
   ok    PORT             unset
   ok    DATABASE_URL     unset
 binary
-  ok    version          0.6.0
+  ok    version          0.7.0
   ok    demo commands    off (feature `demo`)
 ```
 

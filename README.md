@@ -194,7 +194,7 @@ the `seiva::server` runtime, the scaffolder, and the reference modules in
 `examples/`. Persistence is proven in CI against PostgreSQL, for sqlx, `seiva::orm`
 and SeaORM.
 
-The framework is **published on crates.io** (v0.6.0) under a dual
+The framework is **published on crates.io** (v0.7.0) under a dual
 MIT/Apache licence. This is an early release: the API may still change before
 1.0, and the ecosystem is nascent — feedback and contributions are welcome (see
 [CONTRIBUTING.md](CONTRIBUTING.md)).

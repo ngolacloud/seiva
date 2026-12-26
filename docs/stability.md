@@ -122,7 +122,7 @@ changelog says so and says why.
 
 ## Supported versions
 
-Security fixes go to the **latest minor line only**; today **0.6.x**. There are
+Security fixes go to the **latest minor line only**; today **0.7.x**. There are
 no backports to earlier lines, and none are planned pre-1.0. Reporting a
 vulnerability: [SECURITY.md](https://github.com/ngolacloud/seiva/blob/main/SECURITY.md).
 
