@@ -4,7 +4,7 @@
 //! the handler drives `IdempotencyStore` so the effect runs at most once.
 //!
 //! The durable guarantee is proved against a real database elsewhere
-//! (`seiva_data_dorm::live_idempotency_one_effect_under_concurrency`); here the
+//! (`seiva_persistence::dorm::live_idempotency_one_effect_under_concurrency`); here the
 //! in-memory double lets the HTTP wiring and the Fresh→Replay→Mismatch behaviour
 //! be exercised with no database.
 

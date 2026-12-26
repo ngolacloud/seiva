@@ -3,7 +3,7 @@
 //! The durable guarantee itself lives in the **application layer**, inside the
 //! `UnitOfWork` transaction, so the reservation commits atomically with the
 //! domain mutation and the outbox write (`seiva_core::ports::IdempotencyStore`, proven
-//! against a real database by `seiva_data_dorm::DormIdempotencyStore`). A generic
+//! against a real database by `seiva_persistence::dorm::DormIdempotencyStore`). A generic
 //! outer middleware could not keep that atomicity — it runs above any
 //! transaction — so this module gives the transport only its half:
 //!

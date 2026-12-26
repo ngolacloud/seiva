@@ -14,5 +14,5 @@ seiva = { version = "0.6", default-features = false }
 # dev run shows the emitted event. Both drop out with the DORM gateway.
 async-trait = "0.1"
 tracing = "0.1"
-# A DORM-backed repository arrives through the `seiva-data-dorm` gateway
+# A DORM-backed repository arrives through the `seiva-persistence` gateway
 # behind a `dorm` feature; the default in-memory adapter pulls in no ORM.

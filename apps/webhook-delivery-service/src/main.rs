@@ -1,7 +1,7 @@
 //! The `webhook-delivery-service` binary: run the ADR 0033 webhook delivery
 //! path as a service.
 //!
-//! It reads a [`DormConfig`](seiva_data_dorm::DormConfig) and
+//! It reads a [`DormConfig`](seiva_persistence::dorm::DormConfig) and
 //! [`DeliverySettings`](webhook_delivery_service::DeliverySettings) from the environment,
 //! installs a Ctrl-C + `SIGTERM` shutdown, composes the DORM ledger + the reqwest
 //! sender + the configured signing secrets, and drains the delivery ledger on the

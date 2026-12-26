@@ -13,7 +13,7 @@ through to DORM:
 
 - `seiva db dev` / `seiva db migrate` read `DELONIX_ORM_DSN`;
 - `seiva db pull` / `seiva db studio` take `--dsn` (or `DELONIX_ORM_DSN`);
-- the `seiva-data-dorm` gateway's `DormConfig.dsn` is the module's DSN.
+- the `seiva-persistence` gateway's `DormConfig.dsn` is the module's DSN.
 
 Within DORM itself, the DSN comes from the environment:
 

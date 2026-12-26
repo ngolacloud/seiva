@@ -4,6 +4,7 @@
 - Data: 2026-12-23
 - Decisores: NgolaCloud
 - Emenda: ADR 0056 (a família `seiva-orm*` do D1 e o adaptador de git do D5 passam a módulos e features, não a crates publicados)
+- Emendada por: [ADR 0062](0062-one-persistence-contract.md) (2026-12-26; decisão 4: os nomes e a pasta dos crates não publicados)
 - Segue: ADR 0003 (a regra das camadas), ADR 0056 (o `seiva-core` e a regra sem I/O), ADR 0058 (a regra das camadas lida no código-fonte)
 
 ## Contexto

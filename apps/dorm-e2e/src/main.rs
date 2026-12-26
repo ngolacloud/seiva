@@ -1,7 +1,7 @@
 //! The `dorm-e2e` binary: the runnable end-to-end proof of Seiva's `dorm` path.
 //!
 //! It reads a [`ServerConfig`](seiva::server::ServerConfig) and a
-//! [`DormConfig`](seiva_data_dorm::DormConfig) from the environment, installs a
+//! [`DormConfig`](seiva_persistence::dorm::DormConfig) from the environment, installs a
 //! Ctrl-C + `SIGTERM` shutdown, and runs the HTTP server and the transactional-
 //! outbox → broker relay worker concurrently under that one shutdown.
 //!

@@ -63,7 +63,7 @@ rather than a framework it is fused to.
 ## Where DORM sits under Seiva
 
 Seiva's core **never depends on DORM**. The coupling lives in exactly one place —
-the `seiva-data-dorm` gateway, compiled only when you turn on the `dorm` feature.
+the `seiva-persistence` gateway, compiled only when you turn on the `dorm` feature.
 A module's application layer codes against trait-only *ports* (`UnitOfWork`,
 `EventPublisher`, `Clock`, `IdGenerator`, and its own repository trait); the
 gateway is the adapter that satisfies those ports with DORM.

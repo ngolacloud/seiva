@@ -284,15 +284,11 @@ jobs:
       - name: Build the documentation site, warnings fatal
         run: mkdocs build --strict
 
-  # The DORM and SeaORM data-layer adapters (ADR 0030); the default one, sqlx, is the
-  # job after this. Each implements the `seiva-core` service ports over the ambient
-  # scope-based transaction; each is EXCLUDED from the workspace (so the gate above
-  # stays ORM-free) and built here in a matrix. Both resolve without a secret
-  # — the DORM gateway depends on the PUBLISHED `dorm-core`/`dorm-outbox` from
-  # crates.io (`dorm-gateway` below builds the git-pinned relay/RAG/MCP
-  # companions, also against public DORM). A Postgres service backs the
-  # live round-trips, which are env-gated per adapter and skip when the DSN is
-  # unset — so the offline fmt/clippy/build still pass without a database.
+  # `adapters/seiva-persistence`: the DORM and SeaORM data layers (ADR 0062); the default
+  # one, sqlx, is the job after this. The crate is outside the workspace, so the gate above
+  # stays ORM-free. Each feature is built and tested alone, which is what a service that
+  # chooses one compiles, and then both at once. DORM comes from crates.io, so no secret is
+  # needed. The live tests read the DSNs below and skip without them.
   adapters:
     name: adapter (${{ matrix.adapter }})
     runs-on: ubuntu-latest
@@ -316,42 +312,48 @@ jobs:
     env:
       SEIVA_DORM_TEST_DSN: "host=localhost port=5432 user=postgres password=postgres dbname=seiva_adapters sslmode=disable"
       SEIVA_SEAORM_TEST_DSN: "postgres://postgres:postgres@localhost:5432/seiva_adapters"
+      MANIFEST: adapters/seiva-persistence/Cargo.toml
     strategy:
       fail-fast: false
       matrix:
         include:
           - adapter: dorm
-            manifest: crates/seiva-data-dorm/Cargo.toml
+            features: dorm
             # DORM's tree IS the debt tracked in `deny.excluded.toml`; the strict
             # workspace policy would fail on advisories whose fix is DORM's.
             deny_config: deny.excluded.toml
           - adapter: seaorm
-            manifest: crates/seiva-data-seaorm/Cargo.toml
+            features: seaorm
+            # Not DORM's tree: cargo-deny reads the graph of this feature only, as a
+            # service compiles it. The dev-dependencies are in the `both` entry.
             deny_config: deny.toml
+            deny_flags: --exclude-dev
+          - adapter: both
+            features: dorm,seaorm
+            deny_config: deny.excluded.toml
     steps:
       - uses: actions/checkout@v7
       - name: Install the toolchain
         run: rustup toolchain install stable --component rustfmt --component clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: ${{ matrix.manifest }}
+          workspaces: adapters/seiva-persistence
       - name: Format
-        run: cargo fmt --manifest-path "${{ matrix.manifest }}" --all --check
+        run: cargo fmt --manifest-path "$MANIFEST" --all --check
       - name: Lint
-        run: cargo clippy --manifest-path "${{ matrix.manifest }}" --all-targets --all-features --locked -- -D warnings
+        run: cargo clippy --manifest-path "$MANIFEST" --all-targets --features ${{ matrix.features }} --locked -- -D warnings
       - name: Test (live round-trips via the Postgres service)
         # Serialize: the live tests each create/drop shared tables on one Postgres.
-        run: cargo test --manifest-path "${{ matrix.manifest }}" --all-features --locked -- --test-threads=1
+        run: cargo test --manifest-path "$MANIFEST" --features ${{ matrix.features }} --locked -- --test-threads=1
       - name: Install cargo-deny
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny
-      # Each adapter is EXCLUDED from the workspace, so `cargo deny check` in the
-      # `audit` job never sees its dependency tree.
-      # The gate belongs to the job that owns the adapter: leaning on another job
-      # to cover one of them is how a blind spot opened once.
-      - name: cargo-deny — advisories for this adapter's own lockfile
-        run: cargo deny --manifest-path "${{ matrix.manifest }}" --config "${{ matrix.deny_config }}" check advisories
+      # The crate is EXCLUDED from the workspace, so `cargo deny check` in the `audit` job
+      # never sees its dependency tree. The gate belongs to the job that owns it: leaning on
+      # another job to cover one is how a blind spot opened once.
+      - name: cargo-deny — advisories for this feature's own tree
+        run: cargo deny --manifest-path "$MANIFEST" --features ${{ matrix.features }} ${{ matrix.deny_flags }} --config "${{ matrix.deny_config }}" check advisories
 
   # The default data layer, `seiva::sqlx` (ADR 0030), against a real Postgres: the unit of
   # work, the outbox and its relay, idempotency, audit, sessions, row-level security and
@@ -378,6 +380,8 @@ jobs:
       SEIVA_SQLX_TEST_DSN: "postgres://postgres:postgres@localhost:5432/seiva_sqlx"
       SEIVA_JOBS_TEST_DSN: "postgres://postgres:postgres@localhost:5432/seiva_sqlx"
       SEIVA_PGVECTOR_TEST_DSN: "postgres://postgres:postgres@localhost:5432/seiva_sqlx"
+      # A server, not a database: the test creates one for each service.
+      SEIVA_SERVICE_TEST_DSN: "postgres://postgres:postgres@localhost:5432"
     steps:
       - uses: actions/checkout@v7
       - name: Install the toolchain
@@ -398,6 +402,14 @@ jobs:
             exit 1
           fi
           grep -q 'a_job_outlives_the_process_that_enqueued_it \.\.\. ' sqlx.log
+      - name: Generated services on two data layers at once (ADR 0062)
+        run: |
+          set -o pipefail
+          cargo test -p seiva-cli --test service_data --locked -- --nocapture 2>&1 | tee services.log
+          if grep 'skipping: set SEIVA_' services.log; then
+            echo "::error::the services were built and never run"
+            exit 1
+          fi
 
   # The ADR 0033 delivery end-to-end proof: the REAL reqwest/TLS `HttpSender`
   # adapter + an e2e that enqueues via the subscriber and delivers over a LOCAL
@@ -478,14 +490,14 @@ jobs:
     name: duckdb
     runs-on: ubuntu-latest
     env:
-      MANIFEST: crates/seiva-duckdb/Cargo.toml
+      MANIFEST: adapters/seiva-analytics/Cargo.toml
     steps:
       - uses: actions/checkout@v7
       - name: Install the toolchain
         run: rustup toolchain install stable --component rustfmt --component clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: crates/seiva-duckdb
+          workspaces: adapters/seiva-analytics
       - name: Format
         run: cargo fmt --manifest-path "$MANIFEST" --all --check
       # The bargain this crate's exclusion buys (D7): with no features, nothing
@@ -495,7 +507,7 @@ jobs:
       #
       # The pattern matches a package ENTRY — `duckdb v1…` — and not a bare
       # `duckdb`, because `cargo tree` prints the crate's own path on its first
-      # line and that path ends in `seiva-duckdb`. A looser pattern would fail
+      # line and that path ends in `seiva-analytics`. A looser pattern would fail
       # this step forever, for a reason no one would guess from the message.
       # Both halves are measured: 0 matches here, 2 under `--all-features`.
       - name: A default build pulls in no DuckDB at all
@@ -505,7 +517,7 @@ jobs:
           printf '%s\n' "$tree"
           found=$(printf '%s\n' "$tree" | grep -cE '(^|[^a-zA-Z0-9_-])(lib)?duckdb(-sys)? v[0-9]' || true)
           if [ "$found" -ne 0 ]; then
-            echo "::error::a default build of seiva-duckdb links DuckDB ($found entries)"
+            echo "::error::a default build of seiva-analytics links DuckDB ($found entries)"
             exit 1
           fi
           # The control: the same pattern over the full feature set MUST find it,
@@ -579,7 +591,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
-      MANIFEST: crates/seiva-auth-webauthn/Cargo.toml
+      MANIFEST: adapters/seiva-passkeys/Cargo.toml
       SEIVA_REDIS_TEST_URL: "redis://127.0.0.1:6379"
       SEIVA_REDIS_OLD_TEST_URL: "redis://127.0.0.1:6380"
       SEIVA_WEBAUTHN_TEST_DSN: "postgres://postgres:seiva@127.0.0.1:5432/seiva"
@@ -589,7 +601,7 @@ jobs:
         run: rustup toolchain install stable --component rustfmt --component clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: crates/seiva-auth-webauthn
+          workspaces: adapters/seiva-passkeys
       - name: Format
         run: cargo fmt --manifest-path "$MANIFEST" --all --check
       - name: Lint
@@ -779,10 +791,9 @@ jobs:
           set -euo pipefail
           # seiva-rag-worker has its own job (`rag-worker`), with a pgvector service.
           # apps/webhook-delivery-service is the webhook-delivery worker binary (over
-          # seiva-data-dorm);
+          # seiva-persistence);
           # its live drain test skips without SEIVA_DORM_TEST_DSN.
-          for dir in crates/seiva-data-dorm crates/seiva-outbox-relay crates/seiva-mcp \
-                     apps/webhook-delivery-service; do
+          for dir in adapters/seiva-mcp apps/webhook-delivery-service; do
             echo "::group::$dir"
             cargo fmt --manifest-path "$dir/Cargo.toml" --all --check
             cargo clippy --manifest-path "$dir/Cargo.toml" --all-targets --all-features --locked -- -D warnings
@@ -797,8 +808,8 @@ jobs:
       - name: cargo-deny — advisories for the DORM-coupled lockfiles
         run: |
           set -euo pipefail
-          for crate in crates/seiva-data-dorm crates/seiva-outbox-relay \
-                       crates/seiva-rag-worker crates/seiva-mcp apps/dorm-e2e \
+          for crate in adapters/seiva-persistence adapters/seiva-rag-worker \
+                       adapters/seiva-mcp apps/dorm-e2e \
                        apps/admin-data-e2e apps/webhook-delivery-service; do
             echo "::group::deny $crate"
             cargo deny --manifest-path "$crate/Cargo.toml" \
@@ -829,14 +840,14 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
-      MANIFEST: crates/seiva-rag-worker/Cargo.toml
+      MANIFEST: adapters/seiva-rag-worker/Cargo.toml
     steps:
       - uses: actions/checkout@v7
       - name: Install the toolchain
         run: rustup toolchain install stable --component rustfmt --component clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: crates/seiva-rag-worker
+          workspaces: adapters/seiva-rag-worker
       - name: Format, lint and test (live indexing and search against pgvector)
         env:
           SEIVA_RAG_WORKER_TEST_DSN: "host=localhost port=5432 user=postgres password=postgres dbname=seiva_rag sslmode=disable"
@@ -899,10 +910,3 @@ jobs:
           cargo fmt --manifest-path apps/admin-data-e2e/Cargo.toml --all --check
           cargo clippy --manifest-path apps/admin-data-e2e/Cargo.toml --all-targets --all-features --locked -- -D warnings
           cargo test --manifest-path apps/admin-data-e2e/Cargo.toml --all-features --locked -- --test-threads=1
-      - name: Test the outbox relay live (ADR 0028)
-        env:
-          # The relay's live tests (two replicas of one consumer, a replica dying
-          # mid-pass, the poison row) connect here; absent this var they skip, as
-          # they do in `dorm-gateway`, which has no database.
-          SEIVA_DORM_TEST_DSN: "host=localhost port=5432 user=postgres password=postgres dbname=dorm_e2e sslmode=disable"
-        run: cargo test --manifest-path crates/seiva-outbox-relay/Cargo.toml --all-features --locked -- --test-threads=1

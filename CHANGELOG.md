@@ -8,6 +8,40 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ## [Unreleased]
 
+### Added
+
+- **One suite of tests for every data layer** (ADR 0062): `seiva_core::testing::persistence`
+  holds what `UnitOfWork`, `EventPublisher`, `IdempotencyStore`, `AuditSink` and `AuditLog`
+  promise, as functions an adapter runs against its database. sqlx, SeaORM and DORM pass it.
+- **`seiva service add <module> --data <layer>`** (ADR 0062) puts a service on a data layer of
+  its own. For a module created with `--persist`, `seaorm` writes the service a SeaORM
+  repository and leaves the module and the monolith on sqlx; `dorm` is refused for now. The
+  project has to take the framework from git, because `seiva-persistence` is not on crates.io.
+- The SeaORM layer delivers its events: `outbox_relay` is the relay of `seiva::sqlx` over the
+  SeaORM connection, and `pg_pool` gives that pool to the job queue and the vector index. Run
+  `outbox_migrations()` again: it adds the columns the relay needs.
+
+### Changed
+
+- **The unpublished crates have role names and a folder of their own, `adapters/`** (ADR 0062).
+  They were never on crates.io, so this concerns only a project that takes them from git or
+  from a path. The lint knows the new name.
+
+  | Before | Now |
+  | --- | --- |
+  | `seiva-data-dorm` | `seiva-persistence`, feature `dorm`: `seiva_persistence::dorm` |
+  | `seiva-outbox-relay` | the same feature: `seiva_persistence::dorm::relay` |
+  | `seiva-data-seaorm` | `seiva-persistence`, feature `seaorm`: `seiva_persistence::seaorm` |
+  | `seiva-duckdb` | `seiva-analytics` |
+  | `seiva-auth-webauthn` | `seiva-passkeys` |
+
+### Fixed
+
+- `DormIdempotencyStore::abort` releases the claim. It did nothing, so an effect that failed was
+  skipped on every redelivery until the key's ttl passed.
+- `InMemoryIdempotencyStore::purge_expired` removes the keys whose ttl has passed. It removed
+  none, and a key never expired in a test.
+
 ## [0.6.0] - 2026-12-25
 
 One framework, four crates: `seiva`, `seiva-core`, `seiva-macros` and `seiva-cli` (ADR 0061).

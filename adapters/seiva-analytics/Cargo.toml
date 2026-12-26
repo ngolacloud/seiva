@@ -1,0 +1,113 @@
+# seiva-analytics — the native DuckDB surfaces (ADR 0057).
+#
+# One crate and not three (D1): the analytical read port, the embedded executor
+# and the bulk data engine all link the same `libduckdb`, and the C++ build is
+# the dominant cost of having DuckDB at all. Three crates would pay it three
+# times. They are three cargo features of one crate instead, and this slice
+# builds the third of them.
+#
+# The name says the role (ADR 0062) and not `seiva-orm-duckdb`: two of the
+# three surfaces are not the ORM, and a name that claimed otherwise would send a
+# reader looking for `#[derive(Model)]` in a crate whose main job is reading
+# Parquet.
+#
+# EXCLUDED from the workspace `members` (D7), with its own `Cargo.lock` and its
+# own CI job built through `--manifest-path`. The default workspace build links
+# no C++, compiles no DuckDB and costs nothing — the same bargain
+# `seiva-passkeys` already takes.
+[package]
+name = "seiva-analytics"
+# Spelled out and not inherited: an EXCLUDED package is not a workspace member,
+# and Cargo refuses `workspace = true` for one — "failed to find a workspace
+# root". Every excluded sibling here spells the same seven keys.
+version = "0.6.0"
+# Its name does not go to crates.io (ADR 0061).
+publish = false
+edition = "2021"
+license = "MIT OR Apache-2.0"
+authors = ["NgolaCloud <angolar.devops@gmail.com>"]
+repository = "https://github.com/ngolacloud/seiva"
+homepage = "https://github.com/ngolacloud/seiva"
+rust-version = "1.88"
+description = "Native DuckDB surfaces for the Delonix Seiva framework — bulk Parquet/CSV export and import, read-only over anything it did not create."
+keywords = ["duckdb", "parquet", "analytics", "framework", "backend"]
+categories = ["database", "data-structures"]
+
+[dependencies]
+# `bundled` (D7): the C++ amalgamation is compiled here rather than asking a
+# deployment for a system libduckdb of the right version. It is why this crate is
+# excluded from the workspace, and the trade is written down in the ADR.
+#
+# `default-features = false` is NOT tidiness. The default feature set of
+# `libduckdb-sys` is `capi-v1, vcpkg, pkg-config, download-lib`, and
+# `download-lib = ["dep:ureq"]` puts an HTTP client with its own TLS stack
+# (`ureq`, `rustls`, `ring`, `aws-lc-rs`, `aws-lc-sys`) into a crate whose whole
+# job is reading local files. Measured on this tree: 160 packages with the
+# defaults, 128 without. `capi-v1` survives the cut because the `duckdb` crate
+# already asks for it by name (`default-features = false, features =
+# ["capi-v1"]`) — without one of `capi-v1`/`capi-v2`, `libduckdb-sys` is a
+# `compile_error!`, and the `duckdb` crate re-exports neither.
+#
+# `parquet` is NOT optional for this slice, and the reason is worse than it
+# looks. The bundled C build links only the extensions `extension_enabled()` lets
+# through, and Parquet is one of them only with this feature on
+# (`build_bundled_cc.rs`). The first draft of this comment claimed that without
+# it `COPY … (FORMAT PARQUET)` fails. **Measured, and it does not**: a build
+# without this feature exports Parquet happily, because DuckDB notices the
+# missing extension and FETCHES IT from `extensions.duckdb.org` mid-query — the
+# export took 571 ms instead of a few, `duckdb_extensions()` went from one loaded
+# extension to two, and nothing printed a word.
+#
+# So the feature buys a statically linked Parquet instead of a downloaded one,
+# which is the whole difference. `Engine::in_memory` shuts the door the other way
+# round (`autoload_known_extensions`, `autoinstall_known_extensions`) and then
+# LOCKS the configuration, because without the lock a caller reopens it with one
+# `SET` through `execute` — also measured. A test asserts
+# `install_mode = 'STATICALLY_LINKED'`, so dropping this feature by accident now
+# FAILS the suite instead of quietly going online.
+#
+# The version is spelled `1.20001` and not `1.2` because that is what resolves:
+# duckdb-rs numbers its releases `1.2<upstream>`, so `1.2` silently means
+# "whatever 1.x is newest". The requirement should name the one that was tested.
+duckdb = { version = "1.20001", default-features = false, features = [
+  "bundled",
+  "parquet",
+], optional = true }
+# Display and Error for the refusals, without hand-written impls that drift.
+thiserror = "2"
+# The port this crate implements under `analytics`. By path AND version, like
+# every excluded sibling: the path is what the workspace builds against, the
+# version is what a published crate would resolve.
+seiva-core = { version = "0.6.0", path = "../../crates/seiva-core", optional = true }
+async-trait = { version = "0.1", optional = true }
+# `rt` for spawn_blocking and nothing else: this crate starts no runtime, it
+# borrows the caller's.
+tokio = { version = "1", default-features = false, features = [
+  "rt",
+], optional = true }
+
+[features]
+default = []
+# The bulk data engine (D4): `COPY TO` and `COPY FROM` over local Parquet and
+# CSV. No port, no network feature, no attached store — the surface with the
+# least new risk, because it reads and writes files the caller named. Carries the
+# read-only invariant of D5 as well: `attach_read_only` is the only attach there
+# is.
+bulk = ["dep:duckdb"]
+# The analytical read port (D2): the adapter behind `seiva_core::ports::AnalyticalQueries`.
+# Builds on `bulk` because it answers over the same engine — the one that has the
+# caller's read-only stores attached and its Parquet imported.
+#
+# DuckDB's API is blocking and the port is async, so this is where `tokio` comes
+# in: one `spawn_blocking` per question. An analytical scan is exactly the work
+# that must not sit on a runtime worker.
+analytics = ["bulk", "dep:seiva-core", "dep:async-trait", "dep:tokio"]
+
+[dev-dependencies]
+tempfile = "3"
+# The analytics tests await the port, so they need an executor. Current-thread
+# plus the macro, like `seiva-core` does.
+tokio = { version = "1", default-features = false, features = [
+  "rt",
+  "macros",
+] }

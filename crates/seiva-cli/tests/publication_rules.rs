@@ -21,7 +21,7 @@ fn workspace_root() -> PathBuf {
 /// `examples/` are deliberately out: ADR 0056 D3 says a binary, a fixture and an
 /// example are **not** crates, and keeping them out of `crates/` is the accident
 /// this ADR corrects.
-const CRATE_ROOTS: &[&str] = &["crates"];
+const CRATE_ROOTS: &[&str] = &["crates", "adapters"];
 
 #[test]
 fn no_published_crate_depends_on_something_unpublishable() {
@@ -30,7 +30,7 @@ fn no_published_crate_depends_on_something_unpublishable() {
     // A silently-empty scan — a renamed directory, a path typo — would make this
     // gate vacuously pass, so the absurd result is refused first.
     assert!(
-        crates.len() >= 10,
+        crates.len() >= 9,
         "expected to discover the workspace's crates, found {}: {:?}",
         crates.len(),
         crates.iter().map(|c| &c.name).collect::<Vec<_>>()

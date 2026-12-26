@@ -6,7 +6,7 @@
 //! framework pieces together:
 //!
 //! 1. **The transactional-outbox → broker relay worker** (the headline).
-//!    [`run_relay`] drives [`seiva_outbox_relay::run_relay_worker`] with a
+//!    [`run_relay`] drives [`seiva_persistence::dorm::relay::run_relay_worker`] with a
 //!    [`Publisher`] and a resolvable shutdown, so the
 //!    `write → outbox → relay → broker` path is exercised against the real
 //!    `dorm-outbox`. The broker stand-in is [`LoggingPublisher`]: it records the
@@ -27,7 +27,7 @@
 //! # What is and is not proven without a live Postgres
 //!
 //! The gates and unit tests run with **no** live Postgres and **no** broker, like
-//! `seiva-data-dorm`'s own tests: deadpool is lazy, so [`connect`] builds a real
+//! `seiva-persistence`'s own tests: deadpool is lazy, so [`connect`] builds a real
 //! [`Database`](dorm_core::db::Database) handle from a parseable DSN without
 //! connecting, and every port constructs. The relay worker runs one pass and
 //! returns a [`WorkerReport`]; with no reachable database the pass's DB call fails,
@@ -61,7 +61,9 @@ use dorm_core::model::Model;
 use dorm_outbox::RelayConfig;
 use seiva::messaging::{CloudEvent, Publisher};
 use seiva::server::{serve, ServeError, ServerConfig};
-use seiva_data_dorm::{connect, DormConfig, DormOutboxPublisher, DormUnitOfWork, UuidIdGenerator};
+use seiva_persistence::dorm::{
+    connect, DormConfig, DormOutboxPublisher, DormUnitOfWork, UuidIdGenerator,
+};
 use std::sync::Mutex;
 
 // ---------------------------------------------------------------------------
@@ -409,7 +411,7 @@ impl Default for RelaySettings {
 /// through `publisher`, and returns its [`WorkerReport`].
 ///
 /// This is deliverable #1 in isolation: it drives
-/// [`seiva_outbox_relay::run_relay_worker`] (hence the real `dorm-outbox`) against
+/// [`seiva_persistence::dorm::relay::run_relay_worker`] (hence the real `dorm-outbox`) against
 /// `publisher`. It does **not** bind a session, so a pass with no reachable
 /// database errors and is counted non-fatally — see [`run`] for the composed path
 /// that binds a session over a live handle.
@@ -420,7 +422,7 @@ where
 {
     let worker = WorkerConfig::new(settings.worker_name, settings.interval)
         .drain_fast_at(settings.drain_threshold);
-    seiva_outbox_relay::run_relay_worker(
+    seiva_persistence::dorm::relay::run_relay_worker(
         worker,
         shutdown,
         settings.consumer,
@@ -510,7 +512,7 @@ where
     // db:: calls run inside it (strict sessions require a session in scope).
     let relay_fut = dorm_core::db::with_session(
         Arc::new(db),
-        seiva_outbox_relay::run_relay_worker(
+        seiva_persistence::dorm::relay::run_relay_worker(
             worker,
             relay_shutdown,
             relay.consumer,
@@ -720,7 +722,7 @@ mod tests {
     use super::*;
 
     /// A parseable DSN that deadpool accepts lazily — the handle builds without a
-    /// live Postgres, the same technique `seiva-data-dorm`'s tests use.
+    /// live Postgres, the same technique `seiva-persistence`'s tests use.
     fn lazy_dorm_config() -> DormConfig {
         DormConfig {
             dsn: "host=localhost user=u dbname=x sslmode=disable".into(),

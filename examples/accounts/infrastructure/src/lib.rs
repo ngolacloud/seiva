@@ -2,7 +2,7 @@
 //! application's outbound ports.
 //!
 //! Depends on `application` + `domain` + `seiva-core`. **DORM-free**: in a real
-//! module the repository is DORM-backed (provided via `seiva-data-dorm` behind
+//! module the repository is DORM-backed (provided via `seiva-persistence` behind
 //! the `dorm` feature); here it is an in-memory adapter, so the wiring is
 //! provable without a database and the crate builds without DORM.
 
@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 /// An in-memory [`CredentialRepository`], keyed by username. Replace with the
-/// DORM-backed adapter (`seiva-data-dorm`, `dorm` feature) in production.
+/// DORM-backed adapter (`seiva-persistence`, `dorm` feature) in production.
 #[derive(Default)]
 pub struct InMemoryCredentialRepository {
     users: Mutex<HashMap<String, User>>,

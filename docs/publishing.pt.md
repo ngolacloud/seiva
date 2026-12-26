@@ -34,17 +34,17 @@ nomeiam `seiva` e `seiva-core` e nenhum outro crate do framework.
 
 ## Fora do crates.io
 
-Sete dos 11 crates da árvore não estão no crates.io (medido a 2026-12-25), e a
+Cinco dos nove crates da árvore não estão no crates.io, e a
 [ADR 0061](adr/0061-four-published-crates.md) mantém-nos assim: o Seiva publica quatro
-crates, e não se acrescenta nenhum nome. Os sete levam `publish = false`, por isso o cargo
+crates, e não se acrescenta nenhum nome. Os cinco levam `publish = false` e vivem em `adapters/`, não em `crates/`
+([ADR 0062](adr/0062-one-persistence-contract.md)), por isso o cargo
 recusa enviá-los:
 
 | Crate | Porquê |
 | --- | --- |
 | `seiva-mcp`, `seiva-rag-worker` | Dependem do DORM por **revisão de git**, e o crates.io recusa isso à partida |
-| `seiva-data-dorm`, `seiva-outbox-relay` | `publish = false`: a fronteira do DORM, mantida fora da superfície publicada ([ADR 0004](adr/0004-dorm-data-layer-gateway.md)) |
-| `seiva-data-seaorm` | `publish = false`, ao contrário do irmão de sqlx. O `--data seaorm` regista a camada e o projecto compila, mas o adaptador de referência não se instala a partir do registo |
-| `seiva-auth-webauthn`, `seiva-duckdb` | `publish = false`: nunca publicados. O primeiro precisa do Rust 1.89 e de uma dependência MPL-2.0, o segundo compila uma biblioteca em C++ |
+| `seiva-persistence` | `publish = false`: a fronteira do DORM ([ADR 0004](adr/0004-dorm-data-layer-gateway.md)) e a camada SeaORM. O `--data seaorm` regista a camada e o projecto compila, mas o adaptador não se instala a partir do registo, ao contrário do irmão de sqlx |
+| `seiva-passkeys`, `seiva-analytics` | `publish = false`: nunca publicados. O primeiro precisa do Rust 1.89 e de uma dependência MPL-2.0, o segundo compila uma biblioteca em C++ |
 
 O `seiva-core` é novo na `0.6.0`. Substitui o `seiva-ports`, o
 `seiva-contract`, o `seiva-testing` e o `seiva-cqrs`; o `seiva` substitui o `seiva-http`, o
@@ -83,14 +83,12 @@ própria feature `testing` tem uma, e a ordenação reporta-a como ciclo.
 
 Um bump não é só o campo `version`:
 
-- **Os catorze lockfiles fora da raiz.** Cada crate e cada app excluídos do
+- **Os doze lockfiles fora da raiz.** Cada crate e cada app excluídos do
   workspace têm o seu `Cargo.lock`, e os jobs de CI que os compilam correm com
   `--locked`: `apps/ai-gateway`, `apps/admin-data-e2e`, `apps/dorm-e2e`,
   `apps/webhook-delivery-service`, `apps/webhook-delivery-e2e`, `benchmarks/hot-path`,
-  `crates/seiva-auth-webauthn`, `crates/seiva-data-dorm`,
-  `crates/seiva-data-seaorm`, `crates/seiva-duckdb`,
-  `crates/seiva-mcp`, `crates/seiva-outbox-relay`,
-  `crates/seiva-rag-worker` e `benchmarks/rust-frameworks/seiva`. Deixa o cargo reconciliar cada um
+  `adapters/seiva-passkeys`, `adapters/seiva-persistence`,
+  `adapters/seiva-analytics`, `adapters/seiva-mcp`, `adapters/seiva-rag-worker` e `benchmarks/rust-frameworks/seiva`. Deixa o cargo reconciliar cada um
   (`cargo metadata --manifest-path <dir>/Cargo.toml`) — nunca se edita um lockfile
   à mão, e muito menos com procurar-e-substituir sobre um número de versão: um
   crate de terceiros pode ter o mesmo número.

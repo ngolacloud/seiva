@@ -68,7 +68,7 @@ camada de fonte de dados substituível, em vez de um framework a que está fundi
 ## Onde o DORM assenta sob o Seiva
 
 O núcleo do Seiva **nunca depende do DORM**. O acoplamento vive num único sítio —
-o gateway `seiva-data-dorm`, compilado só quando ligas a funcionalidade `dorm`. A
+o gateway `seiva-persistence`, compilado só quando ligas a funcionalidade `dorm`. A
 camada de aplicação de um módulo programa contra *portas* só-trait (`UnitOfWork`,
 `EventPublisher`, `Clock`, `IdGenerator`, e o seu próprio trait de repositório);
 o gateway é o adaptador que satisfaz essas portas com o DORM.

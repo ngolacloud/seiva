@@ -43,7 +43,7 @@ fn packages_under(dir: &Path, found: &mut Vec<CratePublication>) {
 
 fn publishable() -> BTreeSet<String> {
     let mut found = Vec::new();
-    for root in ["crates", "apps", "examples"] {
+    for root in ["crates", "adapters", "apps", "examples"] {
         packages_under(&workspace_root().join(root), &mut found);
     }
     // An empty scan would pass every assertion below.
@@ -86,6 +86,31 @@ fn the_four_can_be_published() {
     assert!(
         refused.is_empty(),
         "ADR 0061 publishes these, and their manifests refuse it: {refused:?}"
+    );
+}
+
+/// ADR 0062, decision 6: the folder says what is published.
+#[test]
+fn the_folder_says_what_is_published() {
+    let names = |folder: &str| -> BTreeSet<String> {
+        let mut found = Vec::new();
+        packages_under(&workspace_root().join(folder), &mut found);
+        found.into_iter().map(|c| c.name).collect()
+    };
+    assert_eq!(
+        names("crates"),
+        PUBLISHED.map(String::from).into(),
+        "`crates/` holds the published crates and nothing else; the rest go in `adapters/`"
+    );
+    let adapters = names("adapters");
+    assert!(
+        adapters.contains("seiva-persistence"),
+        "the scan of `adapters/` found {adapters:?}"
+    );
+    let published: Vec<_> = adapters.intersection(&publishable()).cloned().collect();
+    assert!(
+        published.is_empty(),
+        "`adapters/` is what crates.io does not have, and these can be published: {published:?}"
     );
 }
 

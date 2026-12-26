@@ -42,7 +42,7 @@ use seiva::webhooks::delivery::{
 };
 use seiva::webhooks::{Webhook, ID_HEADER, SIGNATURE_HEADER, TIMESTAMP_HEADER};
 use seiva::worker::{WorkerConfig, WorkerReport};
-use seiva_data_dorm::{connect, delivery_migrations, DormConfig, DormDeliveryLedger};
+use seiva_persistence::dorm::{connect, delivery_migrations, DormConfig, DormDeliveryLedger};
 
 // ---------------------------------------------------------------------------
 // 1. The production HttpSender adapter (the one seam the engine leaves a port).
@@ -663,7 +663,7 @@ mod tests {
     }
 
     /// A parseable DSN deadpool accepts lazily — the handle builds without a live
-    /// Postgres, the technique `seiva-data-dorm`'s own tests use.
+    /// Postgres, the technique `seiva-persistence`'s own tests use.
     fn lazy_dorm_config() -> DormConfig {
         DormConfig {
             dsn: "host=localhost user=u dbname=x sslmode=disable".into(),

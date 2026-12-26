@@ -21,7 +21,7 @@ use seiva::{controller, facade, register_admin};
 use seiva_core::ports::{
     BoxError, IdempotencyOutcome, IdempotencyStore, PortResult, Scope, UnitOfWork,
 };
-use seiva_data_dorm::DormUnitOfWork;
+use seiva_persistence::dorm::DormUnitOfWork;
 use serde::{Deserialize, Serialize};
 
 /// The durable idempotency window: a key is honoured for replay for this long

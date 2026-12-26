@@ -33,17 +33,17 @@ manifests name `seiva` and `seiva-core` and no other crate of the framework.
 
 ## Not on crates.io
 
-Seven of the 11 crates in the tree are not on crates.io (measured 2026-12-25), and
+Five of the nine crates in the tree are not on crates.io, and
 [ADR 0061](adr/0061-four-published-crates.md) keeps it that way: Seiva publishes four
-crates, and no new name is added. All seven carry `publish = false`, so cargo refuses to
+crates, and no new name is added. All five carry `publish = false` and live in `adapters/`, not in `crates/`
+([ADR 0062](adr/0062-one-persistence-contract.md)), so cargo refuses to
 upload them:
 
 | Crate | Why |
 | --- | --- |
 | `seiva-mcp`, `seiva-rag-worker` | They depend on DORM by **git revision**, which crates.io refuses outright |
-| `seiva-data-dorm`, `seiva-outbox-relay` | `publish = false`: the DORM boundary, kept out of the published surface ([ADR 0004](adr/0004-dorm-data-layer-gateway.md)) |
-| `seiva-data-seaorm` | `publish = false`, unlike its sqlx sibling. `--data seaorm` records the layer and the project builds, but the reference adapter cannot be installed from the registry |
-| `seiva-auth-webauthn`, `seiva-duckdb` | `publish = false`: never published. The first needs Rust 1.89 and an MPL-2.0 dependency, the second compiles a C++ library |
+| `seiva-persistence` | `publish = false`: the DORM boundary ([ADR 0004](adr/0004-dorm-data-layer-gateway.md)) and the SeaORM layer. `--data seaorm` records the layer and the project builds, but the adapter cannot be installed from the registry, unlike its sqlx sibling |
+| `seiva-passkeys`, `seiva-analytics` | `publish = false`: never published. The first needs Rust 1.89 and an MPL-2.0 dependency, the second compiles a C++ library |
 
 `seiva-core` is new in `0.6.0`. It replaces `seiva-ports`,
 `seiva-contract`, `seiva-testing` and `seiva-cqrs`; `seiva` replaces `seiva-http`,
@@ -81,13 +81,12 @@ cycle.
 
 A bump is not only the `version` field:
 
-- **The fourteen lockfiles outside the root.** Every workspace-excluded crate and
+- **The twelve lockfiles outside the root.** Every workspace-excluded crate and
   app keeps its own `Cargo.lock`, and the CI jobs that build them run `--locked`:
   `apps/ai-gateway`, `apps/admin-data-e2e`, `apps/dorm-e2e`, `apps/webhook-delivery-service`,
-  `apps/webhook-delivery-e2e`, `benchmarks/hot-path`, `crates/seiva-auth-webauthn`,
-  `crates/seiva-data-dorm`, `crates/seiva-data-seaorm`, `crates/seiva-duckdb`,
-  `crates/seiva-mcp`, `crates/seiva-outbox-relay`,
-  `crates/seiva-rag-worker` and `benchmarks/rust-frameworks/seiva`. Let cargo reconcile each one
+  `apps/webhook-delivery-e2e`, `benchmarks/hot-path`, `adapters/seiva-passkeys`,
+  `adapters/seiva-persistence`, `adapters/seiva-analytics`, `adapters/seiva-mcp`,
+  `adapters/seiva-rag-worker` and `benchmarks/rust-frameworks/seiva`. Let cargo reconcile each one
   (`cargo metadata --manifest-path <dir>/Cargo.toml`) — never edit a lockfile by
   hand, and never by search-and-replace on a version string: a third-party crate
   can carry the same number.

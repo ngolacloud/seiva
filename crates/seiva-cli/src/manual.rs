@@ -280,13 +280,19 @@ pub static ENTRIES: &[Entry] = &[
     Entry {
         path: "service add",
         group: "Topology",
-        examples: &[(
-            "add an apps/orders-service binary that mounts only `orders`, on the next \
-             free port above the monolith's (8081, 8082, …), recorded in its module.toml; \
-             its own database becomes `datasource orders` (ORDERS_DATABASE_URL) in the \
-             project schema",
-            "seiva service add orders",
-        )],
+        examples: &[
+            (
+                "add an apps/orders-service binary that mounts only `orders`, on the next \
+                 free port above the monolith's (8081, 8082, …), recorded in its module.toml; \
+                 its own database becomes `datasource orders` (ORDERS_DATABASE_URL) in the \
+                 project schema",
+                "seiva service add orders",
+            ),
+            (
+                "the same service on SeaORM, while the monolith stays on the project's layer",
+                "seiva service add orders --data seaorm",
+            ),
+        ],
         see_also: &["service remove", "module new", "start"],
     },
     Entry {

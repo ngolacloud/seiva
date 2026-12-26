@@ -104,7 +104,7 @@ unit_of_work.transaction(scope, || async {     // the tenant, or Scope::Global
 }).await?;
 ```
 
-The `seiva-data-dorm` gateway implements that port by mapping it straight onto
+The `seiva-persistence` gateway implements that port by mapping it straight onto
 DORM's closure-scoped executor: a per-module session (`with_session` — strict
 mode requires one) plus `db::atomic` (a real database transaction). The port's
 boundary error is bridged to a DORM error so `atomic` rolls back on failure, and

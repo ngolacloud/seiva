@@ -491,6 +491,12 @@ enum GenerateWhat {
         /// The module to split out.
         #[arg(add = ArgValueCandidates::new(complete::splittable_modules))]
         name: String,
+        /// The data layer of this service (ADR 0062): `sqlx`, `seaorm`, `dorm` or
+        /// `external`; without it, the project's. The monolith keeps its own. For a module
+        /// created with `--persist`, `seaorm` writes the service's repository, and `dorm`
+        /// is refused for now.
+        #[arg(long, add = ArgValueCandidates::new(complete::data_layers))]
+        data: Option<String>,
         /// Print the files it would create and edit, and write nothing.
         #[arg(long)]
         dry_run: bool,
@@ -535,6 +541,12 @@ enum ServiceAction {
         /// A module of this project (TAB lists those without a service).
         #[arg(add = ArgValueCandidates::new(complete::splittable_modules))]
         name: String,
+        /// The data layer of this service (ADR 0062): `sqlx`, `seaorm`, `dorm` or
+        /// `external`; without it, the project's. The monolith keeps its own. For a module
+        /// created with `--persist`, `seaorm` writes the service's repository, and `dorm`
+        /// is refused for now.
+        #[arg(long, add = ArgValueCandidates::new(complete::data_layers))]
+        data: Option<String>,
         /// Print the files it would create and edit, and write nothing.
         #[arg(long)]
         dry_run: bool,
@@ -1417,19 +1429,64 @@ fn module_persists(root: &Path, name: &str) -> bool {
         .any(|source| scaffold::is_persisted(&source))
 }
 
-/// The files of `name`'s own service, on the database when the module is.
+/// The files of `name`'s own service, on the database when the module is. `data` is the
+/// layer asked for with `--data`; without it the service is on the project's.
 fn service_files(
     root: &Path,
     name: &str,
     port: u16,
     shape: scaffold::ModuleShape,
-) -> Result<Vec<scaffold::GeneratedFile>, scaffold::ScaffoldError> {
-    let files = scaffold::service_files_for_shape(name, port, project_layer(), shape)?;
-    if module_persists(root, name) {
-        scaffold::persist_service(files, name, shape)
-    } else {
-        Ok(files)
+    data: Option<scaffold::DataLayer>,
+) -> Result<Vec<scaffold::GeneratedFile>, String> {
+    use scaffold::DataLayer::{Dorm, External, SeaOrm, Sqlx};
+    let generate = |layer| {
+        scaffold::service_files_for_shape(name, port, layer, shape).map_err(|err| err.to_string())
+    };
+    if !service_persists(root, name, data) {
+        return generate(data.unwrap_or_else(project_layer));
     }
+    // A module that persists does it on sqlx; the other layers start from that service.
+    let files = generate(Sqlx)?;
+    let on_sqlx =
+        |files| scaffold::persist_service(files, name, shape).map_err(|err| err.to_string());
+    match data {
+        None | Some(Sqlx | External) => on_sqlx(files),
+        Some(Dorm) => Err(format!(
+            "`{name}` keeps its records in PostgreSQL, and `--data dorm` does not write a \
+             DORM repository for that yet. Use `--data sqlx` or `--data seaorm`."
+        )),
+        Some(SeaOrm) => {
+            let read = |path: PathBuf| {
+                std::fs::read_to_string(&path)
+                    .map_err(|err| format!("reading {}: {err}", path.display()))
+            };
+            let source = scaffold::AdapterSource::of_project(&read(root.join("Cargo.toml"))?)
+                .ok_or_else(|| {
+                    format!(
+                        "the SeaORM layer, `seiva-persistence`, is not on crates.io, and this \
+                         project takes `seiva` from there. Install the CLI from git and move \
+                         the project to the same revision:\n\
+                         \x20 cargo install --git {} seiva-cli\n\
+                         \x20 seiva upgrade",
+                        scaffold::FRAMEWORK_REPOSITORY
+                    )
+                })?;
+            let domain = root.join("modules").join(name).join(match shape {
+                scaffold::ModuleShape::Layered => "domain/src/lib.rs",
+                scaffold::ModuleShape::Lite => "src/domain.rs",
+            });
+            let fields = scaffold::record_fields(&read(domain)?)
+                .map_err(|err| format!("cannot write a SeaORM repository for `{name}`: {err}"))?;
+            scaffold::seaorm_service(on_sqlx(files)?, name, &fields, shape, &source)
+                .map_err(|err| err.to_string())
+        }
+    }
+}
+
+/// Whether the service of `name` keeps its records in the database it owns. With
+/// `external` the persistence is the project's to write.
+fn service_persists(root: &Path, name: &str, data: Option<scaffold::DataLayer>) -> bool {
+    data != Some(scaffold::DataLayer::External) && module_persists(root, name)
 }
 
 /// `seiva module reshape <m> --to lite|layered` (ADR 0058): see `reshape`.
@@ -1707,7 +1764,14 @@ fn deprecated_verb(old: &str, new: &str) {
     );
 }
 
-fn module_split(name: &str, dry_run: bool) -> ExitCode {
+fn module_split(name: &str, data: Option<&str>, dry_run: bool) -> ExitCode {
+    let data = match data.map(scaffold::DataLayer::parse).transpose() {
+        Ok(data) => data,
+        Err(err) => {
+            eprintln!("seiva: {err}");
+            return ExitCode::from(64);
+        }
+    };
     if let Err(err) = scaffold::validate_name(name) {
         eprintln!("seiva: {err}");
         return ExitCode::FAILURE;
@@ -1754,12 +1818,12 @@ fn module_split(name: &str, dry_run: bool) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let layer = project_layer();
-    let files = match service_files(root, name, port, shape) {
+    let layer = data.unwrap_or_else(project_layer);
+    let files = match service_files(root, name, port, shape, data) {
         Ok(files) => files,
         Err(err) => {
             eprintln!("seiva: {err}");
-            return ExitCode::FAILURE;
+            return ExitCode::from(64);
         }
     };
     let member = scaffold::service_member_path(name);
@@ -1771,6 +1835,10 @@ fn module_split(name: &str, dry_run: bool) -> ExitCode {
         changes.edit(module_dir.join("module.toml"), |s| {
             scaffold::set_module_mode(s, "service")
                 .and_then(|s| scaffold::set_module_port(&s, Some(port)))
+                .and_then(|s| match data {
+                    Some(_) => scaffold::set_service_data_layer(&s, data),
+                    None => Ok(s),
+                })
         })?;
         // The project schema records the service's own database (ADR 0055).
         record_service_datasource(&mut changes, root, name)
@@ -1811,7 +1879,7 @@ fn module_split(name: &str, dry_run: bool) -> ExitCode {
     println!("Split module `{name}` into a service. Created apps/{name}-service (mounts only `{name}`), registered it in the workspace and set mode = \"service\" and port = {port} in modules/{name}/module.toml.");
     println!(
         "It OWNS its data: `apps/{name}-service/compose.yaml` brings it up with its own `{name}-db`, read from {env} — recorded as `datasource {name}` in {schema} (microservices decentralized data). {}",
-        if module_persists(root, name) {
+        if service_persists(root, name, data) {
             scaffold::persisted_service_note(name)
         } else {
             scaffold::service_data_note(name, layer)
@@ -1988,6 +2056,7 @@ fn upgrade(dry_run: bool) -> ExitCode {
     let mut leftovers: Vec<String> = Vec::new();
     let workspace_manifest = root.join("Cargo.toml");
     let source = framework_source();
+    let mut adapter = None;
     for path in project_manifests(root) {
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
@@ -2079,6 +2148,19 @@ fn upgrade(dry_run: bool) -> ExitCode {
                         .join("\n")
                 );
             }
+        }
+        // The workspace manifest comes first, so its patch is settled by now.
+        if path == workspace_manifest {
+            adapter = scaffold::AdapterSource::of_project(&new);
+        } else if let Some(moved) = adapter
+            .as_ref()
+            .and_then(|source| scaffold::retarget_adapter(&new, source))
+        {
+            new = moved;
+            patched = true;
+            changes.push(format!(
+                "{shown}: `seiva-persistence` comes from where the project takes `seiva`"
+            ));
         }
         for (line, krate) in migrate::leftovers(&new, "#", false) {
             leftovers.push(format!("{shown}:{line}: `{krate}`"));
@@ -2273,7 +2355,13 @@ fn service_is_as_generated(root: &Path, name: &str, on_disk: &[String]) -> bool 
         return false;
     };
     let shape = scaffold::module_shape(&module_toml);
-    let Ok(generated) = service_files(root, name, port, shape) else {
+    let Ok(generated) = service_files(
+        root,
+        name,
+        port,
+        shape,
+        scaffold::service_data_layer(&module_toml),
+    ) else {
         return false;
     };
     on_disk.iter().all(|path| {
@@ -2356,6 +2444,7 @@ fn module_merge(name: &str, dry_run: bool, allow_dirty: bool) -> ExitCode {
         .edit(module_toml, |s| {
             scaffold::set_module_mode(s, "library")
                 .and_then(|s| scaffold::set_module_port(&s, None))
+                .and_then(|s| scaffold::set_service_data_layer(&s, None))
         })
         .is_ok()
     {
@@ -5105,7 +5194,7 @@ fn doctor_findings() -> Vec<Finding> {
     add("binary", "version", Health::Ok, seiva::VERSION.to_owned());
     // The flag, not a link. Saying "linked" here contradicted the `data layer`
     // row above it for every sqlx project, and claimed a gateway that no binary
-    // carries: `seiva-data-dorm` is workspace-excluded, unpublished, and reached
+    // carries: `seiva-persistence` is workspace-excluded, unpublished, and reached
     // by a project directly (ADR 0001, decision 5).
     add(
         "binary",
@@ -5419,7 +5508,7 @@ fn main() -> ExitCode {
             } => module_reshape(&name, &to, dry_run, allow_dirty),
             ModuleAction::Split { name, dry_run } => {
                 deprecated_verb("module split", "service add");
-                module_split(&name, dry_run)
+                module_split(&name, None, dry_run)
             }
             ModuleAction::Merge {
                 name,
@@ -5431,7 +5520,11 @@ fn main() -> ExitCode {
             }
         },
         Command::Service { action } => match action {
-            ServiceAction::Add { name, dry_run } => module_split(&name, dry_run),
+            ServiceAction::Add {
+                name,
+                data,
+                dry_run,
+            } => module_split(&name, data.as_deref(), dry_run),
             ServiceAction::Remove {
                 name,
                 dry_run,
@@ -5465,7 +5558,11 @@ fn main() -> ExitCode {
                 },
                 dry_run,
             ),
-            GenerateWhat::Service { name, dry_run } => module_split(&name, dry_run),
+            GenerateWhat::Service {
+                name,
+                data,
+                dry_run,
+            } => module_split(&name, data.as_deref(), dry_run),
             GenerateWhat::Migration { name } => db_dev(&name),
             GenerateWhat::Operation {
                 module,

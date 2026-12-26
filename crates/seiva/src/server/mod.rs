@@ -28,7 +28,7 @@
 //! # DORM-free
 //!
 //! This crate depends on no `dorm-*` crate and on none of the excluded,
-//! DORM-git-coupled Seiva crates (`seiva-data-dorm`, `seiva-outbox-relay`,
+//! DORM-git-coupled Seiva crates (`seiva-persistence`,
 //! `seiva-rag-worker`, `seiva-mcp`). It declares no cargo feature that could pull
 //! any of them in. [`run_workers`] therefore ships a no-op demonstration pass
 //! today; the real transactional-outbox relay pass is injected here behind the
@@ -923,7 +923,7 @@ pub const DEFAULT_WORKER_INTERVAL: Duration = Duration::from_secs(30);
 /// The demonstration worker pass: a no-op that processes nothing and never fails.
 ///
 /// It exists so the worker host has a real pass to drive today, DORM-free. The
-/// real transactional-outbox relay pass (`seiva-outbox-relay`, DORM-git-coupled)
+/// real transactional-outbox relay pass (`seiva_persistence::dorm::relay`, DORM-git-coupled)
 /// is injected in its place behind the framework's `dorm` feature once that
 /// feature is wired — this crate does not wire DORM now.
 ///

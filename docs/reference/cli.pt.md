@@ -503,6 +503,11 @@ gerado arranca sobre os adaptadores em memória, como um módulo novo, ou sobre 
 própria base de dados quando o módulo foi criado com `--persist`. O `--dry-run` lista
 a edição do esquema com os ficheiros.
 
+O `--data <layer>` põe o serviço numa camada de dados diferente da do projecto, e regista-a
+como `service_data` no `module.toml`. Com `--data seaorm`, o serviço de um módulo criado com
+`--persist` recebe o seu próprio repositório SeaORM; vê
+[uma camada de dados por serviço](../topics/data-layer/multiple-databases.md#uma-camada-de-dados-por-servico).
+
 Cada serviço recebe a sua própria porta: a primeira livre acima da do
 monólito (8081, 8082, …; uma porta libertada pelo `remove` é reutilizada). Fica
 escrita no `module.toml` do módulo como `port`, e o `Delonixfile` e o

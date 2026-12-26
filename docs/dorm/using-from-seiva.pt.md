@@ -22,7 +22,7 @@ que mantém os casos de uso testáveis em unidade. Desligar o DORM é simplesmen
 
 ## A funcionalidade `dorm` e o gateway
 
-Todo o acoplamento ao DORM vive numa única crate — o gateway `seiva-data-dorm` —
+Todo o acoplamento ao DORM vive numa única crate — o gateway `seiva-persistence` —
 compilada só quando activas a funcionalidade `dorm`. O resto do Seiva depende só
 das portas só-trait em `seiva-core`. A camada `infrastructure` de um módulo usa o
 gateway para construir o seu handle DORM e para satisfazer as portas que a sua
@@ -31,7 +31,7 @@ gateway para construir o seu handle DORM e para satisfazer as portas que a sua
 ```
 application  ──(ports: UnitOfWork, EventPublisher, Clock, IdGenerator, RecordRepository)──▶
                                                                                       infrastructure
-                                                                                        └─ seiva-data-dorm (feature = "dorm")
+                                                                                        └─ seiva-persistence (feature = "dorm")
 ```
 
 O gateway depende do DORM por versão de crate publicada e implementa as quatro
@@ -62,7 +62,7 @@ esquecer:
   falsificados.
 
 ```rust
-use seiva_data_dorm::{connect, DormConfig};
+use seiva_persistence::dorm::{connect, DormConfig};
 
 let db = connect(&DormConfig {
     dsn: module_dsn,
@@ -78,7 +78,7 @@ via de CLI abaixo e para um programa DORM autónomo.)
 ## O relay do outbox
 
 O `EventPublisher` respaldado pelo DORM só escreve no outbox; algo tem de
-encaminhar essas linhas para o broker. Esse é o worker `seiva-outbox-relay`. Uma
+encaminhar essas linhas para o broker. Esse é o worker `seiva_persistence::dorm::relay`. Uma
 passagem drena um lote do outbox em base de dados e publica cada evento através de
 um `Publisher` de mensagens, **pelo-menos-uma-vez**: o cursor avança só depois de
 um publish bem-sucedido, por isso um publish falhado faz retry, e após um limite o

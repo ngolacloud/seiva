@@ -4,6 +4,19 @@
 > este ficheiro. O lado DORM da campanha tem o seu tracker em
 > `../DORM/docs/progress-dorm-seiva.md`.
 
+## Estado (2026-12-26) — um só contrato de persistência (ADR 0062)
+
+A [ADR 0062](adr/0062-one-persistence-contract.md) decide que o DORM, o SeaORM e o sqlx são
+implementações do mesmo contrato, escolhidas por serviço. Construídas as fatias 1, 2 e 3, no branch
+`feat/persistence-contract`: a suite `seiva_core::testing::persistence`, que as três camadas
+passam contra o PostgreSQL; o `abort` do DORM e o `purge_expired` do duplo, que falhavam nela;
+e a entrega de eventos do SeaORM. A fatia 2 juntou o
+`seiva-data-dorm`, o `seiva-data-seaorm` e o `seiva-outbox-relay` no `seiva-persistence`, e
+passou os crates não publicados para `adapters/`. A fatia 3 deu o `--data` ao `service add`: o
+serviço de um módulo com `--persist` pode correr em SeaORM enquanto o monólito corre em sqlx;
+em DORM é recusado até ao ORM nativo. Faltam o worker do índice sem DORM e o
+`seiva::persistence::sqlx`.
+
 ## Estado (2026-12-23) — quatro crates publicados (ADR 0061)
 
 A [ADR 0061](adr/0061-four-published-crates.md) decide publicar só `seiva`, `seiva-core`,

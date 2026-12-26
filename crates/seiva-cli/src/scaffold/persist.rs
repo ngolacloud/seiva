@@ -131,7 +131,7 @@ fn column_type(field: &Field) -> &'static str {
 }
 
 /// The value bound to a column. PostgreSQL has no unsigned type, so those widen.
-fn bind(field: &Field) -> String {
+pub(super) fn bind(field: &Field) -> String {
     let value = format!("record.{}", field.name());
     match (field.kind(), field.is_optional()) {
         (Kind::U32, false) => format!("i64::from({value})"),
@@ -142,15 +142,24 @@ fn bind(field: &Field) -> String {
     }
 }
 
-/// The argument of `Record::new` read back from `row`.
+/// How sqlx reads a column, and how SeaORM does: `@ty@` is its type, `@name@` its name.
+const SQLX_COLUMN: &str = "row.try_get::<@ty@, _>(\"@name@\")?";
+pub(super) const SEAORM_COLUMN: &str = "row.try_get::<@ty@>(\"\", \"@name@\")?";
+
+/// The argument of `Record::new` read back from `row`, through sqlx.
 fn read(field: &Field) -> String {
+    read_with(field, SQLX_COLUMN)
+}
+
+/// The same with `column` as the way to read one.
+pub(super) fn read_with(field: &Field, column: &str) -> String {
     let get = |ty: &str| {
         let ty = if field.is_optional() {
             format!("Option<{ty}>")
         } else {
             ty.to_owned()
         };
-        format!("row.try_get::<{ty}, _>(\"{}\")?", field.name())
+        column.replace("@ty@", &ty).replace("@name@", field.name())
     };
     let back = |ty: &str| {
         if field.is_optional() {
@@ -351,7 +360,12 @@ fn replace(file: &mut GeneratedFile, from: &str, to: &str) -> Result<(), Scaffol
     Ok(())
 }
 
-fn replaced(text: &str, from: &str, to: &str, what: &str) -> Result<String, ScaffoldError> {
+pub(super) fn replaced(
+    text: &str,
+    from: &str,
+    to: &str,
+    what: &str,
+) -> Result<String, ScaffoldError> {
     if !text.contains(from) {
         return Err(ScaffoldError::MissingAnchor {
             anchor: from.to_owned(),

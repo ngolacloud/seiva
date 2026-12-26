@@ -106,7 +106,7 @@ unit_of_work.transaction(scope, || async {     // the tenant, or Scope::Global
 }).await?;
 ```
 
-O gateway `seiva-data-dorm` implementa essa porta mapeando-a directamente para o
+O gateway `seiva-persistence` implementa essa porta mapeando-a directamente para o
 executor de âmbito-closure do DORM: uma sessão por módulo (`with_session` — o modo
 estrito exige uma) mais `db::atomic` (uma transacção real de base de dados). O erro
 de fronteira da porta é ligado a um erro DORM para que `atomic` faça rollback na

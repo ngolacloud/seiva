@@ -1,0 +1,102 @@
+# seiva-passkeys — passkeys (WebAuthn / FIDO2) for Seiva (ADR 0037).
+#
+# The ceremonies are `webauthn-rs`'s: no CBOR, COSE or attestation parsing is
+# written here. `webauthn-rs` is MPL-2.0 (file-level copyleft: only changes to its
+# own files would have to be published) and asks Rust 1.89, above the workspace
+# MSRV, so — like `seiva-analytics` — this crate is EXCLUDED from the default
+# workspace (root `exclude`) and built by its own CI job via `--manifest-path`.
+# `deny.toml` allows MPL-2.0 for the webauthn-rs crates only.
+[package]
+name = "seiva-passkeys"
+version = "0.6.0"
+# Its name does not go to crates.io (ADR 0061).
+publish = false
+edition = "2021"
+license = "MIT OR Apache-2.0"
+authors = ["NgolaCloud <angolar.devops@gmail.com>"]
+repository = "https://github.com/ngolacloud/seiva"
+homepage = "https://github.com/ngolacloud/seiva"
+rust-version = "1.89"
+description = "Passkeys (WebAuthn / FIDO2) for Seiva: registration and authentication ceremonies over webauthn-rs, one-time challenges with a TTL, clone detection by the signature counter."
+keywords = ["webauthn", "passkey", "fido2", "seiva"]
+categories = ["authentication", "web-programming"]
+
+[features]
+# The in-memory `ChallengeStore` and `CredentialStore` doubles.
+testing = []
+# The Redis `ChallengeStore`: the shared ceremony state a multi-replica
+# deployment needs, so a browser that begins on one pod can finish on another
+# (ADR 0037). OFF by default — a single-replica deployment links no Redis client.
+# It lives HERE rather than in a crate of its own because the `ChallengeStore`
+# port lives here: a separate crate would have to depend on this one and so drag
+# `webauthn-rs` (MPL-2.0, Rust 1.89) in just to see a two-method trait over
+# `Vec<u8>`. `seiva::realtime`'s Redis bridge is the same shape; a separate
+# crate (`seiva::ratelimit`) is what a port that lives in a workspace
+# MEMBER gets.
+redis = ["dep:redis"]
+# The Postgres `CredentialStore`: the registered passkeys, shared by every
+# replica and surviving a restart (ADR 0037). OFF by default — a single-replica
+# deployment that keeps its passkeys elsewhere links no database driver. Same
+# reasoning as `redis` for living HERE: `StoredCredential` carries `webauthn-rs`'s
+# `Passkey`, so a crate of its own would link `webauthn-rs` (MPL-2.0, Rust 1.89)
+# anyway, and would only add a second excluded crate and a second CI job. `sqlx`
+# and not DORM, as `seiva::sqlx::jobs` and `seiva::sqlx::pgvector` are.
+postgres = ["dep:sqlx"]
+
+[dependencies]
+seiva-core = { version = "0.6.0", path = "../../crates/seiva-core" }
+# ADR 0036's step-up and mandatory policy. The dependency can only run this way
+# round: that crate is on the workspace MSRV, this one asks 1.89, so it cannot
+# depend on this. Nothing of `webauthn-rs` crosses over — only `FactorKind`,
+# `VerifiedElsewhere` and the `EnrolledFactor` port travel.
+seiva = { path = "../../crates/seiva", default-features = false, features = ["mfa"] }
+# `danger-allow-state-serialisation`: the ceremony state must be stored to finish
+# on another pod (ADR 0037). It is kept SERVER-side, in the `ChallengeStore`, and
+# never sent to the browser, which is what the "danger" warns about.
+webauthn-rs = { version = "0.6", features = ["danger-allow-state-serialisation"] }
+async-trait = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+url = "2"
+# Credential ids as text (base64url without padding, as the browser sends them).
+base64 = "0.23"
+# The shared ceremony store, behind the `redis` feature. Same client and features
+# as `seiva::ratelimit` and `seiva::realtime`, so one deployment runs one
+# Redis client: no `script`, because `GETDEL` already spends a ceremony in one
+# atomic command and a Lua script would be a second way to do the same thing.
+redis = { version = "0.27", default-features = false, features = [
+    "tokio-comp",
+    "connection-manager",
+], optional = true }
+# The durable passkey directory, behind the `postgres` feature. Same version and
+# features as `seiva::sqlx`, so one deployment runs one Postgres driver; the
+# `uuid` feature because a subject is a `Uuid` and belongs in a `UUID` column, and
+# no `json` feature because the passkey travels as text and is cast to `JSONB` in
+# the statement — the store reads `passkey->'cred'->>'counter'` in SQL, which is
+# what fences the signature counter under a real race.
+sqlx = { version = "0.9", default-features = false, features = [
+    "runtime-tokio",
+    "postgres",
+    "uuid",
+], optional = true }
+
+[dev-dependencies]
+seiva-passkeys = { path = ".", features = ["testing", "redis", "postgres"] }
+# The far side of the seam, with its own doubles: the tests mint a real
+# `StepUpChallenge` rather than asserting against a hand-built look-alike.
+seiva = { path = "../../crates/seiva", default-features = false, features = ["mfa", "testing"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "time"] }
+# The simulated authenticator: a P-256 key, the CBOR of the attestation object and
+# the COSE key, and the SHA-256 the signature covers.
+p256 = { version = "0.14", features = ["ecdsa"] }
+sha2 = "0.11"
+serde_cbor_2 = "0.13"
+# The durable-directory tests drop and re-create their own table, so each owns
+# one and the file runs in parallel against one server. Same version and features
+# as the optional dependency above: a test must not link a second Postgres driver.
+sqlx = { version = "0.9", default-features = false, features = [
+    "runtime-tokio",
+    "postgres",
+    "uuid",
+] }

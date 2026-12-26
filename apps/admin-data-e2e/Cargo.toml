@@ -26,7 +26,7 @@ path = "src/main.rs"
 [dependencies]
 seiva = { path = "../../crates/seiva", default-features = false, features = ["server", "console-admin", "ratelimit-redis"] }
 seiva-core = { path = "../../crates/seiva-core" }
-seiva-data-dorm = { path = "../../crates/seiva-data-dorm" }
+seiva-persistence = { path = "../../adapters/seiva-persistence", features = ["dorm"] }
 dorm-core = "0.6"
 # The `#[controller]` macro expands to an axum router.
 axum = "0.8"

@@ -79,7 +79,8 @@ As linhas entregues ficam até chamares `purge_delivered(age)`.
     A transacção fica aberta enquanto um subscritor corre. Para trabalho lento,
     [põe um trabalho na fila](durable-jobs.md).
 
-O SeaORM não tem relay. O DORM tem o seu, o `seiva-outbox-relay`.
+Em SeaORM, o `seiva_persistence::seaorm::outbox_relay` dá-te este mesmo relay. O DORM tem o
+seu, o `seiva_persistence::dorm::relay`.
 
 ## Atravessar para outro serviço
 

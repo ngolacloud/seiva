@@ -159,7 +159,7 @@ Each is opt-in, and [the crates](reference/crates/index.md) lists them all:
 - **Events and work** — `seiva::events`, `seiva::messaging` (NATS, AMQP, Kafka),
   `seiva::worker`, `seiva::jobs`.
 - **Identity** — `seiva::identity`, `seiva::auth` (Argon2id), `seiva::mfa`,
-  `seiva-auth-webauthn`, `seiva::oauth`, `seiva::scim`.
+  `seiva-passkeys`, `seiva::oauth`, `seiva::scim`.
 - **Reaching people** — `seiva::mail`, `seiva::notifications`, `seiva::realtime`.
 - **Files and outbound calls** — `seiva::storage`, `seiva::egress`, `seiva::webhooks`,
   `seiva::webhooks::delivery`.
@@ -189,10 +189,9 @@ DORM brought in as the native ORM `seiva-orm`, and the
 ## DORM: experimental, optional, and isolated
 
 DORM is an experimental data layer (the scaffold defaults to sqlx) and enters through exactly one crate,
-`seiva-data-dorm` (the Gateway pattern), behind the `dorm` feature. Switching the
+`seiva-persistence` (the Gateway pattern), behind the `dorm` feature. Switching the
 data layer off is simply not compiling that crate. So that the default build
-pulls no ORM at all, the gateway and its companions (`seiva-outbox-relay`,
-`seiva-rag-worker`, `seiva-mcp`) are **excluded from the default workspace**.
+pulls no ORM at all, the gateway and its companions (`seiva-rag-worker`, `seiva-mcp`) are **excluded from the default workspace**.
 
 DORM itself is public ([ngolacloud/dorm](https://github.com/ngolacloud/dorm),
 Apache-2.0): the gateway depends on the published `dorm-core`/`dorm-outbox` from

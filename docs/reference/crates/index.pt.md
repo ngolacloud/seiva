@@ -47,10 +47,9 @@ O sqlx é o predefinido. Os adaptadores marcados *não publicado* só se compila
 | --- | --- |
 | `seiva::sqlx` | A camada predefinida, sobre Postgres (feature `sqlx`; precisa do Rust 1.94): unit of work, outbox e o seu relay, idempotência, auditoria, refresh tokens, segurança ao nível da linha, notificações (feature `notifications`). |
 | `seiva::ambient_tx` | A transacção a que um repositório se junta sem a receber; partilhada pelos adaptadores SQL (feature `ambient-tx`, ligada com a `sqlx`). |
-| `seiva-data-seaorm` | O adaptador de referência SeaORM. Não tem relay da outbox. *Não publicado.* |
-| `seiva-data-dorm` | O adaptador DORM, experimental (feature `dorm`). *Não publicado.* |
-| `seiva-outbox-relay` | O relay da outbox do DORM para um broker. *Não publicado.* |
-| `seiva-duckdb` | Exportação e importação de Parquet e CSV através do DuckDB, e análise só de leitura. *Não publicado.* |
+| `seiva_persistence::seaorm` | A camada SeaORM (feature `seaorm`). O relay do `seiva::sqlx` entrega os seus eventos. *Não publicado.* |
+| `seiva_persistence::dorm` | A camada DORM, experimental (feature `dorm`), com o relay da sua outbox em `dorm::relay`. *Não publicado.* |
+| `seiva-analytics` | Exportação e importação de Parquet e CSV através do DuckDB, e análise só de leitura. *Não publicado.* |
 
 ## Eventos, jobs e entrega
 
@@ -83,7 +82,7 @@ O sqlx é o predefinido. Os adaptadores marcados *não publicado* só se compila
 | `seiva::identity` | Quem está a chamar: autenticadores de JWT e de chaves de API, rotação de JWKS, tokens de acesso e refresh tokens. |
 | `seiva::auth` | Hashing de palavras-passe (Argon2id). |
 | `seiva::mfa` | Códigos TOTP, códigos de recuperação e step-up. |
-| `seiva-auth-webauthn` | Passkeys. *Não publicado.* |
+| `seiva-passkeys` | Passkeys. *Não publicado.* |
 | `seiva::oauth` | A lógica de um servidor de autorização OAuth 2.1, sem os endpoints HTTP. |
 | `seiva::scim` | Aprovisionamento de utilizadores e grupos por SCIM 2.0 (rotas com a feature `http` também). |
 | `seiva::kms` | Cifra de segredos guardados, com chaves no Vault, num KMS de cloud ou num ficheiro local. |

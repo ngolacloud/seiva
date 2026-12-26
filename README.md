@@ -141,7 +141,7 @@ going: DORM is to become Seiva's native ORM, `seiva-orm`. That part is not built
 what you read here is what the code does today.
 
 The framework **core never depends on DORM** — or on any ORM. DORM enters only
-through the `seiva-data-dorm` gateway behind the `dorm` feature, and the
+through the `seiva-persistence` gateway behind the `dorm` feature, and the
 dependency is one-way (Seiva → DORM, never the reverse). Everything in this
 workspace builds and tests **without** DORM; the DORM-coupled crates are a
 separate build (see the architecture guide). DORM itself is public
@@ -155,9 +155,9 @@ separate build (see the architecture guide). DORM itself is public
 | Contract and core | `seiva` (the framework: each capability is a module), `seiva-core` (what a facade and a use case are written against), `seiva-macros` |
 | Transports | `seiva` (`http`, `openapi`, `grpc`, `client`, `realtime`) |
 | Runtime | `seiva` (`server`, `config`, `worker`, `observability`, `resilience`, `ratelimit`) |
-| Data | `seiva` (`sqlx`, `ambient_tx`, `storage`), `seiva-data-seaorm`, `seiva-duckdb` |
+| Data | `seiva` (`sqlx`, `ambient_tx`, `storage`), `seiva-persistence`, `seiva-analytics` |
 | Events and jobs | `seiva` (`events`, `messaging`, `jobs`, `sqlx::jobs`) |
-| Identity and security | `seiva` (`identity`, `auth`, `mfa`, `oauth`, `scim`, `kms`, `egress`), `seiva-auth-webauthn` |
+| Identity and security | `seiva` (`identity`, `auth`, `mfa`, `oauth`, `scim`, `kms`, `egress`), `seiva-passkeys` |
 | Mail, notifications, webhooks | `seiva` (`mail`, `notifications`, `webhooks`) |
 | AI | `seiva` (`llm`, `ai_gateway`, `mcp_server`, `agent`, `rag`, `sqlx::pgvector`) |
 | Tooling | `seiva-cli` (the CLI, the scaffold and the lint), `seiva` (`console_admin`) |
@@ -165,7 +165,7 @@ separate build (see the architecture guide). DORM itself is public
 
 [The crates](docs/reference/crates/index.md) describes each one.
 
-The DORM-coupled crates (`seiva-data-dorm`, `seiva-outbox-relay`,
+The DORM-coupled crates (`seiva-persistence`,
 `seiva-rag-worker`, `seiva-mcp`) live in the tree but are excluded from the
 default build; they compile against public DORM (crates.io, plus a pinned git
 revision for the RAG/MCP companions) in dedicated CI jobs that need no secret.

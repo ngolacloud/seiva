@@ -2,7 +2,7 @@
 #
 # The public entrypoint of Delonix Seiva. Each capability is a module behind a
 # feature (ADR 0061), and `seiva-core` is re-exported. The DORM data layer is NOT a
-# dependency here: it enters only through the separate `seiva-data-dorm` gateway
+# dependency here: it enters only through the separate `seiva-persistence` gateway
 # behind the `dorm` feature (ADR 0001, decision 5).
 [package]
 name = "seiva"

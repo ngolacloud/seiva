@@ -47,10 +47,9 @@ sqlx is the default. The adapters marked *not published* are built from this rep
 | --- | --- |
 | `seiva::sqlx` | The default layer, on Postgres (feature `sqlx`; needs Rust 1.94): unit of work, outbox and its relay, idempotency, audit, refresh tokens, row-level security, notifications (feature `notifications`). |
 | `seiva::ambient_tx` | The transaction a repository joins without being handed it; shared by the SQL adapters (feature `ambient-tx`, on with `sqlx`). |
-| `seiva-data-seaorm` | The SeaORM reference adapter. It has no outbox relay. *Not published.* |
-| `seiva-data-dorm` | The DORM adapter, experimental (feature `dorm`). *Not published.* |
-| `seiva-outbox-relay` | The relay of DORM's outbox to a broker. *Not published.* |
-| `seiva-duckdb` | Export and import of Parquet and CSV through DuckDB, and read-only analytics. *Not published.* |
+| `seiva_persistence::seaorm` | The SeaORM layer (feature `seaorm`). The relay of `seiva::sqlx` delivers its events. *Not published.* |
+| `seiva_persistence::dorm` | The DORM layer, experimental (feature `dorm`), with the relay of its outbox in `dorm::relay`. *Not published.* |
+| `seiva-analytics` | Export and import of Parquet and CSV through DuckDB, and read-only analytics. *Not published.* |
 
 ## Events, jobs and delivery
 
@@ -83,7 +82,7 @@ sqlx is the default. The adapters marked *not published* are built from this rep
 | `seiva::identity` | Who is calling: JWT and API-key authenticators, JWKS rotation, access and refresh tokens. |
 | `seiva::auth` | Password hashing (Argon2id). |
 | `seiva::mfa` | TOTP codes, recovery codes and step-up. |
-| `seiva-auth-webauthn` | Passkeys. *Not published.* |
+| `seiva-passkeys` | Passkeys. *Not published.* |
 | `seiva::oauth` | The logic of an OAuth 2.1 authorization server, without its HTTP endpoints. |
 | `seiva::scim` | SCIM 2.0 user and group provisioning (routes behind feature `http` as well). |
 | `seiva::kms` | Encryption of stored secrets, with keys in Vault, a cloud KMS or a local file. |

@@ -491,6 +491,11 @@ data layer (ADR 0055): `add` writes `datasource polls`, read from
 the block. The generated service starts on the in-memory adapters, as a new module
 does, or on its own database when the module was created with `--persist`. `--dry-run` lists the schema edit with the files.
 
+`--data <layer>` puts the service on a data layer other than the project's, and records it as
+`service_data` in `module.toml`. With `--data seaorm`, the service of a module created with
+`--persist` gets a SeaORM repository of its own; see
+[a data layer per service](../topics/data-layer/multiple-databases.md#a-data-layer-per-service).
+
 Each service gets its own port: the first free one above the monolith's
 (8081, 8082, …; a port freed by `remove` is reused). It is written to the module's
 `module.toml` as `port`, and the service's `Delonixfile` and `compose.yaml` use

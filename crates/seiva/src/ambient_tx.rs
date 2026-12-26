@@ -1,5 +1,5 @@
 //! The ambient-transaction read-seam shared by the handle-based SQL reference
-//! adapters (`seiva::sqlx`, `seiva-data-seaorm`; ADR 0030), behind the feature
+//! adapters (`seiva::sqlx`, `seiva_persistence::seaorm`; ADR 0030), behind the feature
 //! `ambient-tx`.
 //!
 //! The "ambient transaction" contract: [`UnitOfWork::transaction`] is scope-based,

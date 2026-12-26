@@ -65,6 +65,8 @@ pub use persist::{
     check_columns, is_persisted, persist_in_app_manifest, persist_in_main, persist_module,
     persist_service, persisted_service_note, persistence_migrations, FRAMEWORK_TABLES,
 };
+mod seaorm_service;
+pub use seaorm_service::{record_fields, retarget_adapter, seaorm_service, AdapterSource};
 mod names;
 pub use names::{validate_new_module_name, validate_operation_name};
 pub mod operation;
@@ -409,6 +411,46 @@ pub fn module_port(module_toml: &str) -> Option<u16> {
         .and_then(|v| v.get("module")?.get("port")?.as_integer())
         .and_then(|n| u16::try_from(n).ok())
         .filter(|&n| n != 0)
+}
+
+/// The data layer a module's service was created with, when `seiva service add` was given
+/// one (`service_data` in `module.toml`, ADR 0062). Pure.
+#[must_use]
+pub fn service_data_layer(module_toml: &str) -> Option<DataLayer> {
+    let toml = toml::from_str::<toml::Value>(module_toml).ok()?;
+    DataLayer::parse(toml.get("module")?.get("service_data")?.as_str()?).ok()
+}
+
+/// Records it, or removes the record. Pure.
+///
+/// # Errors
+///
+/// [`ScaffoldError::MissingAnchor`] when there is no `[module]` table to hold it.
+pub fn set_service_data_layer(
+    module_toml: &str,
+    layer: Option<DataLayer>,
+) -> Result<String, ScaffoldError> {
+    const COMMENT: &str =
+        "# The data layer of this module's service; the monolith keeps the project's.";
+    let without: String = module_toml
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("service_data =") && l.trim() != COMMENT)
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let Some(layer) = layer else {
+        return Ok(without);
+    };
+    if !without.lines().any(|l| l == "[module]") {
+        return Err(ScaffoldError::MissingAnchor {
+            anchor: "[module]".to_owned(),
+            what: "module.toml".to_owned(),
+        });
+    }
+    let line = format!(
+        "[module]\n{COMMENT}\nservice_data = \"{}\"\n",
+        layer.as_str()
+    );
+    Ok(without.replacen("[module]\n", &line, 1))
 }
 
 /// Sets (`Some`) or removes (`None`) the `port = N` line under `[module]` in a
@@ -3182,7 +3224,7 @@ fn infrastructure_lib(snake: &str) -> String {
          //!\n\
          //! The default adapters are in-memory, so a scaffolded project compiles and\n\
          //! runs with NO database. A DORM-backed repository arrives via the `dorm`\n\
-         //! feature (the `seiva-data-dorm` gateway) — swap this type for it in the\n\
+         //! feature (the `seiva-persistence` gateway) — swap this type for it in the\n\
          //! composition root when you turn the feature on. The adapters are `Clone`\n\
          //! (state behind an `Arc`) so the transport can hold the service as axum\n\
          //! state.\n\
@@ -3409,7 +3451,7 @@ fn infrastructure_cargo_toml(module: &str) -> String {
          # dev run shows the emitted event. Both drop out with the DORM gateway.\n\
          async-trait = \"0.1\"\n\
          tracing = \"0.1\"\n\
-         # A DORM-backed repository arrives through the `seiva-data-dorm` gateway\n\
+         # A DORM-backed repository arrives through the `seiva-persistence` gateway\n\
          # behind a `dorm` feature; the default in-memory adapter pulls in no ORM.\n"
     )
 }
@@ -3424,7 +3466,7 @@ fn infrastructure_cargo_toml(module: &str) -> String {
 /// (`objects().create(...)`), never hand-written SQL. The composition root swaps
 /// `InMemoryRecordRepository` for `dorm_adapter::DormRecordRepository` once it wires
 /// a database (connect + `DormUnitOfWork`/`DormOutboxPublisher` from
-/// `seiva-data-dorm`).
+/// `seiva-persistence`).
 fn infrastructure_dorm_adapter(snake: &str) -> String {
     format!(
         "\n\
@@ -3456,7 +3498,7 @@ fn infrastructure_dorm_features() -> String {
      # Optional ORM deps, pulled in ONLY by the `dorm` feature below, so the\n\
      # default build stays in-memory and DORM-free (the gateway boundary). The\n\
      # typed adapter uses the DORM model derive and the QuerySet directly; the\n\
-     # `seiva-data-dorm` gateway (UnitOfWork/outbox) is wired in the composition\n\
+     # `seiva-persistence` gateway (UnitOfWork/outbox) is wired in the composition\n\
      # root, not here.\n\
      dorm-core = { version = \"0.6\", optional = true }\n\
      dorm-derive = { version = \"0.3\", optional = true }\n\n\
@@ -4741,7 +4783,7 @@ mod tests {
         let files = module_files("notes", false).unwrap();
         for file in &files {
             assert!(
-                !file.contents.contains("seiva-data-dorm = "),
+                !file.contents.contains("seiva-persistence = "),
                 "`{}` must not depend on the DORM gateway",
                 file.path
             );

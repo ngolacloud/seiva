@@ -26,9 +26,13 @@ and the `seiva db` commands drive that layer's own tool.
 | Layer | What it is | Adapter | `seiva db` drives |
 |---|---|---|---|
 | `sqlx` (default) | SQL you write, on PostgreSQL | `seiva::sqlx` | `sqlx` |
-| `seaorm` | An ORM; a reference adapter, not published, with no outbox relay | `seiva-data-seaorm` | `sea-orm-cli` |
-| `dorm` | The Delonix ORM; experimental | `seiva-data-dorm` | `dorm` |
+| `seaorm` | An ORM; a reference adapter, not published | `seiva_persistence::seaorm` | `sea-orm-cli` |
+| `dorm` | The Delonix ORM; experimental | `seiva_persistence::dorm` | `dorm` |
 | `external` | You bring the persistence | yours | nothing |
+
+All of them implement the same ports, and pass the same suite of tests
+([ADR 0062](../../adr/0062-one-persistence-contract.md)). Two services of one system may use
+different layers: see [multiple databases](multiple-databases.md#a-data-layer-per-service).
 
 ## What `seiva::sqlx` gives you
 
@@ -63,7 +67,7 @@ or later.
 ## DORM
 
 [DORM](../../dorm/index.md) is a separate product. It enters only through
-`seiva-data-dorm`, which is outside the default build: a project on another layer
+`seiva-persistence`, which is outside the default build: a project on another layer
 links none of it. ADR 0056 decides to bring it into Seiva as `seiva-orm`; that part
 is not built yet. To use it today, see
 [how to switch a module to DORM](../../howto/switch-to-dorm.md).

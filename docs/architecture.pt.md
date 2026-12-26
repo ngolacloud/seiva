@@ -166,7 +166,7 @@ Todos são por adesão, e [os crates](reference/crates/index.md) lista-os todos:
 - **Eventos e trabalho** — `seiva::events`, `seiva::messaging` (NATS, AMQP, Kafka),
   `seiva::worker`, `seiva::jobs`.
 - **Identidade** — `seiva::identity`, `seiva::auth` (Argon2id), `seiva::mfa`,
-  `seiva-auth-webauthn`, `seiva::oauth`, `seiva::scim`.
+  `seiva-passkeys`, `seiva::oauth`, `seiva::scim`.
 - **Chegar às pessoas** — `seiva::mail`, `seiva::notifications`, `seiva::realtime`.
 - **Ficheiros e chamadas de saída** — `seiva::storage`, `seiva::egress`, `seiva::webhooks`,
   `seiva::webhooks::delivery`.
@@ -198,10 +198,9 @@ trazido para dentro como ORM nativo, `seiva-orm`, e o exemplo
 ## DORM: experimental, opcional e isolado
 
 O DORM é uma camada de dados experimental (o scaffold usa o sqlx por omissão) e entra através de exactamente um crate,
-`seiva-data-dorm` (o padrão Gateway), por trás da feature `dorm`. Desligar a camada
+`seiva-persistence` (o padrão Gateway), por trás da feature `dorm`. Desligar a camada
 de dados é simplesmente não compilar esse crate. Para que o build por omissão não
-puxe ORM nenhum, o gateway e os seus companheiros (`seiva-outbox-relay`,
-`seiva-rag-worker`, `seiva-mcp`) são **excluídos do workspace por omissão**.
+puxe ORM nenhum, o gateway e os seus companheiros (`seiva-rag-worker`, `seiva-mcp`) são **excluídos do workspace por omissão**.
 
 O DORM é público ([ngolacloud/dorm](https://github.com/ngolacloud/dorm),
 Apache-2.0): o gateway depende do `dorm-core`/`dorm-outbox` publicados no crates.io,

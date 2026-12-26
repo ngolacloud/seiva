@@ -36,7 +36,7 @@ waits on P0-1. P2 runs continuously.
 - **Goal:** a generated module can persist through DORM, not just the in-memory
   adapter — the single biggest credibility gap for a batteries-included framework.
 - **Approach:**
-  1. Bring the `seiva-data-dorm` gateway into a buildable state behind the `dorm`
+  1. Bring the `seiva-persistence` gateway into a buildable state behind the `dorm`
      feature (it is workspace-excluded so the default build stays ORM-free; it
      already builds in CI against the published `dorm-core`/`dorm-outbox` — DORM
      is public, so no token is involved).

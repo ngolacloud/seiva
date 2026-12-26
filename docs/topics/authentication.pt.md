@@ -105,7 +105,7 @@ Estes crates são opcionais, e cada um deixa a política no teu produto:
 | --- | --- |
 | `seiva::auth` | Hashing de palavras-passe com Argon2id |
 | `seiva::mfa` | Códigos TOTP, códigos de recuperação e step-up |
-| `seiva-auth-webauthn` | Passkeys: cerimónias de registo e de autenticação |
+| `seiva-passkeys` | Passkeys: cerimónias de registo e de autenticação |
 | `seiva::oauth` | A lógica de um servidor de autorização OAuth 2.1: clientes, PKCE, códigos. Os endpoints HTTP escreves tu |
 | `seiva::scim` | `/Users` e `/Groups` do SCIM 2.0, enviados por um fornecedor de identidade (features `scim` e `http`) |
 

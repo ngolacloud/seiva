@@ -27,9 +27,13 @@ e os comandos `seiva db` conduzem a ferramenta própria dessa camada.
 | Camada | O que é | Adaptador | `seiva db` conduz |
 |---|---|---|---|
 | `sqlx` (por omissão) | SQL escrito por ti, em PostgreSQL | `seiva::sqlx` | `sqlx` |
-| `seaorm` | Um ORM; adaptador de referência, não publicado e sem relay da outbox | `seiva-data-seaorm` | `sea-orm-cli` |
-| `dorm` | O ORM do Delonix; experimental | `seiva-data-dorm` | `dorm` |
+| `seaorm` | Um ORM; adaptador de referência, não publicado | `seiva_persistence::seaorm` | `sea-orm-cli` |
+| `dorm` | O ORM do Delonix; experimental | `seiva_persistence::dorm` | `dorm` |
 | `external` | A persistência é contigo | o teu | nada |
+
+Todas implementam as mesmas portas e passam a mesma suite de testes
+([ADR 0062](../../adr/0062-one-persistence-contract.md)). Dois serviços do mesmo sistema
+podem usar camadas diferentes: vê [várias bases de dados](multiple-databases.md#uma-camada-de-dados-por-servico).
 
 ## O que o `seiva::sqlx` te dá
 
@@ -65,7 +69,7 @@ ou posterior.
 ## DORM
 
 O [DORM](../../dorm/index.md) é um produto separado. Entra apenas através do
-`seiva-data-dorm`, que está fora da compilação por omissão: um projecto noutra camada
+`seiva-persistence`, que está fora da compilação por omissão: um projecto noutra camada
 não o liga. A ADR 0056 decide trazê-lo para dentro do Seiva como `seiva-orm`; essa
 parte ainda não está construída. Para o usar hoje, vê
 [como mudar um módulo para DORM](../../howto/switch-to-dorm.md).

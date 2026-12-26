@@ -532,8 +532,7 @@ dependencies = [
  "dorm-outbox",
  "seiva",
  "seiva-core",
- "seiva-data-dorm",
- "seiva-outbox-relay",
+ "seiva-persistence",
  "serde_json",
  "tokio",
  "tracing",
@@ -1673,20 +1672,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-data-dorm"
-version = "0.6.0"
-dependencies = [
- "async-trait",
- "chrono",
- "dorm-core",
- "dorm-outbox",
- "seiva",
- "seiva-core",
- "serde_json",
- "uuid",
-]
-
-[[package]]
 name = "seiva-macros"
 version = "0.6.0"
 dependencies = [
@@ -1696,16 +1681,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "seiva-outbox-relay"
+name = "seiva-persistence"
 version = "0.6.0"
 dependencies = [
  "async-trait",
+ "chrono",
  "dorm-core",
  "dorm-outbox",
  "seiva",
  "seiva-core",
  "serde_json",
  "tracing",
+ "uuid",
 ]
 
 [[package]]

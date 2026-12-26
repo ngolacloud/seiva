@@ -15,7 +15,7 @@
 # `SigningSecrets` resolver. This crate is the first place those three are bound to
 # PRODUCTION adapters and the worker is actually started:
 #
-#   * the ledger  → `seiva_data_dorm::DormDeliveryLedger` (one PostgreSQL table);
+#   * the ledger  → `seiva_persistence::dorm::DormDeliveryLedger` (one PostgreSQL table);
 #   * the sender  → a reqwest/TLS `HttpSender` (`ReqwestSender`, below);
 #   * the secrets → a `StaticSecrets` map loaded from the deployment's config.
 #
@@ -23,7 +23,7 @@
 # connect the DORM handle, ensure the delivery table exists, compose the engine,
 # and drain the ledger on the worker loop until SIGTERM/Ctrl-C.
 #
-# Because it binds `seiva-data-dorm` (DORM-coupled) plus reqwest + rustls, it is —
+# Because it binds `seiva-persistence` (DORM-coupled) plus reqwest + rustls, it is —
 # like its `apps/*` siblings (`dorm-e2e`, `webhook-delivery-e2e`) — EXCLUDED from
 # the default Seiva workspace and carries its own Cargo.lock. Nothing in
 # `cargo check --workspace` links it; a dedicated CI job builds and tests it via
@@ -42,7 +42,7 @@ path = "src/main.rs"
 [dependencies]
 # The DORM-backed delivery ledger (the durable source of truth) + connect/config
 # + the idempotent delivery-table DDL. All DORM coupling lives behind this gateway.
-seiva-data-dorm = { path = "../../crates/seiva-data-dorm" }
+seiva-persistence = { path = "../../adapters/seiva-persistence", features = ["dorm"] }
 # The framework worker runtime re-export (WorkerConfig/WorkerReport). Data-layer
 # free, so default features (the `dorm` toggle) are off here.
 seiva = { path = "../../crates/seiva", default-features = false, features = ["worker", "egress-client", "webhook-delivery"] }
