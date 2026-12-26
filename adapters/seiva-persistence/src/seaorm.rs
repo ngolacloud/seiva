@@ -23,6 +23,7 @@ use seiva::ambient_tx::{
     boxed, current_scope as shared_current_scope, with_current_tx_ref, TxState,
 };
 use seiva::events::{RelayPolicy, SubscriberRegistry};
+use seiva::observability::trace_context::inject_current;
 use seiva::persistence::sqlx::SqlxOutboxRelay;
 use seiva_core::ports::{
     AuditEntry, AuditLog, AuditQuery, AuditSink, BoxError, EventPublisher, IdempotencyOutcome,
@@ -203,23 +204,46 @@ pub fn outbox_relay(
 /// the current transaction** (the transactional-outbox pattern). Paired with
 /// [`SeaOrmUnitOfWork`], the event and the business change commit together. Must be
 /// called inside a [`UnitOfWork::transaction`]; [`outbox_relay`] delivers the rows.
+///
+/// With the feature `tracing-otlp` of `seiva`, the row also keeps the trace context of the
+/// current span (ADR 0027), unless the table is of an older version and has no columns for it.
 pub struct SeaOrmOutboxPublisher;
+
+/// Whether `seiva_outbox` has the columns of the trace context. A table made by an older
+/// version does not, and an `INSERT` that names them would abort the caller's transaction.
+const OUTBOX_KEEPS_TRACES: &str = "SELECT count(*) = 2 AS keeps FROM pg_attribute \
+    WHERE attrelid = to_regclass('seiva_outbox') \
+    AND attname IN ('traceparent', 'tracestate') AND NOT attisdropped";
 
 #[async_trait]
 impl EventPublisher for SeaOrmOutboxPublisher {
     async fn publish(&self, topic: &str, payload: &[u8]) -> PortResult<()> {
         let topic = topic.to_owned();
         let payload = payload.to_vec();
+        let trace = inject_current();
         with_current_tx(move |txn| {
             Box::pin(async move {
-                txn.execute_raw(Statement::from_sql_and_values(
-                    DatabaseBackend::Postgres,
-                    "INSERT INTO seiva_outbox (topic, payload) VALUES ($1, $2)",
-                    vec![Value::String(Some(topic)), Value::Bytes(Some(payload))],
-                ))
-                .await
-                .map(|_| ())
-                .map_err(boxed)
+                let postgres = DatabaseBackend::Postgres;
+                let mut sql = "INSERT INTO seiva_outbox (topic, payload) VALUES ($1, $2)";
+                let mut values = vec![Value::String(Some(topic)), Value::Bytes(Some(payload))];
+                // Empty without `tracing-otlp`, so an untraced event costs no extra query.
+                if !trace.is_empty() {
+                    let row = txn
+                        .query_one_raw(Statement::from_string(postgres, OUTBOX_KEEPS_TRACES))
+                        .await
+                        .map_err(boxed)?;
+                    let keeps = row.map(|row| row.try_get("", "keeps")).transpose();
+                    if keeps.map_err(boxed)?.unwrap_or(false) {
+                        sql = "INSERT INTO seiva_outbox (topic, payload, traceparent, tracestate) \
+                               VALUES ($1, $2, $3, $4)";
+                        values.push(Value::String(trace.traceparent));
+                        values.push(Value::String(trace.tracestate));
+                    }
+                }
+                txn.execute_raw(Statement::from_sql_and_values(postgres, sql, values))
+                    .await
+                    .map(|_| ())
+                    .map_err(boxed)
             })
         })
         .await

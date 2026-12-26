@@ -161,6 +161,8 @@ ORM. Um módulo passa de um para o outro consulta a consulta. O que o sqlx ganha
   `seiva::orm`.
 - **Encontrado ao mudar a demonstração, e corrigido.** O `save()` não escrevia uma coluna que tem um
   valor por omissão. Dizia que tinha corrido bem, e a alteração perdia-se.
+- **Um trace atravessa a outbox.** Só o relay do DORM publicado levava o trace do pedido até ao
+  subscritor. A outbox do sqlx, que o `seiva::orm` usa, agora também o faz (ADR 0027).
 
 ### Por construir
 
@@ -169,8 +171,6 @@ ORM. Um módulo passa de um para o outro consulta a consulta. O que o sqlx ganha
 - A fatia 5.
 - Nenhum comando passa um projecto no DORM publicado para o `seiva::orm`. Os passos estão em
   `docs/howto/switch-to-dorm.md`, e ninguém os seguiu num projecto real.
-- **Um trace não atravessa a outbox.** Só o relay do DORM publicado levava o contexto de trace W3C do
-  pedido até ao subscritor. A outbox do sqlx não tem uma coluna para ele.
 - O job `orm-example` ainda não correu no GitHub, e o `cargo deny` não foi corrido no seu lockfile.
 - Das ferramentas de esquema do DORM, não vieram: o `@@rag`, ler uma base de dados para um esquema, o
   formatador, as partições, e a criação de índices sem bloqueio (a migração explica como fazer).

@@ -373,7 +373,7 @@ jobs:
         # because `tee` would hide a failure of the tests.
         run: |
           set -o pipefail
-          cargo test -p seiva --no-default-features --features sqlx,orm,jobs,notifications,rag,webhook-delivery,testing --lib --test 'sqlx_*' --test 'orm_*' --locked -- --test-threads=1 --nocapture | tee sqlx.log
+          cargo test -p seiva --no-default-features --features sqlx,orm,jobs,notifications,rag,webhook-delivery,testing,tracing-otlp --lib --test 'sqlx_*' --test 'orm_*' --locked -- --test-threads=1 --nocapture | tee sqlx.log
       # Every live test passes without a database too: it prints `skipping` and returns.
       - name: The live tests really ran
         run: |

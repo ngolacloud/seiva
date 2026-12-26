@@ -29,6 +29,10 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **`SqlxDeliveryLedger`** (ADR 0033), in `seiva::persistence::sqlx` with the feature
   `webhook-delivery`, keeps the webhook deliveries in PostgreSQL, for any number of replicas. It uses
   the table `seiva_webhook_deliveries`, as the ledger of the published DORM did.
+- **A trace crosses the outbox** (ADR 0027). With the feature `tracing-otlp`, a subscriber runs in the
+  trace of the request that published the event, over sqlx, `seiva::orm` and SeaORM. A new project has
+  the two columns this needs. On an existing one, run `outbox_migrations()` again; until then events
+  are delivered as before, without the trace.
 - **An index that follows the outbox** (ADR 0062): `seiva::rag::IndexSubscriber`, with the
   features `rag` and `events`, refreshes a document when an event says it changed, over sqlx
   or SeaORM. A module implements `DocumentSource`. `Ingestor::refresh` embeds only text

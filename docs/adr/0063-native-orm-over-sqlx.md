@@ -157,6 +157,8 @@ the ORM. A module goes from one to the other query by query. What sqlx gains, th
   the new `SqlxDeliveryLedger`, on the same table, and the admin demonstration, to `seiva::orm`.
 - **Found by moving the demonstration, and fixed.** `save()` did not write a column that has a default.
   It reported success, and the change was lost.
+- **A trace crosses the outbox.** Only the relay of the published DORM carried the trace of the request
+  to the subscriber. The outbox of sqlx, which `seiva::orm` uses, now does too (ADR 0027).
 
 ### Not built
 
@@ -164,8 +166,6 @@ the ORM. A module goes from one to the other query by query. What sqlx gains, th
 - Slice 5.
 - No command moves a project on the published DORM to `seiva::orm`. The steps are in
   `docs/howto/switch-to-dorm.md`, and nobody has followed them on a real project.
-- **A trace does not cross the outbox.** Only the relay of the published DORM carried the W3C trace
-  context of the request to the subscriber. The outbox of sqlx has no column for it.
 - The job `orm-example` has not run on GitHub yet, and `cargo deny` was not run on its lockfile.
 - From DORM's schema tools, these did not come: `@@rag`, reading a database back into a schema, the
   formatter, partitions, and index creation with no lock (the migration explains how to do it).

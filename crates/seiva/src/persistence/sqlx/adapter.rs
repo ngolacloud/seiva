@@ -3,6 +3,7 @@
 use crate::ambient_tx::{
     boxed, current_scope as shared_current_scope, with_current_tx_mut, TxState,
 };
+use crate::observability::trace_context::inject_current;
 use async_trait::async_trait;
 use seiva_core::ports::{
     AuditEntry, AuditLog, AuditQuery, AuditSink, EventPublisher, IdempotencyOutcome,
@@ -302,6 +303,10 @@ pub fn outbox_migrations() -> Vec<String> {
            ADD COLUMN IF NOT EXISTS next_attempt_at timestamptz, \
            ADD COLUMN IF NOT EXISTS last_error text, \
            ADD COLUMN IF NOT EXISTS dead_at timestamptz",
+        // The W3C trace context of the request that published the event (ADR 0027).
+        "ALTER TABLE seiva_outbox \
+           ADD COLUMN IF NOT EXISTS traceparent text, \
+           ADD COLUMN IF NOT EXISTS tracestate text",
         "CREATE INDEX IF NOT EXISTS seiva_outbox_due ON seiva_outbox (id) \
            WHERE forwarded_at IS NULL AND dead_at IS NULL",
     ]
@@ -317,7 +322,17 @@ pub fn outbox_migrations() -> Vec<String> {
 /// [`SqlxOutboxRelay`](crate::persistence::sqlx::SqlxOutboxRelay) delivers the rows afterwards, and
 /// without one running they stay in the table. The payload is the opaque bytes the application
 /// emitted (the interface owns the envelope format).
+///
+/// With the feature `tracing-otlp`, the row also keeps the trace context of the current span,
+/// and the relay continues that trace (ADR 0027). On a table that has no columns for it yet,
+/// the event is written without the context: run [`outbox_migrations`] again.
 pub struct SqlxOutboxPublisher;
+
+/// Whether `seiva_outbox` has the columns of the trace context. A table made by an older
+/// version does not, and an `INSERT` that names them would abort the caller's transaction.
+const OUTBOX_KEEPS_TRACES: &str = "SELECT count(*) = 2 FROM pg_attribute \
+    WHERE attrelid = to_regclass('seiva_outbox') \
+    AND attname IN ('traceparent', 'tracestate') AND NOT attisdropped";
 
 #[async_trait]
 impl EventPublisher for SqlxOutboxPublisher {
@@ -326,8 +341,37 @@ impl EventPublisher for SqlxOutboxPublisher {
         // on `with_current_tx` demands the future hold no other external borrow).
         let topic = topic.to_owned();
         let payload = payload.to_vec();
+        let trace = inject_current();
         with_current_tx(move |tx| {
             Box::pin(async move {
+                // Empty without `tracing-otlp`, so an untraced event costs no extra query.
+                if !trace.is_empty() {
+                    let keeps: bool = sqlx::query_scalar(OUTBOX_KEEPS_TRACES)
+                        .fetch_one(&mut **tx)
+                        .await
+                        .map_err(boxed)?;
+                    if keeps {
+                        return sqlx::query(
+                            "INSERT INTO seiva_outbox (topic, payload, traceparent, tracestate) \
+                             VALUES ($1, $2, $3, $4)",
+                        )
+                        .bind(topic)
+                        .bind(payload)
+                        .bind(trace.traceparent)
+                        .bind(trace.tracestate)
+                        .execute(&mut **tx)
+                        .await
+                        .map(|_| ())
+                        .map_err(boxed);
+                    }
+                    static WARNED: std::sync::Once = std::sync::Once::new();
+                    WARNED.call_once(|| {
+                        tracing::warn!(
+                            "seiva_outbox has no `traceparent` column, so traces stop at the \
+                             outbox: run outbox_migrations() again"
+                        );
+                    });
+                }
                 sqlx::query("INSERT INTO seiva_outbox (topic, payload) VALUES ($1, $2)")
                     .bind(topic)
                     .bind(payload)

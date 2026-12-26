@@ -37,7 +37,9 @@ export spans to a collector over OTLP, enable the `tracing` feature of
 `seiva::observability` and call `seiva::observability::tracing::init` **instead of**
 `observability::init()`: the first global subscriber wins. The endpoint and the
 sampling come from the standard `OTEL_*` variables. With the `tracing-otlp` feature
-of `seiva::http`, a request continues the caller's trace.
+of `seiva::http`, a request continues the caller's trace,
+and the subscriber of an event runs in the trace of the request that published it. An outbox from 0.6 or
+earlier needs [two more columns](data-layer/migrations.md#the-frameworks-own-tables) for that.
 
 ## Metrics
 

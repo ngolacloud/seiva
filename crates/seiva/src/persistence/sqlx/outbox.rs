@@ -7,7 +7,8 @@ use std::time::Duration;
 use crate::events::{dispatch, RelayPolicy, SubscriberRegistry};
 use crate::messaging::CloudEvent;
 use seiva_core::ports::{BoxError, PortResult, Scope, UnitOfWork};
-use sqlx::PgPool;
+use sqlx::postgres::PgRow;
+use sqlx::{PgPool, Row as _};
 
 use crate::persistence::sqlx::{with_current_tx, SqlxIdempotencyStore, SqlxUnitOfWork};
 
@@ -24,6 +25,9 @@ use crate::persistence::sqlx::{with_current_tx, SqlxIdempotencyStore, SqlxUnitOf
 /// events go on, so **delivery is not strictly ordered**; after
 /// [`max_attempts`](RelayPolicy::max_attempts) it is set aside with its error until
 /// [`replay_dead`](Self::replay_dead).
+///
+/// A subscriber runs in the trace of the request that published the event, when the service
+/// has the feature `tracing-otlp` and the row has a trace context (ADR 0027).
 ///
 /// The transaction stays open while a subscriber runs, so slow work (a transcode, a
 /// call to another service) belongs in a job the subscriber enqueues.
@@ -95,13 +99,17 @@ impl SqlxOutboxRelay {
         let uow = SqlxUnitOfWork::new(self.pool.clone());
         let done = uow
             .transaction(Scope::Global, || async {
-                let Some((id, topic, payload, attempts)) = lock_next().await? else {
+                let Some(row) = lock_next().await? else {
                     return Ok(());
                 };
+                let (id, attempts): (i64, i32) = (row.try_get("id")?, row.try_get("attempts")?);
                 *taken.lock().expect("outbox slot poisoned") = Some((id, attempts));
-                let data = serde_json::from_slice(&payload)
+                let topic: String = row.try_get("topic")?;
+                let data = serde_json::from_slice(row.try_get("payload")?)
                     .map_err(|e| BoxError::from(format!("the payload is not JSON: {e}")))?;
-                let event = CloudEvent::new(id.to_string(), &*self.source, topic, data);
+                let mut event = CloudEvent::new(id.to_string(), &*self.source, topic, data);
+                event.traceparent = trace_column(&row, "traceparent")?;
+                event.tracestate = trace_column(&row, "tracestate")?;
                 let inbox = SqlxIdempotencyStore::new(self.pool.clone());
                 dispatch(&event, &self.registry, &inbox).await?;
                 with_current_tx(move |tx| {
@@ -211,20 +219,30 @@ impl SqlxOutboxRelay {
     }
 }
 
-type Row = (i64, String, Vec<u8>, i32);
+/// A column of the trace context. A table made by an older version has none, and its events
+/// are still delivered.
+fn trace_column(row: &PgRow, name: &str) -> PortResult<Option<String>> {
+    match row.try_get(name) {
+        Err(sqlx::Error::ColumnNotFound(_)) => Ok(None),
+        value => Ok(value?),
+    }
+}
 
 /// Locks the oldest due event for the current transaction. Rows are marked one by one
 /// instead of behind a cursor: a sequence hands out ids before their transactions
 /// commit, so a cursor would step over an event that commits late.
-async fn lock_next() -> PortResult<Option<Row>> {
+async fn lock_next() -> PortResult<Option<PgRow>> {
     with_current_tx(|tx| {
         Box::pin(async move {
-            Ok(sqlx::query_as(
-                "SELECT id, topic, payload, attempts FROM seiva_outbox \
+            // `*`, because a table made by an older version lacks the trace columns. Not
+            // kept as a prepared statement: it would fail once a migration adds them.
+            Ok(sqlx::query(
+                "SELECT * FROM seiva_outbox \
                  WHERE forwarded_at IS NULL AND dead_at IS NULL \
                  AND (next_attempt_at IS NULL OR next_attempt_at <= now()) \
                  ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED",
             )
+            .persistent(false)
             .fetch_optional(&mut **tx)
             .await?)
         })

@@ -70,7 +70,9 @@ pub fn migrations_of(module: &str, all: &[(String, String)]) -> Vec<(String, Str
     let mine = |name: &str, sql: &str| {
         let what = name.trim_start_matches(|c: char| c.is_ascii_digit());
         sql.starts_with(&marker)
+            // `create_seiva_outbox`, and what a project adds to it: `seiva_outbox_trace`.
             || what.starts_with("_create_seiva_outbox.")
+            || what.starts_with("_seiva_outbox_")
             || what.starts_with(&format!("_create_{module}_records."))
     };
     let mut out: Vec<_> = all
@@ -202,7 +204,9 @@ CREATE TABLE seiva_outbox (
     attempts integer NOT NULL DEFAULT 0,
     next_attempt_at timestamptz,
     last_error text,
-    dead_at timestamptz
+    dead_at timestamptz,
+    traceparent text,
+    tracestate text
 );
 CREATE INDEX seiva_outbox_due ON seiva_outbox (id)
     WHERE forwarded_at IS NULL AND dead_at IS NULL;
@@ -758,5 +762,19 @@ mod tests {
             );
             assert_eq!(pools(&format!("{opened}{wired}")), 1, "{path}");
         }
+    }
+
+    #[test]
+    fn a_service_takes_what_a_project_adds_to_the_outbox() {
+        let names = [
+            "1_create_seiva_outbox.up.sql",
+            "2_create_notes_records.up.sql",
+            "3_create_polls_records.up.sql",
+            "4_seiva_outbox_trace.up.sql",
+        ];
+        let all = names.map(|name| (name.to_owned(), String::new()));
+        let taken = migrations_of("notes", &all);
+        let taken: Vec<_> = taken.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(taken, [names[0], names[1], names[3]]);
     }
 }

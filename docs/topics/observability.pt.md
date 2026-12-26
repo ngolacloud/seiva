@@ -38,7 +38,9 @@ Para exportar os spans para um colector por OTLP, activa a feature `tracing` do
 `seiva::observability` e chama `seiva::observability::tracing::init` **em vez de**
 `observability::init()`: ganha o primeiro subscritor global. O endpoint e a amostragem
 vêm das variáveis `OTEL_*` normais. Com a feature `tracing-otlp` do `seiva::http`, um
-pedido continua o trace de quem o fez.
+pedido continua o trace de quem o fez, e o subscritor de um evento corre no trace do pedido
+que o publicou. Para isso, uma outbox da 0.6 ou anterior precisa de
+[mais duas colunas](data-layer/migrations.md#as-tabelas-do-proprio-framework).
 
 ## Métricas
 

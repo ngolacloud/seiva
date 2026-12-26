@@ -38,8 +38,13 @@ tokio = { version = "1", features = ["sync", "rt", "macros"], optional = true }
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
 seiva-core = { path = "../../crates/seiva-core", features = ["testing"] }
-# `rag` is the index that the layer feeds.
-seiva = { path = "../../crates/seiva", default-features = false, features = ["rag", "testing"] }
+# `rag` is the index that the layer feeds, `tracing-otlp` the trace that crosses the outbox.
+seiva = { path = "../../crates/seiva", default-features = false, features = ["rag", "testing", "tracing-otlp"] }
+opentelemetry = "0.32"
+opentelemetry_sdk = { version = "0.32", features = ["testing"] }
+tracing = "0.1"
+tracing-opentelemetry = "0.33"
+tracing-subscriber = "0.3"
 # A use case of a real module, over the adapter.
 notes-domain = { path = "../../examples/notes/domain" }
 notes-facade = { path = "../../examples/notes/facade" }
