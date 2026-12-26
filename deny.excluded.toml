@@ -1,7 +1,6 @@
 # cargo-deny — the RustSec advisory gate for the EXCLUDED, DORM-coupled crates
 # (Seiva §9). The workspace `deny.toml` only sees the workspace dependency graph;
-# the excluded crates (`seiva-persistence`, `seiva-rag-worker`,
-# `seiva-mcp`, `apps/dorm-e2e`) pull DORM's whole tree, which carries advisories
+# the excluded crates (`seiva-persistence`, `apps/dorm-e2e`) pull DORM's whole tree, which carries advisories
 # the workspace audit never sees. The `dorm-gateway` CI job runs
 # `cargo deny --config deny.excluded.toml check advisories` per excluded crate so
 # those advisories are surfaced, not invisible.

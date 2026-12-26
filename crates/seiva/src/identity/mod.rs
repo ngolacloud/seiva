@@ -3,7 +3,7 @@
 //!
 //! This module is **transport-free** — it names no axum/HTTP type — so every
 //! transport builds the same identity model on it: `seiva::http`'s middleware,
-//! the `seiva-mcp` endpoint, a future gRPC server. The authorization layers
+//! `seiva::mcp_server`, a future gRPC server. The authorization layers
 //! (`seiva::http`'s `permission_guard` and `Scoped<T>`) read the [`Principal`]
 //! this module produces (ADR 0006).
 //!

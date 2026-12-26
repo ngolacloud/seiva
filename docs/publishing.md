@@ -33,15 +33,14 @@ manifests name `seiva` and `seiva-core` and no other crate of the framework.
 
 ## Not on crates.io
 
-Five of the nine crates in the tree are not on crates.io, and
+Three of the seven crates in the tree are not on crates.io, and
 [ADR 0061](adr/0061-four-published-crates.md) keeps it that way: Seiva publishes four
-crates, and no new name is added. All five carry `publish = false` and live in `adapters/`, not in `crates/`
+crates, and no new name is added. All three carry `publish = false` and live in `adapters/`, not in `crates/`
 ([ADR 0062](adr/0062-one-persistence-contract.md)), so cargo refuses to
 upload them:
 
 | Crate | Why |
 | --- | --- |
-| `seiva-mcp`, `seiva-rag-worker` | They depend on DORM by **git revision**, which crates.io refuses outright |
 | `seiva-persistence` | `publish = false`: the DORM boundary ([ADR 0004](adr/0004-dorm-data-layer-gateway.md)) and the SeaORM layer. `--data seaorm` records the layer and the project builds, but the adapter cannot be installed from the registry, unlike its sqlx sibling |
 | `seiva-passkeys`, `seiva-analytics` | `publish = false`: never published. The first needs Rust 1.89 and an MPL-2.0 dependency, the second compiles a C++ library |
 
@@ -81,12 +80,11 @@ cycle.
 
 A bump is not only the `version` field:
 
-- **The twelve lockfiles outside the root.** Every workspace-excluded crate and
+- **The ten lockfiles outside the root.** Every workspace-excluded crate and
   app keeps its own `Cargo.lock`, and the CI jobs that build them run `--locked`:
   `apps/ai-gateway`, `apps/admin-data-e2e`, `apps/dorm-e2e`, `apps/webhook-delivery-service`,
   `apps/webhook-delivery-e2e`, `benchmarks/hot-path`, `adapters/seiva-passkeys`,
-  `adapters/seiva-persistence`, `adapters/seiva-analytics`, `adapters/seiva-mcp`,
-  `adapters/seiva-rag-worker` and `benchmarks/rust-frameworks/seiva`. Let cargo reconcile each one
+  `adapters/seiva-persistence`, `adapters/seiva-analytics` and `benchmarks/rust-frameworks/seiva`. Let cargo reconcile each one
   (`cargo metadata --manifest-path <dir>/Cargo.toml`) — never edit a lockfile by
   hand, and never by search-and-replace on a version string: a third-party crate
   can carry the same number.

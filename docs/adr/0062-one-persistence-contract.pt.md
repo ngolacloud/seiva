@@ -132,16 +132,27 @@ serviço SeaORM entrega os seus eventos.
   mudam. O `service_data.rs` gera um projecto, compila-o, e corre o monólito em sqlx e o serviço
   em SeaORM ao mesmo tempo, cada um com a sua base de dados.
 
+- **Fatia 4.** O `seiva::rag::IndexSubscriber` mantém um índice em dia a partir do outbox. É um
+  `EventSubscriber`, por isso os relays das três camadas alimentam-no, e não há um worker
+  próprio. O evento diz qual é o documento; o texto é lido do módulo depois do evento e outra
+  vez depois da escrita, porque um relay entrega duas vezes e fora de ordem. Provado contra o
+  PostgreSQL: sqlx com quatro réplicas e pgvector, SeaORM com pgvector sobre a sua própria
+  ligação (`pg_pool`), e DORM. O `seiva-rag-worker` e o `seiva-mcp` saíram. O `Ingestor` ficou
+  com duas das garantias deles: não volta a pedir vectores de texto que não mudou (`refresh`),
+  e recusa os vectores de outro modelo (`pin_upstream`).
+- **O que saiu com eles.** As ferramentas do DORM para modelos da base de dados deixam de ser
+  servidas por HTTP; o `seiva::mcp_server` serve fachadas. O `DormRagIndex` decidia o acesso
+  juntando as linhas do modelo, por isso uma permissão perdida ou um apagamento valiam logo. O
+  índice geral guarda o acesso ao lado do pedaço, e a mudança vale quando o evento é tratado.
 ### Não construído
 
 - O `--data dorm` num módulo que persiste é recusado. O DORM está a ser refeito sobre o
   `SqlxUnitOfWork`, por isso o código gerado para o antigo seria substituído em breve.
 - O `--data seaorm` num módulo desses precisa do framework tirado do git ou de um checkout,
   porque o `seiva-persistence` não está publicado.
-- As fatias 4 e 5. O `seiva::sqlx` mantém o nome, e o
-  `seiva-rag-worker` e o `seiva-mcp` continuam a servir só o DORM.
+- A fatia 5. O `seiva::sqlx` mantém o nome.
 - O DORM está na suite comum e não está no teste das duas camadas ao mesmo tempo.
-- A fila de jobs e o índice vectorial não foram corridos sobre uma ligação SeaORM.
+- A fila de jobs não foi corrida sobre uma ligação SeaORM.
 - Uma chave expirada que não foi purgada continua a responder como se fosse válida, nas três
   camadas e no duplo. A suite só pede que o `purge_expired` a liberte.
 - Um payload que não é JSON é recusado pelo DORM quando é publicado, e pelo relay do sqlx só

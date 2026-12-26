@@ -191,13 +191,12 @@ DORM brought in as the native ORM `seiva-orm`, and the
 DORM is an experimental data layer (the scaffold defaults to sqlx) and enters through exactly one crate,
 `seiva-persistence` (the Gateway pattern), behind the `dorm` feature. Switching the
 data layer off is simply not compiling that crate. So that the default build
-pulls no ORM at all, the gateway and its companions (`seiva-rag-worker`, `seiva-mcp`) are **excluded from the default workspace**.
+pulls no ORM at all, the gateway is **excluded from the default workspace**.
 
 DORM itself is public ([ngolacloud/dorm](https://github.com/ngolacloud/dorm),
 Apache-2.0): the gateway depends on the published `dorm-core`/`dorm-outbox` from
-crates.io, and `seiva-rag-worker`/`seiva-mcp` pin a public git revision. Dedicated
-CI jobs (`dorm-gateway`, `rag-worker`, `dorm-e2e`) build and test those crates
-with no secret. The `dorm` feature is still unwired in the default build: the lint
+crates.io. Dedicated CI jobs (`adapter (dorm)`, `dorm-gateway`, `dorm-e2e`) build and test
+it with no secret. The `dorm` feature is still unwired in the default build: the lint
 job runs `cargo clippy --all-features`, so wiring it would pull DORM into the
 default build. That is no longer a credentials problem, only a decision about the
 default build's weight.

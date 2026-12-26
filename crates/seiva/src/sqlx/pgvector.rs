@@ -49,6 +49,7 @@ use crate::rag::{cosine, Access, Chunk, Hit, Provenance, RagError, SearchQuery, 
 use async_trait::async_trait;
 use sqlx::postgres::PgRow;
 use sqlx::{AssertSqlSafe, PgPool, Postgres, Row, Transaction};
+use std::collections::HashMap;
 
 /// The default table.
 pub const DEFAULT_TABLE: &str = "seiva_rag_chunks";
@@ -423,6 +424,27 @@ impl VectorIndex for PgVectorIndex {
         }
         // Dropped without a commit on any error above: the old version stays.
         tx.commit().await.map_err(db)
+    }
+
+    async fn vectors(
+        &self,
+        document: &str,
+        model: &str,
+        texts: &[String],
+    ) -> Result<HashMap<String, Vec<f32>>, RagError> {
+        let sql = format!(
+            "SELECT body, embedding::real[] FROM {} \
+             WHERE document = $1 AND model = $2 AND body = ANY($3)",
+            self.config.table
+        );
+        let rows: Vec<(String, Vec<f32>)> = sqlx::query_as(AssertSqlSafe(sql))
+            .bind(document)
+            .bind(model)
+            .bind(texts)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(db)?;
+        Ok(rows.into_iter().collect())
     }
 
     async fn search(&self, query: &SearchQuery<'_>) -> Result<Vec<Hit>, RagError> {

@@ -96,10 +96,8 @@ sqlx is the default. The adapters marked *not published* are built from this rep
 | `seiva::ai_gateway` | Identity, budget, masking, guardrails and audit around each model call (feature `ai-gateway`; its endpoints are `ai-gateway-server`). |
 | `seiva::agent` | A bounded agent loop, with approval for writes. |
 | `seiva::mcp_server` | Your facades as MCP tools, under the caller's own permissions. |
-| `seiva-mcp` | DORM's MCP server over HTTP. *Not published.* |
-| `seiva::rag` | Retrieval that filters by tenant and permission, with cited sources. |
+| `seiva::rag` | Retrieval that filters by tenant and permission, with cited sources, and an index that follows the outbox. |
 | `seiva::sqlx::pgvector` | The vector index on Postgres (features `sqlx` and `rag`). |
-| `seiva-rag-worker` | Indexing of DORM models. *Not published.* |
 
 ## Tooling and tests
 

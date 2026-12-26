@@ -58,7 +58,7 @@ fn table_crate_names(page: &Path) -> BTreeSet<String> {
 fn the_reference_tables_name_crates_that_exist() {
     let real = workspace_crate_names();
     assert!(
-        real.len() >= 9,
+        real.len() >= 7,
         "expected to read the workspace's crate manifests, found {}: {:?}",
         real.len(),
         real

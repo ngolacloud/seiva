@@ -378,6 +378,9 @@ companheira para agentes que planeiam e usam ferramentas.
   `replace_document` é recusado (`RagError::Index`), porque um pedaço escrito ao lado da
   outbox seria reescrito na próxima alteração da linha e levaria cópias que já não batem
   com ela. Provado contra `pgvector/pgvector:pg16` num job de CI com token (`rag-worker`).
+- **2026-12-26: a fase G8 foi substituída.** A [ADR 0062](0062-one-persistence-contract.md)
+  retirou o `seiva-rag-worker` e o `seiva-mcp`. O `seiva::rag::IndexSubscriber` indexa a partir
+  do outbox de qualquer camada de dados.
 
 ## Relacionadas
 

@@ -360,6 +360,9 @@ the companion list for agents that plan and use tools.
   chunk written beside the outbox would be overwritten on the row's next change and would
   carry copies that no longer match the row. Proven against `pgvector/pgvector:pg16` in a
   token-gated CI job (`rag-worker`).
+- **2026-12-26: phase G8 was replaced.** [ADR 0062](0062-one-persistence-contract.md) removed
+  `seiva-rag-worker` and `seiva-mcp`. `seiva::rag::IndexSubscriber` indexes from the outbox of
+  any data layer.
 
 ## Related
 
