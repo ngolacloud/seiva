@@ -7,11 +7,14 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::contract::ToolEffect;
-use crate::http::Ctx;
+use crate::http::auth_failures::guard_handlers;
+use crate::http::rate_limit::rate_limited_response;
+use crate::http::{AuthFailures, Ctx};
 use crate::identity::{Authenticator, Principal};
 use axum::body::Bytes;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::middleware::{from_fn_with_state, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Json;
@@ -50,6 +53,7 @@ struct Inner {
     call_timeout: Duration,
     body_limit: usize,
     approvals: Mutex<HashMap<String, Approval>>,
+    failures: AuthFailures,
 }
 
 /// Serves a [`ToolSet`] over MCP. Cheap to clone.
@@ -70,6 +74,7 @@ pub struct McpServerBuilder {
     approval_ttl: Duration,
     call_timeout: Duration,
     body_limit: usize,
+    failures: AuthFailures,
 }
 
 impl McpServerBuilder {
@@ -120,6 +125,15 @@ impl McpServerBuilder {
         self
     }
 
+    /// The limit on refused tokens per client address (300 a minute by default).
+    /// Behind a proxy, pass one that
+    /// [trusts its `X-Forwarded-For`](AuthFailures::trusting_forwarded_for).
+    #[must_use]
+    pub fn auth_failures(mut self, failures: AuthFailures) -> Self {
+        self.failures = failures;
+        self
+    }
+
     /// Build the server.
     pub fn build(self) -> McpServer {
         McpServer {
@@ -135,6 +149,7 @@ impl McpServerBuilder {
                 call_timeout: self.call_timeout,
                 body_limit: self.body_limit,
                 approvals: Mutex::new(HashMap::new()),
+                failures: self.failures,
             }),
         }
     }
@@ -160,6 +175,7 @@ impl McpServer {
             approval_ttl: Duration::from_secs(300),
             call_timeout: Duration::from_secs(60),
             body_limit: 1024 * 1024,
+            failures: AuthFailures::default(),
         }
     }
 
@@ -178,6 +194,7 @@ impl McpServer {
                 get(resource_metadata),
             )
             .layer(axum::extract::DefaultBodyLimit::max(self.inner.body_limit))
+            .layer(from_fn_with_state(self.clone(), limit_auth_failures))
             .with_state(self.clone())
     }
 
@@ -482,6 +499,17 @@ impl McpServer {
         map.remove(id);
         ok
     }
+}
+
+async fn limit_auth_failures(
+    State(server): State<McpServer>,
+    request: Request,
+    next: Next,
+) -> Response {
+    guard_handlers(&server.inner.failures, request, next, |request, wait| {
+        rate_limited_response(wait, request.uri().path(), None)
+    })
+    .await
 }
 
 async fn no_stream() -> Response {

@@ -47,7 +47,7 @@ Mounted ahead of the permission guard by `router_with_auth` /
 | Request | Result |
 | --- | --- |
 | **No** bearer | treated as `anonymous()` — public routes serve, guarded routes `401` with `WWW-Authenticate` |
-| **Invalid** bearer | `401` with `WWW-Authenticate` |
+| **Invalid** bearer | `401` with `WWW-Authenticate`; after too many from one address, `429` ([security](security.md)) |
 | **Valid** bearer | `Principal` from verified claims; the route's `#[requires(..)]` is checked |
 
 ## Wiring it in a service

@@ -248,7 +248,7 @@ llm-client = ["llm", "dep:reqwest", "reqwest/stream"]
 # `seiva::ai_gateway`: identity, budget, masking, guardrails and audit around each model call.
 ai-gateway = ["llm", "identity", "dep:regex", "tokio/rt"]
 # Its endpoints, compatible with OpenAI and Anthropic.
-ai-gateway-server = ["ai-gateway", "dep:axum", "dep:sha2"]
+ai-gateway-server = ["ai-gateway", "http", "dep:sha2"]
 # `seiva::mcp_server`: facades as MCP tools, under the caller's own permissions.
 mcp-server = ["http", "dep:tracing", "tokio/time"]
 # `seiva::agent`: the bounded agent loop. Facades as tools come with `mcp-server`.

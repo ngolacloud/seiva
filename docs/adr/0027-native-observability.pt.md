@@ -115,7 +115,7 @@ Construído e testado:
   `seiva_http_request_duration_seconds` por modelo de rota, método e classe de
   estado, e o medidor `seiva_http_requests_in_flight`; as sondas de saúde ficam de
   fora. As recusas são `seiva_http_requests_rejected_total`, por rota, método e
-  estado exacto (`403`, `429`, `503`, `504`). O contador vai pelo código de estado,
+  estado exacto (`401` desde 2026-12-26, `403`, `429`, `503`, `504`). O contador vai pelo código de estado,
   por isso conta também um handler que responda ele próprio com um desses códigos, e
   não só a guarda, o limitador e os controlos de rota.
 - **`seiva-http`, contexto de traço** (feature `trace-context`): um span

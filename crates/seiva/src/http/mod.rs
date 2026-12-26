@@ -27,6 +27,7 @@
 //! root merges those in.
 
 pub mod audit;
+pub mod auth_failures;
 pub mod authn;
 pub mod backpressure;
 pub mod bus;
@@ -56,6 +57,7 @@ use axum::Router;
 use sha2::{Digest, Sha256};
 
 pub use audit::audit;
+pub use auth_failures::AuthFailures;
 pub use authn::{authn, AuthConfig, Authn};
 pub use backpressure::{with_route_controls, RouteControls, RouteLimit};
 pub use bus::{Authorize, Idempotent, DEFAULT_IDEMPOTENCY_TTL};
@@ -399,6 +401,15 @@ fn apply_transport_layers(
         return app.layer((metrics, request_id, headers, timeout, body_limit));
     }
 
+    // `authn` runs outside the rate limiter, so it carries the limit on refused
+    // credentials itself.
+    let failures = match &distributed {
+        Some(dist) => Some(dist.auth_failures()),
+        None => security.rate_limit.map(|limit| {
+            AuthFailures::new(limit).trusting_forwarded_for(security.trust_forwarded_for)
+        }),
+    };
+
     let mut app = app.layer(inner);
 
     if let Some(cors) = cors {
@@ -415,7 +426,10 @@ fn apply_transport_layers(
         app = app.layer(from_fn_with_state(limiter, rate_limit));
     }
 
-    if let Some(authn_state) = authn_state {
+    if let Some(mut authn_state) = authn_state {
+        if let Some(failures) = failures {
+            authn_state = authn_state.limiting_failures(failures);
+        }
         app = app.layer(from_fn_with_state(authn_state, authn));
     }
 

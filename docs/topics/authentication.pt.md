@@ -48,7 +48,7 @@ Montado à frente da guarda de permissão por `router_with_auth` /
 | Pedido | Resultado |
 | --- | --- |
 | **Sem** bearer | tratado como `anonymous()` — rotas públicas servem, rotas guardadas `401` com `WWW-Authenticate` |
-| Bearer **inválido** | `401` com `WWW-Authenticate` |
+| Bearer **inválido** | `401` com `WWW-Authenticate`; depois de demasiados do mesmo endereço, `429` ([segurança](security.md)) |
 | Bearer **válido** | `Principal` a partir das claims verificadas; o `#[requires(..)]` da rota é verificado |
 
 ## Ligá-lo num serviço
