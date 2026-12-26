@@ -144,7 +144,8 @@ secção «Upgrading» do CHANGELOG diz como migrar.
   ([#264](https://github.com/ngolacloud/seiva/pull/264)). O mesmo código da `0.4.0`; a descrição e o README apontam para o `seiva`, o
   `seiva-core` ou o `seiva-cli`.
 - **2026-12-26** — `0.7.0`: o `seiva::orm`, um só contrato para todas as camadas de dados, e a
-  produção como ambiente por omissão.
+  produção como ambiente por omissão. O
+  [canário de adopção](https://github.com/ngolacloud/seiva/actions/runs/51990050156) passou no mesmo dia.
 
 ## Nota
 

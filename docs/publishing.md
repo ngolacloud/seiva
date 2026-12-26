@@ -140,7 +140,8 @@ job runs `cargo-semver-checks` on every pull request against its own base, and t
   ([#264](https://github.com/ngolacloud/seiva/pull/264)). Same code as `0.4.0`; the description and the README point to `seiva`,
   `seiva-core` or `seiva-cli`.
 - **2026-12-26** — `0.7.0`: `seiva::orm`, one contract for every data layer, and production as
-  the default environment.
+  the default environment. The
+  [adoption canary](https://github.com/ngolacloud/seiva/actions/runs/51990050156) passed the same day.
 
 ## Note
 
