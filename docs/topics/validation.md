@@ -73,6 +73,9 @@ the new value with `self.due.value()`.
 - Changing a published field from `Option<T>` to `Change<T>` gives `null` a new effect. A client
   that sends `null` for what it did not fill starts to clear data.
 
+`examples/vms` uses it for the note of a VM, under `PATCH /v1/projects/{project}/vms/{vm}`. A `PUT` is for
+the other case, where the client sends the whole value: there the tags of a VM are a plain `Vec<String>`.
+
 ## Where validation lives
 
 Keep *input* validation in `Validate` (shape, required fields, formats). Keep
