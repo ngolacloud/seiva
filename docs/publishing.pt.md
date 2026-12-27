@@ -3,12 +3,12 @@
 Para um projecto gerado pelo `seiva project new` compilar **standalone** — fora da
 árvore do próprio framework — cada crate `seiva-*` que ele nomeia tem de resolver
 por versão a partir do crates.io. O scaffold emite requisitos por versão
-(`seiva = "0.7"`, `seiva-core = "0.7"`, …; as camadas do próprio projecto ficam
+(`seiva = "0.8"`, `seiva-core = "0.8"`, …; as camadas do próprio projecto ficam
 `path`), por isso o que conta é se o registo os tem.
 
-## Estado, medido a 2026-12-26
+## Estado, medido a 2026-12-27
 
-**Quatro crates estão no crates.io na `0.7.0`**, sob a licença dupla MIT/Apache: `seiva`,
+**Quatro crates estão no crates.io na `0.8.0`**, sob a licença dupla MIT/Apache: `seiva`,
 `seiva-core`, `seiva-macros` e `seiva-cli`. Os 32 que passaram a módulos do `seiva` e do
 `seiva-core`, ou a parte do `seiva-cli`, ficam lá na `0.4.1`, a última versão deles, nenhum com `yank`. Medido contra
 o índice do registo, e não contra uma lista mantida à mão:
@@ -146,6 +146,8 @@ secção «Upgrading» do CHANGELOG diz como migrar.
 - **2026-12-26** — `0.7.0`: o `seiva::orm`, um só contrato para todas as camadas de dados, e a
   produção como ambiente por omissão. O
   [canário de adopção](https://github.com/ngolacloud/seiva/actions/runs/51990050156) passou no mesmo dia.
+- **2026-12-27** — `0.8.0`: uma escrita perdida no sqlx é um erro, e o corpo de uma escrita tem de vir
+  declarado como JSON. O [canário de adopção](https://github.com/ngolacloud/seiva/actions/runs/52137713294) passou no mesmo dia.
 
 ## Nota
 

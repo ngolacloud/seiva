@@ -46,7 +46,7 @@ promised here by implication: until this page says otherwise, plan around the
 | Raising the MSRV | minor | minor (see below) |
 
 The crates version and release **together** on one line. A fix in one crate
-bumps them all, so `seiva = "0.7"` and `seiva-core = "0.7"` are always a
+bumps them all, so `seiva = "0.8"` and `seiva-core = "0.8"` are always a
 matched set and never resolve to a pair that was not tested together.
 
 ## The surface that is held stable on purpose
@@ -122,7 +122,7 @@ changelog says so and says why.
 
 ## Supported versions
 
-Security fixes go to the **latest minor line only**; today **0.7.x**. There are
+Security fixes go to the **latest minor line only**; today **0.8.x**. There are
 no backports to earlier lines, and none are planned pre-1.0. Reporting a
 vulnerability: [SECURITY.md](https://github.com/ngolacloud/seiva/blob/main/SECURITY.md).
 

@@ -71,6 +71,7 @@ record of who already handled what (see
 | Any other effect (mail, an HTTP call, a broker) | At least once: make it idempotent |
 | Order | Not guaranteed: a failed event waits while later ones go on |
 | Several replicas | Safe: each event is taken by one of them |
+| A subscriber that panics | Counts as a failure, and the relay goes on |
 | Repeated failure | Set aside: list with `dead(limit)`, retry with `replay_dead(id)` |
 
 Delivered rows stay until you call `purge_delivered(age)`.

@@ -49,7 +49,7 @@ regras `0.x` acima.
 | Subir a MSRV | minor | minor (ver abaixo) |
 
 Os crates versionam e saem **juntos**, numa só linha. Uma correcção num deles
-sobe todos, por isso `seiva = "0.7"` e `seiva-core = "0.7"` são sempre um
+sobe todos, por isso `seiva = "0.8"` e `seiva-core = "0.8"` são sempre um
 par testado em conjunto e nunca resolvem para uma combinação que ninguém provou.
 
 ## A superfície que se segura de propósito
@@ -125,7 +125,7 @@ segura — o registo de alterações di-lo, e diz porquê.
 ## Versões suportadas
 
 As correcções de segurança vão **só para a linha minor mais recente**; hoje, a
-**0.7.x**. Não há retroportes para linhas anteriores, nem estão planeados antes do
+**0.8.x**. Não há retroportes para linhas anteriores, nem estão planeados antes do
 1.0. Para comunicar uma vulnerabilidade:
 [SECURITY.md](https://github.com/ngolacloud/seiva/blob/main/SECURITY.md).
 

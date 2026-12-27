@@ -47,7 +47,7 @@ pub fn source(text: &str, pure: bool) -> String {
     }
     paths.extend(FORMER_CRATES.iter().map(|f| (f.ident(), f.path)));
     // The path of 0.6 (ADR 0062). A `use seiva::{…}` group that has it stays as it is, and
-    // the compiler warns of it.
+    // the compiler refuses it.
     paths.push(("seiva::sqlx".to_owned(), "seiva::persistence::sqlx"));
     for (from, to) in paths {
         out = replace_path(&out, &format!("::{from}"), &format!("::{to}"));
