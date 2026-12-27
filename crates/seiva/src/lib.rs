@@ -94,6 +94,8 @@ pub mod sqlx {
 }
 #[cfg(feature = "storage")]
 pub mod storage;
+#[cfg(feature = "worker")]
+mod unwind;
 #[cfg(feature = "webhooks")]
 pub mod webhooks;
 #[cfg(feature = "worker")]
