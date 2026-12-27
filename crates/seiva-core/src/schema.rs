@@ -70,7 +70,8 @@ pub struct Field {
     /// The field type's schema contribution.
     pub schema: fn() -> Value,
     /// Whether the field is required: `false` for an `Option<_>`, for a
-    /// `#[serde(default)]`/`skip_serializing_if`/`skip_deserializing` field, and
+    /// `#[serde(default)]`/`skip_serializing_if`/`skip_deserializing` field (a
+    /// `Change<_>` with `skip_serializing_if` alone is still required), and
     /// irrelevant for a flattened field (its own `required` entries carry over).
     pub required: bool,
     /// Whether this is a `#[serde(flatten)]` field: its (object) schema's
@@ -228,6 +229,17 @@ impl<T: WireSchema> WireSchema for Vec<T> {
 impl<T: WireSchema> WireSchema for Option<T> {
     fn schema() -> Value {
         T::schema()
+    }
+}
+
+/// A `Change<T>` is the one field type that accepts `null`, and the document says what
+/// it does. Whether it may be left out is for the enclosing struct to say.
+impl<T: WireSchema> WireSchema for crate::wire::Change<T> {
+    fn schema() -> Value {
+        json!({ "anyOf": [
+            T::schema(),
+            { "type": "null", "description": "removes the value" },
+        ] })
     }
 }
 

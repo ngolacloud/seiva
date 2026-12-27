@@ -215,7 +215,7 @@ ficheiros, e tipos de conteúdo que não JSON.
 
 ## Estado da implementação (2026-12-27)
 
-**Construído em parte.** O passo 1 da ordem do trabalho está construído. Nenhuma facade pode ainda
+**Construído em parte.** Os passos 1 e 2 da ordem do trabalho estão construídos. Nenhuma facade pode ainda
 declarar um verbo ou um caminho, e nenhum URL mudou.
 
 ### Construído: uma só função resolve uma rota (ponto 6)
@@ -237,6 +237,24 @@ argumento. Lêem-na o controlador gerado, o documento OpenAPI e o texto que o CL
 - **O que resta da cópia.** O controlador ainda escolhe pelo nome do método como lê um argumento, porque
   isso é um tipo. Os marcadores do passo 3 substituem-no. A verificação no arranque ainda compara só o
   recurso, até ao passo 4.
+
+### Construído: um campo que se pode limpar (ponto 9)
+
+O `seiva_core::wire::Change<T>` tem os três estados, e `is_keep`, `value` e `apply_to`.
+
+- **Testado em cada género de tipo:** texto, números até `u128`, um booleano, enums, listas, um objecto
+  aninhado e um newtype; numa struct com `flatten`; para um DTO sem `#[serde(default)]`; para um `Keep`
+  escrito; e através do `Valid<T>`, onde um campo desconhecido dentro do valor continua a ser recusado.
+- **O documento diz a verdade sobre um valor por omissão em falta.** O `skip_serializing_if` sozinho já
+  não torna um `Change<T>` opcional no esquema, porque lê-lo sem valor por omissão falha.
+- **O cliente TypeScript gerado correu contra um serviço**, à mão, no Node: um campo omitido, um `null`
+  e um valor chegaram como os três estados. O teste que fica só verifica os tipos que ele escreve.
+- **Correcção, 2026-12-27.** O segundo protótipo, abaixo, lia «qualquer valor» e entregava-o ao `T`. Isso
+  falha com um newtype como `struct UserRef(String)`, que ele não tinha experimentado. O `Change<T>` pede
+  ao serde um newtype e depois um `Option`, por isso o `T` lê o seu próprio tipo, e um campo em falta
+  continua a ser um erro.
+- **Por fazer:** a consola de administração mostra um campo destes como texto, por isso não consegue
+  enviar nele um número nem limpá-lo. Deixá-lo vazio mantém o valor. Faz parte do passo 5.
 
 ### Medido antes de escrever
 
@@ -266,7 +284,7 @@ o CORS já permite os cinco verbos, e a auditoria da ADR 0013 já regista `PUT`,
 
 1. A função única no `seiva-core`, com o controlador, o OpenAPI e o CLI sobre ela, sem mudar nenhuma
    rota. **Construído.**
-2. O `Change<T>`, que não depende de mais nada daqui.
+2. O `Change<T>`, que não depende de mais nada daqui. **Construído.**
 3. O `#[route]` e os marcadores.
 4. O `path = "…"` na facade, e a verificação no arranque.
 5. A consola, as ferramentas de agentes, o cliente TypeScript e o `seiva generate operation`.

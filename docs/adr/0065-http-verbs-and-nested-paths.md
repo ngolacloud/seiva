@@ -213,7 +213,7 @@ uploads, and media types other than JSON.
 
 ## Implementation status (2026-12-27)
 
-**Built in part.** Step 1 of the order of work is built. No facade can declare a verb or a path yet, and
+**Built in part.** Steps 1 and 2 of the order of work are built. No facade can declare a verb or a path yet, and
 no URL changed.
 
 ### Built: one function resolves a route (point 6)
@@ -234,6 +234,24 @@ argument. The generated controller, the OpenAPI document and the text the CLI wr
 - **What is left of the copy.** The controller still chooses by method name how it reads an argument,
   because that is a type. The markers of step 3 replace it. The check at boot still compares only the
   resource, until step 4.
+
+### Built: a field that can be cleared (point 9)
+
+`seiva_core::wire::Change<T>` has the three states, and `is_keep`, `value` and `apply_to`.
+
+- **Tested on each kind of type:** text, numbers up to `u128`, a boolean, enums, lists, a nested object
+  and a newtype; in a flattened struct; for a DTO without `#[serde(default)]`; for a `Keep` written
+  out; and through `Valid<T>`, where an unknown field inside the value is still refused.
+- **The document tells the truth about a missing default.** `skip_serializing_if` alone no longer makes
+  a `Change<T>` optional in the schema, because reading it without a default fails.
+- **The generated TypeScript client was run against a service**, by hand, in Node: a field left out, a
+  `null` and a value arrived as the three states. The test that stays checks only the types it writes.
+- **Correction, 2026-12-27.** The second prototype below read "any value" and handed it to `T`. That
+  fails for a newtype such as `struct UserRef(String)`, which it had not tried. `Change<T>` asks serde
+  for a newtype and then for an `Option`, so `T` reads its own type, and a missing field is still an
+  error.
+- **Not done:** the admin console shows such a field as text, so it can neither send a number in it nor
+  clear it. Leaving it empty keeps the value. It is part of step 5.
 
 ### Measured before writing
 
@@ -263,7 +281,7 @@ The layers that need no change were read in the code: the TypeScript generator a
 ### Order of work
 
 1. The resolver in `seiva-core`, with the controller, OpenAPI and the CLI on it, and no route changed. **Built.**
-2. `Change<T>`, which depends on nothing else here.
+2. `Change<T>`, which depends on nothing else here. **Built.**
 3. `#[route]` and the markers.
 4. `path = "…"` on the facade, and the check at boot.
 5. The console, the agent tools, the TypeScript client and `seiva generate operation`.

@@ -23,14 +23,18 @@
 //! assert!(CreateRecord { title: "  ".into() }.validate().is_err());
 //! ```
 
+// `change` is the field of an update that may be cleared (ADR 0065).
+//
 // The request context a facade method may take as `&Ctx`, and the two pieces of
 // data it carries: the authenticated caller and the validated idempotency key.
 // Plain data, so they live in this core crate and a facade naming them depends
 // on no transport (ADR 0003, amended 2026-12-22).
+mod change;
 mod ctx;
 mod idempotency;
 mod principal;
 
+pub use change::Change;
 pub use ctx::Ctx;
 pub use idempotency::{IdempotencyKey, IDEMPOTENCY_HEADER, MAX_KEY_LEN};
 pub use principal::Principal;

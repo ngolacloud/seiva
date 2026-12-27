@@ -29,6 +29,9 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **`seiva_core::contract::resolve_route`** and `FacadeDescriptor::route` give the verb, the path, the
   success status and the source of each argument of a facade method. The generated controller, the
   OpenAPI document and the CLI now read this one rule (ADR 0065, step 1). No URL changed.
+- **`seiva_core::wire::Change<T>`, a field that an update can clear.** It tells a field left out from a
+  `null`, which an `Option<T>` cannot. The OpenAPI document and the TypeScript client show `null` as a
+  value of that field (ADR 0065, step 2; see `docs/topics/validation.md`).
 
 ### Changed
 
@@ -40,6 +43,8 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 - **A context written with its path, such as `&seiva::http::Ctx`, is no longer published as a request
   body** in the OpenAPI document. The controller never read it from the body.
+- **The `422` for an unknown field names the path the client sent.** Inside an `Option` it said
+  `address.?.owner`; it now says `address.owner`.
 
 ## [0.7.0] - 2026-12-26
 

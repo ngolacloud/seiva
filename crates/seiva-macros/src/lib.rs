@@ -464,14 +464,16 @@ pub fn derive_wire_schema(item: TokenStream) -> TokenStream {
                         },
                     };
                     // An `Option<T>` field documents `T`'s schema and is optional.
-                    let (schema_ty, is_option) = match option_inner(&field.ty) {
+                    let (schema_ty, is_option) = match generic_inner(&field.ty, "Option") {
                         Some(inner) => (inner, true),
                         None => (field.ty.clone(), false),
                     };
                     // Required unless it may legitimately be absent from the wire:
                     // an `Option`, a `default`/`skip_serializing_if`/`skip_deserializing`
                     // field, or any field under a container-level `#[serde(default)]`.
-                    let required = !is_option && !serde.not_required && !container.default;
+                    let is_change = generic_inner(&field.ty, "Change").is_some();
+                    let absent = serde.not_required || (serde.skip_serializing_if && !is_change);
+                    let required = !is_option && !absent && !container.default;
                     field_descs.push(quote! {
                         ::seiva_core::schema::Field {
                             name: #wire_name,
@@ -578,9 +580,12 @@ struct SerdeField {
     rename: Option<String>,
     /// `#[serde(skip)]`/`skip_serializing` — the field never reaches the wire.
     skip: bool,
-    /// `default`/`skip_serializing_if`/`skip_deserializing` — may be absent, so not
-    /// required even though the type is not an `Option`.
+    /// `default`/`skip_deserializing` — may be absent, so not required even though the
+    /// type is not an `Option`.
     not_required: bool,
+    /// `skip_serializing_if` — may be absent when written. Not required either, except
+    /// on a `Change<_>`: that is a request field, and reading it without a default fails.
+    skip_serializing_if: bool,
     /// `#[serde(flatten)]` — merged into the parent object.
     flatten: bool,
 }
@@ -661,7 +666,11 @@ fn parse_field_serde(attrs: &[syn::Attribute]) -> Result<SerdeField, syn::Error>
                 || meta.path.is_ident("skip_serializing_if")
                 || meta.path.is_ident("default")
             {
-                field.not_required = true;
+                if meta.path.is_ident("skip_serializing_if") {
+                    field.skip_serializing_if = true;
+                } else {
+                    field.not_required = true;
+                }
                 if meta.input.peek(syn::Token![=]) {
                     meta.value()?.parse::<syn::Expr>()?;
                 }
@@ -786,15 +795,15 @@ fn lower_first(name: &str) -> String {
     }
 }
 
-/// The inner type `T` of an `Option<T>`, or `None` if the type is not a plain
-/// `Option<_>`. Matches on the final path segment, so `Option`, `std::option::Option`
-/// and `core::option::Option` are all recognised.
-fn option_inner(ty: &Type) -> Option<Type> {
+/// The inner type `T` of a `name<T>`, or `None` if the type is not a plain `name<_>`.
+/// Matches on the final path segment, so for `Option`, `std::option::Option` and
+/// `core::option::Option` are recognised too.
+fn generic_inner(ty: &Type, name: &str) -> Option<Type> {
     let Type::Path(type_path) = ty else {
         return None;
     };
     let segment = type_path.path.segments.last()?;
-    if segment.ident != "Option" {
+    if segment.ident != name {
         return None;
     }
     let PathArguments::AngleBracketed(args) = &segment.arguments else {
