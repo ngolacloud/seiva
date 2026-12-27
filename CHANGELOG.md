@@ -8,8 +8,17 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-27
+
+A lost write on sqlx is an error and no longer a success, and a subscriber that panics no longer
+stops the outbox. A write body has to be declared as JSON, which closes a way into services that
+keep a credential in a cookie. The former path `seiva::sqlx` is gone.
+
 ### Upgrading
 
+- **Run `seiva upgrade`, then `cargo update` and `seiva check`.** It moves the version to `0.8` and
+  `seiva::sqlx` to `seiva::persistence::sqlx`. Inside a `use seiva::{…}` group, change `sqlx` to
+  `persistence::sqlx` by hand.
 - **Send `Content-Type: application/json` on every write with a body.** A client that left it out, or sent
   another type, now gets a `415`. The generated TypeScript client already sends it;
   a `seiva::client::ServiceRequest` starts with no headers, so add it there.
@@ -17,15 +26,10 @@ While the project is pre-1.0, the public API may change in a minor release.
   statement used to get `Ok` with its data gone. See Fixed. If the failure is expected, run the
   statement in a savepoint, as `docs/topics/data-layer/transactions.md` shows.
 
-### Security
+### Removed
 
-- **A write body has to be declared as JSON.** `Valid<T>`, which every generated controller uses,
-  read any body as JSON, `text/plain` included. A browser sends those from another site without a
-  CORS preflight, so a service that keeps its credential in a cookie was open to CSRF. Anything but
-  `application/json` or `application/*+json` is now a `415` problem,
-  `urn:seiva:unsupported-media-type`, and the OpenAPI document lists it. Services that take only
-  bearer tokens were not exposed. A write with no body is not covered: a cookie still needs
-  `SameSite`.
+- **`seiva::sqlx`**, deprecated in 0.7. It is `seiva::persistence::sqlx` (ADR 0062); the feature is
+  still `sqlx`.
 
 ### Fixed
 
@@ -39,6 +43,19 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **`run_worker` outlives a pass that panics.** It is logged and counted as an error.
 - **An event that failed keeps the real reason.** When a subscriber failed on a statement,
   `last_error` said only that the transaction was aborted.
+- **`seiva upgrade`, `seiva db` and `seiva module new` no longer bring back a missing schema in a
+  project with `layer = "external"`** ([#281](https://github.com/ngolacloud/seiva/issues/281)). It named
+  a PostgreSQL database the project may not have. A schema that is there is still completed.
+
+### Security
+
+- **A write body has to be declared as JSON.** `Valid<T>`, which every generated controller uses,
+  read any body as JSON, `text/plain` included. A browser sends those from another site without a
+  CORS preflight, so a service that keeps its credential in a cookie was open to CSRF. Anything but
+  `application/json` or `application/*+json` is now a `415` problem,
+  `urn:seiva:unsupported-media-type`, and the OpenAPI document lists it. Services that take only
+  bearer tokens were not exposed. A write with no body is not covered: a cookie still needs
+  `SameSite`.
 
 ## [0.7.0] - 2026-12-26
 
@@ -1447,7 +1464,8 @@ dual MIT/Apache licence.
   store, in-process event choreography.
 - Two reference five-layer modules (`notes`, `accounts`) and a shop tutorial.
 
-[Unreleased]: https://github.com/ngolacloud/seiva/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/ngolacloud/seiva/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/ngolacloud/seiva/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/ngolacloud/seiva/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/ngolacloud/seiva/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/ngolacloud/seiva/compare/v0.5.0...v0.5.1
