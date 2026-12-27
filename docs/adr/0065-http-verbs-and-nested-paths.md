@@ -213,8 +213,8 @@ uploads, and media types other than JSON.
 
 ## Implementation status (2026-12-27)
 
-**Built in part.** Steps 1 and 2 of the order of work are built. No facade can declare a verb or a path yet, and
-no URL changed.
+**Built in part.** Steps 1 to 4 of the order of work are built. A method can declare its verb and path, and a
+facade the path it lives under. No existing URL changed.
 
 ### Built: one function resolves a route (point 6)
 
@@ -231,9 +231,46 @@ argument. The generated controller, the OpenAPI document and the text the CLI wr
   whatever its name, and now uses the name in the facade, as the document did. The URL is the same; the
   route label of the metrics and the traces changes for a `get` whose parameter is not `id`. The document
   knew the context only as `Ctx` or `&Ctx`, so `&seiva::http::Ctx` came out as a request body.
-- **What is left of the copy.** The controller still chooses by method name how it reads an argument,
-  because that is a type. The markers of step 3 replace it. The check at boot still compares only the
-  resource, until step 4.
+- **What is left of the copy.** Nothing: since step 4 the check at boot reads the same function.
+
+### Built: a method declares its verb and path (points 1 to 5)
+
+`#[route(VERB, "path")]` is `MethodDescriptor::route`, and the resolver reads it. `#[facade]` implements
+`ArgOf` on the facade for each argument, and the controller reads the argument by that marker.
+
+- **Tested on a facade with the five verbs**, in `crates/seiva/tests/controller/routed.rs`: values from
+  the path, the query and the body, in an `impl` with other parameter names; the `204`; the `400`; the
+  permission of each route; the routes served against the routes published; and the markers against the
+  resolver.
+- **The compile-fail tests of this ADR are in the documentation of `DeclaredRoute`.** Each message was
+  also read by hand, because such a test passes on any error.
+- **Each test was seen to fail** with the code broken on purpose: a path value taken by position, a `204`
+  published with content, a wrong source, a `200` in place of the `204`, an ignored `#[route]`, and each
+  of two checks removed from the macro.
+- **One rule was added.** A JSON body comes after the parameters in the path, because the arguments are
+  read in order and the body ends the request. The macro says so.
+- **A bad value in a path or a query is now a problem document** on every generated route. It was plain
+  text, with the same status.
+- **Not done.** The admin console and `#[seiva::tools]` do not know a declared route, until step 5.
+
+### Built: a facade under a parent, and the check at boot (points 2, 7 and 8)
+
+`path = "…"` is `FacadeDescriptor::path`, and `resource_segment` returns it in place of the plural.
+`route_collisions` and `route_collision_report` compare the routes, and name the methods.
+
+- **Tested on a facade under `projects/{project}`**, in `crates/seiva/tests/controller/nested.rs`: `create`,
+  `get`, `list`, a method with no verb of its own and a `#[route]`; the guard of each; and the document.
+- **The check was compared with axum itself**, on each pair of 33 routes: it refuses a pair when axum
+  panics on it, and only then.
+- **Each test was seen to fail** with the code broken on purpose: a `path` that is ignored, a check blind to
+  the names, to the verb or to a repeated route, a `get` that takes the parent for its id, and each of
+  three checks removed from the macro.
+- **Two facades may now share a path** while their routes differ. Before, the same resource was enough to
+  stop the boot.
+- **With a `path`, every mistake is a compile error at the facade.** Without one, a method that HTTP cannot
+  serve is still refused only where a controller is written, as a facade may never be served over HTTP.
+- **Not done.** No example checks that the parent belongs to the caller, until step 6. `seiva generate
+  operation` does not know a `path`, until step 5.
 
 ### Built: a field that can be cleared (point 9)
 
@@ -282,8 +319,8 @@ The layers that need no change were read in the code: the TypeScript generator a
 
 1. The resolver in `seiva-core`, with the controller, OpenAPI and the CLI on it, and no route changed. **Built.**
 2. `Change<T>`, which depends on nothing else here. **Built.**
-3. `#[route]` and the markers.
-4. `path = "…"` on the facade, and the check at boot.
+3. `#[route]` and the markers. **Built.**
+4. `path = "…"` on the facade, and the check at boot. **Built.**
 5. The console, the agent tools, the TypeScript client and `seiva generate operation`.
 6. The example, and the pages on routing and validation, in both languages.
 

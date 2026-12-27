@@ -9,6 +9,7 @@ mod model;
 
 use proc_macro::TokenStream;
 use quote::{format_ident, quote};
+use syn::spanned::Spanned as _;
 use syn::{
     Data, DeriveInput, Fields, FnArg, GenericArgument, ImplItem, ItemImpl, ItemTrait, LitStr, Pat,
     PathArguments, ReturnType, TraitItem, Type,
@@ -28,6 +29,8 @@ pub fn derive_model(input: TokenStream) -> TokenStream {
 struct ParamInfo {
     name: String,
     ty: String,
+    /// Whether it is the request context, which no route reads from the wire.
+    is_ctx: bool,
 }
 
 /// A facade method captured from the trait.
@@ -38,6 +41,187 @@ struct MethodInfo {
     output: String,
     /// `#[tool(..)]`: the effect (`read`/`write`) and the description.
     tool: Option<(String, String)>,
+    /// `#[route(..)]`.
+    route: Option<RouteAttr>,
+    /// The position and the marker type of each argument on the wire, or `None` when
+    /// HTTP cannot serve the method.
+    sources: Option<Vec<(usize, syn::Ident)>>,
+}
+
+/// `#[route(VERB, "path")]`: the verb as a variant of `contract::Verb`, and the path,
+/// already checked.
+struct RouteAttr {
+    verb: syn::Ident,
+    path: LitStr,
+}
+
+impl syn::parse::Parse for RouteAttr {
+    fn parse(input: syn::parse::ParseStream) -> syn::Result<Self> {
+        let written: syn::Ident = input.parse()?;
+        let verb = match written.to_string().as_str() {
+            "GET" => "Get",
+            "POST" => "Post",
+            "PUT" => "Put",
+            "PATCH" => "Patch",
+            "DELETE" => "Delete",
+            _ => {
+                return Err(syn::Error::new_spanned(
+                    written,
+                    "a route's verb is `GET`, `POST`, `PUT`, `PATCH` or `DELETE`",
+                ))
+            }
+        };
+        let verb = syn::Ident::new(verb, written.span());
+        input.parse::<syn::Token![,]>()?;
+        let path: LitStr = input.parse()?;
+        if !input.is_empty() {
+            return Err(input.error("`#[route]` takes a verb and a path, and nothing else"));
+        }
+        check_route_path(&path, "route", "facade's")?;
+        Ok(Self { verb, path })
+    }
+}
+
+/// The name in a `{name}` segment.
+fn segment_param(segment: &str) -> Option<&str> {
+    segment.strip_prefix('{')?.strip_suffix('}')
+}
+
+/// Refuses a path the router would refuse at boot, or that would leave its facade.
+/// `of` is what it is the path of, and `after` what comes before it.
+fn check_route_path(path: &LitStr, of: &str, after: &str) -> syn::Result<()> {
+    let text = path.value();
+    let fail = |message: String| Err(syn::Error::new_spanned(path, message));
+    if text.is_empty() {
+        return Ok(());
+    }
+    if text.starts_with('/') {
+        return fail(format!(
+            "a {of}'s path is added to the {after}, so it does not start with `/`: write `{}`",
+            text.trim_start_matches('/')
+        ));
+    }
+    let mut names: Vec<&str> = Vec::new();
+    for segment in text.split('/') {
+        if let Some(name) = segment_param(segment) {
+            if syn::parse_str::<syn::Ident>(name).is_err() {
+                return fail(format!("`{{{name}}}` is not the name of a parameter"));
+            }
+            if names.contains(&name) {
+                return fail(format!("`{{{name}}}` appears twice in the path"));
+            }
+            names.push(name);
+        } else if segment.is_empty() || segment == "." || segment == ".." {
+            return fail(format!("a {of}'s path has no empty, `.` or `..` segment"));
+        } else if !segment
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '~'))
+        {
+            return fail(format!(
+                "`{segment}` is neither a `{{name}}` nor plain text (letters, digits, `-`, `_`, \
+                 `.` and `~`)"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Where HTTP reads each argument that is not the context, as its position and the marker
+/// type in `seiva_core::contract`. It must agree with `FacadeDescriptor::route`.
+///
+/// A mistake against a declared path, the facade's or the method's, is an error. A method
+/// with neither, whose parameters its route cannot carry, gives `Ok(None)`: a facade may
+/// never be served over HTTP.
+fn arg_sources(
+    sig: &syn::Signature,
+    params: &[ParamInfo],
+    facade: Option<&LitStr>,
+    route: Option<&RouteAttr>,
+) -> syn::Result<Option<Vec<(usize, syn::Ident)>>> {
+    let method = sig.ident.to_string();
+    let wire = params.iter().enumerate().filter(|(_, param)| !param.is_ctx);
+    let mut names: Vec<String> = Vec::new();
+    for path in facade.into_iter().chain(route.map(|route| &route.path)) {
+        for name in path.value().split('/').filter_map(segment_param) {
+            let fail = |message| Err(syn::Error::new_spanned(path, message));
+            if names.iter().any(|known| known == name) {
+                return fail(format!(
+                    "`{{{name}}}` is already in the facade's path: give this one another name"
+                ));
+            }
+            if !wire.clone().any(|(_, param)| param.name == name) {
+                return fail(format!(
+                    "`{{{name}}}` has no parameter of that name in `{method}`"
+                ));
+            }
+            names.push(name.to_owned());
+        }
+    }
+
+    // `get` adds its id to the path, whatever it is called.
+    let by_name = route.is_none();
+    if by_name && method == "get" {
+        let mut left = wire
+            .clone()
+            .filter(|(_, param)| !names.contains(&param.name));
+        match (left.next(), left.next()) {
+            (Some((_, id)), None) => names.push(id.name.clone()),
+            _ if facade.is_none() => return Ok(None),
+            _ => {
+                return Err(syn::Error::new_spanned(
+                    sig,
+                    "`get` takes one id, besides the context and the parameters in the \
+                     facade's path; to read something else, declare a `#[route(..)]`",
+                ))
+            }
+        }
+    }
+
+    let from_query = match route {
+        Some(route) => route.verb == "Get" || route.verb == "Delete",
+        None => method == "get" || method == "list",
+    };
+    let (rest, rest_is) = if from_query {
+        ("FromQuery", "the query")
+    } else {
+        ("FromBody", "the JSON body")
+    };
+    let mut left_over: Option<&str> = None;
+    let mut sources = Vec::new();
+    for (index, param) in wire {
+        let in_path = names.contains(&param.name);
+        match left_over {
+            Some(first) if in_path && !from_query => {
+                return Err(syn::Error::new_spanned(
+                    &sig.inputs,
+                    format!(
+                        "`{first}` is {rest_is} of this route, so it comes after `{}`, which is \
+                         in the path",
+                        param.name
+                    ),
+                ))
+            }
+            Some(_) if !in_path && by_name && facade.is_none() => return Ok(None),
+            Some(first) if !in_path => {
+                return Err(syn::Error::new_spanned(
+                    &sig.inputs,
+                    format!(
+                        "`{first}` and `{}` are not in the path, and a route has only one \
+                         parameter left for {rest_is}: put them in one DTO, or add them to the \
+                         path",
+                        param.name
+                    ),
+                ))
+            }
+            None if !in_path => left_over = Some(&param.name),
+            _ => {}
+        }
+        sources.push((
+            index,
+            format_ident!("{}", if in_path { "FromPath" } else { rest }),
+        ));
+    }
+    Ok(Some(sources))
 }
 
 /// The method's doc comment, one line per `///` line, trimmed and joined.
@@ -106,8 +290,12 @@ fn render_tokens(tokens: proc_macro2::TokenStream) -> String {
 ///
 /// Applied as `#[seiva::facade(version = "v1")]` (the `version` defaults to
 /// `"v1"` if omitted). The trait is re-emitted unchanged except that the
-/// per-method helper attributes (`#[requires(..)]`, `#[public]`, `#[tool(..)]`,
-/// `#[policy(..)]`, `#[cached(..)]`) are consumed. `#[tool(effect = "read" |
+/// per-method helper attributes (`#[requires(..)]`, `#[public]`, `#[route(..)]`,
+/// `#[tool(..)]`, `#[policy(..)]`, `#[cached(..)]`) are consumed.
+/// `#[route(PATCH, "{id}")]` declares the HTTP verb and path of a method, which otherwise
+/// come from its name (ADR 0065; see `seiva::contract::DeclaredRoute`). `path =
+/// "projects/{project}/vms"` puts the whole facade under a parent (see
+/// `seiva::contract::FacadeDescriptor`). `#[tool(effect = "read" |
 /// "write")]` opts a method in as an agent tool (ADR 0048 §3): the effect is
 /// required, the doc comment (or `description = ".."`) is its description, and a
 /// write tool cannot be `#[public]` — each a compile error otherwise. Alongside
@@ -126,12 +314,25 @@ fn render_tokens(tokens: proc_macro2::TokenStream) -> String {
 #[proc_macro_attribute]
 pub fn facade(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut version = String::from("v1");
+    let mut path: Option<LitStr> = None;
     let parser = syn::meta::parser(|meta| {
         if meta.path.is_ident("version") {
             version = meta.value()?.parse::<LitStr>()?.value();
             Ok(())
+        } else if meta.path.is_ident("path") {
+            let written = meta.value()?.parse::<LitStr>()?;
+            if written.value().is_empty() {
+                return Err(syn::Error::new_spanned(
+                    written,
+                    "a facade's path is not empty; leave `path` out to use the plural of its name",
+                ));
+            }
+            check_route_path(&written, "facade", "version")?;
+            path = Some(written);
+            Ok(())
         } else {
-            Err(meta.error("unknown `facade` option; expected `version = \"..\"`"))
+            Err(meta
+                .error("unknown `facade` option; expected `version = \"..\"` or `path = \"..\"`"))
         }
     });
     syn::parse_macro_input!(attr with parser);
@@ -151,7 +352,18 @@ pub fn facade(attr: TokenStream, item: TokenStream) -> TokenStream {
         let mut errors: Vec<syn::Error> = Vec::new();
         let doc = doc_text(&method.attrs);
         let mut tool: Option<(String, String)> = None;
+        let mut route: Option<RouteAttr> = None;
         method.attrs.retain(|attr| {
+            if attr.path().is_ident("route") {
+                match attr.parse_args::<RouteAttr>() {
+                    Ok(_) if route.is_some() => {
+                        errors.push(syn::Error::new_spanned(attr, "`#[route]` appears twice"));
+                    }
+                    Ok(parsed) => route = Some(parsed),
+                    Err(err) => errors.push(err),
+                }
+                return false;
+            }
             if attr.path().is_ident("tool") {
                 // `#[tool(effect = "read" | "write", description = "..")]` — opts the
                 // method in as an agent tool (ADR 0048 §3). The effect is required.
@@ -281,8 +493,14 @@ pub fn facade(attr: TokenStream, item: TokenStream) -> TokenStream {
             params.push(ParamInfo {
                 name,
                 ty: render_tokens(quote!(#ty)),
+                is_ctx: is_ctx_type(ty),
             });
         }
+
+        let sources = match arg_sources(&method.sig, &params, path.as_ref(), route.as_ref()) {
+            Ok(sources) => sources,
+            Err(err) => return err.to_compile_error().into(),
+        };
 
         // Return type: `()` when the method returns nothing. `async fn` desugars
         // to a future, but syn reports the return type as written in the trait.
@@ -297,6 +515,8 @@ pub fn facade(attr: TokenStream, item: TokenStream) -> TokenStream {
             params,
             output,
             tool,
+            route,
+            sources,
         });
     }
 
@@ -314,9 +534,19 @@ pub fn facade(attr: TokenStream, item: TokenStream) -> TokenStream {
             requires,
             params,
             output,
+            route,
             ..
         } = method;
-        let param_descs = params.iter().map(|ParamInfo { name, ty }| {
+        let route = match route {
+            None => quote!(::core::option::Option::None),
+            Some(RouteAttr { verb, path }) => quote! {
+                ::core::option::Option::Some(::seiva_core::contract::DeclaredRoute {
+                    verb: ::seiva_core::contract::Verb::#verb,
+                    path: #path,
+                })
+            },
+        };
+        let param_descs = params.iter().map(|ParamInfo { name, ty, .. }| {
             quote! {
                 ::seiva_core::contract::Param { name: #name, ty: #ty }
             }
@@ -327,8 +557,35 @@ pub fn facade(attr: TokenStream, item: TokenStream) -> TokenStream {
                 requires: #requires,
                 params: &[ #(#param_descs),* ],
                 output: #output,
+                route: #route,
             }
         }
+    });
+
+    let facade_path = match &path {
+        None => quote!(::core::option::Option::None),
+        Some(path) => quote!(::core::option::Option::Some(#path)),
+    };
+
+    // Where HTTP reads each argument, for `#[seiva::controller]` (ADR 0065). A method
+    // whose parameters no route fits gets none: only a controller for it fails.
+    let markers = methods.iter().filter_map(|method| {
+        let sources = method.sources.as_ref()?;
+        let name = &method.name;
+        let key = quote!({ ::seiva_core::contract::method_key(#name) });
+        let args = sources.iter().map(|(index, source)| {
+            let arg_name = &method.params[*index].name;
+            quote! {
+                impl ::seiva_core::contract::ArgOf<#key, #index> for #facade_ty {
+                    type Source = ::seiva_core::contract::#source;
+                    const NAME: &'static str = #arg_name;
+                }
+            }
+        });
+        Some(quote! {
+            impl ::seiva_core::contract::HttpMethod<#key> for #facade_ty {}
+            #(#args)*
+        })
     });
 
     let tool_descs = methods.iter().filter_map(|method| {
@@ -358,10 +615,13 @@ pub fn facade(attr: TokenStream, item: TokenStream) -> TokenStream {
                 ::seiva_core::contract::FacadeDescriptor {
                     name: #name_str,
                     version: #version,
+                    path: #facade_path,
                     methods: &[ #(#method_descs),* ],
                 };
             const TOOLS: &'static [::seiva_core::contract::ToolDescriptor] = &[ #(#tool_descs),* ];
         }
+
+        #(#markers)*
 
         // Register the facade in the link-time inventory so the runtime can
         // discover every mounted facade for `/openapi.json` (OWASP API9) without
@@ -882,6 +1142,10 @@ fn is_ctx_type(ty: &Type) -> bool {
 /// | `list`      | `GET /{version}/{resource}`         | `200`   | query (opt.) |
 /// | *other*     | `POST /{version}/{resource}/{name}` | `200`   | JSON body    |
 ///
+/// A method that declares `#[route(VERB, "path")]` in the facade has that route
+/// instead (ADR 0065; see `seiva::contract::DeclaredRoute`). It answers `204` with no
+/// body when it returns `Result<(), _>`.
+///
 /// The required permission for each route is the method's
 /// `#[requires(..)]`, read from the descriptor and enforced by
 /// `seiva::http::permission_guard`. A method whose `requires` is empty is
@@ -895,13 +1159,13 @@ fn is_ctx_type(ty: &Type) -> bool {
 /// serialises the `Ok` value to JSON (the HTTP edge wraps the `Problem` in
 /// `seiva::http::ProblemResponse` to render it — ADR 0003):
 ///
-/// - **write** methods (`create` and the `POST` fallback): the single primary
-///   parameter is read with `seiva::http::Valid<T>` (a validated JSON body); a
-///   write with no primary parameter takes no body.
-/// - **`get`**: the single primary parameter is read from the path with
-///   `axum::extract::Path<T>`.
-/// - **`list`**: an optional single primary parameter is read from the query
-///   string with `axum::extract::Query<T>`.
+/// - an argument in the **body** is read with `seiva::http::Valid<T>` (a validated
+///   JSON body); a write with no such argument takes no body.
+/// - an argument in the **path** or the **query** is read with
+///   `serde::Deserialize`, and a value that does not fit its type is a `400` problem.
+///
+/// The facade says which is which: `#[facade]` implements
+/// `seiva::contract::ArgOf` for each argument, and the compiler resolves it here.
 ///
 /// # Simplifying assumptions (first cut)
 ///
@@ -915,7 +1179,7 @@ fn is_ctx_type(ty: &Type) -> bool {
 ///   depending on any transport crate; the HTTP edge wraps it in
 ///   `seiva::http::ProblemResponse`.
 /// - A `&Ctx`/`Ctx` parameter is a framework context and is **skipped** when
-///   mapping to the wire; it leaves at most one *primary* parameter per method.
+///   mapping to the wire.
 /// - The service is injected as axum state, so its type must be
 ///   `Clone + Send + Sync + 'static`.
 /// - The generated handlers return `Result<_, Problem>`; `Problem` is kept small
@@ -926,8 +1190,8 @@ fn is_ctx_type(ty: &Type) -> bool {
 /// code:
 ///
 /// - applied to something other than `impl Trait for Type`;
-/// - a `get` method without exactly one primary parameter;
-/// - a `list` or write method with more than one primary parameter;
+/// - without `#[route]`, a `get` method without exactly one parameter, or any other
+///   with more than one;
 /// - any argument passed to `#[controller]` (it takes none).
 ///
 /// # The hand-written equivalent
@@ -1002,97 +1266,51 @@ pub fn controller(attr: TokenStream, item: TokenStream) -> TokenStream {
         let method_ident = &method.sig.ident;
         let method_name = method_ident.to_string();
 
-        // Primary parameters: every typed argument that is not the `&Ctx` context.
-        let primary: Vec<&Type> = method
-            .sig
-            .inputs
-            .iter()
-            .filter_map(|input| match input {
-                FnArg::Typed(pat_type) if !is_ctx_type(&pat_type.ty) => Some(pat_type.ty.as_ref()),
-                _ => None,
-            })
-            .collect();
-
-        // The verb, the path and the success status are read at run time from the
-        // contract's one resolver (`FacadeDescriptor::route`, ADR 0065). Only the
-        // extractor is chosen here, because it is a type: it must agree with the
-        // `ArgSource` the resolver gives that argument. `extractor` may be empty, so
-        // the `#(, #x)*` splices then add nothing.
-        let mut extractor: Vec<proc_macro2::TokenStream> = Vec::new();
-
-        // Call arguments in the method's DECLARED order: a `&Ctx`/`Ctx` parameter
-        // gets the injected request context (the authenticated `Principal`, so a
-        // handler can scope by tenant server-side); the single wire parameter gets
-        // the extracted value. The `RequestCtx` extractor is `FromRequestParts`, so it is
-        // pushed BEFORE the (body) wire extractor, which axum requires last.
+        // Every argument in the method's DECLARED order. A `&Ctx`/`Ctx` parameter gets the
+        // injected request context (the authenticated `Principal`, so a handler can scope
+        // by tenant server-side). Any other is read from where the contract says:
+        // `#[facade]` implements `ArgOf` on the facade with a marker for its source, and
+        // the compiler resolves it. This macro sees only the `impl`, so it does not know
+        // whether it is the path, the query or the body (ADR 0065).
+        let key = quote!({ ::seiva::contract::method_key(#method_name) });
+        let mut reads: Vec<proc_macro2::TokenStream> = Vec::new();
         let mut ordered_call: Vec<proc_macro2::TokenStream> = Vec::new();
         let mut uses_ctx = false;
-        for input in &method.sig.inputs {
-            let FnArg::Typed(pat_type) = input else {
-                continue;
-            };
-            if is_ctx_type(&pat_type.ty) {
+        let typed = method.sig.inputs.iter().filter_map(|input| match input {
+            FnArg::Typed(pat_type) => Some(pat_type),
+            FnArg::Receiver(_) => None,
+        });
+        for (index, pat_type) in typed.enumerate() {
+            let ty = pat_type.ty.as_ref();
+            if is_ctx_type(ty) {
                 uses_ctx = true;
-                ordered_call.push(match pat_type.ty.as_ref() {
+                ordered_call.push(match ty {
                     Type::Reference(_) => quote!(&__ctx),
                     _ => quote!(__ctx.clone()),
                 });
-            } else {
-                ordered_call.push(quote!(__arg));
+                continue;
             }
+            let arg = format_ident!("__arg{index}");
+            let of = quote!(<#facade_path as ::seiva::contract::ArgOf<#key, #index>>);
+            // The span of the type, so a DTO that cannot be read is reported there.
+            let read = quote::quote_spanned! {ty.span()=>
+                <#of::Source as ::seiva::http::args::Read<#ty>>::read
+            };
+            reads.push(quote! {
+                let #arg: #ty = match #read::<#facade_path, #key, #index>(&mut __incoming).await {
+                    ::core::result::Result::Ok(__value) => __value,
+                    ::core::result::Result::Err(__rejection) => return __rejection,
+                };
+            });
+            ordered_call.push(quote!(#arg));
         }
+        // The context first: it takes nothing from the request that another needs.
         if uses_ctx {
-            // `Ctx` is transport-neutral data (`seiva-core`); its axum
-            // extractor is the `RequestCtx` newtype, destructured here so the
-            // call below still receives a plain `Ctx`.
-            extractor.push(quote!(::seiva::http::RequestCtx(__ctx): ::seiva::http::RequestCtx));
+            reads.insert(0, quote!(let __ctx = __incoming.ctx().await;));
         }
-
-        match method_name.as_str() {
-            "get" => {
-                if primary.len() != 1 {
-                    return syn::Error::new_spanned(
-                        &method.sig,
-                        "a `get` controller method must take exactly one id parameter \
-                         (besides an optional `&Ctx`)",
-                    )
-                    .to_compile_error()
-                    .into();
-                }
-                let ty = primary[0];
-                extractor.push(quote!(::axum::extract::Path(__arg): ::axum::extract::Path<#ty>));
-            }
-            "list" => {
-                if primary.len() > 1 {
-                    return syn::Error::new_spanned(
-                        &method.sig,
-                        "a `list` controller method must take at most one query parameter \
-                         (besides an optional `&Ctx`)",
-                    )
-                    .to_compile_error()
-                    .into();
-                }
-                if let Some(ty) = primary.first() {
-                    extractor
-                        .push(quote!(::axum::extract::Query(__arg): ::axum::extract::Query<#ty>));
-                }
-            }
-            _ => {
-                // `create` and every other name are write routes (a `POST`).
-                if primary.len() > 1 {
-                    return syn::Error::new_spanned(
-                        &method.sig,
-                        "a write controller method must take at most one body parameter \
-                         (besides an optional `&Ctx`)",
-                    )
-                    .to_compile_error()
-                    .into();
-                }
-                if let Some(ty) = primary.first() {
-                    extractor.push(quote!(::seiva::http::Valid(__arg): ::seiva::http::Valid<#ty>));
-                }
-            }
-        }
+        let servable = quote::quote_spanned! {method_ident.span()=>
+            __servable::<#key, #facade_path>();
+        };
 
         let missing = format!("facade descriptor is missing method `{method_name}`");
         route_blocks.push(quote! {
@@ -1100,6 +1318,7 @@ pub fn controller(attr: TokenStream, item: TokenStream) -> TokenStream {
                 let __method = __descriptor
                     .method(#method_name)
                     .expect(#missing);
+                #servable
                 let __route = __descriptor.route(__method);
                 let __success = ::axum::http::StatusCode::from_u16(__route.success)
                     .expect("the contract resolves a valid HTTP status");
@@ -1108,9 +1327,11 @@ pub fn controller(attr: TokenStream, item: TokenStream) -> TokenStream {
                     ::axum::routing::on(
                         ::seiva::http::method_filter(__route.verb),
                         move |
-                            ::axum::extract::State(__service): ::axum::extract::State<#self_ty>
-                            #(, #extractor)*
+                            ::axum::extract::State(__service): ::axum::extract::State<#self_ty>,
+                            __request: ::axum::extract::Request,
                         | async move {
+                            let mut __incoming = ::seiva::http::args::Incoming::new(__request);
+                            #(#reads)*
                             // Both arms yield an `axum::Response`. The error maps
                             // to a transport-neutral `seiva_core::wire::Problem` (via
                             // the facade's `Into<Problem>`) and the HTTP edge wraps
@@ -1121,10 +1342,7 @@ pub fn controller(attr: TokenStream, item: TokenStream) -> TokenStream {
                                     &__service #(, #ordered_call)*
                                 ).await {
                                     ::core::result::Result::Ok(__value) =>
-                                        ::axum::response::IntoResponse::into_response((
-                                            __success,
-                                            ::axum::Json(__value),
-                                        )),
+                                        ::seiva::http::args::success(__success, __value),
                                     ::core::result::Result::Err(__err) =>
                                         ::axum::response::IntoResponse::into_response(
                                             ::seiva::http::ProblemResponse(
@@ -1174,6 +1392,7 @@ pub fn controller(attr: TokenStream, item: TokenStream) -> TokenStream {
         {
             let __descriptor =
                 <#facade_path as ::seiva::contract::Facade>::DESCRIPTOR;
+            fn __servable<const METHOD: u64, F: ::seiva::contract::HttpMethod<METHOD>>() {}
             let mut __router: ::axum::Router<#self_ty> = ::axum::Router::new();
             #(#route_blocks)*
             __router.with_state(service)
