@@ -62,10 +62,31 @@ pub trait Vms {
 - O `#[requires]` ou o `#[public]` continua a ser preciso, e a guarda cobre a rota.
 - Um nome sozinho não ganha sentido novo: `delete` sem `#[route]` continua `POST …/delete`.
 
-Usa o mesmo nome na mesma posição em todas as rotas de uma fachada. `get(id)` ao lado de
-`#[route(DELETE, "{name}")]` impede o arranque, porque o axum não aceita ali dois nomes.
-
 Um método tem uma só rota, por isso juntar `#[route]` a um método já publicado parte os seus clientes.
+
+### Uma fachada sob um recurso pai
+
+O `path` no `#[facade]` diz onde vive a fachada inteira, a seguir à versão e em vez do plural do seu
+nome:
+
+```rust
+#[facade(version = "v1", path = "projects/{project}/vms")]
+pub trait Vms {
+    #[requires("vms.create")]                  // POST /v1/projects/{project}/vms
+    async fn create(&self, ctx: &Ctx, project: String, cmd: CreateVm) -> Result<VmDto, VmError>;
+
+    #[requires("vms.read")]                    // GET /v1/projects/{project}/vms/{id}
+    async fn get(&self, ctx: &Ctx, project: String, id: String) -> Result<VmDto, VmError>;
+}
+```
+
+- Cada método recebe como parâmetro cada `{name}` do caminho. Depois aplicam-se as regras acima: `create`,
+  `get` e `list` mantêm as suas rotas sob o novo caminho, e um `#[route]` junta-se a seguir.
+- O `path` não começa por `/`, e um engano nele não compila.
+- **O pai não prova nada.** O `project` é um dado de quem chama. Verifica no serviço que quem chama pode
+  usar esse projecto e que a VM está nele, e responde `404` quando não está.
+- O pai é texto, não uma dependência: o módulo dono dos projectos não é importado.
+- Mudar o `path` de uma fachada já publicada parte os seus clientes.
 
 ### O plural
 
@@ -74,8 +95,16 @@ Um nome que acaba em `s` fica como está; uma consoante seguida de `y` passa a `
 `Category` serve `/v1/categories` e `Search` serve `/v1/searches`. O `seiva routes` lista
 os caminhos que o teu projecto serve de facto.
 
-Duas fachadas que caiam na mesma versão e no mesmo recurso impedem o arranque, com uma
-mensagem que nomeia as duas.
+### Rotas em conflito
+
+No arranque comparam-se as rotas de todas as fachadas, e um conflito pára o serviço com uma mensagem que
+nomeia os métodos:
+
+- **Dois métodos no mesmo verbo e caminho**, como o `create` nas fachadas `Account` e `Accounts`, que servem
+  ambas `/v1/accounts`. Muda o nome a uma, ou dá-lhe o seu próprio `path`.
+- **Dois nomes para uma posição**, como `get(id)` ao lado de `#[route(DELETE, "{name}")]`. Usa um só nome.
+
+Duas fachadas podem partilhar um caminho enquanto as rotas forem diferentes.
 
 ## O handler gerado
 

@@ -10,8 +10,8 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Upgrading
 
-- **Add `route: None` to a `MethodDescriptor` built by hand.** It has a new public field. Code that uses
-  `#[facade]` does not change.
+- **Add `route: None` to a `MethodDescriptor` built by hand, and `path: None` to a `FacadeDescriptor`.**
+  They have new public fields. Code that uses `#[facade]` does not change.
 
 ### Added
 
@@ -25,9 +25,14 @@ While the project is pre-1.0, the public API may change in a minor release.
   `#[route(DELETE, "{id}")]`. The path may hold several parameters. The permission guard and the OpenAPI
   document follow it, and a route that returns `Result<(), _>` answers `204`. A method that declares
   nothing keeps its route (ADR 0065, step 3; see `docs/topics/transport/controllers-and-routing.md`).
+- **`#[facade(path = "projects/{project}/vms")]` puts a facade under a parent resource**, in place of the
+  plural of its name. Each method takes the parent as a parameter (ADR 0065, step 4).
 
 ### Changed
 
+- **The check at boot compares routes, not only resources.** It now finds two methods on one verb and path
+  inside a facade, and two names for one position, which axum answered with a panic. Two facades may share a
+  path while their routes differ. `route_collisions` returns `GET /v1/accounts`, no longer `v1/accounts`.
 - **A value in the path or the query that does not fit its type is a problem document.** The generated
   controllers answered it in plain text, with the same `400`. The OpenAPI document now lists it.
 - **The route label of a `get` uses the parameter's name from the facade.** In metrics and traces,

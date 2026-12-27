@@ -26,6 +26,7 @@
 //!     const DESCRIPTOR: FacadeDescriptor = FacadeDescriptor {
 //!         name: "Notes",
 //!         version: "v1",
+//!         path: None,
 //!         methods: &[MethodDescriptor {
 //!             name: "create",
 //!             requires: "notes.create",
@@ -198,13 +199,70 @@ impl MethodDescriptor {
     }
 }
 
-/// The full contract of a facade: its name, version and methods.
+/// The full contract of a facade: its name, version, path and methods.
+///
+/// A facade may live under a parent, with `path = "…"` (ADR 0065). Each `{name}` in it is
+/// a parameter of every method:
+///
+/// ```
+/// use seiva_core::contract::{Facade, Verb};
+///
+/// #[seiva_core::facade(version = "v1", path = "projects/{project}/vms")]
+/// pub trait Vms {
+///     #[requires("vms.read")]
+///     async fn get(&self, project: String, id: String) -> Result<String, String>;
+/// }
+///
+/// let facade = VmsFacade::DESCRIPTOR;
+/// let route = facade.route(facade.method("get").unwrap());
+/// assert_eq!(route.path, "/v1/projects/{project}/vms/{id}");
+/// ```
+///
+/// The parent is input from the caller and proves nothing: the service checks that the
+/// caller may use that project, and that the VM is in it. These do not compile:
+///
+/// a method that does not take the parent,
+/// ```compile_fail
+/// #[seiva_core::facade(version = "v1", path = "projects/{project}/vms")]
+/// pub trait Vms {
+///     #[public]
+///     async fn list(&self) -> Result<(), String>;
+/// }
+/// ```
+/// a `get` with no id,
+/// ```compile_fail
+/// #[seiva_core::facade(version = "v1", path = "projects/{project}/vms")]
+/// pub trait Vms {
+///     #[public]
+///     async fn get(&self, project: String) -> Result<(), String>;
+/// }
+/// ```
+/// a name that the facade and the method both use,
+/// ```compile_fail
+/// #[seiva_core::facade(version = "v1", path = "projects/{id}/vms")]
+/// pub trait Vms {
+///     #[public]
+///     #[route(DELETE, "{id}")]
+///     async fn delete(&self, id: String) -> Result<(), String>;
+/// }
+/// ```
+/// and a path that starts with `/`.
+/// ```compile_fail
+/// #[seiva_core::facade(version = "v1", path = "/vms")]
+/// pub trait Vms {
+///     #[public]
+///     async fn list(&self) -> Result<(), String>;
+/// }
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FacadeDescriptor {
     /// The facade name (the trait's identifier).
     pub name: &'static str,
     /// The contract version, e.g. `"v1"`. Versions live side by side.
     pub version: &'static str,
+    /// The path after the version that `#[facade(path = "..")]` declares, with no `/` at
+    /// the start, or `None` when it is the plural of the name.
+    pub path: Option<&'static str>,
     /// Every method the facade exposes, in declaration order.
     pub methods: &'static [MethodDescriptor],
 }
@@ -215,8 +273,8 @@ impl FacadeDescriptor {
         self.methods.iter().find(|method| method.name == name)
     }
 
-    /// The URL path segment this facade's routes are mounted under: its name,
-    /// lowercased and pluralised. This is the single source of truth for the rule
+    /// The URL path after the version that this facade's routes are mounted under: the
+    /// `path` it declares, or else its name, lowercased and pluralised. This is the single source of truth for the rule
     /// `#[seiva::controller]` applies, so route generation and collision detection
     /// never drift apart.
     ///
@@ -226,52 +284,22 @@ impl FacadeDescriptor {
     /// - otherwise an `s` is appended.
     #[must_use]
     pub fn resource_segment(&self) -> String {
-        resource_segment(self.name)
+        self.path
+            .map_or_else(|| resource_segment(self.name), ToOwned::to_owned)
     }
 
     /// The HTTP route of `method`, a method of this facade: the one it declares, or else
     /// the one of its name (see [`resolve_route`]). It is the only place that knows the
-    /// rule (ADR 0065): the generated controller and the OpenAPI document read it.
+    /// rule (ADR 0065): the generated controller, the OpenAPI document and the check at
+    /// boot read it.
     #[must_use]
     pub fn route(&self, method: &MethodDescriptor) -> Route {
-        let Some(declared) = method.route else {
-            return resolve_route(self.version, self.name, method.name, method.params);
-        };
-        let mut path = format!("/{}/{}", self.version, self.resource_segment());
-        if !declared.path.is_empty() {
-            path.push('/');
-            path.push_str(declared.path);
+        let base = format!("/{}/{}", self.version, self.resource_segment());
+        let mut route = route_under(base, method.name, method.params, method.route);
+        if method.route.is_some() && method.returns_nothing() {
+            route.success = 204;
         }
-        let in_path = |name| {
-            let mut segments = declared.path.split('/');
-            segments
-                .any(|part| part.strip_prefix('{').and_then(|p| p.strip_suffix('}')) == Some(name))
-        };
-        let sources = method
-            .params
-            .iter()
-            .map(|param| {
-                if param.is_context() {
-                    ArgSource::Context
-                } else if in_path(param.name) {
-                    ArgSource::Path
-                } else if matches!(declared.verb, Verb::Get | Verb::Delete) {
-                    ArgSource::Query
-                } else {
-                    ArgSource::Body
-                }
-            })
-            .collect();
-        Route {
-            verb: declared.verb,
-            path,
-            success: match (method.returns_nothing(), method.name) {
-                (true, _) => 204,
-                (false, "create") => 201,
-                (false, _) => 200,
-            },
-            sources,
-        }
+        route
     }
 }
 
@@ -337,6 +365,7 @@ pub struct FromBody;
     label = "not a route",
     note = "without `#[route(..)]`, `get` takes exactly one id, and any other method takes at \
             most one parameter, besides the context",
+    note = "a parameter in the facade's own `path` is not counted",
     note = "to read more from the path, declare it: `#[route(GET, \"{{id}}/disks/{{disk}}\")]`"
 )]
 pub trait HttpMethod<const METHOD: u64> {}
@@ -408,21 +437,45 @@ pub struct Route {
 #[must_use]
 pub fn resolve_route(version: &str, facade: &str, method: &str, params: &[Param]) -> Route {
     let base = format!("/{version}/{}", resource_segment(facade));
-    let (verb, mut path, success) = match method {
-        "create" => (Verb::Post, base, 201),
-        "get" | "list" => (Verb::Get, base, 200),
-        other => (Verb::Post, format!("{base}/{other}"), 200),
+    route_under(base, method, params, None)
+}
+
+/// The name in a `{name}` segment of a path.
+fn segment_param(segment: &str) -> Option<&str> {
+    segment.strip_prefix('{')?.strip_suffix('}')
+}
+
+/// The route of a method whose facade is at `base`.
+fn route_under(
+    base: String,
+    method: &str,
+    params: &[Param],
+    declared: Option<DeclaredRoute>,
+) -> Route {
+    let (verb, mut path) = match (declared, method) {
+        (Some(declared), _) if declared.path.is_empty() => (declared.verb, base),
+        (Some(declared), _) => (declared.verb, format!("{base}/{}", declared.path)),
+        (None, "create") => (Verb::Post, base),
+        (None, "get" | "list") => (Verb::Get, base),
+        (None, other) => (Verb::Post, format!("{base}/{other}")),
     };
-    let mut wants_id = method == "get";
+    // `get` adds its id, the first parameter that the facade's path does not name.
+    if declared.is_none() && method == "get" {
+        let id = params
+            .iter()
+            .find(|param| !param.is_context() && !names(&path, param));
+        if let Some(id) = id {
+            path = format!("{path}/{{{}}}", id.name);
+        }
+    }
     let sources = params
         .iter()
         .map(|param| {
             if param.is_context() {
                 ArgSource::Context
-            } else if std::mem::take(&mut wants_id) {
-                path.push_str(&format!("/{{{}}}", param.name));
+            } else if names(&path, param) {
                 ArgSource::Path
-            } else if verb == Verb::Get {
+            } else if matches!(verb, Verb::Get | Verb::Delete) {
                 ArgSource::Query
             } else {
                 ArgSource::Body
@@ -432,9 +485,15 @@ pub fn resolve_route(version: &str, facade: &str, method: &str, params: &[Param]
     Route {
         verb,
         path,
-        success,
+        success: if method == "create" { 201 } else { 200 },
         sources,
     }
+}
+
+/// Whether `path` has a `{name}` for `param`.
+fn names(path: &str, param: &Param) -> bool {
+    path.split('/')
+        .any(|part| segment_param(part) == Some(param.name))
 }
 
 /// The resource path segment for a facade `name` (see
@@ -461,77 +520,97 @@ pub fn resource_segment(name: &str) -> String {
     }
 }
 
-/// Every `(version, resource)` pair that two or more facades would mount on,
-/// i.e. a route-prefix collision that makes `Router::merge` panic at startup.
-///
-/// The pluralisation rule is not injective (`Account` and `Accounts` both yield
-/// `accounts`), so distinct facade names can collide. Call this over
-/// [`registered_facades`] at boot to fail fast with an actionable message instead
-/// of a bare axum panic; an empty result means the mounted facades are collision
-/// free. Returned pairs are `"<version>/<resource>"`, sorted and deduplicated.
-#[must_use]
-pub fn route_collisions(facades: &[FacadeDescriptor]) -> Vec<String> {
-    use std::collections::HashMap;
-    let mut seen: HashMap<(String, String), usize> = HashMap::new();
+/// What the router would refuse in the routes of `facades`, each with the methods that
+/// cause it.
+fn clashes(facades: &[FacadeDescriptor]) -> Vec<(String, Vec<String>)> {
+    use std::collections::BTreeMap;
+    // By the path with no names, and then by the path as written, the methods of each verb.
+    type Verbs = BTreeMap<&'static str, Vec<String>>;
+    let mut shapes: BTreeMap<String, BTreeMap<String, Verbs>> = BTreeMap::new();
     for facade in facades {
-        let key = (facade.version.to_owned(), facade.resource_segment());
-        *seen.entry(key).or_insert(0) += 1;
+        for method in facade.methods {
+            let route = facade.route(method);
+            let shape: Vec<&str> = route
+                .path
+                .split('/')
+                .map(|part| segment_param(part).map_or(part, |_| "{}"))
+                .collect();
+            shapes
+                .entry(shape.join("/"))
+                .or_default()
+                .entry(route.path)
+                .or_default()
+                .entry(route.verb.as_str())
+                .or_default()
+                .push(format!("{}.{}", facade.name, method.name));
+        }
     }
-    let mut collisions: Vec<String> = seen
-        .into_iter()
-        .filter(|(_, count)| *count > 1)
-        .map(|((version, resource), _)| format!("{version}/{resource}"))
-        .collect();
-    collisions.sort();
-    collisions
+    let mut found = Vec::new();
+    for paths in shapes.into_values() {
+        if paths.len() > 1 {
+            let written: Vec<&str> = paths.keys().map(String::as_str).collect();
+            let methods = paths.values().flat_map(|verbs| verbs.values().flatten());
+            found.push((written.join(" and "), methods.cloned().collect()));
+        }
+        for (path, verbs) in paths {
+            for (verb, methods) in verbs {
+                if methods.len() > 1 {
+                    found.push((format!("{verb} {path}"), methods));
+                }
+            }
+        }
+    }
+    found
 }
 
-/// A human-readable report of the route-prefix collisions among `facades`, or
-/// `None` when they are collision free.
+/// The routes of `facades` that clash, so that mounting them panics at startup: two
+/// methods on one verb and path (`"GET /v1/accounts"`), or two names for one position
+/// (`"/v1/vms/{id} and /v1/vms/{name}"`). Empty when they can all be mounted.
 ///
-/// [`route_collisions`] answers *whether* two facades collide; this answers
-/// *which*, because `v1/accounts` on its own does not tell the reader that the
-/// facades `Account` and `Accounts` both pluralise to it. Call it in the
-/// composition root **before** the module routers are merged: `Router::merge`
-/// panics while mounting, so a check that only runs inside a serve function
-/// never gets to speak.
+/// The methods may be in one facade or in several. The pluralisation rule is not
+/// injective (`Account` and `Accounts` both yield `accounts`), so distinct facade names
+/// can meet; two facades on one path are fine while their routes differ. Call this over
+/// [`registered_facades`] at boot to fail fast with an actionable message instead of a
+/// bare axum panic.
+#[must_use]
+pub fn route_collisions(facades: &[FacadeDescriptor]) -> Vec<String> {
+    clashes(facades).into_iter().map(|(what, _)| what).collect()
+}
+
+/// A human-readable report of the routes that clash among `facades`, or `None` when
+/// they can all be mounted.
+///
+/// [`route_collisions`] answers *whether* routes clash; this answers *which methods*,
+/// because `GET /v1/accounts` on its own does not tell the reader that the facades
+/// `Account` and `Accounts` both pluralise to it. Call it in the composition root
+/// **before** the module routers are merged: the router panics while mounting, so a check
+/// that only runs inside a serve function never gets to speak.
 #[must_use]
 pub fn route_collision_report(facades: &[FacadeDescriptor]) -> Option<String> {
-    use std::collections::BTreeMap;
-    let mut by_mount: BTreeMap<(String, String), BTreeMap<&str, usize>> = BTreeMap::new();
-    for facade in facades {
-        *by_mount
-            .entry((facade.version.to_owned(), facade.resource_segment()))
-            .or_default()
-            .entry(facade.name)
-            .or_insert(0) += 1;
-    }
-    let lines: Vec<String> = by_mount
-        .into_iter()
-        .filter(|(_, names)| names.values().sum::<usize>() > 1)
-        .map(|((version, resource), names)| {
-            let listed: Vec<String> = names
-                .into_iter()
-                .map(|(name, count)| {
-                    if count > 1 {
-                        format!("{name} (registered {count} times)")
-                    } else {
-                        name.to_owned()
-                    }
-                })
-                .collect();
-            format!("  /{version}/{resource} <- {}", listed.join(", "))
-        })
-        .collect();
-    if lines.is_empty() {
+    let clashes = clashes(facades);
+    if clashes.is_empty() {
         return None;
     }
+    let lines: Vec<String> = clashes
+        .into_iter()
+        .map(|(what, mut methods)| {
+            methods.sort();
+            let mut listed: Vec<String> = Vec::new();
+            for same in methods.chunk_by(|a, b| a == b) {
+                listed.push(match same.len() {
+                    1 => same[0].clone(),
+                    count => format!("{} (registered {count} times)", same[0]),
+                });
+            }
+            format!("  {what} <- {}", listed.join(", "))
+        })
+        .collect();
     Some(format!(
-        "two or more facades mount on the same route prefix, so `Router::merge` \
-         panics while the composition root mounts the modules:\n{}\n  \
-         the segment is the facade name lowercased and pluralised, so distinct \
-         names collide (`Account` and `Accounts` both give `accounts`): rename \
-         one of the facades, or give it its own contract version.",
+        "these routes clash, so the router panics while the composition root mounts the \
+         modules:\n{}\n  \
+         one verb and path is one method: rename a facade (`Account` and `Accounts` both \
+         give `accounts`), or give one of them its own `path` or version. One position in \
+         a path has one name: use the same parameter name in each method.",
         lines.join("\n")
     ))
 }
@@ -666,8 +745,8 @@ pub struct ToolDescriptor {
 #[cfg(test)]
 mod tests {
     use super::{
-        resolve_route, route_collision_report, route_collisions, ArgSource, FacadeDescriptor,
-        Param, Verb,
+        resolve_route, route_collision_report, route_collisions, ArgSource, DeclaredRoute,
+        FacadeDescriptor, MethodDescriptor, Param, Verb,
     };
 
     const CTX: Param = Param {
@@ -772,11 +851,20 @@ mod tests {
         }
     }
 
+    const LIST: MethodDescriptor = MethodDescriptor {
+        name: "list",
+        requires: "",
+        params: &[],
+        output: "()",
+        route: None,
+    };
+
     fn facade(name: &'static str, version: &'static str) -> FacadeDescriptor {
         FacadeDescriptor {
             name,
             version,
-            methods: &[],
+            path: None,
+            methods: &[LIST],
         }
     }
 
@@ -798,7 +886,7 @@ mod tests {
         ];
         let report = route_collision_report(&facades).expect("the pair collides");
         assert!(
-            report.contains("/v1/accounts <- Account, Accounts"),
+            report.contains("GET /v1/accounts <- Account.list, Accounts.list"),
             "the report names both facades and their mount:\n{report}"
         );
         assert!(
@@ -809,7 +897,10 @@ mod tests {
             report.contains("rename"),
             "the report says what to do about it:\n{report}"
         );
-        assert_eq!(route_collisions(&facades), vec!["v1/accounts".to_owned()]);
+        assert_eq!(
+            route_collisions(&facades),
+            vec!["GET /v1/accounts".to_owned()]
+        );
     }
 
     #[test]
@@ -823,7 +914,7 @@ mod tests {
         let facades = [facade("Notes", "v1"), facade("Notes", "v1")];
         let report = route_collision_report(&facades).expect("two registrations collide");
         assert!(
-            report.contains("Notes (registered 2 times)"),
+            report.contains("Notes.list (registered 2 times)"),
             "a duplicate registration says so rather than listing the name twice:\n{report}"
         );
     }
@@ -838,12 +929,90 @@ mod tests {
         ];
         let report = route_collision_report(&facades).expect("two pairs collide");
         assert!(
-            report.contains("/v1/accounts <- Account, Accounts"),
+            report.contains("GET /v1/accounts <- Account.list, Accounts.list"),
             "{report}"
         );
         assert!(
-            report.contains("/v2/inventories <- Inventories, Inventory"),
+            report.contains("GET /v2/inventories <- Inventories.list, Inventory.list"),
             "the `y` -> `ies` rule collides the same way:\n{report}"
         );
+    }
+
+    const fn routed(
+        name: &'static str,
+        verb: Verb,
+        path: &'static str,
+        params: &'static [Param],
+    ) -> MethodDescriptor {
+        MethodDescriptor {
+            route: Some(DeclaredRoute { verb, path }),
+            name,
+            params,
+            ..LIST
+        }
+    }
+
+    const NAME: Param = Param {
+        name: "name",
+        ty: "String",
+    };
+
+    #[test]
+    fn two_names_for_one_position_are_reported() {
+        const METHODS: &[MethodDescriptor] = &[
+            MethodDescriptor {
+                name: "get",
+                params: &[ID],
+                ..LIST
+            },
+            routed("delete", Verb::Delete, "{name}", &[NAME]),
+        ];
+        let vms = FacadeDescriptor {
+            methods: METHODS,
+            ..facade("Vms", "v1")
+        };
+        let report = route_collision_report(&[vms]).expect("axum refuses two names there");
+        assert!(
+            report.contains("/v1/vms/{name} and /v1/vms/{note_id} <- Vms.delete, Vms.get"),
+            "{report}"
+        );
+    }
+
+    #[test]
+    fn one_verb_and_path_twice_in_a_facade_is_reported() {
+        const METHODS: &[MethodDescriptor] = &[LIST, routed("search", Verb::Get, "", &[])];
+        let vms = FacadeDescriptor {
+            methods: METHODS,
+            ..facade("Vms", "v1")
+        };
+        assert_eq!(route_collisions(&[vms]), ["GET /v1/vms"]);
+    }
+
+    #[test]
+    fn routes_that_the_router_takes_together_do_not_clash() {
+        const UNDER: &[MethodDescriptor] = &[
+            LIST,
+            routed("delete", Verb::Delete, "{name}", &[NAME]),
+            routed("replace", Verb::Put, "{name}", &[NAME]),
+            routed("archive", Verb::Post, "archive", &[]),
+            routed("touch", Verb::Post, "{name}", &[NAME]),
+        ];
+        const START: &[MethodDescriptor] = &[routed("start", Verb::Post, "{project}/start", &[])];
+        let projects = FacadeDescriptor {
+            methods: UNDER,
+            ..facade("Projects", "v1")
+        };
+        // The same path as `Projects`, with other routes, and a parent with another name.
+        let started = FacadeDescriptor {
+            path: Some("projects"),
+            methods: START,
+            ..facade("Starts", "v1")
+        };
+        let vms = FacadeDescriptor {
+            path: Some("projects/{project}/vms"),
+            methods: UNDER,
+            ..facade("Vms", "v1")
+        };
+        assert_eq!(route_collision_report(&[projects, started, vms]), None);
     }
 }

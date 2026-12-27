@@ -567,6 +567,7 @@ mod tests {
     const CTX_FACADE: FacadeDescriptor = FacadeDescriptor {
         name: "Accounts",
         version: "v2",
+        path: None,
         methods: &[
             MethodDescriptor {
                 name: "create",
@@ -745,6 +746,7 @@ mod tests {
         const FACADE: FacadeDescriptor = FacadeDescriptor {
             name: "Accounts",
             version: "v1",
+            path: None,
             methods: &[MethodDescriptor {
                 name: "close",
                 requires: "accounts.close",

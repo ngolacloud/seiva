@@ -2236,10 +2236,10 @@ fn app_main_rs(name: &str) -> String {
          \x20           return ExitCode::FAILURE;\n\
          \x20       }}\n\
          \x20   }};\n\
-         \x20   // Two facades that mount on the same `(version, resource)` make the\n\
+         \x20   // Two routes on one verb and path, or two names for one position, make the\n\
          \x20   // `Router::merge` calls below panic as the modules go in — before any\n\
          \x20   // serve function sees the router — so the check belongs HERE, ahead of\n\
-         \x20   // the merges, and it names the facades that collide.\n\
+         \x20   // the merges, and it names the methods that clash.\n\
          \x20   if let Some(report) = seiva::http::route_collision_report() {{\n\
          \x20       tracing::error!(\"seiva: {{report}}\");\n\
          \x20       return ExitCode::FAILURE;\n\

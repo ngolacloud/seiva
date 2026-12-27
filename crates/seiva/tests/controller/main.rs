@@ -1,6 +1,7 @@
 //! End-to-end tests driving the generated `widgets_router` with
 //! `tower::ServiceExt::oneshot` — no live server, no database.
 
+mod nested;
 mod routed;
 mod widgets;
 
