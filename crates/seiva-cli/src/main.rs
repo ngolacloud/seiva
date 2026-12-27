@@ -3302,7 +3302,7 @@ fn generate_operation(module: &str, op: &str, dry_run: bool) -> ExitCode {
         );
         return ExitCode::FAILURE;
     }
-    if scaffold::operation::ROUTED_NAMES.contains(&op) {
+    if scaffold::operation::is_routed_name(op) {
         eprintln!(
             "seiva: `{op}` is routed by the controller itself (`create`, `get`, `list`); \
              an operation needs another name (e.g. `archive`)."

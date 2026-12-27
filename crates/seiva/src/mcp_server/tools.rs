@@ -214,21 +214,9 @@ fn snake(name: &str) -> String {
     out
 }
 
-/// Whether a parameter type is the request context (`Ctx`, `&Ctx`, a path to it).
-fn is_ctx(ty: &str) -> bool {
-    let last = ty
-        .trim_start_matches('&')
-        .trim()
-        .rsplit("::")
-        .next()
-        .unwrap_or_default()
-        .trim();
-    last == "Ctx"
-}
-
 /// The tool's one wire parameter (the `&Ctx` excluded).
 fn primary(params: &[Param]) -> Option<&Param> {
-    params.iter().find(|p| !is_ctx(p.ty))
+    params.iter().find(|p| !p.is_context())
 }
 
 /// The schema of a named type: a `WireSchema` registration, or the scalar the
@@ -307,7 +295,6 @@ mod tests {
     #[test]
     fn names_are_snake_case_and_ctx_is_not_an_argument() {
         assert_eq!(snake("PaymentMethods"), "payment_methods");
-        assert!(is_ctx("&Ctx") && is_ctx("& crate::http :: Ctx") && !is_ctx("RefundPayment"));
         let params = [
             Param {
                 name: "ctx",

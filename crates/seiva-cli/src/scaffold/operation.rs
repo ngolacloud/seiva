@@ -52,9 +52,14 @@ fn facade_path_of(module: &str, shape: ModuleShape) -> String {
     }
 }
 
-/// The method names the controller routes specially; an operation is a plain
-/// write route (`POST /{version}/{resource}/{name}`), so these are refused.
-pub const ROUTED_NAMES: &[&str] = &["create", "get", "list"];
+/// Whether the controller gives the method name `op` a route of its own (`create`,
+/// `get`, `list`). An operation is a plain write route
+/// (`POST /{version}/{resource}/{name}`), so those names are refused.
+#[must_use]
+pub fn is_routed_name(op: &str) -> bool {
+    let route = seiva::contract::resolve_route("v1", "Module", op, &[]);
+    !route.path.ends_with(&format!("/{op}"))
+}
 
 /// Adds the operation `op` to `module`'s three layer files.
 ///
@@ -90,7 +95,7 @@ pub fn add_operation_for_shape(
 ) -> Result<OperationFiles, ScaffoldError> {
     validate_name(module)?;
     super::validate_operation_name(op)?;
-    if ROUTED_NAMES.contains(&op) {
+    if is_routed_name(op) {
         return Err(ScaffoldError::InvalidName(op.to_owned()));
     }
     let trait_name = to_pascal_case(module);
@@ -116,10 +121,11 @@ pub fn add_operation_for_shape(
         anchor: format!("a `-> Result<_, Error>` method in `{trait_name}`"),
         what: facade_path.clone(),
     })?;
-    let resource = seiva::contract::resource_segment(&trait_name);
     let version = facade_version(&files.facade).unwrap_or_else(|| "v1".to_owned());
+    let route = seiva::contract::resolve_route(&version, &trait_name, op, &[]);
+    let (verb, path) = (route.verb, route.path);
     let method = format!(
-        "\n    /// The `{op}` operation (guarded; `POST /{version}/{resource}/{op}`).\n    \
+        "\n    /// The `{op}` operation (guarded; `{verb} {path}`).\n    \
          /// Describe what it does here: this line is its OpenAPI summary.\n    \
          #[requires(\"{module}.{op}\")]\n    \
          async fn {op}(&self, cmd: {request}) -> Result<{response}, {error}>;\n"

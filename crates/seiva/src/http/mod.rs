@@ -52,7 +52,7 @@ use axum::extract::DefaultBodyLimit;
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware::from_fn_with_state;
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, MethodFilter};
 use axum::Router;
 use sha2::{Digest, Sha256};
 
@@ -89,6 +89,20 @@ pub use valid::{Valid, Validate, ValidationError};
 pub use crate::identity::{
     ApiKeyAuthenticator, AuthError, Authenticator, JwtAuthenticator, Principal, TokenAuthenticator,
 };
+
+/// The axum filter of a contract verb. For the code `#[seiva::controller]` generates.
+#[doc(hidden)]
+#[must_use]
+pub fn method_filter(verb: seiva_core::contract::Verb) -> MethodFilter {
+    use seiva_core::contract::Verb;
+    match verb {
+        Verb::Get => MethodFilter::GET,
+        Verb::Post => MethodFilter::POST,
+        Verb::Put => MethodFilter::PUT,
+        Verb::Patch => MethodFilter::PATCH,
+        Verb::Delete => MethodFilter::DELETE,
+    }
+}
 
 /// The default maximum request body size (1 MiB). Oversized bodies are rejected
 /// before a handler runs. Mounted as [`DefaultBodyLimit`] in [`router`].

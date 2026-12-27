@@ -933,12 +933,12 @@ fn is_ctx_type(ty: &Type) -> bool {
 ///     __S: Notes + Clone + Send + Sync + 'static,
 /// {
 ///     let descriptor = <NotesFacade as seiva::contract::Facade>::DESCRIPTOR;
-///     let resource = /* "notes", from descriptor.name */;
 ///     let create = descriptor.method("create").expect("…");
+///     let route = descriptor.route(create); // POST, "/v1/notes", 201
 ///     axum::Router::new()
 ///         .route(
-///             &format!("/{}/{}", descriptor.version, resource), // "/v1/notes"
-///             axum::routing::post(/* handler calling service.create */).layer(
+///             &route.path,
+///             axum::routing::on(/* route.verb */, /* handler calling service.create */).layer(
 ///                 axum::middleware::from_fn_with_state(
 ///                     seiva::http::RequiredPermission(create.requires), // "notes.create"
 ///                     seiva::http::permission_guard,
@@ -1004,13 +1004,12 @@ pub fn controller(attr: TokenStream, item: TokenStream) -> TokenStream {
             })
             .collect();
 
-        // Derive the HTTP method, path, request extractor, call argument and the
-        // success status from the convention. `extractor` is a 0-or-1
-        // element lists so the `#(, #x)*` splices add nothing for an empty one.
-        let http_fn: proc_macro2::TokenStream;
-        let path_expr: proc_macro2::TokenStream;
+        // The verb, the path and the success status are read at run time from the
+        // contract's one resolver (`FacadeDescriptor::route`, ADR 0065). Only the
+        // extractor is chosen here, because it is a type: it must agree with the
+        // `ArgSource` the resolver gives that argument. `extractor` may be empty, so
+        // the `#(, #x)*` splices then add nothing.
         let mut extractor: Vec<proc_macro2::TokenStream> = Vec::new();
-        let ok_status: proc_macro2::TokenStream;
 
         // Call arguments in the method's DECLARED order: a `&Ctx`/`Ctx` parameter
         // gets the injected request context (the authenticated `Principal`, so a
@@ -1052,14 +1051,7 @@ pub fn controller(attr: TokenStream, item: TokenStream) -> TokenStream {
                     .into();
                 }
                 let ty = primary[0];
-                http_fn = quote!(get);
-                path_expr = quote!(::std::format!(
-                    "/{}/{}/{{id}}",
-                    __descriptor.version,
-                    __resource
-                ));
                 extractor.push(quote!(::axum::extract::Path(__arg): ::axum::extract::Path<#ty>));
-                ok_status = quote!(::axum::http::StatusCode::OK);
             }
             "list" => {
                 if primary.len() > 1 {
@@ -1071,15 +1063,12 @@ pub fn controller(attr: TokenStream, item: TokenStream) -> TokenStream {
                     .to_compile_error()
                     .into();
                 }
-                http_fn = quote!(get);
-                path_expr = quote!(::std::format!("/{}/{}", __descriptor.version, __resource));
                 if let Some(ty) = primary.first() {
                     extractor
                         .push(quote!(::axum::extract::Query(__arg): ::axum::extract::Query<#ty>));
                 }
-                ok_status = quote!(::axum::http::StatusCode::OK);
             }
-            other => {
+            _ => {
                 // `create` and every other name are write routes (a `POST`).
                 if primary.len() > 1 {
                     return syn::Error::new_spanned(
@@ -1089,19 +1078,6 @@ pub fn controller(attr: TokenStream, item: TokenStream) -> TokenStream {
                     )
                     .to_compile_error()
                     .into();
-                }
-                http_fn = quote!(post);
-                if other == "create" {
-                    path_expr = quote!(::std::format!("/{}/{}", __descriptor.version, __resource));
-                    ok_status = quote!(::axum::http::StatusCode::CREATED);
-                } else {
-                    path_expr = quote!(::std::format!(
-                        "/{}/{}/{}",
-                        __descriptor.version,
-                        __resource,
-                        #method_name
-                    ));
-                    ok_status = quote!(::axum::http::StatusCode::OK);
                 }
                 if let Some(ty) = primary.first() {
                     extractor.push(quote!(::seiva::http::Valid(__arg): ::seiva::http::Valid<#ty>));
@@ -1115,11 +1091,14 @@ pub fn controller(attr: TokenStream, item: TokenStream) -> TokenStream {
                 let __method = __descriptor
                     .method(#method_name)
                     .expect(#missing);
-                let __path = #path_expr;
+                let __route = __descriptor.route(__method);
+                let __success = ::axum::http::StatusCode::from_u16(__route.success)
+                    .expect("the contract resolves a valid HTTP status");
                 let __leaf: ::axum::Router<#self_ty> = ::axum::Router::new().route(
-                    &__path,
-                    ::axum::routing::#http_fn(
-                        |
+                    &__route.path,
+                    ::axum::routing::on(
+                        ::seiva::http::method_filter(__route.verb),
+                        move |
                             ::axum::extract::State(__service): ::axum::extract::State<#self_ty>
                             #(, #extractor)*
                         | async move {
@@ -1134,7 +1113,7 @@ pub fn controller(attr: TokenStream, item: TokenStream) -> TokenStream {
                                 ).await {
                                     ::core::result::Result::Ok(__value) =>
                                         ::axum::response::IntoResponse::into_response((
-                                            #ok_status,
+                                            __success,
                                             ::axum::Json(__value),
                                         )),
                                     ::core::result::Result::Err(__err) =>
@@ -1186,11 +1165,6 @@ pub fn controller(attr: TokenStream, item: TokenStream) -> TokenStream {
         {
             let __descriptor =
                 <#facade_path as ::seiva::contract::Facade>::DESCRIPTOR;
-            // Resource path segment from the descriptor. The rule lives in
-            // `seiva::contract::resource_segment` so route generation and
-            // the boot-time collision check (`route_collisions`) share one source
-            // of truth and cannot drift apart.
-            let __resource = ::seiva::contract::resource_segment(__descriptor.name);
             let mut __router: ::axum::Router<#self_ty> = ::axum::Router::new();
             #(#route_blocks)*
             __router.with_state(service)

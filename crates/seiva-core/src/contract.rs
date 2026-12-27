@@ -50,6 +50,25 @@ pub struct Param {
     pub ty: &'static str,
 }
 
+impl Param {
+    /// Whether this is the request context (`Ctx`, `&Ctx`, or a path that ends in
+    /// `Ctx`). The transport injects it, so it is never on the wire. It is the rule
+    /// `#[seiva::controller]` applies to the type itself.
+    #[must_use]
+    pub fn is_context(&self) -> bool {
+        let mut ty = self.ty.trim();
+        while let Some(referent) = ty.strip_prefix('&') {
+            ty = referent.trim_start();
+            if ty.starts_with('\'') {
+                ty = ty.split_once(' ').map_or("", |(_, rest)| rest).trim_start();
+            }
+            ty = ty.strip_prefix("mut ").unwrap_or(ty).trim_start();
+        }
+        let path = ty.split('<').next().unwrap_or_default();
+        path.rsplit("::").next().unwrap_or_default().trim() == "Ctx"
+    }
+}
+
 /// A single method a facade exposes, with the permission a caller must hold and
 /// its full signature (parameters and return type), so a generator can build a
 /// `.proto` service, an HTTP route or an OpenAPI operation with no reflection.
@@ -110,11 +129,130 @@ impl FacadeDescriptor {
     pub fn resource_segment(&self) -> String {
         resource_segment(self.name)
     }
+
+    /// The HTTP route of `method`, a method of this facade (see [`resolve_route`]).
+    #[must_use]
+    pub fn route(&self, method: &MethodDescriptor) -> Route {
+        resolve_route(self.version, self.name, method.name, method.params)
+    }
+}
+
+/// The HTTP verb of a [`Route`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Verb {
+    /// `GET`
+    Get,
+    /// `POST`
+    Post,
+    /// `PUT`
+    Put,
+    /// `PATCH`
+    Patch,
+    /// `DELETE`
+    Delete,
+}
+
+impl Verb {
+    /// The verb as it is sent, e.g. `"GET"`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Verb::Get => "GET",
+            Verb::Post => "POST",
+            Verb::Put => "PUT",
+            Verb::Patch => "PATCH",
+            Verb::Delete => "DELETE",
+        }
+    }
+}
+
+impl std::fmt::Display for Verb {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Where the transport reads an argument from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ArgSource {
+    /// The request context, injected by the transport.
+    Context,
+    /// A `{name}` of the path.
+    Path,
+    /// The query string.
+    Query,
+    /// The JSON body.
+    Body,
+}
+
+/// How HTTP reaches a facade method.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Route {
+    /// The verb.
+    pub verb: Verb,
+    /// The path template, e.g. `/v1/notes/{id}`.
+    pub path: String,
+    /// The status of a success.
+    pub success: u16,
+    /// Where each argument comes from, in the order of the method's parameters.
+    pub sources: Vec<ArgSource>,
+}
+
+/// Resolves a method to its route. It is the only place that knows the rule (ADR
+/// 0065): the generated controller, the OpenAPI document and the CLI all read it.
+///
+/// | method | route | status | arguments |
+/// | --- | --- | --- | --- |
+/// | `create` | `POST /{version}/{resource}` | 201 | body |
+/// | `get` | `GET /{version}/{resource}/{id}` | 200 | the first is the path, the rest the query |
+/// | `list` | `GET /{version}/{resource}` | 200 | query |
+/// | any other | `POST /{version}/{resource}/{method}` | 200 | body |
+///
+/// `{id}` has the name of the parameter, and `{resource}` comes from
+/// [`resource_segment`].
+///
+/// ```
+/// use seiva_core::contract::{resolve_route, Param, Verb};
+///
+/// let route = resolve_route("v1", "Notes", "get", &[Param { name: "id", ty: "u64" }]);
+/// assert_eq!((route.verb, route.path.as_str()), (Verb::Get, "/v1/notes/{id}"));
+/// ```
+#[must_use]
+pub fn resolve_route(version: &str, facade: &str, method: &str, params: &[Param]) -> Route {
+    let base = format!("/{version}/{}", resource_segment(facade));
+    let (verb, mut path, success) = match method {
+        "create" => (Verb::Post, base, 201),
+        "get" | "list" => (Verb::Get, base, 200),
+        other => (Verb::Post, format!("{base}/{other}"), 200),
+    };
+    let mut wants_id = method == "get";
+    let sources = params
+        .iter()
+        .map(|param| {
+            if param.is_context() {
+                ArgSource::Context
+            } else if std::mem::take(&mut wants_id) {
+                path.push_str(&format!("/{{{}}}", param.name));
+                ArgSource::Path
+            } else if verb == Verb::Get {
+                ArgSource::Query
+            } else {
+                ArgSource::Body
+            }
+        })
+        .collect();
+    Route {
+        verb,
+        path,
+        success,
+        sources,
+    }
 }
 
 /// The resource path segment for a facade `name` (see
-/// [`FacadeDescriptor::resource_segment`]). Free function so the controller macro
-/// and the collision check share one rule.
+/// [`FacadeDescriptor::resource_segment`]). Free function so [`resolve_route`], the
+/// collision check and the CLI share one rule.
 #[must_use]
 pub fn resource_segment(name: &str) -> String {
     let lower = name.to_ascii_lowercase();
@@ -340,7 +478,112 @@ pub struct ToolDescriptor {
 
 #[cfg(test)]
 mod tests {
-    use super::{route_collision_report, route_collisions, FacadeDescriptor};
+    use super::{
+        resolve_route, route_collision_report, route_collisions, ArgSource, FacadeDescriptor,
+        Param, Verb,
+    };
+
+    const CTX: Param = Param {
+        name: "ctx",
+        ty: "&Ctx",
+    };
+    const ID: Param = Param {
+        name: "note_id",
+        ty: "u64",
+    };
+    const CMD: Param = Param {
+        name: "cmd",
+        ty: "CreateNote",
+    };
+
+    #[test]
+    fn each_kind_of_method_has_its_route() {
+        use ArgSource::{Body, Context, Path, Query};
+        type Case = (
+            &'static str,
+            &'static [Param],
+            Verb,
+            &'static str,
+            u16,
+            &'static [ArgSource],
+        );
+        let cases: &[Case] = &[
+            (
+                "create",
+                &[CTX, CMD],
+                Verb::Post,
+                "/v2/notes",
+                201,
+                &[Context, Body],
+            ),
+            (
+                "get",
+                &[CTX, ID],
+                Verb::Get,
+                "/v2/notes/{note_id}",
+                200,
+                &[Context, Path],
+            ),
+            (
+                "get",
+                &[ID, CMD],
+                Verb::Get,
+                "/v2/notes/{note_id}",
+                200,
+                &[Path, Query],
+            ),
+            ("get", &[], Verb::Get, "/v2/notes", 200, &[]),
+            (
+                "list",
+                &[CMD, CTX],
+                Verb::Get,
+                "/v2/notes",
+                200,
+                &[Query, Context],
+            ),
+            // A name gains no verb of its own: it stays a `POST` (ADR 0065, point 1).
+            (
+                "delete",
+                &[ID],
+                Verb::Post,
+                "/v2/notes/delete",
+                200,
+                &[Body],
+            ),
+        ];
+        for (method, params, verb, path, success, sources) in cases {
+            let route = resolve_route("v2", "Note", method, params);
+            assert_eq!(
+                (
+                    route.verb,
+                    route.path.as_str(),
+                    route.success,
+                    &route.sources[..]
+                ),
+                (*verb, *path, *success, *sources),
+                "{method}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_context_is_known_however_it_is_written() {
+        let is_context = |ty| Param { name: "x", ty }.is_context();
+        for ty in [
+            "Ctx",
+            "&Ctx",
+            "&'a Ctx",
+            "&mut Ctx",
+            "&seiva::http::Ctx",
+            "& crate::http :: Ctx",
+            "wire::Ctx",
+        ] {
+            assert!(is_context(ty), "{ty}");
+        }
+        for ty in ["CtxDto", "Option<Ctx>", "MyCtx", "u64", "&str", ""] {
+            assert!(!is_context(ty), "{ty}");
+        }
+    }
 
     fn facade(name: &'static str, version: &'static str) -> FacadeDescriptor {
         FacadeDescriptor {

@@ -24,6 +24,23 @@ While the project is pre-1.0, the public API may change in a minor release.
   bearer tokens were not exposed. A write with no body is not covered: a cookie still needs
   `SameSite`.
 
+### Added
+
+- **`seiva_core::contract::resolve_route`** and `FacadeDescriptor::route` give the verb, the path, the
+  success status and the source of each argument of a facade method. The generated controller, the
+  OpenAPI document and the CLI now read this one rule (ADR 0065, step 1). No URL changed.
+
+### Changed
+
+- **The route label of a `get` uses the parameter's name from the facade.** In metrics and traces,
+  `/v1/buckets/{id}` becomes `/v1/buckets/{name}` when the facade calls it `name`, as the OpenAPI
+  document already did. Dashboards that filter by that label need the new one.
+
+### Fixed
+
+- **A context written with its path, such as `&seiva::http::Ctx`, is no longer published as a request
+  body** in the OpenAPI document. The controller never read it from the body.
+
 ## [0.7.0] - 2026-12-26
 
 A native ORM, one contract for every data layer, and one command that keeps the schema, the Rust

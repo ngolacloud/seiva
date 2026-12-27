@@ -1,6 +1,6 @@
 # ADR 0065 — Um método da facade pode declarar o verbo HTTP e o caminho com `#[route]`, e uma facade pode viver sob um recurso pai
 
-- Estado: Aceite (2026-12-27; não construída — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-27; construído em parte — ver «Estado da implementação»)
 - Data: 2026-12-27
 - Decisores: NgolaCloud
 - Segue: ADR 0003 (camadas e a facade), ADR 0007 (fidelidade do contrato), ADR 0019 (autorização que falha fechada), ADR 0048 (métodos da facade como ferramentas de agentes)
@@ -215,7 +215,28 @@ ficheiros, e tipos de conteúdo que não JSON.
 
 ## Estado da implementação (2026-12-27)
 
-**Nada nesta Decisão está construído.** Nenhum ficheiro do framework mudou.
+**Construído em parte.** O passo 1 da ordem do trabalho está construído. Nenhuma facade pode ainda
+declarar um verbo ou um caminho, e nenhum URL mudou.
+
+### Construído: uma só função resolve uma rota (ponto 6)
+
+A `seiva_core::contract::resolve_route` dá o verbo, o caminho, o estado de sucesso e a origem de cada
+argumento. Lêem-na o controlador gerado, o documento OpenAPI e o texto que o CLI escreve.
+
+- **As rotas são as mesmas.** O `apps/shop-api/tests/routes_contract.rs` guarda as 24 rotas dos exemplos,
+  registadas antes da mudança. Também envia cada verbo a sete dos routers gerados e compara o que
+  responde com o que o documento publica. O `notes` e o `polls` não têm controlador gerado, por isso só o
+  documento deles é verificado.
+- **O teste falha quando deve.** Uma regra alterada, um controlador que ignora o caminho e um documento
+  que ignora o verbo fizeram-no falhar, cada um por si.
+- **Desapareceram duas diferenças entre as cópias.** O controlador chamava `{id}` ao parâmetro do
+  caminho, fosse qual fosse o nome, e usa agora o nome que está na facade, como o documento já fazia. O
+  URL é o mesmo; muda a etiqueta da rota nas métricas e nos traces de um `get` cujo parâmetro não se chame
+  `id`. O documento só conhecia o contexto como `Ctx` ou `&Ctx`, por isso `&seiva::http::Ctx` saía como
+  corpo do pedido.
+- **O que resta da cópia.** O controlador ainda escolhe pelo nome do método como lê um argumento, porque
+  isso é um tipo. Os marcadores do passo 3 substituem-no. A verificação no arranque ainda compara só o
+  recurso, até ao passo 4.
 
 ### Medido antes de escrever
 
@@ -244,7 +265,7 @@ o CORS já permite os cinco verbos, e a auditoria da ADR 0013 já regista `PUT`,
 ### Ordem do trabalho
 
 1. A função única no `seiva-core`, com o controlador, o OpenAPI e o CLI sobre ela, sem mudar nenhuma
-   rota.
+   rota. **Construído.**
 2. O `Change<T>`, que não depende de mais nada daqui.
 3. O `#[route]` e os marcadores.
 4. O `path = "…"` na facade, e a verificação no arranque.

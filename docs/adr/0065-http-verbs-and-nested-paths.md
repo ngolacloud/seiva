@@ -1,6 +1,6 @@
 # ADR 0065 — A facade method may declare its HTTP verb and path with `#[route]`, and a facade may live under a parent resource
 
-- Status: Accepted (2026-12-27; not built — see "Implementation status")
+- Status: Accepted (2026-12-27; built in part — see "Implementation status")
 - Date: 2026-12-27
 - Deciders: NgolaCloud
 - Follows: ADR 0003 (layering and the facade), ADR 0007 (contract fidelity), ADR 0019 (fail-closed authorization), ADR 0048 (facade methods as agent tools)
@@ -213,7 +213,27 @@ uploads, and media types other than JSON.
 
 ## Implementation status (2026-12-27)
 
-**Nothing in this Decision is built.** No file of the framework changed.
+**Built in part.** Step 1 of the order of work is built. No facade can declare a verb or a path yet, and
+no URL changed.
+
+### Built: one function resolves a route (point 6)
+
+`seiva_core::contract::resolve_route` gives the verb, the path, the success status and the source of each
+argument. The generated controller, the OpenAPI document and the text the CLI writes read it.
+
+- **The routes are the same.** `apps/shop-api/tests/routes_contract.rs` holds the 24 routes of the
+  examples, recorded before the change. It also sends each verb to seven of the generated routers and
+  compares what answers with what the document publishes. `notes` and `polls` have no generated
+  controller, so only their document is checked.
+- **The test fails when it should.** A changed rule, a controller that ignores the path and a document
+  that ignores the verb each made it fail.
+- **Two differences between the copies are gone.** The controller called the path parameter `{id}`
+  whatever its name, and now uses the name in the facade, as the document did. The URL is the same; the
+  route label of the metrics and the traces changes for a `get` whose parameter is not `id`. The document
+  knew the context only as `Ctx` or `&Ctx`, so `&seiva::http::Ctx` came out as a request body.
+- **What is left of the copy.** The controller still chooses by method name how it reads an argument,
+  because that is a type. The markers of step 3 replace it. The check at boot still compares only the
+  resource, until step 4.
 
 ### Measured before writing
 
@@ -242,7 +262,7 @@ The layers that need no change were read in the code: the TypeScript generator a
 
 ### Order of work
 
-1. The resolver in `seiva-core`, with the controller, OpenAPI and the CLI on it, and no route changed.
+1. The resolver in `seiva-core`, with the controller, OpenAPI and the CLI on it, and no route changed. **Built.**
 2. `Change<T>`, which depends on nothing else here.
 3. `#[route]` and the markers.
 4. `path = "…"` on the facade, and the check at boot.

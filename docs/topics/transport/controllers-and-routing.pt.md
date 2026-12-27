@@ -22,7 +22,8 @@ where R: RecordRepository + Send + Sync + 'static,
 ## A convenção de encaminhamento
 
 O nome do método escolhe o verbo e o caminho; o recurso é o nome da fachada, em
-minúsculas e no plural; a versão é a do descriptor:
+minúsculas e no plural; a versão é a do descriptor. O `{id}` tem o nome do parâmetro
+na fachada:
 
 | método | HTTP | caminho | pedido |
 | --- | --- | --- | --- |

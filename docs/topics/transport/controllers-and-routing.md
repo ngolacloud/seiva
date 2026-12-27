@@ -22,7 +22,8 @@ where R: RecordRepository + Send + Sync + 'static,
 ## The routing convention
 
 The method name chooses the verb and path; the resource is the facade name,
-lowercased and pluralised; the version is the descriptor's:
+lowercased and pluralised; the version is the descriptor's. `{id}` has the name of the
+parameter in the facade:
 
 | method | HTTP | path | request |
 | --- | --- | --- | --- |
