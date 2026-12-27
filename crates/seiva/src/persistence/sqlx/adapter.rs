@@ -10,7 +10,7 @@ use seiva_core::ports::{
     IdempotencyStore, PortResult, Scope, UnitOfWork,
 };
 use sqlx::postgres::{PgPool, PgPoolOptions};
-use sqlx::{Postgres, Transaction};
+use sqlx::{Executor as _, Postgres, Transaction};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -35,6 +35,9 @@ struct Open {
     /// Whether a statement of `seiva::orm` failed in it. PostgreSQL then refuses every other
     /// statement, and answers a `COMMIT` by rolling back without an error.
     aborted: AtomicBool,
+    /// Whether it was handed out by [`with_current_tx`]. What was run on it there, and how it
+    /// ended, is known only to the server.
+    lent: AtomicBool,
 }
 
 /// What can go wrong with a transaction, apart from its body.
@@ -65,6 +68,7 @@ where
         #[cfg(feature = "orm")]
         pool: pool.clone(),
         aborted: AtomicBool::new(false),
+        lent: AtomicBool::new(false),
     });
     let bound = OPEN.scope(Arc::clone(&open), async { work().await });
     let result = CURRENT.scope(Arc::clone(&state), bound).await;
@@ -72,12 +76,30 @@ where
     // halfway, and that drop has rolled it back already.
     let tx = state.take().await;
     let value = result?;
-    let tx = tx.ok_or_else(|| fault(Fault::Lost))?;
+    let mut tx = tx.ok_or_else(|| fault(Fault::Lost))?;
     if open.aborted.load(Ordering::Relaxed) {
         return Err(fault(Fault::Aborted));
     }
+    if open.lent.load(Ordering::Relaxed) {
+        refuse_aborted(&mut tx).await.map_err(&fault)?;
+    }
     tx.commit().await.map_err(|e| fault(e.into()))?;
     Ok(value)
+}
+
+/// Asks the server whether `tx` can still be committed. In an aborted transaction it refuses
+/// any statement, while the `COMMIT` itself would roll back and report success. sqlx does not
+/// expose the state it reads after each statement, so this costs a round trip.
+async fn refuse_aborted(tx: &mut Transaction<'static, Postgres>) -> Result<(), Fault> {
+    /// `in_failed_sql_transaction`.
+    const ABORTED: &str = "25P02";
+    match tx.execute("SELECT").await {
+        Ok(_) => Ok(()),
+        Err(sqlx::Error::Database(e)) if e.code().as_deref() == Some(ABORTED) => {
+            Err(Fault::Aborted)
+        }
+        Err(e) => Err(e.into()),
+    }
 }
 
 /// The ambient transaction, as `seiva::orm` uses it.
@@ -163,6 +185,7 @@ pub(crate) mod ambient {
         let open = Arc::new(Open {
             pool: OPEN.with(|open| open.pool.clone()),
             aborted: AtomicBool::new(false),
+            lent: AtomicBool::new(false),
         });
         let bound = OPEN.scope(Arc::clone(&open), async { body().await });
         let mut outcome = CURRENT.scope(Arc::clone(&inner), bound).await;
@@ -225,12 +248,17 @@ pub async fn connect(config: &SqlxConfig) -> Result<PgPool, sqlx::Error> {
 ///         .map_err(Into::into)
 /// })).await
 /// ```
+///
+/// A statement that fails aborts the whole transaction, even if its error is ignored: the
+/// unit of work then ends in an error, because nothing was kept. To go on after a failure
+/// that is expected, run the statement in a savepoint: `sqlx::Acquire::begin(&mut **tx)`.
 pub async fn with_current_tx<F, T>(f: F) -> PortResult<T>
 where
     F: for<'c> FnOnce(
         &'c mut Transaction<'static, Postgres>,
     ) -> Pin<Box<dyn Future<Output = PortResult<T>> + Send + 'c>>,
 {
+    let _ = OPEN.try_with(|open| open.lent.store(true, Ordering::Relaxed));
     with_current_tx_mut(&CURRENT, "sqlx", f).await
 }
 
@@ -250,6 +278,10 @@ pub fn current_scope() -> Option<Scope> {
 /// `Ok` and rolls back when it returns `Err`**. The body's original (typed)
 /// boundary error is returned unchanged — a rollback failure does not mask it — so
 /// a status-bearing error survives to the HTTP edge.
+///
+/// `Ok` means that the data was kept. When the body returns `Ok` after a statement failed
+/// and its error was ignored, PostgreSQL has rolled everything back, and `transaction`
+/// answers with an error.
 pub struct SqlxUnitOfWork {
     pool: PgPool,
 }

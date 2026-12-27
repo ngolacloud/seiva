@@ -1694,17 +1694,21 @@ fn register_module(
     })?;
 
     // The schema file is named after the project; read its name from seiva.toml.
-    let project = scaffold::project_name(&changes.read(&root.join("seiva.toml"))?)
-        .ok_or("could not read [project] name from seiva.toml")?;
-    // A project without its schema (real sqlx projects never had one) gets it
-    // first, describing the modules already registered (ADR 0055).
-    if let Some((path, schema)) = missing_project_schema(root, Some(name)) {
-        changes.write(path, schema);
+    let manifest = changes.read(&root.join("seiva.toml"))?;
+    let project =
+        scaffold::project_name(&manifest).ok_or("could not read [project] name from seiva.toml")?;
+    let schema_path = root.join(format!("schema/{project}.schema"));
+    if schema_path.exists() || recreates_schema(&manifest) {
+        // A project without its schema (real sqlx projects never had one) gets it
+        // first, describing the modules already registered (ADR 0055).
+        if let Some((path, schema)) = missing_project_schema(root, Some(name)) {
+            changes.write(path, schema);
+        }
+        changes.edit(schema_path, |s| {
+            let s = scaffold::append_namespace_block(s, name)?;
+            scaffold::schema_with_fields(&s, name, fields)
+        })?;
     }
-    changes.edit(root.join(format!("schema/{project}.schema")), |s| {
-        let s = scaffold::append_namespace_block(s, name)?;
-        scaffold::schema_with_fields(&s, name, fields)
-    })?;
 
     // Auto-wire the module into the composition root: add its interface/
     // infrastructure deps to the app crate, and merge its router in `main.rs`.
@@ -1743,13 +1747,23 @@ fn schema_inventory(root: &Path, manifest: &str) -> (Vec<String>, Vec<String>) {
     (modules, split)
 }
 
+/// Whether a schema this project lacks is written again. Not with `external`: the
+/// project owns its persistence and may have no SQL database, so a missing schema is
+/// its choice.
+fn recreates_schema(manifest: &str) -> bool {
+    scaffold::project_data_layer(manifest) != scaffold::DataLayer::External
+}
+
 /// Writes `schema/<project>.schema` when a module-hosting project lacks it
 /// (ADR 0055): the template, a namespace per module and a datasource per split
 /// module ([`scaffold::repair_project_schema`]). `exclude` leaves out the module
 /// being registered right now, whose namespace its registration adds. A project
-/// that has the file, or hosts no modules, is left alone. Returns the path
-/// written, if any.
+/// that has the file, hosts no modules, or owns its persistence
+/// ([`recreates_schema`]) is left alone. Returns the path written, if any.
 fn ensure_project_schema(root: &Path, exclude: Option<&str>) -> Result<Option<PathBuf>, String> {
+    if !std::fs::read_to_string(root.join("seiva.toml")).is_ok_and(|m| recreates_schema(&m)) {
+        return Ok(None);
+    }
     let Some((path, schema)) = missing_project_schema(root, exclude) else {
         return Ok(None);
     };
@@ -2301,15 +2315,18 @@ fn upgrade(dry_run: bool) -> ExitCode {
 
     // The project schema (ADR 0055): Seiva's descriptor of the project's
     // databases and module namespaces, for every data layer. Recreated when it
-    // is missing, made explicit when it predates the `url`, completed with the
-    // namespaces and split datasources the manifests say exist.
+    // is missing (unless the project owns its persistence), made explicit when it
+    // predates the `url`, completed with the namespaces and split datasources the
+    // manifests say exist.
     if scaffold::project_kind(&new_manifest).hosts_modules() {
         if let Some(project) = scaffold::project_name(&new_manifest) {
             let relative = format!("schema/{project}.schema");
             let path = root.join(&relative);
             let existing = match std::fs::read_to_string(&path) {
                 Ok(text) => Some(Some(text)),
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => Some(None),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                    recreates_schema(&new_manifest).then_some(None)
+                }
                 Err(err) => {
                     eprintln!("seiva: reading {relative}: {err} (left alone)");
                     None
