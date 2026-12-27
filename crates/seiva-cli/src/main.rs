@@ -97,6 +97,7 @@ mod complete;
 mod dev_token;
 mod dsn;
 mod help;
+mod manifests;
 mod manual;
 mod migrate;
 mod proto;
@@ -1985,31 +1986,6 @@ fn module_split(name: &str, data: Option<&str>, dry_run: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Every `Cargo.toml` of a generated project: the workspace root, the apps and
-/// the module crates.
-fn project_manifests(root: &Path) -> Vec<PathBuf> {
-    let mut out = vec![root.join("Cargo.toml")];
-    let children = |dir: PathBuf| -> Vec<PathBuf> {
-        std::fs::read_dir(dir)
-            .map(|e| e.filter_map(Result::ok).map(|e| e.path()).collect())
-            .unwrap_or_default()
-    };
-    for app in children(root.join("apps")) {
-        out.push(app.join("Cargo.toml"));
-    }
-    out.push(root.join("shared/kernel/Cargo.toml"));
-    for module in children(root.join("modules")) {
-        // A lite module is one crate (ADR 0058); a layered one has a crate per layer.
-        out.push(module.join("Cargo.toml"));
-        for layer in children(module) {
-            out.push(layer.join("Cargo.toml"));
-        }
-    }
-    out.retain(|p| p.is_file());
-    out.sort();
-    out
-}
-
 /// The framework root a workspace manifest's managed `[patch.crates-io]` names,
 /// when that root is **not** a framework checkout — a dead patch, which fails
 /// `cargo build` on the whole project. `None` when there is no managed section,
@@ -2153,7 +2129,15 @@ fn upgrade(dry_run: bool) -> ExitCode {
     let workspace_manifest = root.join("Cargo.toml");
     let source = framework_source();
     let mut adapter = None;
-    for path in project_manifests(root) {
+    let (manifests, unresolved) = manifests::of_project(root);
+    for member in unresolved {
+        eprintln!(
+            "seiva: Cargo.toml: the workspace member `{member}` is a pattern `seiva upgrade` does \
+             not read. Set the framework's version in its crates to \"{}\" yourself.",
+            scaffold::FRAMEWORK_VERSION
+        );
+    }
+    for path in manifests {
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
         };

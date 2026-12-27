@@ -12,6 +12,8 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 - **Add `route: None` to a `MethodDescriptor` built by hand, and `path: None` to a `FacadeDescriptor`.**
   They have new public fields. Code that uses `#[facade]` does not change.
+- **A transaction on SeaORM that kept nothing is now an error,** as on sqlx since 0.8. If the failure of a
+  statement is expected, run it in a savepoint, as `docs/topics/data-layer/transactions.md` shows.
 
 ### Added
 
@@ -45,6 +47,13 @@ While the project is pre-1.0, the public API may change in a minor release.
   body** in the OpenAPI document. The controller never read it from the body.
 - **The `422` for an unknown field names the path the client sent.** Inside an `Option` it said
   `address.?.owner`; it now says `address.owner`.
+- **`seiva upgrade` moves every crate of the workspace.** It read a list of folders, so a crate the
+  project had added elsewhere, such as `shared/platform`, stayed on the old version and the build got
+  two copies of the framework. It now follows the workspace members and the path dependencies inside
+  the project, and names a member pattern it cannot read.
+- **`SeaOrmUnitOfWork` no longer reports a lost write as a success.** After a failed statement whose
+  error was ignored, PostgreSQL rolled everything back and `transaction` returned `Ok`. It now asks
+  the server first, which costs one round trip in every transaction that ends in `Ok`.
 
 ## [0.8.0] - 2026-12-27
 
