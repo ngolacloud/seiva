@@ -21,6 +21,9 @@ a cookie. The former path `seiva::sqlx` is gone.
 - **Send `Content-Type: application/json` on every write with a body.** A client that left it out, or sent
   another type, now gets a `415`. The generated TypeScript client already sends it;
   a `seiva::client::ServiceRequest` starts with no headers, so add it there.
+- **A transaction on sqlx that kept nothing is now an error.** Code that ignored the error of a failed
+  statement used to get `Ok` with its data gone. See Fixed. If the failure is expected, run the
+  statement in a savepoint, as `docs/topics/data-layer/transactions.md` shows.
 
 ### Removed
 
@@ -42,6 +45,19 @@ a cookie. The former path `seiva::sqlx` is gone.
   `urn:seiva:unsupported-media-type`, and the OpenAPI document lists it. Services that take only
   bearer tokens were not exposed. A write with no body is not covered: a cookie still needs
   `SameSite`.
+
+### Fixed
+
+- **`SqlxUnitOfWork` no longer reports a lost write as a success.** After a failed statement whose
+  error was ignored, PostgreSQL answers the `COMMIT` by rolling back, with no error, and `transaction`
+  returned `Ok`. It now asks the server first, which costs one round trip in a transaction that
+  used `with_current_tx`. `seiva::orm` already refused this for its own statements.
+- **A subscriber that panics no longer stops the outbox.** The panic ended the relay's task without
+  using up an attempt, so no later event was delivered and a restart met the same event. It now
+  counts as a failure: it is retried, then set aside with the message of the panic.
+- **`run_worker` outlives a pass that panics.** It is logged and counted as an error.
+- **An event that failed keeps the real reason.** When a subscriber failed on a statement,
+  `last_error` said only that the transaction was aborted.
 
 ## [0.7.0] - 2026-12-26
 

@@ -35,6 +35,19 @@ that case, rather than falling back to `Global`. `seiva lint` rejects a literal
 repository through `with_current_tx` ([making queries](queries.md)). The repository
 receives no transaction handle, so its port stays free of database types.
 
+**A failed statement loses the whole transaction, even if you ignore its error.** PostgreSQL
+keeps nothing after it, so `transaction` answers with an error and not with `Ok`. When a
+failure is expected, run the statement in a savepoint:
+
+```rust
+let mut savepoint = sqlx::Acquire::begin(&mut **tx).await?;
+let saved = sqlx::query(INSERT).bind(id).execute(&mut *savepoint).await;
+match saved {
+    Ok(_) => savepoint.commit().await?,
+    Err(_) => savepoint.rollback().await?, // the rest of the transaction goes on
+}
+```
+
 ## The transactional outbox
 
 `SqlxOutboxPublisher` writes the event to the `seiva_outbox` table in the same

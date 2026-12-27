@@ -71,6 +71,7 @@ registo de quem já tratou o quê (ver
 | Qualquer outro efeito (email, uma chamada HTTP, um broker) | Pelo menos uma vez: torna-o idempotente |
 | Ordem | Não é garantida: um evento falhado espera enquanto os seguintes avançam |
 | Várias réplicas | Seguro: cada evento é tomado por uma delas |
+| Um subscritor que entra em pânico | Conta como falha, e o relay continua |
 | Falha repetida | Posto de parte: lista com `dead(limit)`, repete com `replay_dead(id)` |
 
 As linhas entregues ficam até chamares `purge_delivered(age)`.
