@@ -52,9 +52,9 @@ consola) continuam no ramo; ver `git log`. Indexados em
 
 | Componente | Versão / estado | Depende de | Notas |
 |---|---|---|---|
-| Base Seiva (`seiva-*`, `seiva`) | 0.7.0 (publicada a 2026-12-26) | — | agnóstica de DB; só portas. O crate chapéu foi renomeado `delonix-seiva` → `seiva` (commit `fbad8d5`); o `delonix-seiva` 0.1.0 está **retirado** (2026-12-16) e NÃO é esta framework |
-| `seiva::console_admin` | 0.7.0 (feature `console-admin`, por adesão) | API pública da base Seiva (`axum`, `seiva::admin`, `seiva::identity`) | num só sentido; a base nunca depende dela (ADR 0008) |
-| `seiva::orm` (DORM) | 0.7.0 (feature `orm`, por adesão, experimental) | `seiva::persistence::sqlx` | o ORM nativo, um módulo desde a ADR 0063; os `dorm-core`/`dorm-outbox` publicados estão retirados |
+| Base Seiva (`seiva-*`, `seiva`) | 0.8.0 (publicada a 2026-12-27) | — | agnóstica de DB; só portas. O crate chapéu foi renomeado `delonix-seiva` → `seiva` (commit `fbad8d5`); o `delonix-seiva` 0.1.0 está **retirado** (2026-12-16) e NÃO é esta framework |
+| `seiva::console_admin` | 0.8.0 (feature `console-admin`, por adesão) | API pública da base Seiva (`axum`, `seiva::admin`, `seiva::identity`) | num só sentido; a base nunca depende dela (ADR 0008) |
+| `seiva::orm` (DORM) | 0.8.0 (feature `orm`, por adesão, experimental) | `seiva::persistence::sqlx` | o ORM nativo, um módulo desde a ADR 0063; os `dorm-core`/`dorm-outbox` publicados estão retirados |
 | DX | ferramenta externa (`projects/dx`) | lê `seiva-extension.toml` (ADR 0010) | não exigida em compilação/runtime; o equivalente Cargo é `seiva ext add` |
 
 ## Lacunas honestas (remanescentes)

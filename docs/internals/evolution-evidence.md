@@ -49,9 +49,9 @@ New ADRs: **0008–0015** (+ the 0007 addendum). Later commits (0015 distributed
 
 | Component | Version / state | Depends on | Notes |
 |---|---|---|---|
-| Seiva base (`seiva-*`, `seiva`) | 0.7.0 (published 2026-12-26) | — | DB-agnostic; ports only. The umbrella crate was renamed `delonix-seiva` → `seiva` (commit `fbad8d5`); `delonix-seiva` 0.1.0 is **yanked** (2026-12-16) and is NOT this framework |
-| `seiva::console_admin` | 0.7.0 (feature `console-admin`, opt-in) | Seiva base public API (`axum`, `seiva::admin`, `seiva::identity`) | one-way; base never depends on it (ADR 0008) |
-| `seiva::orm` (DORM) | 0.7.0 (feature `orm`, opt-in, experimental) | `seiva::persistence::sqlx` | the native ORM, a module since ADR 0063; the published `dorm-core`/`dorm-outbox` are retired |
+| Seiva base (`seiva-*`, `seiva`) | 0.8.0 (published 2026-12-27) | — | DB-agnostic; ports only. The umbrella crate was renamed `delonix-seiva` → `seiva` (commit `fbad8d5`); `delonix-seiva` 0.1.0 is **yanked** (2026-12-16) and is NOT this framework |
+| `seiva::console_admin` | 0.8.0 (feature `console-admin`, opt-in) | Seiva base public API (`axum`, `seiva::admin`, `seiva::identity`) | one-way; base never depends on it (ADR 0008) |
+| `seiva::orm` (DORM) | 0.8.0 (feature `orm`, opt-in, experimental) | `seiva::persistence::sqlx` | the native ORM, a module since ADR 0063; the published `dorm-core`/`dorm-outbox` are retired |
 | DX | external tool (`projects/dx`) | reads `seiva-extension.toml` (ADR 0010) | not required at compile/runtime; Cargo equivalent is `seiva ext add` |
 
 ## Honest gaps (remaining)

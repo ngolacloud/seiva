@@ -15,6 +15,10 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Fixed
 
+- **`seiva upgrade` moves every crate of the workspace.** It read a list of folders, so a crate the
+  project had added elsewhere, such as `shared/platform`, stayed on the old version and the build got
+  two copies of the framework. It now follows the workspace members and the path dependencies inside
+  the project, and names a member pattern it cannot read.
 - **`SeaOrmUnitOfWork` no longer reports a lost write as a success.** After a failed statement whose
   error was ignored, PostgreSQL rolled everything back and `transaction` returned `Ok`. It now asks
   the server first, which costs one round trip in every transaction that ends in `Ok`.

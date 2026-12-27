@@ -128,9 +128,9 @@ are scaffolded on, how a Seiva project is shaped, and what to run first. `seiva
 
 ```console
 $ seiva --version
-seiva 0.7.0
+seiva 0.8.0
 Delonix Seiva — a Rust backend framework for robust, high-criticality systems
-commit: c1cdcc320 · built: 2026-12-26 · rustc 1.100.1 · MIT OR Apache-2.0
+commit: b2a4d2ce4 · built: 2026-12-27 · rustc 1.100.1 · MIT OR Apache-2.0
 …
 ```
 
@@ -603,7 +603,7 @@ renamed dependency, one with a `path` or a `git`, and a `[features]` entry as th
 lists each one with its line.
 
 It also sets every framework crate's version requirement to this CLI's
-(`"0.4"`), and repairs the project schema (ADR 0055). A CLI installed from git also writes
+(`"0.8"`), in every member of the workspace and every path dependency inside the project, and repairs the project schema (ADR 0055). A CLI installed from git also writes
 the `[patch.crates-io]` that takes those versions from its own revision, and one from
 crates.io removes it. A patch you wrote is left alone. For the schema, it writes
 `schema/<project>.schema` when the project lacks it, with a namespace per module and

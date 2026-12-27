@@ -29,7 +29,7 @@ passou os crates não publicados para `adapters/`. A fatia 3 deu o `--data` ao `
 serviço de um módulo com `--persist` pode correr em SeaORM enquanto o monólito corre em sqlx;
 em DORM é recusado até ao ORM nativo. A fatia 4 deu ao `seiva::rag` um índice que segue o outbox
 de qualquer camada (`IndexSubscriber`), e retirou o `seiva-rag-worker` e o `seiva-mcp`. A fatia 5
-passou o `seiva::sqlx` a `seiva::persistence::sqlx`; o nome antigo fica uma versão, obsoleto. Falta
+passou o `seiva::sqlx` a `seiva::persistence::sqlx`; o nome antigo saiu na 0.8.0. Falta
 o `--data dorm` num módulo persistido, que espera pelo ORM nativo.
 
 ## Estado (2026-12-26) — uma estrutura, dois lados, e serviços publicáveis sozinhos (ADR 0064)

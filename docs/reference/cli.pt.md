@@ -132,9 +132,9 @@ imprime só `seiva <versão>`, para scripts.
 
 ```console
 $ seiva --version
-seiva 0.7.0
+seiva 0.8.0
 Delonix Seiva — a Rust backend framework for robust, high-criticality systems
-commit: c1cdcc320 · built: 2026-12-26 · rustc 1.100.1 · MIT OR Apache-2.0
+commit: b2a4d2ce4 · built: 2026-12-27 · rustc 1.100.1 · MIT OR Apache-2.0
 …
 ```
 
@@ -616,7 +616,7 @@ dependência opcional ou renomeada, uma com `path` ou `git`, e uma entrada de `[
 lista cada uma com a sua linha.
 
 Também acerta o requisito de versão de cada crate do framework com o desta CLI
-(`"0.4"`) e repara o esquema do projecto (ADR 0055). Uma CLI instalada por git escreve
+(`"0.8"`), em todos os membros do workspace e dependências por caminho dentro do projecto, e repara o esquema do projecto (ADR 0055). Uma CLI instalada por git escreve
 também o `[patch.crates-io]` que vai buscar essas versões à sua própria revisão, e uma do
 crates.io retira-o. Um patch escrito por ti fica como está. Quanto ao esquema, escreve o
 `schema/<project>.schema` quando o projecto não o tem, com um namespace por módulo e
