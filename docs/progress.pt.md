@@ -4,6 +4,13 @@
 > este ficheiro. O lado DORM da campanha tem o seu tracker em
 > `../DORM/docs/progress-dorm-seiva.md`.
 
+## Estado (2026-12-27) — verbos HTTP e caminhos aninhados, aceite e por construir (ADR 0065)
+
+A [ADR 0065](adr/0065-http-verbs-and-nested-paths.md) decide que um método da facade pode declarar o verbo
+e o caminho com `#[route]`, e que uma facade pode viver sob um recurso pai (`projects/{project}/vms`). Quem
+nada declara mantém a rota de hoje. Um campo `Change<T>` distingue, num `PATCH`, o omitido do `null`.
+Nada está construído; a ordem do trabalho está na ADR, a começar por uma só função que resolve as rotas.
+
 ## Estado (2026-12-26) — ORM nativo sobre sqlx (ADR 0063)
 
 A [ADR 0063](adr/0063-native-orm-over-sqlx.md) decide que o DORM passa a `seiva::orm`: a API do
