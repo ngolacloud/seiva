@@ -3,6 +3,37 @@
 O que mudou, e quando. O registo de engenharia corrente vive em
 [progress.md](../progress.md); esta página regista os resumos por lançamento.
 
+## 0.8.0 — nenhuma escrita perdida dada como sucesso (2026-12-27)
+
+Os quatro crates estão no [crates.io](https://crates.io/crates/seiva) na `0.8.0`.
+
+```toml
+seiva = { version = "0.8", features = ["sqlx", "auth"] }
+```
+
+- **Uma escrita perdida no sqlx é um erro.** Quando o código ignorava o erro de uma instrução falhada, o
+  `SqlxUnitOfWork` respondia `Ok`, embora o PostgreSQL não tivesse guardado nada.
+- **Um subscritor que entra em panic já não pára a outbox.** O evento dele é repetido e depois posto de
+  lado, e os seguintes são entregues.
+- **Só se lê como JSON o que é JSON.** Uma escrita com corpo e outro `Content-Type`, ou nenhum, recebe um `415`.
+
+Para mudar um projecto da 0.7, corre isto na raiz dele:
+
+```console
+$ cargo install seiva-cli --locked
+$ seiva upgrade && cargo update && seiva check
+```
+
+O `seiva upgrade` não trata disto por ti:
+
+- **Envia `Content-Type: application/json`** em todos os clientes que escrevem. O cliente TypeScript gerado
+  já o faz.
+- **Põe num savepoint uma instrução que possa falhar**, como mostram as
+  [transacções](../topics/data-layer/transactions.md), senão a transacção toda é um erro.
+- **O `seiva::sqlx` saiu.** Dentro de um grupo `use seiva::{…}`, muda `sqlx` para `persistence::sqlx`.
+
+O [CHANGELOG](https://github.com/ngolacloud/seiva/blob/main/CHANGELOG.md) tem os pormenores.
+
 ## 0.7.0 — um ORM nativo, e produção por omissão (2026-12-26)
 
 Os quatro crates estão no [crates.io](https://crates.io/crates/seiva) na `0.7.0`.

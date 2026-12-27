@@ -6,9 +6,9 @@ version from crates.io. The scaffold emits version requirements (`seiva = "0.8"`
 `seiva-core = "0.8"`, …; the project's own layers stay `path`), so what matters
 is whether the registry has them.
 
-## State, measured on 2026-12-26
+## State, measured on 2026-12-27
 
-**Four crates are on crates.io at `0.7.0`**, under the dual MIT/Apache licence: `seiva`,
+**Four crates are on crates.io at `0.8.0`**, under the dual MIT/Apache licence: `seiva`,
 `seiva-core`, `seiva-macros` and `seiva-cli`. The 32 that became modules of `seiva` and
 `seiva-core`, or part of `seiva-cli`, stay there at `0.4.1`, their last release, none of them yanked. Measured against
 the registry's index, not against a list kept by hand:
@@ -142,6 +142,8 @@ job runs `cargo-semver-checks` on every pull request against its own base, and t
 - **2026-12-26** — `0.7.0`: `seiva::orm`, one contract for every data layer, and production as
   the default environment. The
   [adoption canary](https://github.com/ngolacloud/seiva/actions/runs/51990050156) passed the same day.
+- **2026-12-27** — `0.8.0`: a lost write on sqlx is an error, and a write body has to be declared as
+  JSON. The [adoption canary](https://github.com/ngolacloud/seiva/actions/runs/52137713294) passed the same day.
 
 ## Note
 
