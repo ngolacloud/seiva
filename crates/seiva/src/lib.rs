@@ -83,17 +83,10 @@ pub mod scim;
 pub mod seed;
 #[cfg(feature = "server")]
 pub mod server;
-/// The former path of [`persistence::sqlx`] (ADR 0062). It goes in the release after 0.7.
-#[cfg(feature = "sqlx")]
-#[deprecated(
-    since = "0.7.0",
-    note = "use `seiva::persistence::sqlx`; `seiva upgrade` rewrites a project"
-)]
-pub mod sqlx {
-    pub use crate::persistence::sqlx::*;
-}
 #[cfg(feature = "storage")]
 pub mod storage;
+#[cfg(feature = "worker")]
+mod unwind;
 #[cfg(feature = "webhooks")]
 pub mod webhooks;
 #[cfg(feature = "worker")]

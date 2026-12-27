@@ -60,7 +60,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "admin-e2e"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "accounts-infrastructure",
  "accounts-interface",
@@ -1042,7 +1042,7 @@ dependencies = [
 
 [[package]]
 name = "bookmarks"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -2953,7 +2953,7 @@ dependencies = [
 
 [[package]]
 name = "notes-application"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "notes-domain",
  "notes-facade",
@@ -2964,18 +2964,18 @@ dependencies = [
 
 [[package]]
 name = "notes-domain"
-version = "0.7.0"
+version = "0.8.0"
 
 [[package]]
 name = "notes-facade"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "seiva-core",
 ]
 
 [[package]]
 name = "notes-infrastructure"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "notes-application",
  "notes-domain",
@@ -2984,7 +2984,7 @@ dependencies = [
 
 [[package]]
 name = "notes-interface"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "notes-application",
  "notes-facade",
@@ -3397,7 +3397,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "polls-application"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "polls-domain",
  "polls-facade",
@@ -3408,18 +3408,18 @@ dependencies = [
 
 [[package]]
 name = "polls-domain"
-version = "0.7.0"
+version = "0.8.0"
 
 [[package]]
 name = "polls-facade"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "seiva-core",
 ]
 
 [[package]]
 name = "polls-infrastructure"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "polls-application",
  "polls-domain",
@@ -3430,7 +3430,7 @@ dependencies = [
 
 [[package]]
 name = "polls-interface"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "polls-facade",
 ]
@@ -4220,7 +4220,7 @@ dependencies = [
 
 [[package]]
 name = "seiva"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "accounts-infrastructure",
  "accounts-interface",
@@ -4304,7 +4304,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-cli"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
@@ -4320,7 +4320,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-core"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "async-trait",
  "http",
@@ -4335,7 +4335,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-macros"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4344,7 +4344,7 @@ dependencies = [
 
 [[package]]
 name = "seiva-server"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "seiva",
  "tokio",
@@ -4529,7 +4529,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "shop-api"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "accounts-infrastructure",
  "accounts-interface",
@@ -4560,7 +4560,7 @@ dependencies = [
 
 [[package]]
 name = "shop-catalog-application"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "seiva-core",
  "serde_json",
@@ -4571,11 +4571,11 @@ dependencies = [
 
 [[package]]
 name = "shop-catalog-domain"
-version = "0.7.0"
+version = "0.8.0"
 
 [[package]]
 name = "shop-catalog-facade"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "seiva-core",
  "serde",
@@ -4583,7 +4583,7 @@ dependencies = [
 
 [[package]]
 name = "shop-catalog-infrastructure"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "seiva-core",
  "shop-catalog-application",
@@ -4594,7 +4594,7 @@ dependencies = [
 
 [[package]]
 name = "shop-catalog-interface"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -4610,7 +4610,7 @@ dependencies = [
 
 [[package]]
 name = "shop-inventory-application"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "seiva-core",
  "serde_json",
@@ -4621,11 +4621,11 @@ dependencies = [
 
 [[package]]
 name = "shop-inventory-domain"
-version = "0.7.0"
+version = "0.8.0"
 
 [[package]]
 name = "shop-inventory-facade"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "seiva-core",
  "serde",
@@ -4633,7 +4633,7 @@ dependencies = [
 
 [[package]]
 name = "shop-inventory-infrastructure"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "seiva-core",
  "shop-inventory-application",
@@ -4644,7 +4644,7 @@ dependencies = [
 
 [[package]]
 name = "shop-inventory-interface"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -4660,7 +4660,7 @@ dependencies = [
 
 [[package]]
 name = "shop-notifications-application"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "seiva-core",
  "serde_json",
@@ -4671,11 +4671,11 @@ dependencies = [
 
 [[package]]
 name = "shop-notifications-domain"
-version = "0.7.0"
+version = "0.8.0"
 
 [[package]]
 name = "shop-notifications-facade"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "seiva-core",
  "serde",
@@ -4683,7 +4683,7 @@ dependencies = [
 
 [[package]]
 name = "shop-notifications-infrastructure"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "seiva-core",
  "shop-notifications-application",
@@ -4694,7 +4694,7 @@ dependencies = [
 
 [[package]]
 name = "shop-notifications-interface"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -4710,7 +4710,7 @@ dependencies = [
 
 [[package]]
 name = "shop-orders-application"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "seiva-core",
  "serde_json",
@@ -4721,11 +4721,11 @@ dependencies = [
 
 [[package]]
 name = "shop-orders-domain"
-version = "0.7.0"
+version = "0.8.0"
 
 [[package]]
 name = "shop-orders-facade"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "http",
  "seiva-core",
@@ -4734,7 +4734,7 @@ dependencies = [
 
 [[package]]
 name = "shop-orders-infrastructure"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "seiva",
  "seiva-core",
@@ -4747,7 +4747,7 @@ dependencies = [
 
 [[package]]
 name = "shop-orders-interface"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -4764,7 +4764,7 @@ dependencies = [
 
 [[package]]
 name = "shop-payments-application"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "seiva-core",
  "serde_json",
@@ -4775,11 +4775,11 @@ dependencies = [
 
 [[package]]
 name = "shop-payments-domain"
-version = "0.7.0"
+version = "0.8.0"
 
 [[package]]
 name = "shop-payments-facade"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "seiva-core",
  "serde",
@@ -4787,7 +4787,7 @@ dependencies = [
 
 [[package]]
 name = "shop-payments-infrastructure"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "seiva-core",
  "shop-payments-application",
@@ -4798,7 +4798,7 @@ dependencies = [
 
 [[package]]
 name = "shop-payments-interface"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "async-trait",
  "axum",

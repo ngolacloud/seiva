@@ -35,6 +35,19 @@ O `SqlxUnitOfWork::new(pool)` abre uma transacção real e disponibiliza-a ao re
 por `with_current_tx` ([fazer consultas](queries.md)). O repositório não recebe nenhum
 handle de transacção, por isso a sua porta fica livre de tipos da base de dados.
 
+**Uma instrução que falha perde a transacção toda, mesmo que ignores o erro.** O PostgreSQL
+não guarda nada depois dela, por isso `transaction` responde com um erro e não com `Ok`.
+Quando a falha é esperada, corre a instrução num savepoint:
+
+```rust
+let mut savepoint = sqlx::Acquire::begin(&mut **tx).await?;
+let saved = sqlx::query(INSERT).bind(id).execute(&mut *savepoint).await;
+match saved {
+    Ok(_) => savepoint.commit().await?,
+    Err(_) => savepoint.rollback().await?, // the rest of the transaction goes on
+}
+```
+
 ## A outbox transaccional
 
 O `SqlxOutboxPublisher` escreve o evento na tabela `seiva_outbox` na mesma transacção: a

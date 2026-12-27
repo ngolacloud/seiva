@@ -179,3 +179,40 @@ fn a_project_without_its_schema_is_repaired() {
     assert_eq!(schema.matches("namespace ledger {").count(), 1, "{schema}");
     std::fs::remove_dir_all(&tmp).ok();
 }
+
+/// With `external` the project may have no SQL database, so no command brings back a
+/// schema it does not have (#281). One it keeps is still completed.
+#[test]
+fn an_external_project_without_a_schema_is_not_given_one() {
+    let tmp = scratch("external");
+    seiva(&tmp, &["project", "new", "own", "--data", "external"]);
+    let root = tmp.join("own");
+    seiva(&root, &["module", "new", "note"]);
+    let schema = root.join("schema");
+    std::fs::remove_dir_all(&schema).unwrap();
+
+    let upgraded = stdout(&seiva(&root, &["upgrade"]));
+    assert!(upgraded.contains("already up to date"), "{upgraded}");
+    assert!(!schema.exists(), "`upgrade` created it");
+
+    // `seiva db` has no tooling for this layer: it says so and fails.
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_seiva"))
+        .args(["db", "status"])
+        .current_dir(&root)
+        .output()
+        .expect("running seiva");
+    assert!(!status.status.success());
+    assert!(!schema.exists(), "`db status` created it");
+
+    seiva(&root, &["module", "new", "other"]);
+    assert!(!schema.exists(), "`module new` created it");
+    assert!(root.join("modules/other").is_dir());
+
+    // One the project wrote for itself gets the namespaces it lacks.
+    std::fs::create_dir(&schema).unwrap();
+    std::fs::write(schema.join("own.schema"), "namespace note {\n}\n").unwrap();
+    seiva(&root, &["upgrade"]);
+    let completed = read(schema.join("own.schema"));
+    assert!(completed.contains("namespace other {"), "{completed}");
+    std::fs::remove_dir_all(&tmp).ok();
+}

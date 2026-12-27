@@ -505,3 +505,86 @@ async fn audit_log_reads_back_filtered_newest_first() {
         .await
         .expect("cleanup");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_statement_whose_error_was_ignored_is_not_a_commit() {
+    let Some(pool) = pool().await else {
+        eprintln!("skipping: set SEIVA_SQLX_TEST_DSN to run the ignored-error proof");
+        return;
+    };
+    for ddl in [
+        "DROP TABLE IF EXISTS sqlx_ignored",
+        "CREATE TABLE sqlx_ignored (id int PRIMARY KEY)",
+    ] {
+        sqlx::query(ddl).execute(&pool).await.unwrap();
+    }
+    async fn insert(id: i32) -> Result<(), BoxError> {
+        with_current_tx(move |tx| {
+            Box::pin(async move {
+                sqlx::query("INSERT INTO sqlx_ignored VALUES ($1)")
+                    .bind(id)
+                    .execute(&mut **tx)
+                    .await?;
+                Ok(())
+            })
+        })
+        .await
+    }
+    let kept = || async {
+        sqlx::query_scalar::<_, i32>("SELECT id FROM sqlx_ignored ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+    };
+    let uow = SqlxUnitOfWork::new(pool.clone());
+
+    // Ignored by the use case.
+    let outcome = uow
+        .transaction(Scope::Global, || async {
+            insert(1).await?;
+            let _ = insert(1).await;
+            Ok(())
+        })
+        .await;
+    let error = outcome.expect_err("nothing was kept, so it is not a success");
+    assert!(error.to_string().contains("was rolled back"), "{error}");
+    assert!(kept().await.is_empty());
+
+    // Ignored by the repository, so no error ever left `with_current_tx`.
+    let outcome = uow
+        .transaction(Scope::Global, || async {
+            insert(1).await?;
+            with_current_tx(|tx| {
+                Box::pin(async move {
+                    let _ = sqlx::query("SELECT 1 / 0").execute(&mut **tx).await;
+                    Ok(())
+                })
+            })
+            .await
+        })
+        .await;
+    let error = outcome.expect_err("nothing was kept, so it is not a success");
+    assert!(error.to_string().contains("was rolled back"), "{error}");
+    assert!(kept().await.is_empty());
+
+    // A failure contained in a savepoint is dealt with, and the rest commits.
+    uow.transaction(Scope::Global, || async {
+        insert(1).await?;
+        with_current_tx(|tx| {
+            Box::pin(async move {
+                let mut savepoint = sqlx::Acquire::begin(&mut **tx).await?;
+                let failed = sqlx::query("INSERT INTO sqlx_ignored VALUES (1)")
+                    .execute(&mut *savepoint)
+                    .await;
+                assert!(failed.is_err());
+                savepoint.rollback().await?;
+                Ok(())
+            })
+        })
+        .await?;
+        insert(2).await
+    })
+    .await
+    .expect("the transaction commits");
+    assert_eq!(kept().await, [1, 2]);
+}
