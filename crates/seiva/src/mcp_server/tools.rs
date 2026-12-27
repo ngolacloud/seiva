@@ -7,8 +7,10 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use crate::contract::{FacadeDescriptor, Param, ToolDescriptor, ToolEffect};
+use crate::http::valid::read_body;
 use crate::http::Ctx;
-use seiva_core::wire::Problem;
+use seiva_core::contract::{FromBody, FromPath, FromQuery};
+use seiva_core::wire::{Problem, Validate};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -39,7 +41,9 @@ impl std::error::Error for ToolFailure {}
 /// What `#[seiva::tools]` hands over: the future of one call.
 pub type ToolFuture = Pin<Box<dyn Future<Output = Result<Value, ToolFailure>> + Send>>;
 
-type Dispatch = dyn Fn(Ctx, String, Value) -> ToolFuture + Send + Sync;
+/// Reads a method's arguments and, when they are good, gives the call that is ready to
+/// run. Nothing of the method runs until the future is polled.
+type Dispatch = dyn Fn(Ctx, &str, &Value) -> Result<ToolFuture, ToolFailure> + Send + Sync;
 
 /// The tools of one facade, as `#[seiva::tools]` generates them.
 #[derive(Clone)]
@@ -51,6 +55,10 @@ pub struct FacadeTools {
 
 impl FacadeTools {
     /// The facade's descriptor, its `#[tool]` methods and the dispatcher.
+    ///
+    /// A dispatcher written by hand reads its arguments inside the future, so a write
+    /// with invalid ones is refused only after its approval. `#[seiva::tools]` reads
+    /// them before.
     pub fn new<F>(
         descriptor: FacadeDescriptor,
         tools: &'static [ToolDescriptor],
@@ -58,6 +66,20 @@ impl FacadeTools {
     ) -> Self
     where
         F: Fn(Ctx, String, Value) -> ToolFuture + Send + Sync + 'static,
+    {
+        Self::prepared(descriptor, tools, move |ctx, method, args| {
+            Ok(dispatch(ctx, method.to_owned(), args.clone()))
+        })
+    }
+
+    /// As [`new`](Self::new), with a dispatcher that reads the arguments first.
+    pub(crate) fn prepared<F>(
+        descriptor: FacadeDescriptor,
+        tools: &'static [ToolDescriptor],
+        dispatch: F,
+    ) -> Self
+    where
+        F: Fn(Ctx, &str, &Value) -> Result<ToolFuture, ToolFailure> + Send + Sync + 'static,
     {
         Self {
             descriptor,
@@ -171,30 +193,51 @@ impl ToolSet {
     /// Call `name` in-process as `principal` — for an agent in the same process
     /// (`seiva::agent`). The tool's `#[requires]` is checked here: a tool the
     /// principal may not use fails as unknown. Approving a write is the caller's
-    /// job (the agent's approver); nothing here asks a person.
+    /// job (the agent's approver); nothing here asks a person. Call
+    /// [`check`](Self::check) before asking one.
     pub async fn invoke(
         &self,
         name: &str,
         principal: &crate::identity::Principal,
         args: Value,
     ) -> Result<Value, ToolFailure> {
-        let permitted = self
-            .get(name)
-            .is_some_and(|t| t.requires.is_empty() || principal.has(t.requires));
-        if !permitted {
-            return Err(ToolFailure::new(format!("unknown tool `{name}`")));
-        }
-        match self.call(name, Ctx::new(principal.clone()), args) {
-            Some(future) => future.await,
-            None => Err(ToolFailure::new(format!("unknown tool `{name}`"))),
-        }
+        self.permitted(name, principal, &args)?.await
     }
 
-    /// Call `name` with `args` as the caller of `ctx`. The caller's permission is
-    /// the server's to check before this.
-    pub(crate) fn call(&self, name: &str, ctx: Ctx, args: Value) -> Option<ToolFuture> {
+    /// Whether [`invoke`](Self::invoke) would run `name` with these arguments: the tool
+    /// exists for the principal, and the arguments are valid. Nothing runs. It lets a
+    /// caller refuse an invalid write before asking a person to approve it.
+    pub fn check(
+        &self,
+        name: &str,
+        principal: &crate::identity::Principal,
+        args: &Value,
+    ) -> Result<(), ToolFailure> {
+        self.permitted(name, principal, args).map(drop)
+    }
+
+    fn permitted(
+        &self,
+        name: &str,
+        principal: &crate::identity::Principal,
+        args: &Value,
+    ) -> Result<ToolFuture, ToolFailure> {
+        self.get(name)
+            .filter(|t| t.requires.is_empty() || principal.has(t.requires))
+            .and_then(|_| self.prepare(name, Ctx::new(principal.clone()), args))
+            .unwrap_or_else(|| Err(ToolFailure::new(format!("unknown tool `{name}`"))))
+    }
+
+    /// Read `args` for a call of `name` as the caller of `ctx`; the future runs it. The
+    /// caller's permission is the server's to check before this.
+    pub(crate) fn prepare(
+        &self,
+        name: &str,
+        ctx: Ctx,
+        args: &Value,
+    ) -> Option<Result<ToolFuture, ToolFailure>> {
         let (tool, dispatch) = self.tools.get(name)?;
-        Some(dispatch(ctx, tool.method.to_owned(), args))
+        Some(dispatch(ctx, tool.method, args))
     }
 }
 
@@ -282,9 +325,105 @@ pub(crate) fn input_schema(params: &[Param]) -> Value {
     schema
 }
 
-/// Decode the argument at `index` among `method`'s parameters, the same way
-/// [`input_schema`] described it.
-pub(crate) fn from_args<T: DeserializeOwned>(
+/// How a tool reads a `T` that the contract takes from the source the marker stands for:
+/// by the rules HTTP has for that source ([`crate::http::args::Read`]).
+///
+/// A body without its rules does not compile:
+/// ```compile_fail
+/// #[derive(serde::Deserialize)]
+/// pub struct Refund { pub cents: u64 }
+///
+/// #[seiva::facade(version = "v1")]
+/// pub trait Payments {
+///     #[requires("payments.refund")]
+///     #[tool(effect = "write", description = "Refund a payment.")]
+///     async fn refund(&self, cmd: Refund) -> Result<u64, seiva::http::Problem>;
+/// }
+///
+/// #[derive(Clone)]
+/// pub struct Service;
+///
+/// #[seiva::tools]
+/// impl Payments for Service {
+///     async fn refund(&self, cmd: Refund) -> Result<u64, seiva::http::Problem> { Ok(cmd.cents) }
+/// }
+/// ```
+/// With them it does, and a scalar needs none:
+/// ```
+/// # use seiva::http::{Validate, ValidationError};
+/// #[derive(serde::Deserialize)]
+/// pub struct Refund { pub cents: u64 }
+///
+/// impl Validate for Refund {
+///     fn validate(&self) -> Result<(), ValidationError> { Ok(()) }
+/// }
+///
+/// #[seiva::facade(version = "v1")]
+/// pub trait Payments {
+///     #[requires("payments.refund")]
+///     #[tool(effect = "write", description = "Refund a payment.")]
+///     async fn refund(&self, cmd: Refund) -> Result<u64, seiva::http::Problem>;
+///     #[requires("payments.cancel")]
+///     #[tool(effect = "write", description = "Cancel a payment.")]
+///     async fn cancel(&self, id: String) -> Result<String, seiva::http::Problem>;
+/// }
+///
+/// #[derive(Clone)]
+/// pub struct Service;
+///
+/// #[seiva::tools]
+/// impl Payments for Service {
+///     async fn refund(&self, cmd: Refund) -> Result<u64, seiva::http::Problem> { Ok(cmd.cents) }
+///     async fn cancel(&self, id: String) -> Result<String, seiva::http::Problem> { Ok(id) }
+/// }
+/// ```
+#[diagnostic::on_unimplemented(
+    message = "an agent tool cannot read a `{T}` as this argument",
+    label = "this type cannot be read here",
+    note = "from the path or the query a type needs `serde::Deserialize`; a body needs \
+            `seiva_core::wire::Validate` too, as over HTTP"
+)]
+pub trait ReadArg<T>: Sized {
+    /// Reads the value.
+    fn read(value: Value) -> Result<T, ToolFailure>;
+}
+
+/// The source of a `String`, a number or a `bool`, whatever it is over HTTP: a scalar has
+/// no fields and no rule of its own.
+pub struct Scalar;
+
+fn decode<T: DeserializeOwned>(value: Value) -> Result<T, ToolFailure> {
+    serde_json::from_value(value)
+        .map_err(|e| ToolFailure::new(format!("it does not match the tool's schema: {e}")))
+}
+
+impl<T: DeserializeOwned> ReadArg<T> for Scalar {
+    fn read(value: Value) -> Result<T, ToolFailure> {
+        decode(value)
+    }
+}
+
+impl<T: DeserializeOwned> ReadArg<T> for FromPath {
+    fn read(value: Value) -> Result<T, ToolFailure> {
+        decode(value)
+    }
+}
+
+impl<T: DeserializeOwned> ReadArg<T> for FromQuery {
+    fn read(value: Value) -> Result<T, ToolFailure> {
+        decode(value)
+    }
+}
+
+impl<T: DeserializeOwned + Validate> ReadArg<T> for FromBody {
+    fn read(value: Value) -> Result<T, ToolFailure> {
+        read_body(value).map_err(failed)
+    }
+}
+
+/// Read the argument at `index` among `method`'s parameters from the source `S`, the
+/// same way [`input_schema`] described it.
+pub(crate) fn from_args<S: ReadArg<T>, T>(
     args: &Value,
     descriptor: &FacadeDescriptor,
     method: &str,
@@ -293,15 +432,15 @@ pub(crate) fn from_args<T: DeserializeOwned>(
     let params = descriptor.method(method).map_or(&[][..], |m| m.params);
     let param = params.get(index).ok_or_else(|| unknown(method))?;
     let whole = wire_params(params).len() == 1 && flattened(param);
-    let (value, at) = if whole {
-        (args.clone(), String::new())
-    } else {
-        let value = args.get(param.name).cloned().unwrap_or(Value::Null);
-        (value, format!(" at `{}`", param.name))
-    };
-    serde_json::from_value(value).map_err(|e| {
+    if whole {
+        return S::read(args.clone())
+            .map_err(|e| ToolFailure::new(format!("the arguments were refused: {e}")));
+    }
+    let value = args.get(param.name).cloned().unwrap_or(Value::Null);
+    S::read(value).map_err(|e| {
         ToolFailure::new(format!(
-            "the arguments do not match the tool's schema{at}: {e}"
+            "the arguments were refused at `{}`: {e}",
+            param.name
         ))
     })
 }

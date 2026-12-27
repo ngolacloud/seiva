@@ -1109,6 +1109,33 @@ fn is_ctx_type(ty: &Type) -> bool {
     }
 }
 
+/// Whether a type is a plain value, or an `Option` or a `Vec` of one. It has no fields to
+/// refuse, and `Validate` cannot be implemented for it outside `seiva-core`.
+fn is_scalar_type(ty: &Type) -> bool {
+    let Type::Path(type_path) = ty else {
+        return false;
+    };
+    let Some(last) = type_path.path.segments.last() else {
+        return false;
+    };
+    match &last.arguments {
+        syn::PathArguments::None => [
+            "String", "bool", "char", "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16",
+            "i32", "i64", "i128", "isize", "f32", "f64",
+        ]
+        .iter()
+        .any(|name| last.ident == name),
+        syn::PathArguments::AngleBracketed(inner) => {
+            (last.ident == "Option" || last.ident == "Vec")
+                && inner
+                    .args
+                    .iter()
+                    .all(|arg| matches!(arg, syn::GenericArgument::Type(ty) if is_scalar_type(ty)))
+        }
+        syn::PathArguments::Parenthesized(_) => false,
+    }
+}
+
 /// Generates an axum [`Router`](https://docs.rs/axum)-builder from a facade trait
 /// impl, mounting each method as an HTTP route whose path **version** and
 /// **required permission** are read from the facade descriptor at run time — never
@@ -1414,7 +1441,10 @@ pub fn controller(attr: TokenStream, item: TokenStream) -> TokenStream {
 ///
 /// One parameter that is an object is the tool's input; with several, each is an
 /// argument with its name. Every parameter besides an optional `&Ctx` is
-/// `serde::Deserialize`, the `Ok` type is `serde::Serialize` and the error type is
+/// `serde::Deserialize`, and a DTO that HTTP reads from the body is `Validate` too: it is
+/// held to the same rules, before the method runs. The contract says which one is the
+/// body, so a method that takes a DTO and that no route fits declares a `#[route(..)]`.
+/// The `Ok` type is `serde::Serialize` and the error type is
 /// `Into<seiva_core::wire::Problem>`. The crate using it turns on the `mcp-server`
 /// feature of `seiva`.
 #[proc_macro_attribute]
@@ -1467,9 +1497,24 @@ pub fn tools(attr: TokenStream, item: TokenStream) -> TokenStream {
                 continue;
             }
             let arg = format_ident!("__arg{index}");
+            // `#[facade]` says whether HTTP reads this argument from the body, with the
+            // same marker the controller uses.
+            let source = if is_scalar_type(ty) {
+                quote!(::seiva::mcp_server::__private::Scalar)
+            } else {
+                quote! {
+                    <#facade_path as ::seiva::contract::ArgOf<
+                        { ::seiva::contract::method_key(#method_name) }, #index
+                    >>::Source
+                }
+            };
+            // The span of the type, so a DTO that cannot be read is reported there.
+            let from_args = quote::quote_spanned! {ty.span()=>
+                ::seiva::mcp_server::__private::from_args::<#source, #ty>
+            };
             decode.push(quote! {
-                let #arg: #ty = ::seiva::mcp_server::__private::from_args(
-                    &__args,
+                let #arg: #ty = #from_args(
+                    __args,
                     &<#facade_path as ::seiva::contract::Facade>::DESCRIPTOR,
                     #method_name,
                     #index,
@@ -1480,12 +1525,14 @@ pub fn tools(attr: TokenStream, item: TokenStream) -> TokenStream {
         arms.push(quote! {
             #method_name => {
                 #(#decode)*
-                match <#self_ty as #trait_path>::#method_ident(&__service #(, #ordered_call)*).await {
+                let __call: ::seiva::mcp_server::__private::ToolFuture =
+                    ::std::boxed::Box::pin(async move { match <#self_ty as #trait_path>::#method_ident(&__service #(, #ordered_call)*).await {
                     ::core::result::Result::Ok(__value) => ::seiva::mcp_server::__private::to_value(&__value),
                     ::core::result::Result::Err(__err) => ::core::result::Result::Err(
                         ::seiva::mcp_server::__private::failed(__err),
                     ),
-                }
+                } });
+                ::core::result::Result::Ok(__call)
             }
         });
     }
@@ -1512,23 +1559,19 @@ pub fn tools(attr: TokenStream, item: TokenStream) -> TokenStream {
                 + 'static,
             #user_predicates
         {
-            ::seiva::mcp_server::FacadeTools::new(
+            ::seiva::mcp_server::__private::facade_tools(
                 <#facade_path as ::seiva::contract::Facade>::DESCRIPTOR,
                 <#facade_path as ::seiva::contract::Facade>::TOOLS,
                 move |__ctx: ::seiva::mcp_server::__private::Ctx,
-                      __method: ::std::string::String,
-                      __args: ::seiva::mcp_server::__private::Value| {
+                      __method: &::core::primitive::str,
+                      __args: &::seiva::mcp_server::__private::Value| {
                     let __service = ::core::clone::Clone::clone(&service);
-                    let __future: ::seiva::mcp_server::__private::ToolFuture =
-                        ::std::boxed::Box::pin(async move {
-                            match __method.as_str() {
-                                #(#arms)*
-                                __other => ::core::result::Result::Err(
-                                    ::seiva::mcp_server::__private::unknown(__other),
-                                ),
-                            }
-                        });
-                    __future
+                    match __method {
+                        #(#arms)*
+                        __other => ::core::result::Result::Err(
+                            ::seiva::mcp_server::__private::unknown(__other),
+                        ),
+                    }
                 },
             )
         }

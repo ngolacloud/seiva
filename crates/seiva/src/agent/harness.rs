@@ -525,6 +525,15 @@ impl Agent {
                 return (out, record(Some(effect), CallOutcome::Denied(reason)));
             }
         }
+        if effect == ToolEffect::Write {
+            if let Err(reason) = tool.check(ctx, &call.input).await {
+                let out = ToolOutput::error(reason);
+                for hook in &inner.hooks {
+                    hook.after_tool(ctx, call, &out).await;
+                }
+                return (out, record(Some(effect), CallOutcome::Failed));
+            }
+        }
         if effect == ToolEffect::Write && !inner.approver.approve(ctx, &tool.spec(), call).await {
             let out = ToolOutput::error("not run: the person did not approve this change");
             for hook in &inner.hooks {

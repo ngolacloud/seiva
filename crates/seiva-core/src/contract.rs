@@ -379,6 +379,11 @@ pub trait HttpMethod<const METHOD: u64> {}
 ///
 /// `METHOD` is the [`method_key`] of the method, and `INDEX` counts its parameters from 0,
 /// the context included and `&self` not.
+#[diagnostic::on_unimplemented(
+    message = "the contract does not say where this argument comes from",
+    label = "no route fits this method",
+    note = "declare its route on the facade: `#[route(POST, \"{{id}}/resize\")]`"
+)]
 pub trait ArgOf<const METHOD: u64, const INDEX: usize> {
     /// [`FromPath`], [`FromQuery`] or [`FromBody`].
     type Source;

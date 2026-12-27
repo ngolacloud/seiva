@@ -68,6 +68,12 @@ pub trait Tool: Send + Sync {
     /// approver first.
     fn effect(&self) -> ToolEffect;
 
+    /// Whether the call could run with this input. A write that says no is not put to the
+    /// approver, and the model reads the reason. By default every input may.
+    async fn check(&self, _ctx: &AgentCtx<'_>, _input: &Value) -> Result<(), String> {
+        Ok(())
+    }
+
     /// Run it. Failures are a [`ToolOutput::error`], fed back to the model.
     async fn call(&self, ctx: &AgentCtx<'_>, input: Value) -> ToolOutput;
 }
@@ -168,6 +174,12 @@ pub mod facades {
 
         fn effect(&self) -> ToolEffect {
             self.effect
+        }
+
+        async fn check(&self, ctx: &AgentCtx<'_>, input: &Value) -> Result<(), String> {
+            self.set
+                .check(&self.spec.name, &ctx.caller.principal, input)
+                .map_err(|e| e.to_string())
         }
 
         async fn call(&self, ctx: &AgentCtx<'_>, input: Value) -> ToolOutput {

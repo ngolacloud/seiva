@@ -14,9 +14,14 @@ While the project is pre-1.0, the public API may change in a minor release.
   They have new public fields. Code that uses `#[facade]` does not change.
 - **A transaction on SeaORM that kept nothing is now an error,** as on sqlx since 0.8. If the failure of a
   statement is expected, run it in a savepoint, as `docs/topics/data-layer/transactions.md` shows.
+- **Implement `Validate` on the body DTO of every method under `#[seiva::tools]`.** The build fails without
+  it, as it does under `#[seiva::controller]`; a service that has both does not change. A `String`, a
+  number, a `bool`, or an `Option` or `Vec` of them needs nothing. A DTO with no rule returns `Ok(())`.
 
 ### Added
 
+- **`ToolSet::check` and `agent::Tool::check`** say whether a tool call has valid arguments, without running
+  it. An agent of your own can call the first before it asks a person to approve a write.
 - **`seiva_core::contract::resolve_route`** and `FacadeDescriptor::route` give the verb, the path, the
   success status and the source of each argument of a facade method. The generated controller, the
   OpenAPI document and the CLI now read this one rule (ADR 0065, step 1). No URL changed.
@@ -51,6 +56,9 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Fixed
 
+- **An agent tool holds its body to the rules HTTP has.** A tool call skipped the DTO's `Validate` and dropped
+  unknown fields in silence, over MCP and in-process. Both are now the tool's error, the method does not
+  run, and a person is not asked to approve such a write.
 - **A context written with its path, such as `&seiva::http::Ctx`, is no longer published as a request
   body** in the OpenAPI document. The controller never read it from the body.
 - **The `422` for an unknown field names the path the client sent.** Inside an `Option` it said

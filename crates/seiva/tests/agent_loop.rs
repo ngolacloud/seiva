@@ -11,13 +11,13 @@ use std::time::Duration;
 use agent_common::{ana, gateway, reader, PaymentsService};
 use async_trait::async_trait;
 use seiva::agent::{
-    facades, Agent, AgentCtx, AgentError, ApproveWrites, CallOutcome, Cancel, FnTool, Hook,
-    HookDecision, Limits, StopCause, Tool, ToolCall, ToolOutput,
+    facades, Agent, AgentCtx, AgentError, ApproveWrites, Approver, CallOutcome, Cancel, FnTool,
+    Hook, HookDecision, Limits, StopCause, Tool, ToolCall, ToolOutput,
 };
 use seiva::ai_gateway::{Caller, GatewayError};
 use seiva::identity::Principal;
 use seiva::llm::testing::ScriptedModel;
-use seiva::llm::{ChatResponse, Content, StopReason, Usage};
+use seiva::llm::{ChatResponse, Content, StopReason, ToolSpec, Usage};
 use seiva::mcp_server::ToolSet;
 use serde_json::{json, Value};
 
@@ -410,5 +410,55 @@ async fn facades_run_in_process_as_the_person() {
         .await
         .unwrap();
     assert_eq!(run.calls[0].outcome, CallOutcome::Failed);
+    assert_eq!(service.refunds.lock().unwrap().len(), 1);
+}
+
+/// Approves everything, and counts how often it was asked.
+#[derive(Default)]
+struct Asked(Mutex<usize>);
+
+#[async_trait]
+impl Approver for Asked {
+    async fn approve(&self, _: &AgentCtx<'_>, _: &ToolSpec, _: &ToolCall) -> bool {
+        *self.0.lock().unwrap() += 1;
+        true
+    }
+}
+
+#[tokio::test]
+async fn nobody_is_asked_to_approve_a_write_with_invalid_arguments() {
+    let service = PaymentsService::default();
+    let set = ToolSet::new()
+        .with(agent_common::payments_tools(service.clone()))
+        .unwrap();
+    let model = ScriptedModel::new("cloud")
+        .reply_tool_call(
+            "t1",
+            "payments_refund",
+            json!({"payment": "P-1", "amount_cents": 0}),
+        )
+        .reply_tool_call(
+            "t2",
+            "payments_refund",
+            json!({"payment": "P-1", "amount_cents": 500}),
+        )
+        .reply_text("feito");
+    let (gw, _) = gateway(&model);
+    let asked = Arc::new(Asked::default());
+    let agent = Agent::builder(gw, "agent")
+        .tools(facades::tools(&set))
+        .approver(asked.clone())
+        .build()
+        .unwrap();
+    let run = agent
+        .run(&ana(), None, "devolve o P-1", &Cancel::new())
+        .await
+        .unwrap();
+    let outcomes: Vec<_> = run.calls.iter().map(|c| c.outcome.clone()).collect();
+    assert_eq!(outcomes, vec![CallOutcome::Failed, CallOutcome::Ok]);
+    // The model reads why, and only the valid write reached the person.
+    let second = &requests(&model)[1];
+    assert!(second.contains("amount_cents must be positive"), "{second}");
+    assert_eq!(*asked.0.lock().unwrap(), 1);
     assert_eq!(service.refunds.lock().unwrap().len(), 1);
 }
