@@ -187,6 +187,8 @@ impl SubscriberRegistry {
 ///
 /// This core does not read the outbox or loop; the Fase 2 outbox driver calls
 /// this once per drained event (see the module docs).
+///
+/// A subscriber that panics counts as one that failed, with the message of the panic.
 pub async fn dispatch<S: IdempotencyStore>(
     event: &CloudEvent,
     registry: &SubscriberRegistry,
@@ -243,9 +245,21 @@ async fn dispatch_to_subscribers<S: IdempotencyStore>(
                 // is the compensation and both `abort` and `abort_blocking` are
                 // documented no-ops.
                 let mut guard = ClaimGuard::arm(inbox, &key);
-                if let Err(err) = subscriber.handle(event).await {
-                    inbox.abort(&key).await?;
-                    guard.disarm();
+                // A panic is a failure like any other: it spends an attempt of this event
+                // and leaves the driver alive for the next one.
+                let handled = crate::unwind::catch(async { subscriber.handle(event).await })
+                    .await
+                    .unwrap_or_else(|panic| {
+                        let id = subscriber.subscriber_id();
+                        Err(format!("the subscriber `{id}` panicked: {panic}").into())
+                    });
+                if let Err(err) = handled {
+                    // In a transaction that a failed statement aborted, the release fails
+                    // too. That says nothing new, so the cause is what is returned, and the
+                    // guard stays armed.
+                    if inbox.abort(&key).await.is_ok() {
+                        guard.disarm();
+                    }
                     return Err(err);
                 }
                 // A failure to mark it consumed is the same leak one await later:

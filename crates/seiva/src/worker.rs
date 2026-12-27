@@ -18,7 +18,7 @@ use seiva_core::ports::PortResult;
 pub const WORKER_PASSES_TOTAL: &str = "seiva_worker_passes_total";
 /// Items processed across passes, by `worker`: the worker's throughput.
 pub const WORKER_PROCESSED_TOTAL: &str = "seiva_worker_processed_total";
-/// Passes that returned an error, by `worker`. A pass error is logged and never
+/// Passes that returned an error or panicked, by `worker`. A pass error is logged and never
 /// fatal, so this counter is how an operator sees a worker failing in a loop.
 pub const WORKER_ERRORS_TOTAL: &str = "seiva_worker_errors_total";
 
@@ -74,14 +74,14 @@ pub struct WorkerReport {
     pub passes: u64,
     /// Total items processed across all passes.
     pub processed: u64,
-    /// How many passes returned an error (logged, never fatal).
+    /// How many passes returned an error or panicked (logged, never fatal).
     pub errors: u64,
 }
 
 /// Run `pass` in a loop until `shutdown` resolves, then stop (drain-and-exit).
 ///
-/// Each pass returns how many items it processed. An `Err` from a pass is logged
-/// and counted but **never fatal** — a worker outlives a transient failure.
+/// Each pass returns how many items it processed. An `Err` from a pass, or a panic in
+/// it, is logged and counted but **never fatal** — a worker outlives a failed pass.
 /// Between passes the loop waits `config.interval`, unless the last pass hit
 /// `config.drain_threshold`, in which case it runs again immediately. Shutdown is
 /// honoured promptly: it is checked before each wait, so a resolved `shutdown`
@@ -98,7 +98,11 @@ where
     loop {
         let errors_before = report.errors;
         report.passes += 1;
-        let processed = match pass().await {
+        // `pass()` is inside too: making the future can panic, like running it.
+        let outcome = crate::unwind::catch(async { pass().await })
+            .await
+            .unwrap_or_else(|panic| Err(format!("the pass panicked: {panic}").into()));
+        let processed = match outcome {
             Ok(n) => {
                 report.processed += n;
                 n
@@ -215,5 +219,37 @@ mod tests {
         assert_eq!(report.passes, 2);
         assert_eq!(report.processed, 5);
         assert_eq!(report.errors, 1);
+    }
+
+    #[tokio::test]
+    async fn a_panicking_pass_is_counted_and_not_fatal() {
+        let (tx, rx) = oneshot::channel();
+        let tx = Mutex::new(Some(tx));
+        let calls = AtomicU64::new(0);
+
+        let report = run_worker(
+            immediate(),
+            async {
+                let _ = rx.await;
+            },
+            || {
+                let n = calls.fetch_add(1, Ordering::SeqCst) + 1;
+                assert_ne!(n, 1, "a panic while the pass is made");
+                if n == 3 {
+                    if let Some(tx) = tx.lock().unwrap().take() {
+                        let _ = tx.send(());
+                    }
+                }
+                async move {
+                    assert_ne!(n, 2, "a panic while the pass runs");
+                    Ok(5)
+                }
+            },
+        )
+        .await;
+
+        assert_eq!(report.passes, 3);
+        assert_eq!(report.processed, 5);
+        assert_eq!(report.errors, 2);
     }
 }
