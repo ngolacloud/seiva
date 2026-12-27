@@ -20,7 +20,7 @@ nothing is reflective.
 
 Applied to a facade `impl`. It re-emits the impl unchanged and adds a
 `<trait>_router(service) -> axum::Router` builder: one route per method, the
-verb/path from the method-name convention, the body read with `Valid<T>`, the
+verb/path from the method name or its `#[route(..)]`, the body read with `Valid<T>`, the
 per-route permission read from the descriptor, and the `Ok`/`Err` mapped to JSON /
 RFC 9457. See [controllers and routing](../topics/transport/controllers-and-routing.md).
 

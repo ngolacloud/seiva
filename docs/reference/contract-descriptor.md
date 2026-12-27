@@ -12,6 +12,7 @@ pub trait Facade { const DESCRIPTOR: FacadeDescriptor; }
 pub struct FacadeDescriptor {
     pub name: &'static str,         // the trait identifier, e.g. "Notes"
     pub version: &'static str,      // e.g. "v1"
+    pub path: Option<&'static str>, // the path = "…", or None for the plural of the name
     pub methods: &'static [MethodDescriptor],
 }
 
@@ -20,12 +21,16 @@ pub struct MethodDescriptor {
     pub requires: &'static str,     // the #[requires("…")] permission, or ""
     pub params: &'static [Param],   // the parameters (no &self)
     pub output: &'static str,       // the return type, rendered canonically
+    pub route: Option<DeclaredRoute>, // the #[route(VERB, "path")], or None
 }
+
+pub struct DeclaredRoute { pub verb: Verb, pub path: &'static str }
 
 pub struct Param { pub name: &'static str, pub ty: &'static str }
 ```
 
-`MethodDescriptor::is_guarded()` is `!requires.is_empty()`.
+`MethodDescriptor::is_guarded()` is `!requires.is_empty()`. `FacadeDescriptor::route(&method)`
+gives the verb, the path, the success status and the source of each argument.
 
 ## Link-time discovery
 

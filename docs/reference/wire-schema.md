@@ -12,7 +12,8 @@ pub trait WireSchema { fn schema() -> serde_json::Value; }
 
 Implemented in the framework for the well-known types — `String`, `str`, `bool`,
 the integers (as `{"type":"integer","format":"<ty>"}`), `f32`/`f64`, `()`,
-`Vec<T>`, `Option<T>`, and `&T` (which forwards) — so field types compose.
+`Vec<T>`, `Option<T>`, and `&T` (which forwards) — so field types compose. A
+[`Change<T>`](../topics/validation.md#a-field-that-can-be-cleared) is the schema of `T` or `null`.
 
 ## `#[derive(WireSchema)]`
 

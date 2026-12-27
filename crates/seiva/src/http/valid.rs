@@ -101,7 +101,11 @@ where
         let deserializer = &mut serde_json::Deserializer::from_slice(&bytes);
         let value: T = serde_ignored::deserialize(deserializer, |path| {
             if unknown_field.is_none() {
-                unknown_field = Some(path.to_string());
+                // The path has a `?` for each `Option` or newtype it goes through, which
+                // is not in the JSON the client sent.
+                let path = path.to_string();
+                let named: Vec<&str> = path.split('.').filter(|part| *part != "?").collect();
+                unknown_field = Some(named.join("."));
             }
         })
         .map_err(|error| {
@@ -231,6 +235,66 @@ mod tests {
             .as_deref()
             .unwrap_or_default()
             .contains("is_admin"));
+    }
+
+    /// A `Change<T>` (ADR 0065) keeps its three states through the extractor, and hides
+    /// neither an unknown field inside its value nor a value that fails `validate`.
+    #[tokio::test]
+    async fn a_change_keeps_its_states_and_the_guards() {
+        use seiva_core::wire::Change::{self, Clear, Keep, Set};
+
+        #[derive(Debug, PartialEq, serde::Deserialize)]
+        struct Address {
+            city: String,
+        }
+        #[derive(Debug, Default, serde::Deserialize)]
+        #[serde(default)]
+        struct Update {
+            address: Change<Address>,
+        }
+        impl Validate for Update {
+            fn validate(&self) -> Result<(), ValidationError> {
+                match self.address.value() {
+                    Some(address) if address.city.is_empty() => {
+                        Err(ValidationError::new("city must not be empty"))
+                    }
+                    _ => Ok(()),
+                }
+            }
+        }
+        async fn update(json: &str) -> Result<Change<Address>, String> {
+            let request = Request::builder()
+                .header("content-type", "application/json")
+                .body(Body::from(json.to_owned()))
+                .unwrap();
+            match Valid::<Update>::from_request(request, &()).await {
+                Ok(valid) => Ok(valid.0.address),
+                Err(problem) => {
+                    assert_eq!(problem.0.status, StatusCode::UNPROCESSABLE_ENTITY);
+                    Err(problem.0.detail.unwrap_or_default().into())
+                }
+            }
+        }
+
+        assert_eq!(update("{}").await, Ok(Keep));
+        assert_eq!(update(r#"{"address":null}"#).await, Ok(Clear));
+        let luanda = Address {
+            city: "Luanda".into(),
+        };
+        let set = update(r#"{"address":{"city":"Luanda"}}"#).await;
+        assert_eq!(set, Ok(Set(luanda)));
+
+        for (json, names) in [
+            (
+                r#"{"address":{"city":"Luanda","owner":"me"}}"#,
+                "`address.owner`",
+            ),
+            (r#"{"address":{"city":""}}"#, "city must not be empty"),
+            (r#"{"address":7}"#, "invalid JSON body"),
+        ] {
+            let detail = update(json).await.unwrap_err();
+            assert!(detail.contains(names), "{json}: {detail}");
+        }
     }
 
     #[tokio::test]

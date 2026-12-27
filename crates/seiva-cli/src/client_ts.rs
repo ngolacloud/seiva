@@ -112,7 +112,11 @@ fn object_type(schema: &Value, indent: usize) -> String {
     let mut out = String::from("{\n");
     if let Some(props) = schema.get("properties").and_then(Value::as_object) {
         for (name, prop) in props {
-            if let Some(format) = prop.get("format").and_then(Value::as_str) {
+            // A field that accepts `null` has its format in the first alternative.
+            let format = prop
+                .get("format")
+                .or_else(|| prop["anyOf"][0].get("format"));
+            if let Some(format) = format.and_then(Value::as_str) {
                 if matches!(format, "u128" | "i128" | "u64" | "i64") {
                     out.push_str(&format!(
                         "{pad}/** `{format}`: exact only up to 2^53 once `JSON.parse` reads it. */\n"
@@ -434,6 +438,32 @@ mod tests {
         assert_eq!(camel("notes.create"), "notesCreate");
         assert_eq!(key("request_id"), "request_id");
         assert_eq!(key("content-type"), "\"content-type\"");
+    }
+
+    /// A `Change<T>` (ADR 0065): `null` is a value the client may send, and the field
+    /// may be left out.
+    #[test]
+    fn a_field_that_can_be_cleared_takes_null() {
+        use seiva_core::schema::WireSchema;
+        use seiva_core::wire::Change;
+
+        #[derive(Default, serde::Deserialize, seiva_core::WireSchema)]
+        #[serde(default)]
+        #[allow(dead_code)]
+        struct Update {
+            title: Option<String>,
+            due: Change<String>,
+            tags: Change<Vec<String>>,
+            owner: Change<u128>,
+        }
+        assert_eq!(
+            ts_type(&Update::schema(), 0),
+            "{\n  due?: string | null;\n  \
+             /** `u128`: exact only up to 2^53 once `JSON.parse` reads it. */\n  \
+             owner?: number | null;\n  \
+             tags?: string[] | null;\n  \
+             title?: string;\n}"
+        );
     }
 
     #[test]

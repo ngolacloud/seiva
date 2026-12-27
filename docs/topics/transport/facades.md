@@ -24,9 +24,13 @@ pub trait Notes {
 ```
 
 - **`#[facade(version = "v1")]`** — marks the trait as a contract at a version.
-  Versions live side by side (`/v1/…`, `/v2/…`).
+  Versions live side by side (`/v1/…`, `/v2/…`). An optional `path = "projects/{project}/vms"` puts it
+  [under a parent](controllers-and-routing.md#a-facade-under-a-parent).
 - **`#[requires("notes.create")]`** — the permission a caller must hold for this
   method. Read from the descriptor and enforced before the handler runs.
+- **`#[route(DELETE, "{id}")]`** — optional: the HTTP verb and path, when the method's name does
+  not give the ones you want. See
+  [declaring the verb and the path](controllers-and-routing.md#declaring-the-verb-and-the-path).
 - **DTOs** are the wire types: they derive `serde` and
   [`WireSchema`](../../reference/wire-schema.md) so the OpenAPI document carries
   their real fields (not an opaque placeholder). A write DTO also implements

@@ -23,7 +23,7 @@ nada é reflexivo.
 
 Aplicada a um `impl` de fachada. Reemite o impl sem alterações e adiciona um
 construtor `<trait>_router(service) -> axum::Router`: uma rota por método, o
-verbo/caminho a partir da convenção de nome do método, o corpo lido com
+verbo/caminho a partir do nome do método ou do seu `#[route(..)]`, o corpo lido com
 `Valid<T>`, a permissão por rota lida do descritor, e o `Ok`/`Err` mapeado para
 JSON / RFC 9457. Ver [controladores e encaminhamento](../topics/transport/controllers-and-routing.md).
 

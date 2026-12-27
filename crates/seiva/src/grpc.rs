@@ -168,6 +168,7 @@ pub fn is_context(param: &Param) -> bool {
 /// const DESCRIPTOR: FacadeDescriptor = FacadeDescriptor {
 ///     name: "Notes",
 ///     version: "v1",
+///     path: None,
 ///     methods: &[MethodDescriptor {
 ///         name: "create",
 ///         requires: "notes.create",
@@ -177,6 +178,7 @@ pub fn is_context(param: &Param) -> bool {
 ///             Param { name: "title", ty: "String" },
 ///         ],
 ///         output: "Result<NoteDto, String>",
+///         route: None,
 ///     }],
 /// };
 ///
@@ -535,6 +537,7 @@ mod tests {
     const SYNTHETIC: FacadeDescriptor = FacadeDescriptor {
         name: "Accounts",
         version: "v2",
+        path: None,
         methods: &[
             MethodDescriptor {
                 name: "open_account",
@@ -554,12 +557,14 @@ mod tests {
                     },
                 ],
                 output: "Result<AccountDto, String>",
+                route: None,
             },
             MethodDescriptor {
                 name: "ping",
                 requires: "",
                 params: &[],
                 output: "Result<()>",
+                route: None,
             },
         ],
     };

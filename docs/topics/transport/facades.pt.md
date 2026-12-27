@@ -24,9 +24,13 @@ pub trait Notes {
 ```
 
 - **`#[facade(version = "v1")]`** — marca o trait como um contrato numa versão. As
-  versões vivem lado a lado (`/v1/…`, `/v2/…`).
+  versões vivem lado a lado (`/v1/…`, `/v2/…`). Um `path = "projects/{project}/vms"` opcional põe-no
+  [sob um recurso pai](controllers-and-routing.md#uma-fachada-sob-um-recurso-pai).
 - **`#[requires("notes.create")]`** — a permissão que um chamador tem de deter para
   este método. Lida do descriptor e imposta antes de o handler correr.
+- **`#[route(DELETE, "{id}")]`** — opcional: o verbo HTTP e o caminho, quando o nome do método não dá
+  os que queres. Ver
+  [declarar o verbo e o caminho](controllers-and-routing.md#declarar-o-verbo-e-o-caminho).
 - **Os DTOs** são os tipos do wire: derivam `serde` e
   [`WireSchema`](../../reference/wire-schema.md) para que o documento OpenAPI
   carregue os seus campos reais (não um placeholder opaco). Um DTO de escrita também

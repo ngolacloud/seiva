@@ -43,6 +43,38 @@ Cada um é um `Problem` RFC 9457 com o seu próprio `type`, listado em
 A validação é um método sobre o tipo, corrida na fronteira, e a falha é uma resposta
 de problema tipada — não uma reflexão tardia aparafusada por handler.
 
+## Um campo que se pode limpar
+
+Numa actualização, um `Option<T>` não distingue um campo omitido de um `null`. O `Change<T>`, do
+`seiva_core::wire`, distingue:
+
+| No JSON | Em Rust | Significado |
+| --- | --- | --- |
+| o campo é omitido | `Change::Keep` | deixa como está |
+| `"due": null` | `Change::Clear` | remove o valor |
+| `"due": "2027-01-31"` | `Change::Set(value)` | guarda este |
+
+```rust
+#[derive(Debug, Default, Deserialize, Serialize, WireSchema)]
+#[serde(default)]
+pub struct UpdateTask {
+    pub title: Option<String>,
+    #[serde(skip_serializing_if = "Change::is_keep")]
+    pub due: Change<String>,
+}
+```
+
+Aqui o `title` pode mudar e não se pode limpar; o `due` pode ser limpo. O serviço de aplicação
+aplica-o à linha que leu, com `cmd.due.apply_to(&mut task.due)`, e o `validate()` verifica o novo
+valor com `self.due.value()`.
+
+- Os dois atributos do `serde` são precisos. Sem o `default`, um pedido que omita o campo é um
+  `422`; sem o `skip_serializing_if`, escrever um `Keep` é um erro. Nenhum deles limpa nada.
+- O `Set` substitui o campo inteiro, incluindo listas e objectos aninhados.
+- O documento OpenAPI e o cliente TypeScript mostram o `null` como valor só desse campo.
+- Mudar um campo já publicado de `Option<T>` para `Change<T>` dá ao `null` um efeito novo. Um
+  cliente que envie `null` no que não preencheu começa a apagar dados.
+
 ## Onde vive a validação
 
 Mantém a validação de *entrada* em `Validate` (formato, campos obrigatórios,

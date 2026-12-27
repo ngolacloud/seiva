@@ -1,6 +1,8 @@
 //! End-to-end tests driving the generated `widgets_router` with
 //! `tower::ServiceExt::oneshot` — no live server, no database.
 
+mod nested;
+mod routed;
 mod widgets;
 
 use axum::body::Body;
@@ -226,4 +228,44 @@ async fn list_is_unguarded() {
     let body = json_body(response.into_body()).await;
     assert!(body.is_array());
     assert_eq!(body[0]["id"], 1);
+}
+
+/// The path template axum matches is the one OpenAPI publishes, with the parameter's
+/// name from the facade, and a `GET` route answers `HEAD` too.
+#[tokio::test]
+async fn the_route_is_the_one_the_contract_resolves() {
+    use axum::extract::MatchedPath;
+    use axum::middleware::{from_fn, Next};
+    use seiva::contract::Facade;
+
+    let descriptor = widgets::WidgetsFacade::DESCRIPTOR;
+    let get = descriptor.route(descriptor.method("get").unwrap());
+    assert_eq!(get.path, "/v2/widgets/{widget_id}");
+
+    let app = widgets_router(WidgetService).layer(from_fn(
+        |request: axum::extract::Request, next: Next| async move {
+            let matched = request.extensions().get::<MatchedPath>().cloned();
+            let mut response = next.run(request).await;
+            response.extensions_mut().insert(matched);
+            response
+        },
+    ));
+    for (verb, uri, path) in [
+        ("GET", "/v2/widgets/7", get.path.as_str()),
+        ("HEAD", "/v2/widgets", "/v2/widgets"),
+    ] {
+        let request = Request::builder()
+            .method(verb)
+            .uri(uri)
+            .extension(std::sync::Arc::new(Principal::new(
+                "user",
+                ["widgets.read"],
+            )))
+            .body(Body::empty())
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK, "{verb} {uri}");
+        let matched = response.extensions().get::<Option<MatchedPath>>().unwrap();
+        assert_eq!(matched.as_ref().unwrap().as_str(), path);
+    }
 }

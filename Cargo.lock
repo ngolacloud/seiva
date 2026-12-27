@@ -4531,8 +4531,13 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 name = "shop-api"
 version = "0.8.0"
 dependencies = [
+ "accounts-infrastructure",
+ "accounts-interface",
  "async-trait",
  "axum",
+ "bookmarks",
+ "notes-facade",
+ "polls-facade",
  "seiva",
  "seiva-core",
  "serde_json",

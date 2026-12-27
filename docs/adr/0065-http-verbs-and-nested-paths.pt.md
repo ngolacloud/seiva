@@ -1,6 +1,6 @@
 # ADR 0065 — Um método da facade pode declarar o verbo HTTP e o caminho com `#[route]`, e uma facade pode viver sob um recurso pai
 
-- Estado: Aceite (2026-12-27; não construída — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-27; construído em parte — ver «Estado da implementação»)
 - Data: 2026-12-27
 - Decisores: NgolaCloud
 - Segue: ADR 0003 (camadas e a facade), ADR 0007 (fidelidade do contrato), ADR 0019 (autorização que falha fechada), ADR 0048 (métodos da facade como ferramentas de agentes)
@@ -215,7 +215,84 @@ ficheiros, e tipos de conteúdo que não JSON.
 
 ## Estado da implementação (2026-12-27)
 
-**Nada nesta Decisão está construído.** Nenhum ficheiro do framework mudou.
+**Construído em parte.** Os passos 1 a 4 da ordem do trabalho estão construídos. Um método pode declarar o
+seu verbo e o seu caminho, e uma facade o caminho sob o qual vive. Nenhum URL existente mudou.
+
+### Construído: uma só função resolve uma rota (ponto 6)
+
+A `seiva_core::contract::resolve_route` dá o verbo, o caminho, o estado de sucesso e a origem de cada
+argumento. Lêem-na o controlador gerado, o documento OpenAPI e o texto que o CLI escreve.
+
+- **As rotas são as mesmas.** O `apps/shop-api/tests/routes_contract.rs` guarda as 24 rotas dos exemplos,
+  registadas antes da mudança. Também envia cada verbo a sete dos routers gerados e compara o que
+  responde com o que o documento publica. O `notes` e o `polls` não têm controlador gerado, por isso só o
+  documento deles é verificado.
+- **O teste falha quando deve.** Uma regra alterada, um controlador que ignora o caminho e um documento
+  que ignora o verbo fizeram-no falhar, cada um por si.
+- **Desapareceram duas diferenças entre as cópias.** O controlador chamava `{id}` ao parâmetro do
+  caminho, fosse qual fosse o nome, e usa agora o nome que está na facade, como o documento já fazia. O
+  URL é o mesmo; muda a etiqueta da rota nas métricas e nos traces de um `get` cujo parâmetro não se chame
+  `id`. O documento só conhecia o contexto como `Ctx` ou `&Ctx`, por isso `&seiva::http::Ctx` saía como
+  corpo do pedido.
+- **O que resta da cópia.** Nada: desde o passo 4, a verificação no arranque lê a mesma função.
+
+### Construído: um método declara o seu verbo e o seu caminho (pontos 1 a 5)
+
+O `#[route(VERBO, "caminho")]` é o `MethodDescriptor::route`, e a função única lê-o. O `#[facade]`
+implementa o `ArgOf` na facade para cada argumento, e o controlador lê o argumento por esse marcador.
+
+- **Testado numa facade com os cinco verbos**, no `crates/seiva/tests/controller/routed.rs`: valores do
+  caminho, da query e do corpo, num `impl` com outros nomes de parâmetros; o `204`; o `400`; a permissão
+  de cada rota; as rotas servidas contra as publicadas; e os marcadores contra a função única.
+- **Os testes de erro de compilação desta ADR estão na documentação do `DeclaredRoute`.** Cada mensagem
+  foi também lida à mão, porque um teste desses passa com qualquer erro.
+- **Viu-se cada teste falhar** com o código partido de propósito: um valor do caminho tirado pela posição,
+  um `204` publicado com conteúdo, uma origem errada, um `200` em vez do `204`, um `#[route]` ignorado, e
+  duas verificações retiradas da macro, uma de cada vez.
+- **Juntou-se uma regra.** Um corpo JSON vem depois dos parâmetros do caminho, porque os argumentos são
+  lidos por ordem e o corpo esgota o pedido. A macro di-lo.
+- **Um valor errado no caminho ou na query é agora um documento de problema** em todas as rotas geradas.
+  Era texto simples, com o mesmo estado.
+- **Por fazer.** A consola de administração e o `#[seiva::tools]` não conhecem uma rota declarada, até ao
+  passo 5.
+
+### Construído: uma facade sob um recurso pai, e a verificação no arranque (pontos 2, 7 e 8)
+
+O `path = "…"` é o `FacadeDescriptor::path`, e o `resource_segment` devolve-o em vez do plural. O
+`route_collisions` e o `route_collision_report` comparam as rotas e nomeiam os métodos.
+
+- **Testado numa facade sob `projects/{project}`**, no `crates/seiva/tests/controller/nested.rs`: `create`,
+  `get`, `list`, um método sem verbo próprio e um `#[route]`; a guarda de cada um; e o documento.
+- **A verificação foi comparada com o próprio axum**, em cada par de 33 rotas: recusa um par quando o axum
+  entra em pânico com ele, e só então.
+- **Viu-se cada teste falhar** com o código partido de propósito: um `path` ignorado, uma verificação cega
+  aos nomes, ao verbo ou a uma rota repetida, um `get` que toma o pai pelo seu id, e três verificações
+  retiradas da macro, uma de cada vez.
+- **Duas facades podem agora partilhar um caminho** enquanto as rotas forem diferentes. Antes, bastava o
+  mesmo recurso para impedir o arranque.
+- **Com um `path`, qualquer engano é um erro de compilação na facade.** Sem ele, um método que o HTTP não
+  pode servir continua a ser recusado só onde se escreve um controlador, porque uma facade pode nunca ser
+  servida por HTTP.
+- **Por fazer.** Nenhum exemplo verifica que o pai é de quem chama, até ao passo 6. O `seiva generate
+  operation` não conhece um `path`, até ao passo 5.
+
+### Construído: um campo que se pode limpar (ponto 9)
+
+O `seiva_core::wire::Change<T>` tem os três estados, e `is_keep`, `value` e `apply_to`.
+
+- **Testado em cada género de tipo:** texto, números até `u128`, um booleano, enums, listas, um objecto
+  aninhado e um newtype; numa struct com `flatten`; para um DTO sem `#[serde(default)]`; para um `Keep`
+  escrito; e através do `Valid<T>`, onde um campo desconhecido dentro do valor continua a ser recusado.
+- **O documento diz a verdade sobre um valor por omissão em falta.** O `skip_serializing_if` sozinho já
+  não torna um `Change<T>` opcional no esquema, porque lê-lo sem valor por omissão falha.
+- **O cliente TypeScript gerado correu contra um serviço**, à mão, no Node: um campo omitido, um `null`
+  e um valor chegaram como os três estados. O teste que fica só verifica os tipos que ele escreve.
+- **Correcção, 2026-12-27.** O segundo protótipo, abaixo, lia «qualquer valor» e entregava-o ao `T`. Isso
+  falha com um newtype como `struct UserRef(String)`, que ele não tinha experimentado. O `Change<T>` pede
+  ao serde um newtype e depois um `Option`, por isso o `T` lê o seu próprio tipo, e um campo em falta
+  continua a ser um erro.
+- **Por fazer:** a consola de administração mostra um campo destes como texto, por isso não consegue
+  enviar nele um número nem limpá-lo. Deixá-lo vazio mantém o valor. Faz parte do passo 5.
 
 ### Medido antes de escrever
 
@@ -244,10 +321,10 @@ o CORS já permite os cinco verbos, e a auditoria da ADR 0013 já regista `PUT`,
 ### Ordem do trabalho
 
 1. A função única no `seiva-core`, com o controlador, o OpenAPI e o CLI sobre ela, sem mudar nenhuma
-   rota.
-2. O `Change<T>`, que não depende de mais nada daqui.
-3. O `#[route]` e os marcadores.
-4. O `path = "…"` na facade, e a verificação no arranque.
+   rota. **Construído.**
+2. O `Change<T>`, que não depende de mais nada daqui. **Construído.**
+3. O `#[route]` e os marcadores. **Construído.**
+4. O `path = "…"` na facade, e a verificação no arranque. **Construído.**
 5. A consola, as ferramentas de agentes, o cliente TypeScript e o `seiva generate operation`.
 6. O exemplo, e as páginas sobre rotas e validação, nas duas línguas.
 

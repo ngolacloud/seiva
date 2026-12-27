@@ -47,6 +47,13 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal"] }
 # The e2e test drives the router with `oneshot`; `seiva::events` (the drain driver)
 # and `axum`/`serde_json` come through the normal dependencies above.
 tower = { version = "0.5", features = ["util"] }
+# `routes_contract` compares the routes of every example with the published document
+# (ADR 0065). `notes` and `polls` have no generated controller, so only their facades.
+accounts-interface = { path = "../../examples/accounts/interface" }
+accounts-infrastructure = { path = "../../examples/accounts/infrastructure" }
+bookmarks = { path = "../../examples/bookmarks" }
+notes-facade = { path = "../../examples/notes/facade" }
+polls-facade = { path = "../../examples/polls/facade" }
 
 [lib]
 name = "shop_api"
