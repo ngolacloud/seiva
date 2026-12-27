@@ -129,6 +129,30 @@ async fn path_version_comes_from_descriptor() {
     assert_eq!(response.status(), StatusCode::CREATED);
 }
 
+/// The generated write route takes JSON only. `text/plain` is what a browser
+/// sends across origins without a CORS preflight.
+#[tokio::test]
+async fn a_body_not_declared_as_json_is_415_problem() {
+    let request = Request::builder()
+        .method("POST")
+        .uri("/v2/widgets")
+        .header("content-type", "text/plain")
+        .extension(std::sync::Arc::new(Principal::new(
+            "user",
+            ["widgets.create"],
+        )))
+        .body(Body::from(r#"{"name":"gear"}"#))
+        .unwrap();
+
+    let response = widgets_router(WidgetService)
+        .oneshot(request)
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    assert_eq!(response.headers()["content-type"], PROBLEM_JSON);
+}
+
 /// A body that parses but fails `Validate` (empty name) is a `422` RFC 9457
 /// problem. The permission is supplied so the failure is the body, not the guard.
 #[tokio::test]

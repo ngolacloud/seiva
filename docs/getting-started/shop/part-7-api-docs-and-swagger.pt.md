@@ -48,9 +48,10 @@ derivado do DTO `PlaceOrder` via `WireSchema`), o formato da resposta `200`
 
 - O **corpo do pedido** é o DTO real — adiciona um campo a `PlaceOrder` e ele
   aparece aqui na próxima build, sem serializador a editar (ADR 0007).
-- As respostas **`401` / `403` / `422`** são geradas a partir da guarda e do
-  validador: um bearer em falta é `401`, um chamador sem `orders.manage` é `403`, e
-  um corpo que falha `Validate` é um `422` `problem+json`. O contrato documenta como
+- As respostas **`401` / `403` / `415` / `422`** são geradas a partir da guarda e do
+  validador: um bearer em falta é `401`, um chamador sem `orders.manage` é `403`,
+  um corpo que não venha como JSON é `415`, e um que falha `Validate` é um `422`
+  `problem+json`. O contrato documenta como
   a rota *realmente* se comporta, porque o mesmo descritor conduz tanto o
   comportamento como o documento.
 

@@ -28,6 +28,8 @@ The generated controller reads a write body with `seiva::http::Valid<T>`: it
 deserialises the JSON into `T` and then calls `T::validate()`. The body **is** the
 DTO — there is no wrapper object. On failure:
 
+- a body not sent as `application/json` (or `application/*+json`), or with no
+  `Content-Type` → `415`;
 - a malformed JSON body or a type mismatch → **`422 Unprocessable Entity`**;
 - a field the DTO does not declare → `422`, naming the field;
 - a `ValidationError` from `validate()` → `422`, carrying your message;

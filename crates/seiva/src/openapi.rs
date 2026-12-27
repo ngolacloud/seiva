@@ -433,8 +433,8 @@ fn operation_for(facade: &FacadeDescriptor, method: &MethodDescriptor, route: &R
 
     // Error responses, as RFC 9457 `application/problem+json` referencing the
     // shared `Problem` schema (§8 contract fidelity): a guarded operation can
-    // `401`/`403`, and any operation with a request body can `422` on a body that
-    // fails to parse or validate.
+    // `401`/`403`, and any operation with a request body can `415` on a body not
+    // declared as JSON and `422` on one that fails to parse or validate.
     let problem = || {
         Some(media(
             "application/problem+json",
@@ -458,6 +458,14 @@ fn operation_for(facade: &FacadeDescriptor, method: &MethodDescriptor, route: &R
         );
     }
     if request_body.is_some() {
+        responses.insert(
+            "415".to_string(),
+            ResponseObject {
+                description: "Unsupported Media Type — the request body is not declared as JSON"
+                    .to_string(),
+                content: problem(),
+            },
+        );
         responses.insert(
             "422".to_string(),
             ResponseObject {
@@ -685,9 +693,10 @@ mod tests {
         let responses = &doc["paths"]["/v1/notes"]["post"]["responses"];
         // The success response stays.
         assert!(responses.get("201").is_some());
-        // A guarded write documents 401/403 (auth) and 422 (validation), each as
+        // A guarded write documents 401/403 (auth), 415 (not JSON) and 422
+        // (validation), each as
         // application/problem+json referencing the shared Problem schema.
-        for code in ["401", "403", "422"] {
+        for code in ["401", "403", "415", "422"] {
             let schema = &responses[code]["content"]["application/problem+json"]["schema"];
             assert_eq!(
                 schema["$ref"], "#/components/schemas/Problem",

@@ -54,6 +54,7 @@ is the whole list for a client that wants to check its catalogue against it.
 | `urn:seiva:idempotent-request-in-progress` | 409 | The first request with this key is still running |
 | `urn:seiva:idempotency-key-invalid` | 400 | The `Idempotency-Key` header is missing or malformed |
 | `urn:seiva:request-body-rejected` | 400/413 | The body could not be read, or was too large |
+| `urn:seiva:unsupported-media-type` | 415 | The request does not declare its body as JSON |
 | `urn:seiva:unprocessable-entity` | 422 | The body parsed but did not validate |
 | `urn:seiva:malformed-json` | 422 | The body is not well-formed JSON |
 | `urn:seiva:unknown-field` | 422 | The body carries a field the schema does not accept |

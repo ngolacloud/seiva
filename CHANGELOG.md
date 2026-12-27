@@ -8,6 +8,22 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ## [Unreleased]
 
+### Upgrading
+
+- **Send `Content-Type: application/json` on every write with a body.** A client that left it out, or sent
+  another type, now gets a `415`. The generated TypeScript client already sends it;
+  a `seiva::client::ServiceRequest` starts with no headers, so add it there.
+
+### Security
+
+- **A write body has to be declared as JSON.** `Valid<T>`, which every generated controller uses,
+  read any body as JSON, `text/plain` included. A browser sends those from another site without a
+  CORS preflight, so a service that keeps its credential in a cookie was open to CSRF. Anything but
+  `application/json` or `application/*+json` is now a `415` problem,
+  `urn:seiva:unsupported-media-type`, and the OpenAPI document lists it. Services that take only
+  bearer tokens were not exposed. A write with no body is not covered: a cookie still needs
+  `SameSite`.
+
 ## [0.7.0] - 2026-12-26
 
 A native ORM, one contract for every data layer, and one command that keeps the schema, the Rust
