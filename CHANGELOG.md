@@ -10,9 +10,17 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Upgrading
 
+- **Run `seiva upgrade`, then `cargo update` and `seiva check`.** It moves the version to `0.8` and
+  `seiva::sqlx` to `seiva::persistence::sqlx`. Inside a `use seiva::{…}` group, change `sqlx` to
+  `persistence::sqlx` by hand.
 - **Send `Content-Type: application/json` on every write with a body.** A client that left it out, or sent
   another type, now gets a `415`. The generated TypeScript client already sends it;
   a `seiva::client::ServiceRequest` starts with no headers, so add it there.
+
+### Removed
+
+- **`seiva::sqlx`**, deprecated in 0.7. It is `seiva::persistence::sqlx` (ADR 0062); the feature is
+  still `sqlx`.
 
 ### Security
 
