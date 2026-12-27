@@ -13,7 +13,7 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **Send `Content-Type: application/json` on every write with a body.** A client that left it out, or sent
   another type, now gets a `415`. The generated TypeScript client already sends it;
   a `seiva::client::ServiceRequest` starts with no headers, so add it there.
-- **A transaction on sqlx that kept nothing is now an error.** Code that ignored the error of a failed
+- **A transaction on sqlx or SeaORM that kept nothing is now an error.** Code that ignored the error of a failed
   statement used to get `Ok` with its data gone. See Fixed. If the failure is expected, run the
   statement in a savepoint, as `docs/topics/data-layer/transactions.md` shows.
 
@@ -33,6 +33,8 @@ While the project is pre-1.0, the public API may change in a minor release.
   error was ignored, PostgreSQL answers the `COMMIT` by rolling back, with no error, and `transaction`
   returned `Ok`. It now asks the server first, which costs one round trip in a transaction that
   used `with_current_tx`. `seiva::orm` already refused this for its own statements.
+- **`SeaOrmUnitOfWork` had the same defect** and has the same fix, with one round trip in every
+  transaction.
 - **A subscriber that panics no longer stops the outbox.** The panic ended the relay's task without
   using up an attempt, so no later event was delivered and a restart met the same event. It now
   counts as a failure: it is retried, then set aside with the message of the panic.
