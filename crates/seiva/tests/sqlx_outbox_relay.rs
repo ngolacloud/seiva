@@ -257,3 +257,65 @@ async fn an_event_another_replica_holds_is_skipped_and_not_waited_for() {
     assert_eq!(effects(&pool).await, ["2"]);
     other.rollback().await.unwrap();
 }
+
+/// Panics as subscribers do: on the `unwrap` of a statement that failed.
+struct Panics;
+
+#[async_trait]
+impl EventSubscriber for Panics {
+    fn subscriber_id(&self) -> &str {
+        "panics"
+    }
+
+    async fn handle(&self, _event: &CloudEvent) -> PortResult<()> {
+        with_current_tx(|tx| {
+            Box::pin(async move {
+                sqlx::query("INSERT INTO effect VALUES ('99')")
+                    .execute(&mut **tx)
+                    .await?;
+                sqlx::query("SELECT 1 / 0").execute(&mut **tx).await?;
+                Ok(())
+            })
+        })
+        .await
+        .unwrap();
+        Ok(())
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_subscriber_that_panics_uses_up_its_attempts_and_lets_others_through() {
+    let Some(pool) = pool("relay_panic").await else {
+        return;
+    };
+    publish(&pool, "test.panics", &numbered(1..2)).await;
+    publish(&pool, "test.happened", &numbered(2..3)).await;
+    let mut registry = SubscriberRegistry::new();
+    registry.register("test.panics", Arc::new(Panics));
+    let failures = AtomicUsize::new(0);
+    registry.register("test.happened", Arc::new(Writes { failures }));
+    let policy = RelayPolicy {
+        max_attempts: 2,
+        backoff_base_ms: 60_000,
+        ..RelayPolicy::default()
+    };
+    let relay = SqlxOutboxRelay::new(pool.clone(), "test", registry, policy);
+    assert_eq!(relay.pass().await.unwrap(), 2);
+    assert_eq!(
+        effects(&pool).await,
+        ["2"],
+        "the effect of the one that panicked was undone, and the next event was delivered"
+    );
+    make_due(&pool).await;
+    assert_eq!(relay.pass().await.unwrap(), 1);
+    make_due(&pool).await;
+    assert_eq!(relay.pass().await.unwrap(), 0, "it is out of attempts");
+    let dead = relay.dead(10).await.unwrap();
+    assert_eq!(dead.len(), 1);
+    assert_eq!(dead[0].attempts, 2);
+    assert!(
+        dead[0].error.contains("`panics` panicked") && dead[0].error.contains("division by zero"),
+        "the reason is kept: {}",
+        dead[0].error
+    );
+}
