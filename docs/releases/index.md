@@ -3,6 +3,37 @@
 What changed, when. The running engineering log lives in
 [progress.md](../progress.md); this page records the per-release summaries.
 
+## 0.8.0 — no lost write reported as a success (2026-12-27)
+
+The four crates are on [crates.io](https://crates.io/crates/seiva) at `0.8.0`.
+
+```toml
+seiva = { version = "0.8", features = ["sqlx", "auth"] }
+```
+
+- **A lost write on sqlx is an error.** When code ignored the error of a failed statement,
+  `SqlxUnitOfWork` answered `Ok` although PostgreSQL had kept nothing.
+- **A subscriber that panics no longer stops the outbox.** Its event is retried, then set aside, and the
+  next ones are delivered.
+- **Only JSON is read as JSON.** A write with a body and another `Content-Type`, or none, gets a `415`.
+
+To move a project from 0.7, run this at its root:
+
+```console
+$ cargo install seiva-cli --locked
+$ seiva upgrade && cargo update && seiva check
+```
+
+`seiva upgrade` does not do these for you:
+
+- **Send `Content-Type: application/json`** from every client that writes. The generated TypeScript client
+  already does.
+- **Put a statement that may fail in a savepoint**, as
+  [transactions](../topics/data-layer/transactions.md) shows, or the whole transaction is an error.
+- **`seiva::sqlx` is gone.** Inside a `use seiva::{…}` group, change `sqlx` to `persistence::sqlx`.
+
+The [CHANGELOG](https://github.com/ngolacloud/seiva/blob/main/CHANGELOG.md) has the details.
+
 ## 0.7.0 — a native ORM, and production by default (2026-12-26)
 
 The four crates are on [crates.io](https://crates.io/crates/seiva) at `0.7.0`.
