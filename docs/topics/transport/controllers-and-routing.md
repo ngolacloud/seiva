@@ -62,10 +62,31 @@ pub trait Vms {
 - `#[requires]` or `#[public]` is still needed, and the guard covers the route.
 - A name alone means nothing new: `delete` without `#[route]` stays `POST …/delete`.
 
-Use the same name at the same position in all the routes of a facade. `get(id)` beside
-`#[route(DELETE, "{name}")]` stops the boot, because axum does not take two names there.
-
 A method has one route, so adding `#[route]` to a published method breaks its clients.
+
+### A facade under a parent
+
+`path` in `#[facade]` says where the whole facade lives, after the version and in place of the plural of
+its name:
+
+```rust
+#[facade(version = "v1", path = "projects/{project}/vms")]
+pub trait Vms {
+    #[requires("vms.create")]                  // POST /v1/projects/{project}/vms
+    async fn create(&self, ctx: &Ctx, project: String, cmd: CreateVm) -> Result<VmDto, VmError>;
+
+    #[requires("vms.read")]                    // GET /v1/projects/{project}/vms/{id}
+    async fn get(&self, ctx: &Ctx, project: String, id: String) -> Result<VmDto, VmError>;
+}
+```
+
+- Every method takes each `{name}` of the path as a parameter. Then the rules above apply: `create`, `get`
+  and `list` keep their routes under the new path, and a `#[route]` is added after it.
+- `path` does not start with `/`, and a mistake in it does not compile.
+- **The parent proves nothing.** `project` is input from the caller. Check in the service that the caller
+  may use that project and that the VM is in it, and answer `404` when it is not.
+- The parent is text, not a dependency: the module that owns the projects is not imported.
+- Changing the `path` of a published facade breaks its clients.
 
 ### The plural
 
@@ -74,8 +95,16 @@ A name that ends in `s` stays as it is; a consonant and `y` becomes `ies`; `ch`,
 `Category` serves `/v1/categories` and `Search` serves `/v1/searches`.
 `seiva routes` lists the paths your project really serves.
 
-Two facades that land on the same version and resource stop the boot with a message
-that names both.
+### Routes that clash
+
+At boot the routes of all the facades are compared, and a clash stops the service with a message that names
+the methods:
+
+- **Two methods on one verb and path**, such as `create` in the facades `Account` and `Accounts`, which both
+  serve `/v1/accounts`. Rename one, or give it its own `path`.
+- **Two names for one position**, such as `get(id)` beside `#[route(DELETE, "{name}")]`. Use one name.
+
+Two facades may share a path while their routes differ.
 
 ## The generated handler
 

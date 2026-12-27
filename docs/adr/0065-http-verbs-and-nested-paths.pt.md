@@ -215,9 +215,8 @@ ficheiros, e tipos de conteúdo que não JSON.
 
 ## Estado da implementação (2026-12-27)
 
-**Construído em parte.** Os passos 1 a 3 da ordem do trabalho estão construídos. Um método pode declarar o
-seu verbo e o seu caminho; uma facade ainda não pode declarar o caminho sob o qual vive. Nenhum URL
-existente mudou.
+**Construído em parte.** Os passos 1 a 4 da ordem do trabalho estão construídos. Um método pode declarar o
+seu verbo e o seu caminho, e uma facade o caminho sob o qual vive. Nenhum URL existente mudou.
 
 ### Construído: uma só função resolve uma rota (ponto 6)
 
@@ -235,7 +234,7 @@ argumento. Lêem-na o controlador gerado, o documento OpenAPI e o texto que o CL
   URL é o mesmo; muda a etiqueta da rota nas métricas e nos traces de um `get` cujo parâmetro não se chame
   `id`. O documento só conhecia o contexto como `Ctx` ou `&Ctx`, por isso `&seiva::http::Ctx` saía como
   corpo do pedido.
-- **O que resta da cópia.** A verificação no arranque ainda compara só o recurso, até ao passo 4.
+- **O que resta da cópia.** Nada: desde o passo 4, a verificação no arranque lê a mesma função.
 
 ### Construído: um método declara o seu verbo e o seu caminho (pontos 1 a 5)
 
@@ -254,9 +253,28 @@ implementa o `ArgOf` na facade para cada argumento, e o controlador lê o argume
   lidos por ordem e o corpo esgota o pedido. A macro di-lo.
 - **Um valor errado no caminho ou na query é agora um documento de problema** em todas as rotas geradas.
   Era texto simples, com o mesmo estado.
-- **Por fazer.** Dois nomes na mesma posição ainda entram em pânico no arranque, com a mensagem do axum,
-  até ao passo 4. A consola de administração e o `#[seiva::tools]` não conhecem uma rota declarada, até ao
+- **Por fazer.** A consola de administração e o `#[seiva::tools]` não conhecem uma rota declarada, até ao
   passo 5.
+
+### Construído: uma facade sob um recurso pai, e a verificação no arranque (pontos 2, 7 e 8)
+
+O `path = "…"` é o `FacadeDescriptor::path`, e o `resource_segment` devolve-o em vez do plural. O
+`route_collisions` e o `route_collision_report` comparam as rotas e nomeiam os métodos.
+
+- **Testado numa facade sob `projects/{project}`**, no `crates/seiva/tests/controller/nested.rs`: `create`,
+  `get`, `list`, um método sem verbo próprio e um `#[route]`; a guarda de cada um; e o documento.
+- **A verificação foi comparada com o próprio axum**, em cada par de 33 rotas: recusa um par quando o axum
+  entra em pânico com ele, e só então.
+- **Viu-se cada teste falhar** com o código partido de propósito: um `path` ignorado, uma verificação cega
+  aos nomes, ao verbo ou a uma rota repetida, um `get` que toma o pai pelo seu id, e três verificações
+  retiradas da macro, uma de cada vez.
+- **Duas facades podem agora partilhar um caminho** enquanto as rotas forem diferentes. Antes, bastava o
+  mesmo recurso para impedir o arranque.
+- **Com um `path`, qualquer engano é um erro de compilação na facade.** Sem ele, um método que o HTTP não
+  pode servir continua a ser recusado só onde se escreve um controlador, porque uma facade pode nunca ser
+  servida por HTTP.
+- **Por fazer.** Nenhum exemplo verifica que o pai é de quem chama, até ao passo 6. O `seiva generate
+  operation` não conhece um `path`, até ao passo 5.
 
 ### Construído: um campo que se pode limpar (ponto 9)
 
@@ -306,7 +324,7 @@ o CORS já permite os cinco verbos, e a auditoria da ADR 0013 já regista `PUT`,
    rota. **Construído.**
 2. O `Change<T>`, que não depende de mais nada daqui. **Construído.**
 3. O `#[route]` e os marcadores. **Construído.**
-4. O `path = "…"` na facade, e a verificação no arranque.
+4. O `path = "…"` na facade, e a verificação no arranque. **Construído.**
 5. A consola, as ferramentas de agentes, o cliente TypeScript e o `seiva generate operation`.
 6. O exemplo, e as páginas sobre rotas e validação, nas duas línguas.
 

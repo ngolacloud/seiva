@@ -77,7 +77,7 @@ impl syn::parse::Parse for RouteAttr {
         if !input.is_empty() {
             return Err(input.error("`#[route]` takes a verb and a path, and nothing else"));
         }
-        check_route_path(&path)?;
+        check_route_path(&path, "route", "facade's")?;
         Ok(Self { verb, path })
     }
 }
@@ -88,7 +88,8 @@ fn segment_param(segment: &str) -> Option<&str> {
 }
 
 /// Refuses a path the router would refuse at boot, or that would leave its facade.
-fn check_route_path(path: &LitStr) -> syn::Result<()> {
+/// `of` is what it is the path of, and `after` what comes before it.
+fn check_route_path(path: &LitStr, of: &str, after: &str) -> syn::Result<()> {
     let text = path.value();
     let fail = |message: String| Err(syn::Error::new_spanned(path, message));
     if text.is_empty() {
@@ -96,7 +97,7 @@ fn check_route_path(path: &LitStr) -> syn::Result<()> {
     }
     if text.starts_with('/') {
         return fail(format!(
-            "a route's path is added to the facade's, so it does not start with `/`: write `{}`",
+            "a {of}'s path is added to the {after}, so it does not start with `/`: write `{}`",
             text.trim_start_matches('/')
         ));
     }
@@ -111,7 +112,7 @@ fn check_route_path(path: &LitStr) -> syn::Result<()> {
             }
             names.push(name);
         } else if segment.is_empty() || segment == "." || segment == ".." {
-            return fail("a route's path has no empty, `.` or `..` segment".to_owned());
+            return fail(format!("a {of}'s path has no empty, `.` or `..` segment"));
         } else if !segment
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '~'))
@@ -128,40 +129,59 @@ fn check_route_path(path: &LitStr) -> syn::Result<()> {
 /// Where HTTP reads each argument that is not the context, as its position and the marker
 /// type in `seiva_core::contract`. It must agree with `FacadeDescriptor::route`.
 ///
-/// A mistake in a `#[route]` is an error. A method with none, whose parameters its route
-/// cannot carry, gives `Ok(None)`: a facade may never be served over HTTP.
+/// A mistake against a declared path, the facade's or the method's, is an error. A method
+/// with neither, whose parameters its route cannot carry, gives `Ok(None)`: a facade may
+/// never be served over HTTP.
 fn arg_sources(
     sig: &syn::Signature,
     params: &[ParamInfo],
+    facade: Option<&LitStr>,
     route: Option<&RouteAttr>,
 ) -> syn::Result<Option<Vec<(usize, syn::Ident)>>> {
+    let method = sig.ident.to_string();
     let wire = params.iter().enumerate().filter(|(_, param)| !param.is_ctx);
-    let Some(route) = route else {
-        let wire: Vec<usize> = wire.map(|(index, _)| index).collect();
-        let (source, fits) = match sig.ident.to_string().as_str() {
-            "get" => ("FromPath", wire.len() == 1),
-            "list" => ("FromQuery", wire.len() <= 1),
-            _ => ("FromBody", wire.len() <= 1),
-        };
-        let source = format_ident!("{source}");
-        let sources = wire.into_iter().map(|index| (index, source.clone()));
-        return Ok(fits.then(|| sources.collect()));
-    };
-
-    let path = route.path.value();
-    let names: Vec<&str> = path.split('/').filter_map(segment_param).collect();
-    for name in &names {
-        if !wire.clone().any(|(_, param)| param.name == *name) {
-            return Err(syn::Error::new_spanned(
-                &route.path,
-                format!(
-                    "`{{{name}}}` has no parameter of that name in `{}`",
-                    sig.ident
-                ),
-            ));
+    let mut names: Vec<String> = Vec::new();
+    for path in facade.into_iter().chain(route.map(|route| &route.path)) {
+        for name in path.value().split('/').filter_map(segment_param) {
+            let fail = |message| Err(syn::Error::new_spanned(path, message));
+            if names.iter().any(|known| known == name) {
+                return fail(format!(
+                    "`{{{name}}}` is already in the facade's path: give this one another name"
+                ));
+            }
+            if !wire.clone().any(|(_, param)| param.name == name) {
+                return fail(format!(
+                    "`{{{name}}}` has no parameter of that name in `{method}`"
+                ));
+            }
+            names.push(name.to_owned());
         }
     }
-    let (rest, rest_is) = if route.verb == "Get" || route.verb == "Delete" {
+
+    // `get` adds its id to the path, whatever it is called.
+    let by_name = route.is_none();
+    if by_name && method == "get" {
+        let mut left = wire
+            .clone()
+            .filter(|(_, param)| !names.contains(&param.name));
+        match (left.next(), left.next()) {
+            (Some((_, id)), None) => names.push(id.name.clone()),
+            _ if facade.is_none() => return Ok(None),
+            _ => {
+                return Err(syn::Error::new_spanned(
+                    sig,
+                    "`get` takes one id, besides the context and the parameters in the \
+                     facade's path; to read something else, declare a `#[route(..)]`",
+                ))
+            }
+        }
+    }
+
+    let from_query = match route {
+        Some(route) => route.verb == "Get" || route.verb == "Delete",
+        None => method == "get" || method == "list",
+    };
+    let (rest, rest_is) = if from_query {
         ("FromQuery", "the query")
     } else {
         ("FromBody", "the JSON body")
@@ -169,9 +189,9 @@ fn arg_sources(
     let mut left_over: Option<&str> = None;
     let mut sources = Vec::new();
     for (index, param) in wire {
-        let in_path = names.contains(&param.name.as_str());
+        let in_path = names.contains(&param.name);
         match left_over {
-            Some(first) if in_path && rest == "FromBody" => {
+            Some(first) if in_path && !from_query => {
                 return Err(syn::Error::new_spanned(
                     &sig.inputs,
                     format!(
@@ -181,6 +201,7 @@ fn arg_sources(
                     ),
                 ))
             }
+            Some(_) if !in_path && by_name && facade.is_none() => return Ok(None),
             Some(first) if !in_path => {
                 return Err(syn::Error::new_spanned(
                     &sig.inputs,
@@ -272,7 +293,9 @@ fn render_tokens(tokens: proc_macro2::TokenStream) -> String {
 /// per-method helper attributes (`#[requires(..)]`, `#[public]`, `#[route(..)]`,
 /// `#[tool(..)]`, `#[policy(..)]`, `#[cached(..)]`) are consumed.
 /// `#[route(PATCH, "{id}")]` declares the HTTP verb and path of a method, which otherwise
-/// come from its name (ADR 0065; see `seiva::contract::DeclaredRoute`). `#[tool(effect = "read" |
+/// come from its name (ADR 0065; see `seiva::contract::DeclaredRoute`). `path =
+/// "projects/{project}/vms"` puts the whole facade under a parent (see
+/// `seiva::contract::FacadeDescriptor`). `#[tool(effect = "read" |
 /// "write")]` opts a method in as an agent tool (ADR 0048 §3): the effect is
 /// required, the doc comment (or `description = ".."`) is its description, and a
 /// write tool cannot be `#[public]` — each a compile error otherwise. Alongside
@@ -291,12 +314,25 @@ fn render_tokens(tokens: proc_macro2::TokenStream) -> String {
 #[proc_macro_attribute]
 pub fn facade(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut version = String::from("v1");
+    let mut path: Option<LitStr> = None;
     let parser = syn::meta::parser(|meta| {
         if meta.path.is_ident("version") {
             version = meta.value()?.parse::<LitStr>()?.value();
             Ok(())
+        } else if meta.path.is_ident("path") {
+            let written = meta.value()?.parse::<LitStr>()?;
+            if written.value().is_empty() {
+                return Err(syn::Error::new_spanned(
+                    written,
+                    "a facade's path is not empty; leave `path` out to use the plural of its name",
+                ));
+            }
+            check_route_path(&written, "facade", "version")?;
+            path = Some(written);
+            Ok(())
         } else {
-            Err(meta.error("unknown `facade` option; expected `version = \"..\"`"))
+            Err(meta
+                .error("unknown `facade` option; expected `version = \"..\"` or `path = \"..\"`"))
         }
     });
     syn::parse_macro_input!(attr with parser);
@@ -461,7 +497,7 @@ pub fn facade(attr: TokenStream, item: TokenStream) -> TokenStream {
             });
         }
 
-        let sources = match arg_sources(&method.sig, &params, route.as_ref()) {
+        let sources = match arg_sources(&method.sig, &params, path.as_ref(), route.as_ref()) {
             Ok(sources) => sources,
             Err(err) => return err.to_compile_error().into(),
         };
@@ -526,6 +562,11 @@ pub fn facade(attr: TokenStream, item: TokenStream) -> TokenStream {
         }
     });
 
+    let facade_path = match &path {
+        None => quote!(::core::option::Option::None),
+        Some(path) => quote!(::core::option::Option::Some(#path)),
+    };
+
     // Where HTTP reads each argument, for `#[seiva::controller]` (ADR 0065). A method
     // whose parameters no route fits gets none: only a controller for it fails.
     let markers = methods.iter().filter_map(|method| {
@@ -574,6 +615,7 @@ pub fn facade(attr: TokenStream, item: TokenStream) -> TokenStream {
                 ::seiva_core::contract::FacadeDescriptor {
                     name: #name_str,
                     version: #version,
+                    path: #facade_path,
                     methods: &[ #(#method_descs),* ],
                 };
             const TOOLS: &'static [::seiva_core::contract::ToolDescriptor] = &[ #(#tool_descs),* ];

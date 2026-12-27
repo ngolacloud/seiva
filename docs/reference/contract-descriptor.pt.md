@@ -12,6 +12,7 @@ pub trait Facade { const DESCRIPTOR: FacadeDescriptor; }
 pub struct FacadeDescriptor {
     pub name: &'static str,         // the trait identifier, e.g. "Notes"
     pub version: &'static str,      // e.g. "v1"
+    pub path: Option<&'static str>, // the path = "…", or None for the plural of the name
     pub methods: &'static [MethodDescriptor],
 }
 

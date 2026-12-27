@@ -187,10 +187,9 @@ fn cached_openapi() -> &'static CachedOpenApi {
     })
 }
 
-/// The `(version, resource)` route-prefix collisions among **every facade linked
-/// into the binary** — two facades whose generated routers would mount on the same
-/// prefix and make `Router::merge` panic at startup. Empty when the mounted
-/// facades are collision-free. A composition root calls this at boot to fail fast
+/// The routes that clash among **every facade linked into the binary**: two methods on
+/// one verb and path, or two names for one position of a path, which make the router
+/// panic at startup. Empty when they can all be mounted. A composition root calls this at boot to fail fast
 /// with a clear message instead of a bare axum panic (see
 /// [`seiva::contract::route_collisions`]).
 #[must_use]
@@ -199,8 +198,8 @@ pub fn route_collisions() -> Vec<String> {
 }
 
 /// The same collisions as [`route_collisions`], rendered as one actionable
-/// message that **names the colliding facades**, or `None` when the linked
-/// facades are collision free.
+/// message that **names the methods that clash**, or `None` when the linked
+/// facades can all be mounted.
 ///
 /// The composition root calls this **before** it merges the module routers:
 /// `Router::merge` panics as the modules are mounted, so a check that runs
