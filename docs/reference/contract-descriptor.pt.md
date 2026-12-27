@@ -20,12 +20,16 @@ pub struct MethodDescriptor {
     pub requires: &'static str,     // the #[requires("…")] permission, or ""
     pub params: &'static [Param],   // the parameters (no &self)
     pub output: &'static str,       // the return type, rendered canonically
+    pub route: Option<DeclaredRoute>, // the #[route(VERB, "path")], or None
 }
+
+pub struct DeclaredRoute { pub verb: Verb, pub path: &'static str }
 
 pub struct Param { pub name: &'static str, pub ty: &'static str }
 ```
 
-`MethodDescriptor::is_guarded()` é `!requires.is_empty()`.
+`MethodDescriptor::is_guarded()` é `!requires.is_empty()`. O `FacadeDescriptor::route(&method)`
+dá o verbo, o caminho, o estado de sucesso e a origem de cada argumento.
 
 ## Descoberta em tempo de link
 

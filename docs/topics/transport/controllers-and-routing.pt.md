@@ -32,6 +32,41 @@ na fachada:
 | `list` | `GET` | `/{version}/{resource}` | consulta opcional |
 | *outro* | `POST` | `/{version}/{resource}/{method}` | o corpo do DTO |
 
+### Declarar o verbo e o caminho
+
+Para escolheres tu a rota, escreve `#[route(VERBO, "caminho")]` no método, na fachada:
+
+```rust
+#[facade(version = "v1")]
+pub trait Vms {
+    #[requires("vms.update")]
+    #[route(PATCH, "{id}")]                    // PATCH /v1/vms/{id}
+    async fn update(&self, id: String, cmd: UpdateVm) -> Result<VmDto, VmError>;
+
+    #[requires("vms.delete")]
+    #[route(DELETE, "{id}")]                   // DELETE /v1/vms/{id}, answers 204
+    async fn delete(&self, id: String) -> Result<(), VmError>;
+
+    #[requires("vms.read")]
+    #[route(GET, "{id}/disks/{disk}")]         // GET /v1/vms/{id}/disks/{disk}
+    async fn disk(&self, id: String, disk: u32) -> Result<DiskDto, VmError>;
+}
+```
+
+- O verbo é `GET`, `POST`, `PUT`, `PATCH` ou `DELETE`. O caminho junta-se a seguir a
+  `/{version}/{resource}`, por isso não começa por `/`; `""` é o próprio recurso.
+- Cada `{name}` é um parâmetro do método, encontrado pelo nome. Pode sobrar mais um parâmetro, além do
+  `ctx`: a query no `GET` e no `DELETE`, o corpo JSON nos outros. Um corpo vem depois dos parâmetros do
+  caminho. Um engano em qualquer destes pontos não compila.
+- Uma rota declarada que devolve `Result<(), _>` responde `204` sem corpo.
+- O `#[requires]` ou o `#[public]` continua a ser preciso, e a guarda cobre a rota.
+- Um nome sozinho não ganha sentido novo: `delete` sem `#[route]` continua `POST …/delete`.
+
+Usa o mesmo nome na mesma posição em todas as rotas de uma fachada. `get(id)` ao lado de
+`#[route(DELETE, "{name}")]` impede o arranque, porque o axum não aceita ali dois nomes.
+
+Um método tem uma só rota, por isso juntar `#[route]` a um método já publicado parte os seus clientes.
+
 ### O plural
 
 Um nome que acaba em `s` fica como está; uma consoante seguida de `y` passa a `ies`; `ch`,
@@ -51,8 +86,8 @@ extrai o pedido, invoca o método da fachada e mapeia o resultado:
   `seiva::http::Valid<T>` — um corpo JSON validado (ver [Validação](../validation.md));
   o corpo **é** o DTO, por isso o OpenAPI documenta-o directamente (sem envelope
   `{cmd: …}`).
-- **`get`** lê o id com `axum::extract::Path<T>`; **`list`** um
-  `axum::extract::Query<T>` opcional.
+- um argumento no **caminho** ou na **query** é lido com o `serde`; um valor que não cabe no seu
+  tipo, como `/v1/vms/abc` para um número, é um `Problem` `400`.
 - um parâmetro **`ctx: &Ctx`** é fornecido a partir do pedido: quem chama, o tenant e a
   `Idempotency-Key`. Não faz parte do contrato de fio.
 - o valor `Ok` é serializado para JSON; o `Err` mapeia para um `Problem` RFC 9457.

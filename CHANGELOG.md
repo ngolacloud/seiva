@@ -16,9 +16,17 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **`seiva_core::wire::Change<T>`, a field that an update can clear.** It tells a field left out from a
   `null`, which an `Option<T>` cannot. The OpenAPI document and the TypeScript client show `null` as a
   value of that field (ADR 0065, step 2; see `docs/topics/validation.md`).
+- **`#[route(VERB, "path")]` on a facade method declares its HTTP verb and path**, such as
+  `#[route(DELETE, "{id}")]`. The path may hold several parameters. The permission guard and the OpenAPI
+  document follow it, and a route that returns `Result<(), _>` answers `204`. A method that declares
+  nothing keeps its route (ADR 0065, step 3; see `docs/topics/transport/controllers-and-routing.md`).
 
 ### Changed
 
+- **Breaking: `MethodDescriptor` has a new public field, `route`.** Only code that builds a descriptor
+  by hand has to add it, as `route: None`.
+- **A value in the path or the query that does not fit its type is a problem document.** The generated
+  controllers answered it in plain text, with the same `400`. The OpenAPI document now lists it.
 - **The route label of a `get` uses the parameter's name from the facade.** In metrics and traces,
   `/v1/buckets/{id}` becomes `/v1/buckets/{name}` when the facade calls it `name`, as the OpenAPI
   document already did. Dashboards that filter by that label need the new one.

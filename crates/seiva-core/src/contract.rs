@@ -31,10 +31,14 @@
 //!             requires: "notes.create",
 //!             params: &[Param { name: "cmd", ty: "CreateNote" }],
 //!             output: "Result<NoteDto, String>",
+//!             route: None,
 //!         }],
 //!     };
 //! }
 //! ```
+//!
+//! For `#[seiva::controller]` the macro also says where HTTP reads each argument, with
+//! an implementation of [`HttpMethod`] for the method and of [`ArgOf`] for the argument.
 
 /// A single parameter of a facade method: its name and its Rust type, rendered
 /// from the trait's tokens as it was written (e.g. `"CreateNote"`, `"&Ctx"`,
@@ -85,12 +89,107 @@ pub struct MethodDescriptor {
     /// The method's return type, rendered canonically from the trait's tokens
     /// (`"()"` when the method returns nothing).
     pub output: &'static str,
+    /// The route the method's `#[route(..)]` declares, or `None` when it has the route
+    /// of its name (see [`resolve_route`]).
+    pub route: Option<DeclaredRoute>,
+}
+
+/// The verb and the path a facade method declares with `#[route(VERB, "path")]`
+/// (ADR 0065).
+///
+/// ```
+/// use seiva_core::contract::{Facade, Verb};
+///
+/// #[seiva_core::facade(version = "v1")]
+/// pub trait Vms {
+///     #[requires("vms.delete")]
+///     #[route(DELETE, "{id}")]
+///     async fn delete(&self, id: String) -> Result<(), String>;
+/// }
+///
+/// let facade = VmsFacade::DESCRIPTOR;
+/// let route = facade.route(facade.method("delete").unwrap());
+/// assert_eq!((route.verb, route.path.as_str()), (Verb::Delete, "/v1/vms/{id}"));
+/// assert_eq!(route.success, 204);
+/// ```
+///
+/// Each `{name}` is a parameter of the method. At most one other parameter may be left,
+/// besides the context: the query on `GET` and `DELETE`, the JSON body on the others. A
+/// body comes after the parameters in the path. These do not compile:
+///
+/// a `{name}` with no parameter,
+/// ```compile_fail
+/// #[seiva_core::facade(version = "v1")]
+/// pub trait Vms {
+///     #[public]
+///     #[route(DELETE, "{vm}")]
+///     async fn delete(&self, id: String) -> Result<(), String>;
+/// }
+/// ```
+/// two parameters left over,
+/// ```compile_fail
+/// #[seiva_core::facade(version = "v1")]
+/// pub trait Vms {
+///     #[public]
+///     #[route(PATCH, "{id}")]
+///     async fn update(&self, id: String, name: String, size: u32) -> Result<(), String>;
+/// }
+/// ```
+/// the body before the path,
+/// ```compile_fail
+/// #[seiva_core::facade(version = "v1")]
+/// pub trait Vms {
+///     #[public]
+///     #[route(PATCH, "{id}")]
+///     async fn update(&self, name: String, id: String) -> Result<(), String>;
+/// }
+/// ```
+/// a verb that is not one of the five,
+/// ```compile_fail
+/// #[seiva_core::facade(version = "v1")]
+/// pub trait Vms {
+///     #[public]
+///     #[route(FETCH, "{id}")]
+///     async fn find(&self, id: String) -> Result<(), String>;
+/// }
+/// ```
+/// a path that starts with `/`,
+/// ```compile_fail
+/// #[seiva_core::facade(version = "v1")]
+/// pub trait Vms {
+///     #[public]
+///     #[route(GET, "/{id}")]
+///     async fn find(&self, id: String) -> Result<(), String>;
+/// }
+/// ```
+/// and a route with no access policy.
+/// ```compile_fail
+/// #[seiva_core::facade(version = "v1")]
+/// pub trait Vms {
+///     #[route(GET, "{id}")]
+///     async fn find(&self, id: String) -> Result<(), String>;
+/// }
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeclaredRoute {
+    /// The verb.
+    pub verb: Verb,
+    /// The path after the facade's own, with no `/` at the start. Empty for the
+    /// facade's path itself.
+    pub path: &'static str,
 }
 
 impl MethodDescriptor {
     /// Whether this method declared a required permission.
     pub const fn is_guarded(&self) -> bool {
         !self.requires.is_empty()
+    }
+
+    /// Whether a success carries no value: the return type is `()` or `Result<(), _>`.
+    #[must_use]
+    pub fn returns_nothing(&self) -> bool {
+        let output = self.output.trim();
+        output == "()" || output == "Result<()>" || output.starts_with("Result<(),")
     }
 
     /// Looks up a parameter by name.
@@ -130,10 +229,49 @@ impl FacadeDescriptor {
         resource_segment(self.name)
     }
 
-    /// The HTTP route of `method`, a method of this facade (see [`resolve_route`]).
+    /// The HTTP route of `method`, a method of this facade: the one it declares, or else
+    /// the one of its name (see [`resolve_route`]). It is the only place that knows the
+    /// rule (ADR 0065): the generated controller and the OpenAPI document read it.
     #[must_use]
     pub fn route(&self, method: &MethodDescriptor) -> Route {
-        resolve_route(self.version, self.name, method.name, method.params)
+        let Some(declared) = method.route else {
+            return resolve_route(self.version, self.name, method.name, method.params);
+        };
+        let mut path = format!("/{}/{}", self.version, self.resource_segment());
+        if !declared.path.is_empty() {
+            path.push('/');
+            path.push_str(declared.path);
+        }
+        let in_path = |name| {
+            let mut segments = declared.path.split('/');
+            segments
+                .any(|part| part.strip_prefix('{').and_then(|p| p.strip_suffix('}')) == Some(name))
+        };
+        let sources = method
+            .params
+            .iter()
+            .map(|param| {
+                if param.is_context() {
+                    ArgSource::Context
+                } else if in_path(param.name) {
+                    ArgSource::Path
+                } else if matches!(declared.verb, Verb::Get | Verb::Delete) {
+                    ArgSource::Query
+                } else {
+                    ArgSource::Body
+                }
+            })
+            .collect();
+        Route {
+            verb: declared.verb,
+            path,
+            success: match (method.returns_nothing(), method.name) {
+                (true, _) => 204,
+                (false, "create") => 201,
+                (false, _) => 200,
+            },
+            sources,
+        }
     }
 }
 
@@ -185,6 +323,55 @@ pub enum ArgSource {
     Body,
 }
 
+/// The argument at a position is read from a `{name}` of the path. See [`ArgOf`].
+pub struct FromPath;
+/// The argument is the query string. See [`ArgOf`].
+pub struct FromQuery;
+/// The argument is the JSON body. See [`ArgOf`].
+pub struct FromBody;
+
+/// Says that HTTP can serve the method whose [`method_key`] is `METHOD`. `#[facade]`
+/// implements it, and `#[seiva::controller]` asks for it.
+#[diagnostic::on_unimplemented(
+    message = "HTTP cannot serve this method with the parameters it has",
+    label = "not a route",
+    note = "without `#[route(..)]`, `get` takes exactly one id, and any other method takes at \
+            most one parameter, besides the context",
+    note = "to read more from the path, declare it: `#[route(GET, \"{{id}}/disks/{{disk}}\")]`"
+)]
+pub trait HttpMethod<const METHOD: u64> {}
+
+/// Says where HTTP reads one argument of a facade method, as a type (ADR 0065).
+///
+/// `#[facade]` implements it on the facade for each argument that is not the context, and
+/// `#[seiva::controller]` names it. The controller sees only the `impl`, where a parameter
+/// may have another name and no `#[route(..)]` is written, so the compiler carries the
+/// answer from one macro to the other. It is always the [`ArgSource`] the route gives.
+///
+/// `METHOD` is the [`method_key`] of the method, and `INDEX` counts its parameters from 0,
+/// the context included and `&self` not.
+pub trait ArgOf<const METHOD: u64, const INDEX: usize> {
+    /// [`FromPath`], [`FromQuery`] or [`FromBody`].
+    type Source;
+    /// The parameter's name in the contract.
+    const NAME: &'static str;
+}
+
+/// The number that stands for a method's name in [`ArgOf`], because a name cannot be a
+/// `const` parameter. Two names of one facade with the same number would not compile.
+#[must_use]
+pub const fn method_key(name: &str) -> u64 {
+    // FNV-1a.
+    let bytes = name.as_bytes();
+    let mut key: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut at = 0;
+    while at < bytes.len() {
+        key = (key ^ bytes[at] as u64).wrapping_mul(0x0100_0000_01b3);
+        at += 1;
+    }
+    key
+}
+
 /// How HTTP reaches a facade method.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -199,8 +386,8 @@ pub struct Route {
     pub sources: Vec<ArgSource>,
 }
 
-/// Resolves a method to its route. It is the only place that knows the rule (ADR
-/// 0065): the generated controller, the OpenAPI document and the CLI all read it.
+/// The route a method has by its name, when it declares none with `#[route(..)]`.
+/// [`FacadeDescriptor::route`] is the route of a method in either case.
 ///
 /// | method | route | status | arguments |
 /// | --- | --- | --- | --- |

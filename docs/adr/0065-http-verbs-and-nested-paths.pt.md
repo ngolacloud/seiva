@@ -215,8 +215,9 @@ ficheiros, e tipos de conteúdo que não JSON.
 
 ## Estado da implementação (2026-12-27)
 
-**Construído em parte.** Os passos 1 e 2 da ordem do trabalho estão construídos. Nenhuma facade pode ainda
-declarar um verbo ou um caminho, e nenhum URL mudou.
+**Construído em parte.** Os passos 1 a 3 da ordem do trabalho estão construídos. Um método pode declarar o
+seu verbo e o seu caminho; uma facade ainda não pode declarar o caminho sob o qual vive. Nenhum URL
+existente mudou.
 
 ### Construído: uma só função resolve uma rota (ponto 6)
 
@@ -234,9 +235,28 @@ argumento. Lêem-na o controlador gerado, o documento OpenAPI e o texto que o CL
   URL é o mesmo; muda a etiqueta da rota nas métricas e nos traces de um `get` cujo parâmetro não se chame
   `id`. O documento só conhecia o contexto como `Ctx` ou `&Ctx`, por isso `&seiva::http::Ctx` saía como
   corpo do pedido.
-- **O que resta da cópia.** O controlador ainda escolhe pelo nome do método como lê um argumento, porque
-  isso é um tipo. Os marcadores do passo 3 substituem-no. A verificação no arranque ainda compara só o
-  recurso, até ao passo 4.
+- **O que resta da cópia.** A verificação no arranque ainda compara só o recurso, até ao passo 4.
+
+### Construído: um método declara o seu verbo e o seu caminho (pontos 1 a 5)
+
+O `#[route(VERBO, "caminho")]` é o `MethodDescriptor::route`, e a função única lê-o. O `#[facade]`
+implementa o `ArgOf` na facade para cada argumento, e o controlador lê o argumento por esse marcador.
+
+- **Testado numa facade com os cinco verbos**, no `crates/seiva/tests/controller/routed.rs`: valores do
+  caminho, da query e do corpo, num `impl` com outros nomes de parâmetros; o `204`; o `400`; a permissão
+  de cada rota; as rotas servidas contra as publicadas; e os marcadores contra a função única.
+- **Os testes de erro de compilação desta ADR estão na documentação do `DeclaredRoute`.** Cada mensagem
+  foi também lida à mão, porque um teste desses passa com qualquer erro.
+- **Viu-se cada teste falhar** com o código partido de propósito: um valor do caminho tirado pela posição,
+  um `204` publicado com conteúdo, uma origem errada, um `200` em vez do `204`, um `#[route]` ignorado, e
+  duas verificações retiradas da macro, uma de cada vez.
+- **Juntou-se uma regra.** Um corpo JSON vem depois dos parâmetros do caminho, porque os argumentos são
+  lidos por ordem e o corpo esgota o pedido. A macro di-lo.
+- **Um valor errado no caminho ou na query é agora um documento de problema** em todas as rotas geradas.
+  Era texto simples, com o mesmo estado.
+- **Por fazer.** Dois nomes na mesma posição ainda entram em pânico no arranque, com a mensagem do axum,
+  até ao passo 4. A consola de administração e o `#[seiva::tools]` não conhecem uma rota declarada, até ao
+  passo 5.
 
 ### Construído: um campo que se pode limpar (ponto 9)
 
@@ -285,7 +305,7 @@ o CORS já permite os cinco verbos, e a auditoria da ADR 0013 já regista `PUT`,
 1. A função única no `seiva-core`, com o controlador, o OpenAPI e o CLI sobre ela, sem mudar nenhuma
    rota. **Construído.**
 2. O `Change<T>`, que não depende de mais nada daqui. **Construído.**
-3. O `#[route]` e os marcadores.
+3. O `#[route]` e os marcadores. **Construído.**
 4. O `path = "…"` na facade, e a verificação no arranque.
 5. A consola, as ferramentas de agentes, o cliente TypeScript e o `seiva generate operation`.
 6. O exemplo, e as páginas sobre rotas e validação, nas duas línguas.

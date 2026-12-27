@@ -9,9 +9,9 @@
 A [ADR 0065](adr/0065-http-verbs-and-nested-paths.md) decide que um método da facade pode declarar o verbo
 e o caminho com `#[route]`, e que uma facade pode viver sob um recurso pai (`projects/{project}/vms`). Quem
 nada declara mantém a rota de hoje. Um campo `Change<T>` distingue, num `PATCH`, o omitido do `null`.
-Estão construídos os passos 1 e 2: a `seiva_core::contract::resolve_route` é a única regra das rotas, sem
-mudar nenhum URL, e o `seiva_core::wire::Change<T>` permite limpar um campo. A seguir vem o `#[route]`; a
-ordem do trabalho está na ADR.
+Estão construídos os passos 1 a 3: a `seiva_core::contract::resolve_route` é a única regra das rotas, sem
+mudar nenhum URL, o `seiva_core::wire::Change<T>` permite limpar um campo, e o `#[route]` dá a um método o
+seu verbo e caminho. A seguir vem o `path` da facade; a ordem do trabalho está na ADR.
 
 ## Estado (2026-12-26) — ORM nativo sobre sqlx (ADR 0063)
 

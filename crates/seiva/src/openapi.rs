@@ -327,18 +327,20 @@ fn operation_for(facade: &FacadeDescriptor, method: &MethodDescriptor, route: &R
         content: media("application/json", schema),
     });
 
-    let response_schema = schema_for_rust_type(success_payload(method.output));
     let mut responses = BTreeMap::new();
+    let (description, content) = match route.success {
+        204 => ("No Content", None),
+        status => {
+            let schema = schema_for_rust_type(success_payload(method.output));
+            let description = if status == 201 { "Created" } else { "OK" };
+            (description, Some(media("application/json", schema)))
+        }
+    };
     responses.insert(
         route.success.to_string(),
         ResponseObject {
-            description: if route.success == 201 {
-                "Created"
-            } else {
-                "OK"
-            }
-            .to_string(),
-            content: Some(media("application/json", response_schema)),
+            description: description.to_string(),
+            content,
         },
     );
 
@@ -364,6 +366,16 @@ fn operation_for(facade: &FacadeDescriptor, method: &MethodDescriptor, route: &R
             "403".to_string(),
             ResponseObject {
                 description: "Forbidden — the caller lacks the required permission".to_string(),
+                content: problem(),
+            },
+        );
+    }
+    if !parameters.is_empty() {
+        responses.insert(
+            "400".to_string(),
+            ResponseObject {
+                description: "Bad Request — a value of the path or the query does not fit its type"
+                    .to_string(),
                 content: problem(),
             },
         );
@@ -570,6 +582,7 @@ mod tests {
                     },
                 ],
                 output: "Result<AccountDto, String>",
+                route: None,
             },
             MethodDescriptor {
                 name: "get",
@@ -585,6 +598,7 @@ mod tests {
                     },
                 ],
                 output: "Result<AccountDto>",
+                route: None,
             },
         ],
     };
@@ -739,6 +753,7 @@ mod tests {
                     ty: "&seiva::http::Ctx",
                 }],
                 output: "Result<()>",
+                route: None,
             }],
         };
         let info = ApiInfo {

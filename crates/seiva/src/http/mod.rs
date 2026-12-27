@@ -26,6 +26,8 @@
 //! the request-id middleware. It mounts no module route itself; the composition
 //! root merges those in.
 
+#[doc(hidden)]
+pub mod args;
 pub mod audit;
 pub mod auth_failures;
 pub mod authn;

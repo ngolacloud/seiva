@@ -32,6 +32,41 @@ parameter in the facade:
 | `list` | `GET` | `/{version}/{resource}` | optional query |
 | *other* | `POST` | `/{version}/{resource}/{method}` | the DTO body |
 
+### Declaring the verb and the path
+
+To choose the route yourself, write `#[route(VERB, "path")]` on the method, in the facade:
+
+```rust
+#[facade(version = "v1")]
+pub trait Vms {
+    #[requires("vms.update")]
+    #[route(PATCH, "{id}")]                    // PATCH /v1/vms/{id}
+    async fn update(&self, id: String, cmd: UpdateVm) -> Result<VmDto, VmError>;
+
+    #[requires("vms.delete")]
+    #[route(DELETE, "{id}")]                   // DELETE /v1/vms/{id}, answers 204
+    async fn delete(&self, id: String) -> Result<(), VmError>;
+
+    #[requires("vms.read")]
+    #[route(GET, "{id}/disks/{disk}")]         // GET /v1/vms/{id}/disks/{disk}
+    async fn disk(&self, id: String, disk: u32) -> Result<DiskDto, VmError>;
+}
+```
+
+- The verb is `GET`, `POST`, `PUT`, `PATCH` or `DELETE`. The path is added after
+  `/{version}/{resource}`, so it does not start with `/`; `""` is the resource itself.
+- Each `{name}` is a parameter of the method, matched by name. One more parameter may be left, besides
+  `ctx`: the query on `GET` and `DELETE`, the JSON body on the others. A body comes after the path
+  parameters. A mistake in any of this does not compile.
+- A declared route that returns `Result<(), _>` answers `204` with no body.
+- `#[requires]` or `#[public]` is still needed, and the guard covers the route.
+- A name alone means nothing new: `delete` without `#[route]` stays `POST …/delete`.
+
+Use the same name at the same position in all the routes of a facade. `get(id)` beside
+`#[route(DELETE, "{name}")]` stops the boot, because axum does not take two names there.
+
+A method has one route, so adding `#[route]` to a published method breaks its clients.
+
 ### The plural
 
 A name that ends in `s` stays as it is; a consonant and `y` becomes `ies`; `ch`, `sh`,
@@ -50,8 +85,8 @@ the request, calls the facade method, and maps the result:
 - **write** methods read the single body parameter with `seiva::http::Valid<T>` —
   a validated JSON body (see [Validation](../validation.md)); the body **is** the
   DTO, so the OpenAPI documents it directly (no `{cmd: …}` envelope).
-- **`get`** reads the id with `axum::extract::Path<T>`; **`list`** an optional
-  `axum::extract::Query<T>`.
+- an argument in the **path** or the **query** is read with `serde`; a value that does not
+  fit its type, such as `/v1/vms/abc` for a number, is a `400` `Problem`.
 - a **`ctx: &Ctx`** parameter is supplied from the request: the caller, the tenant and
   the `Idempotency-Key`. It is not part of the wire contract.
 - the `Ok` value is serialised to JSON; the `Err` maps to an RFC 9457 `Problem`.
