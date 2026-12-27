@@ -10,8 +10,9 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ## [0.8.0] - 2026-12-27
 
-A write body has to be declared as JSON, which closes a way into services that keep a credential in
-a cookie. The former path `seiva::sqlx` is gone.
+A lost write on sqlx is an error and no longer a success, and a subscriber that panics no longer
+stops the outbox. A write body has to be declared as JSON, which closes a way into services that
+keep a credential in a cookie. The former path `seiva::sqlx` is gone.
 
 ### Upgrading
 
@@ -32,6 +33,16 @@ a cookie. The former path `seiva::sqlx` is gone.
 
 ### Fixed
 
+- **`SqlxUnitOfWork` no longer reports a lost write as a success.** After a failed statement whose
+  error was ignored, PostgreSQL answers the `COMMIT` by rolling back, with no error, and `transaction`
+  returned `Ok`. It now asks the server first, which costs one round trip in a transaction that
+  used `with_current_tx`. `seiva::orm` already refused this for its own statements.
+- **A subscriber that panics no longer stops the outbox.** The panic ended the relay's task without
+  using up an attempt, so no later event was delivered and a restart met the same event. It now
+  counts as a failure: it is retried, then set aside with the message of the panic.
+- **`run_worker` outlives a pass that panics.** It is logged and counted as an error.
+- **An event that failed keeps the real reason.** When a subscriber failed on a statement,
+  `last_error` said only that the transaction was aborted.
 - **`seiva upgrade`, `seiva db` and `seiva module new` no longer bring back a missing schema in a
   project with `layer = "external"`** ([#281](https://github.com/ngolacloud/seiva/issues/281)). It named
   a PostgreSQL database the project may not have. A schema that is there is still completed.
@@ -45,19 +56,6 @@ a cookie. The former path `seiva::sqlx` is gone.
   `urn:seiva:unsupported-media-type`, and the OpenAPI document lists it. Services that take only
   bearer tokens were not exposed. A write with no body is not covered: a cookie still needs
   `SameSite`.
-
-### Fixed
-
-- **`SqlxUnitOfWork` no longer reports a lost write as a success.** After a failed statement whose
-  error was ignored, PostgreSQL answers the `COMMIT` by rolling back, with no error, and `transaction`
-  returned `Ok`. It now asks the server first, which costs one round trip in a transaction that
-  used `with_current_tx`. `seiva::orm` already refused this for its own statements.
-- **A subscriber that panics no longer stops the outbox.** The panic ended the relay's task without
-  using up an attempt, so no later event was delivered and a restart met the same event. It now
-  counts as a failure: it is retried, then set aside with the message of the panic.
-- **`run_worker` outlives a pass that panics.** It is logged and counted as an error.
-- **An event that failed keeps the real reason.** When a subscriber failed on a statement,
-  `last_error` said only that the transaction was aborted.
 
 ## [0.7.0] - 2026-12-26
 
