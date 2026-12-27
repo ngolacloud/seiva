@@ -616,7 +616,7 @@ dependência opcional ou renomeada, uma com `path` ou `git`, e uma entrada de `[
 lista cada uma com a sua linha.
 
 Também acerta o requisito de versão de cada crate do framework com o desta CLI
-(`"0.4"`) e repara o esquema do projecto (ADR 0055). Uma CLI instalada por git escreve
+(`"0.8"`), em todos os membros do workspace e dependências por caminho dentro do projecto, e repara o esquema do projecto (ADR 0055). Uma CLI instalada por git escreve
 também o `[patch.crates-io]` que vai buscar essas versões à sua própria revisão, e uma do
 crates.io retira-o. Um patch escrito por ti fica como está. Quanto ao esquema, escreve o
 `schema/<project>.schema` quando o projecto não o tem, com um namespace por módulo e
