@@ -27,6 +27,12 @@ a cookie. The former path `seiva::sqlx` is gone.
 - **`seiva::sqlx`**, deprecated in 0.7. It is `seiva::persistence::sqlx` (ADR 0062); the feature is
   still `sqlx`.
 
+### Fixed
+
+- **`seiva upgrade`, `seiva db` and `seiva module new` no longer bring back a missing schema in a
+  project with `layer = "external"`** ([#281](https://github.com/ngolacloud/seiva/issues/281)). It named
+  a PostgreSQL database the project may not have. A schema that is there is still completed.
+
 ### Security
 
 - **A write body has to be declared as JSON.** `Valid<T>`, which every generated controller uses,
