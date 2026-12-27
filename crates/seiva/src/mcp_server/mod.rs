@@ -65,8 +65,9 @@ pub mod __private {
         args: &Value,
         descriptor: &crate::contract::FacadeDescriptor,
         method: &str,
+        index: usize,
     ) -> Result<T, ToolFailure> {
-        crate::mcp_server::tools::from_args(args, descriptor, method)
+        crate::mcp_server::tools::from_args(args, descriptor, method, index)
     }
 
     /// Encode a method's result.

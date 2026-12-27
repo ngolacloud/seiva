@@ -50,6 +50,13 @@ The tool is `payments_refund`; its input schema is `RefundPayment`'s `WireSchema
 parameter that is not an object becomes one argument named after it); its permission is
 the method's `#[requires]`.
 
+A method with several parameters takes one argument for each, with its name in the facade. A
+facade under a parent has such methods: `resize(project, disk, cmd)` takes
+`{"project": "p1", "disk": 7, "cmd": {"gib": 20}}`. An `Option` may be left out.
+
+In a [`Change<T>`](validation.md) field, `null` removes the value. The tool's schema says so, and
+the person sees the `null` in the approval.
+
 ## On behalf of the person
 
 The MCP client presents **the person's own token**, checked by the same `Authenticator`

@@ -1412,10 +1412,11 @@ pub fn controller(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// permission each requires, its effect and its input schema come from the
 /// descriptor. Applied next to (or instead of) `#[seiva::controller]`.
 ///
-/// The same shapes as the controller: at most one parameter besides an optional
-/// `&Ctx`, a `serde::Deserialize` parameter, a `serde::Serialize` `Ok` type and an
-/// error type that is `Into<seiva_core::wire::Problem>`. The crate using it turns
-/// on the `mcp-server` feature of `seiva`.
+/// One parameter that is an object is the tool's input; with several, each is an
+/// argument with its name. Every parameter besides an optional `&Ctx` is
+/// `serde::Deserialize`, the `Ok` type is `serde::Serialize` and the error type is
+/// `Into<seiva_core::wire::Problem>`. The crate using it turns on the `mcp-server`
+/// feature of `seiva`.
 #[proc_macro_attribute]
 pub fn tools(attr: TokenStream, item: TokenStream) -> TokenStream {
     let attr = proc_macro2::TokenStream::from(attr);
@@ -1450,41 +1451,35 @@ pub fn tools(attr: TokenStream, item: TokenStream) -> TokenStream {
         let method_ident = &method.sig.ident;
         let method_name = method_ident.to_string();
         let mut ordered_call: Vec<proc_macro2::TokenStream> = Vec::new();
-        let mut primary: Vec<&Type> = Vec::new();
-        for input in &method.sig.inputs {
-            let FnArg::Typed(pat_type) = input else {
-                continue;
-            };
-            if is_ctx_type(&pat_type.ty) {
-                ordered_call.push(match pat_type.ty.as_ref() {
+        // Each argument is found by its place in the facade's method, whose names the
+        // tool's schema has; the names in this `impl` may differ.
+        let mut decode: Vec<proc_macro2::TokenStream> = Vec::new();
+        let typed = method.sig.inputs.iter().filter_map(|input| match input {
+            FnArg::Typed(pat_type) => Some(pat_type.ty.as_ref()),
+            FnArg::Receiver(_) => None,
+        });
+        for (index, ty) in typed.enumerate() {
+            if is_ctx_type(ty) {
+                ordered_call.push(match ty {
                     Type::Reference(_) => quote!(&__ctx),
                     _ => quote!(__ctx.clone()),
                 });
-            } else {
-                primary.push(pat_type.ty.as_ref());
-                ordered_call.push(quote!(__arg));
+                continue;
             }
-        }
-        if primary.len() > 1 {
-            return syn::Error::new_spanned(
-                &method.sig,
-                "a `#[seiva::tools]` method takes at most one parameter (besides an optional `&Ctx`)",
-            )
-            .to_compile_error()
-            .into();
-        }
-        let decode = primary.first().map(|ty| {
-            quote! {
-                let __arg: #ty = ::seiva::mcp_server::__private::from_args(
+            let arg = format_ident!("__arg{index}");
+            decode.push(quote! {
+                let #arg: #ty = ::seiva::mcp_server::__private::from_args(
                     &__args,
                     &<#facade_path as ::seiva::contract::Facade>::DESCRIPTOR,
                     #method_name,
+                    #index,
                 )?;
-            }
-        });
+            });
+            ordered_call.push(quote!(#arg));
+        }
         arms.push(quote! {
             #method_name => {
-                #decode
+                #(#decode)*
                 match <#self_ty as #trait_path>::#method_ident(&__service #(, #ordered_call)*).await {
                     ::core::result::Result::Ok(__value) => ::seiva::mcp_server::__private::to_value(&__value),
                     ::core::result::Result::Err(__err) => ::core::result::Result::Err(

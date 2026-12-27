@@ -214,21 +214,30 @@ fn snake(name: &str) -> String {
     out
 }
 
-/// The tool's one wire parameter (the `&Ctx` excluded).
-fn primary(params: &[Param]) -> Option<&Param> {
-    params.iter().find(|p| !p.is_context())
+/// The method's wire parameters (the `&Ctx` excluded).
+fn wire_params(params: &[Param]) -> Vec<&Param> {
+    params.iter().filter(|p| !p.is_context()).collect()
+}
+
+/// `T` of an `Option<T>`: a parameter that a caller may leave out.
+fn optional(ty: &str) -> Option<&str> {
+    ty.trim().strip_prefix("Option<")?.strip_suffix('>')
 }
 
 /// The schema of a named type: a `WireSchema` registration, or the scalar the
 /// name says.
 fn type_schema(ty: &str) -> Value {
+    if let Some(inner) = optional(ty) {
+        return type_schema(inner);
+    }
     if let Some(schema) = crate::schema::registered_schema(ty) {
         return schema;
     }
     match ty.trim_start_matches('&').trim() {
         "String" | "str" => json!({"type": "string"}),
         "bool" => json!({"type": "boolean"}),
-        "u8" | "u16" | "u32" | "u64" | "usize" | "i8" | "i16" | "i32" | "i64" | "isize" => {
+        "u8" | "u16" | "u32" | "u64" | "u128" | "usize" | "i8" | "i16" | "i32" | "i64" | "i128"
+        | "isize" => {
             json!({"type": "integer"})
         }
         "f32" | "f64" => json!({"type": "number"}),
@@ -243,36 +252,58 @@ fn flattened(param: &Param) -> bool {
         .is_some_and(|s| s.get("type").and_then(Value::as_str) == Some("object"))
 }
 
-/// A tool's input schema: the parameter DTO's object schema when it has one,
-/// otherwise an object with one property named after the parameter.
+/// A tool's input schema. One parameter that is an object is the input itself. In
+/// any other case each parameter is a property with its name, so that a field of a
+/// command never hides the parent it is under (`project`, `cmd`).
 pub(crate) fn input_schema(params: &[Param]) -> Value {
-    match primary(params) {
-        None => json!({"type": "object", "properties": {}, "additionalProperties": false}),
-        Some(p) if flattened(p) => type_schema(p.ty),
-        Some(p) => json!({
-            "type": "object",
-            "properties": {p.name: type_schema(p.ty)},
-            "required": [p.name],
-            "additionalProperties": false,
-        }),
+    let wire = wire_params(params);
+    if let [only] = wire.as_slice() {
+        if flattened(only) {
+            return type_schema(only.ty);
+        }
     }
+    let properties: serde_json::Map<String, Value> = wire
+        .iter()
+        .map(|p| (p.name.to_owned(), type_schema(p.ty)))
+        .collect();
+    let required: Vec<&str> = wire
+        .iter()
+        .filter(|p| optional(p.ty).is_none())
+        .map(|p| p.name)
+        .collect();
+    let mut schema = json!({
+        "type": "object",
+        "properties": properties,
+        "additionalProperties": false,
+    });
+    if !required.is_empty() {
+        schema["required"] = json!(required);
+    }
+    schema
 }
 
-/// Decode a tool's arguments into `method`'s parameter, the same way
-/// [`input_schema`] described them.
+/// Decode the argument at `index` among `method`'s parameters, the same way
+/// [`input_schema`] described it.
 pub(crate) fn from_args<T: DeserializeOwned>(
     args: &Value,
     descriptor: &FacadeDescriptor,
     method: &str,
+    index: usize,
 ) -> Result<T, ToolFailure> {
-    let param = descriptor.method(method).and_then(|m| primary(m.params));
-    let value = match param {
-        Some(p) if flattened(p) => args.clone(),
-        Some(p) => args.get(p.name).cloned().unwrap_or(Value::Null),
-        None => args.clone(),
+    let params = descriptor.method(method).map_or(&[][..], |m| m.params);
+    let param = params.get(index).ok_or_else(|| unknown(method))?;
+    let whole = wire_params(params).len() == 1 && flattened(param);
+    let (value, at) = if whole {
+        (args.clone(), String::new())
+    } else {
+        let value = args.get(param.name).cloned().unwrap_or(Value::Null);
+        (value, format!(" at `{}`", param.name))
     };
-    serde_json::from_value(value)
-        .map_err(|e| ToolFailure::new(format!("the arguments do not match the tool's schema: {e}")))
+    serde_json::from_value(value).map_err(|e| {
+        ToolFailure::new(format!(
+            "the arguments do not match the tool's schema{at}: {e}"
+        ))
+    })
 }
 
 pub(crate) fn to_value<T: Serialize>(value: &T) -> Result<Value, ToolFailure> {
@@ -308,6 +339,21 @@ mod tests {
         assert_eq!(
             input_schema(&params),
             json!({"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"], "additionalProperties": false})
+        );
+        // A parameter that may be left out is not required.
+        let params = [
+            Param {
+                name: "project",
+                ty: "String",
+            },
+            Param {
+                name: "limit",
+                ty: "Option<u32>",
+            },
+        ];
+        assert_eq!(
+            input_schema(&params),
+            json!({"type": "object", "properties": {"project": {"type": "string"}, "limit": {"type": "integer"}}, "required": ["project"], "additionalProperties": false})
         );
         assert_eq!(
             input_schema(&[]),

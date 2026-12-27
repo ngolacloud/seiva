@@ -47,6 +47,69 @@ fn key(name: &str) -> String {
     }
 }
 
+/// The name of a path parameter as an argument. `body` and `query` are the other
+/// arguments of a method, and a reserved word cannot name one.
+fn argument(name: &str) -> String {
+    const TAKEN: &[&str] = &[
+        "body",
+        "query",
+        "break",
+        "case",
+        "catch",
+        "class",
+        "const",
+        "continue",
+        "debugger",
+        "default",
+        "delete",
+        "do",
+        "else",
+        "enum",
+        "export",
+        "extends",
+        "false",
+        "finally",
+        "for",
+        "function",
+        "if",
+        "implements",
+        "import",
+        "in",
+        "instanceof",
+        "interface",
+        "let",
+        "new",
+        "null",
+        "package",
+        "private",
+        "protected",
+        "public",
+        "return",
+        "static",
+        "super",
+        "switch",
+        "this",
+        "throw",
+        "true",
+        "try",
+        "typeof",
+        "var",
+        "void",
+        "while",
+        "with",
+        "yield",
+        "await",
+        "arguments",
+        "eval",
+    ];
+    let name = camel(name);
+    if TAKEN.contains(&name.as_str()) {
+        format!("{name}_")
+    } else {
+        name
+    }
+}
+
 /// The TypeScript type for a JSON Schema, at `indent` levels for object bodies.
 fn ts_type(schema: &Value, indent: usize) -> String {
     if let Some(r) = schema.get("$ref").and_then(Value::as_str) {
@@ -317,7 +380,11 @@ export class Client {
   async #request<T>(method: string, path: string, query?: Record<string, unknown>, body?: unknown): Promise<T> {
     const url = new URL(path, this.#options.baseUrl);
     for (const [name, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null) url.searchParams.set(name, String(value));
+      // An object in the query is sent as its fields, as the document says.
+      const fields = typeof value === "object" && value !== null ? Object.entries(value) : [[name, value]];
+      for (const [field, item] of fields) {
+        if (item !== undefined && item !== null) url.searchParams.set(field, String(item));
+      }
     }
     const headers: Record<string, string> = { accept: "application/json" };
     const token = typeof this.#options.token === "function" ? await this.#options.token() : this.#options.token;
@@ -339,7 +406,7 @@ export class Client {
         let mut args: Vec<String> = op
             .path_params
             .iter()
-            .map(|p| format!("{}: string | number", camel(p)))
+            .map(|p| format!("{}: string | number", argument(p)))
             .collect();
         if op.body.is_some() {
             args.push(format!("body: {}Request", op.type_base));
@@ -361,7 +428,7 @@ export class Client {
         for p in &op.path_params {
             url = url.replace(
                 &format!("{{{p}}}"),
-                &format!("${{encodeURIComponent(String({}))}}", camel(p)),
+                &format!("${{encodeURIComponent(String({}))}}", argument(p)),
             );
         }
         let ret = if op.response.is_some() {
@@ -500,5 +567,80 @@ mod tests {
         );
         assert!(ts.contains("— public."), "{ts}");
         assert_eq!(ts.matches("export type Problem").count(), 1);
+    }
+
+    /// A facade under a parent with the five verbs (ADR 0065).
+    #[test]
+    fn a_nested_facade_fills_its_path_and_sends_its_verb() {
+        use seiva::contract::Facade;
+
+        #[derive(serde::Deserialize, serde::Serialize, seiva_core::WireSchema)]
+        #[allow(dead_code)]
+        struct TsFilter {
+            limit: Option<u32>,
+        }
+        #[seiva_core::facade(version = "v1", path = "projects/{project_id}/disks")]
+        #[allow(dead_code)]
+        trait Disks {
+            #[public]
+            async fn create(&self, project_id: String, cmd: String) -> Result<String, String>;
+            #[public]
+            async fn list(&self, project_id: String, filter: TsFilter) -> Result<String, String>;
+            #[public]
+            #[route(PUT, "{class}")]
+            async fn replace(
+                &self,
+                project_id: String,
+                class: u64,
+                cmd: String,
+            ) -> Result<String, String>;
+            #[public]
+            #[route(PATCH, "{id}")]
+            async fn edit(
+                &self,
+                project_id: String,
+                id: u64,
+                cmd: String,
+            ) -> Result<String, String>;
+            #[public]
+            #[route(DELETE, "{id}")]
+            async fn remove(&self, project_id: String, id: u64) -> Result<(), String>;
+        }
+        let info = seiva::openapi::ApiInfo {
+            title: "disks".into(),
+            version: "1".into(),
+        };
+        let ts = typescript_client(&seiva::openapi::openapi_document(
+            info,
+            &[DisksFacade::DESCRIPTOR],
+        ));
+        let base = "`/v1/projects/${encodeURIComponent(String(projectId))}/disks";
+        for line in [
+            format!("(\"POST\", {base}`, undefined, body);"),
+            format!("(\"GET\", {base}`, query, undefined);"),
+            format!("(\"PUT\", {base}/${{encodeURIComponent(String(class_))}}`, undefined, body);"),
+            format!("(\"PATCH\", {base}/${{encodeURIComponent(String(id))}}`, undefined, body);"),
+            format!(
+                "(\"DELETE\", {base}/${{encodeURIComponent(String(id))}}`, undefined, undefined);"
+            ),
+        ] {
+            assert!(ts.contains(&line), "no {line} in:\n{ts}");
+        }
+        // The query's object goes as its fields.
+        assert!(
+            ts.contains("disksList(projectId: string | number, query?: { filter?: {"),
+            "{ts}"
+        );
+        assert!(ts.contains("Object.entries(value)"), "{ts}");
+        assert!(
+            ts.contains("disksReplace(projectId: string | number, class_: string | number, body: "),
+            "{ts}"
+        );
+        assert!(
+            ts.contains(
+                "disksRemove(projectId: string | number, id: string | number): Promise<void>"
+            ),
+            "{ts}"
+        );
     }
 }

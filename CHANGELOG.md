@@ -29,6 +29,9 @@ While the project is pre-1.0, the public API may change in a minor release.
   nothing keeps its route (ADR 0065, step 3; see `docs/topics/transport/controllers-and-routing.md`).
 - **`#[facade(path = "projects/{project}/vms")]` puts a facade under a parent resource**, in place of the
   plural of its name. Each method takes the parent as a parameter (ADR 0065, step 4).
+- **`seiva generate operation <module> <name> --route "PATCH {id}"`** writes a method with its own verb and
+  path. In a facade with a `path`, the operation also takes the parameters of that path (ADR 0065, step 5).
+- **An agent tool may take several parameters**, one argument for each, as a facade under a parent needs.
 
 ### Changed
 
@@ -40,6 +43,11 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **The route label of a `get` uses the parameter's name from the facade.** In metrics and traces,
   `/v1/buckets/{id}` becomes `/v1/buckets/{name}` when the facade calls it `name`, as the OpenAPI
   document already did. Dashboards that filter by that label need the new one.
+- **The admin console reads the verb and the path of each operation.** It edits with `PATCH` or `PUT`, deletes
+  with `DELETE`, asks for the parent of a nested facade, and can clear a `Change<T>`. It finds the operations by
+  the `facade` and `version` of the registration. The console at `/admin/dx` does not do this yet.
+- **The admin console leaves an empty optional field out of an edit.** It sent an empty text, which a number
+  refused.
 
 ### Fixed
 
@@ -54,6 +62,11 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **`SeaOrmUnitOfWork` no longer reports a lost write as a success.** After a failed statement whose
   error was ignored, PostgreSQL rolled everything back and `transaction` returned `Ok`. It now asks
   the server first, which costs one round trip in every transaction that ends in `Ok`.
+- **The admin console no longer turns a text such as `123` into a number**, nor cuts a value at a quote when it
+  opens the editor.
+- **The generated TypeScript client sends an object in the query as its fields.** It sent `[object Object]`, so
+  the filters of a `list` never arrived. A path parameter called `body` or `class` no longer breaks the file.
+- **An agent tool no longer requires a parameter that is an `Option`.**
 
 ## [0.8.0] - 2026-12-27
 

@@ -51,6 +51,13 @@ A ferramenta chama-se `payments_refund`; o esquema de entrada é o `WireSchema` 
 `RefundPayment` (um parâmetro que não é um objecto passa a um argumento com o seu nome); a
 permissão é o `#[requires]` do método.
 
+Um método com vários parâmetros recebe um argumento por cada um, com o nome que tem na facade. É
+o caso de uma facade sob um pai: `resize(project, disk, cmd)` recebe
+`{"project": "p1", "disk": 7, "cmd": {"gib": 20}}`. Um `Option` pode ser omitido.
+
+Num campo [`Change<T>`](validation.md), o `null` remove o valor. O esquema da ferramenta di-lo, e a
+pessoa vê o `null` na aprovação.
+
 ## Em nome da pessoa
 
 O cliente MCP apresenta **o token da própria pessoa**, verificado pelo mesmo
