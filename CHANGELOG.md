@@ -8,6 +8,11 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-27
+
+A write body has to be declared as JSON, which closes a way into services that keep a credential in
+a cookie. The former path `seiva::sqlx` is gone.
+
 ### Upgrading
 
 - **Run `seiva upgrade`, then `cargo update` and `seiva check`.** It moves the version to `0.8` and
@@ -1439,7 +1444,8 @@ dual MIT/Apache licence.
   store, in-process event choreography.
 - Two reference five-layer modules (`notes`, `accounts`) and a shop tutorial.
 
-[Unreleased]: https://github.com/ngolacloud/seiva/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/ngolacloud/seiva/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/ngolacloud/seiva/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/ngolacloud/seiva/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/ngolacloud/seiva/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/ngolacloud/seiva/compare/v0.5.0...v0.5.1
