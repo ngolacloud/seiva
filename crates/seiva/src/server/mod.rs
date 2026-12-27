@@ -488,11 +488,11 @@ impl fmt::Display for ServeError {
             ServeError::Bind(e) => write!(f, "failed to bind the HTTP listener: {e}"),
             ServeError::Serve(e) => write!(f, "the HTTP server failed: {e}"),
             ServeError::Identity(m) => write!(f, "failed to build the OIDC authenticator: {m}"),
-            ServeError::RouteCollision(prefixes) => write!(
+            ServeError::RouteCollision(clashes) => write!(
                 f,
-                "two or more facades mount on the same route prefix ({}); \
-                 rename a facade so each resolves to a distinct `<version>/<resource>`",
-                prefixes.join(", ")
+                "the routes of the linked facades clash ({}); one verb and path is one \
+                 method, and one position in a path has one name",
+                clashes.join(", ")
             ),
             ServeError::Observability(m) => {
                 write!(f, "failed to install an observability exporter: {m}")
@@ -658,8 +658,8 @@ pub async fn serve_router(
 ///
 /// # Errors
 ///
-/// Returns [`ServeError::RouteCollision`] if two mounted facades share a route
-/// prefix, [`ServeError::Bind`] if the listener cannot bind, or
+/// Returns [`ServeError::RouteCollision`] if the routes of the linked facades
+/// clash, [`ServeError::Bind`] if the listener cannot bind, or
 /// [`ServeError::Serve`] if serving fails.
 pub async fn serve_router_with_drain(
     addr: SocketAddr,
@@ -672,8 +672,8 @@ pub async fn serve_router_with_drain(
         TLS_ENV_READ.load(std::sync::atomic::Ordering::Relaxed),
         |name| std::env::var_os(name).is_some_and(|value| !value.is_empty()),
     )?;
-    // Last line of defence on a route-prefix collision (two facades pluralising to
-    // the same `(version, resource)`). It is only ever reached for a router built
+    // Last line of defence on routes that clash (see `contract::route_collisions`). It
+    // is only ever reached for a router built
     // WITHOUT merging the colliding facades' routers — `Router::merge` panics
     // while mounting them, long before this function receives the router — so the
     // composition root checks `seiva::http::route_collision_report()` before the

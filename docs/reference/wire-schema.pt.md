@@ -13,7 +13,8 @@ pub trait WireSchema { fn schema() -> serde_json::Value; }
 Implementado no framework para os tipos bem-conhecidos — `String`, `str`, `bool`,
 os inteiros (como `{"type":"integer","format":"<ty>"}`), `f32`/`f64`, `()`,
 `Vec<T>`, `Option<T>`, e `&T` (que reencaminha) — para que os tipos de campo
-componham.
+componham. Um [`Change<T>`](../topics/validation.md#um-campo-que-se-pode-limpar) é o
+esquema de `T` ou `null`.
 
 ## `#[derive(WireSchema)]`
 
