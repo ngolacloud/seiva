@@ -8,6 +8,11 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ## [Unreleased]
 
+### Upgrading
+
+- **Add `route: None` to a `MethodDescriptor` built by hand.** It has a new public field. Code that uses
+  `#[facade]` does not change.
+
 ### Added
 
 - **`seiva_core::contract::resolve_route`** and `FacadeDescriptor::route` give the verb, the path, the
@@ -23,8 +28,6 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Changed
 
-- **Breaking: `MethodDescriptor` has a new public field, `route`.** Only code that builds a descriptor
-  by hand has to add it, as `route: None`.
 - **A value in the path or the query that does not fit its type is a problem document.** The generated
   controllers answered it in plain text, with the same `400`. The OpenAPI document now lists it.
 - **The route label of a `get` uses the parameter's name from the facade.** In metrics and traces,
