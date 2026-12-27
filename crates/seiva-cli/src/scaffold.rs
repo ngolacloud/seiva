@@ -2236,10 +2236,10 @@ fn app_main_rs(name: &str) -> String {
          \x20           return ExitCode::FAILURE;\n\
          \x20       }}\n\
          \x20   }};\n\
-         \x20   // Two facades that mount on the same `(version, resource)` make the\n\
+         \x20   // Two routes on one verb and path, or two names for one position, make the\n\
          \x20   // `Router::merge` calls below panic as the modules go in — before any\n\
          \x20   // serve function sees the router — so the check belongs HERE, ahead of\n\
-         \x20   // the merges, and it names the facades that collide.\n\
+         \x20   // the merges, and it names the methods that clash.\n\
          \x20   if let Some(report) = seiva::http::route_collision_report() {{\n\
          \x20       tracing::error!(\"seiva: {{report}}\");\n\
          \x20       return ExitCode::FAILURE;\n\
@@ -2884,7 +2884,12 @@ pub fn module_resource_segment(module: &str) -> String {
 }
 
 fn facade_lib(module: &str, pascal: &str) -> String {
-    let resource = resource_of(pascal);
+    // The routes the doc comments show come from the rule the controller mounts by.
+    let route = |method| {
+        let route = seiva::contract::resolve_route("v1", pascal, method, &[]);
+        format!("{} {}", route.verb, route.path)
+    };
+    let (create_route, list_route) = (route("create"), route("list"));
     format!(
         "//! Facade layer: the module's versioned public contract and wire DTOs.\n\
          //!\n\
@@ -2934,7 +2939,7 @@ fn facade_lib(module: &str, pascal: &str) -> String {
          impl From<RecordError> for Problem {{\n    fn from(error: RecordError) -> Self {{\n        let detail = error.to_string();\n        match error {{\n            RecordError::Invalid(_) => Problem::unprocessable_entity(detail),\n            RecordError::Internal => Problem::internal(detail),\n        }}\n    }}\n}}\n\n\
          /// The `{module}` module's versioned public contract.\n\
          #[facade(version = \"v1\")]\n\
-         pub trait {pascal} {{\n    /// Create a record (guarded; `POST /v1/{resource}`).\n    #[requires(\"{module}.create\")]\n    async fn create(&self, cmd: CreateRecord) -> Result<RecordDto, RecordError>;\n\n    /// List records (guarded; `GET /v1/{resource}`). The controller routes a\n    /// method named `list` to the resource's collection GET automatically.\n    #[requires(\"{module}.read\")]\n    async fn list(&self) -> Result<RecordList, RecordError>;\n}}\n"
+         pub trait {pascal} {{\n    /// Create a record (guarded; `{create_route}`).\n    #[requires(\"{module}.create\")]\n    async fn create(&self, cmd: CreateRecord) -> Result<RecordDto, RecordError>;\n\n    /// List records (guarded; `{list_route}`). The controller routes a\n    /// method named `list` to the resource's collection GET automatically.\n    #[requires(\"{module}.read\")]\n    async fn list(&self) -> Result<RecordList, RecordError>;\n}}\n"
     )
 }
 

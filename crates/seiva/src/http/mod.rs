@@ -26,6 +26,8 @@
 //! the request-id middleware. It mounts no module route itself; the composition
 //! root merges those in.
 
+#[doc(hidden)]
+pub mod args;
 pub mod audit;
 pub mod auth_failures;
 pub mod authn;
@@ -52,7 +54,7 @@ use axum::extract::DefaultBodyLimit;
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware::from_fn_with_state;
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, MethodFilter};
 use axum::Router;
 use sha2::{Digest, Sha256};
 
@@ -89,6 +91,20 @@ pub use valid::{Valid, Validate, ValidationError};
 pub use crate::identity::{
     ApiKeyAuthenticator, AuthError, Authenticator, JwtAuthenticator, Principal, TokenAuthenticator,
 };
+
+/// The axum filter of a contract verb. For the code `#[seiva::controller]` generates.
+#[doc(hidden)]
+#[must_use]
+pub fn method_filter(verb: seiva_core::contract::Verb) -> MethodFilter {
+    use seiva_core::contract::Verb;
+    match verb {
+        Verb::Get => MethodFilter::GET,
+        Verb::Post => MethodFilter::POST,
+        Verb::Put => MethodFilter::PUT,
+        Verb::Patch => MethodFilter::PATCH,
+        Verb::Delete => MethodFilter::DELETE,
+    }
+}
 
 /// The default maximum request body size (1 MiB). Oversized bodies are rejected
 /// before a handler runs. Mounted as [`DefaultBodyLimit`] in [`router`].
@@ -171,10 +187,9 @@ fn cached_openapi() -> &'static CachedOpenApi {
     })
 }
 
-/// The `(version, resource)` route-prefix collisions among **every facade linked
-/// into the binary** — two facades whose generated routers would mount on the same
-/// prefix and make `Router::merge` panic at startup. Empty when the mounted
-/// facades are collision-free. A composition root calls this at boot to fail fast
+/// The routes that clash among **every facade linked into the binary**: two methods on
+/// one verb and path, or two names for one position of a path, which make the router
+/// panic at startup. Empty when they can all be mounted. A composition root calls this at boot to fail fast
 /// with a clear message instead of a bare axum panic (see
 /// [`seiva::contract::route_collisions`]).
 #[must_use]
@@ -183,8 +198,8 @@ pub fn route_collisions() -> Vec<String> {
 }
 
 /// The same collisions as [`route_collisions`], rendered as one actionable
-/// message that **names the colliding facades**, or `None` when the linked
-/// facades are collision free.
+/// message that **names the methods that clash**, or `None` when the linked
+/// facades can all be mounted.
 ///
 /// The composition root calls this **before** it merges the module routers:
 /// `Router::merge` panics as the modules are mounted, so a check that runs

@@ -8,12 +8,52 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ## [Unreleased]
 
+### Upgrading
+
+- **Add `route: None` to a `MethodDescriptor` built by hand, and `path: None` to a `FacadeDescriptor`.**
+  They have new public fields. Code that uses `#[facade]` does not change.
+- **A transaction on SeaORM that kept nothing is now an error,** as on sqlx since 0.8. If the failure of a
+  statement is expected, run it in a savepoint, as `docs/topics/data-layer/transactions.md` shows.
+
+### Added
+
+- **`seiva_core::contract::resolve_route`** and `FacadeDescriptor::route` give the verb, the path, the
+  success status and the source of each argument of a facade method. The generated controller, the
+  OpenAPI document and the CLI now read this one rule (ADR 0065, step 1). No URL changed.
+- **`seiva_core::wire::Change<T>`, a field that an update can clear.** It tells a field left out from a
+  `null`, which an `Option<T>` cannot. The OpenAPI document and the TypeScript client show `null` as a
+  value of that field (ADR 0065, step 2; see `docs/topics/validation.md`).
+- **`#[route(VERB, "path")]` on a facade method declares its HTTP verb and path**, such as
+  `#[route(DELETE, "{id}")]`. The path may hold several parameters. The permission guard and the OpenAPI
+  document follow it, and a route that returns `Result<(), _>` answers `204`. A method that declares
+  nothing keeps its route (ADR 0065, step 3; see `docs/topics/transport/controllers-and-routing.md`).
+- **`#[facade(path = "projects/{project}/vms")]` puts a facade under a parent resource**, in place of the
+  plural of its name. Each method takes the parent as a parameter (ADR 0065, step 4).
+
+### Changed
+
+- **The check at boot compares routes, not only resources.** It now finds two methods on one verb and path
+  inside a facade, and two names for one position, which axum answered with a panic. Two facades may share a
+  path while their routes differ. `route_collisions` returns `GET /v1/accounts`, no longer `v1/accounts`.
+- **A value in the path or the query that does not fit its type is a problem document.** The generated
+  controllers answered it in plain text, with the same `400`. The OpenAPI document now lists it.
+- **The route label of a `get` uses the parameter's name from the facade.** In metrics and traces,
+  `/v1/buckets/{id}` becomes `/v1/buckets/{name}` when the facade calls it `name`, as the OpenAPI
+  document already did. Dashboards that filter by that label need the new one.
+
 ### Fixed
 
+- **A context written with its path, such as `&seiva::http::Ctx`, is no longer published as a request
+  body** in the OpenAPI document. The controller never read it from the body.
+- **The `422` for an unknown field names the path the client sent.** Inside an `Option` it said
+  `address.?.owner`; it now says `address.owner`.
 - **`seiva upgrade` moves every crate of the workspace.** It read a list of folders, so a crate the
   project had added elsewhere, such as `shared/platform`, stayed on the old version and the build got
   two copies of the framework. It now follows the workspace members and the path dependencies inside
   the project, and names a member pattern it cannot read.
+- **`SeaOrmUnitOfWork` no longer reports a lost write as a success.** After a failed statement whose
+  error was ignored, PostgreSQL rolled everything back and `transaction` returned `Ok`. It now asks
+  the server first, which costs one round trip in every transaction that ends in `Ok`.
 
 ## [0.8.0] - 2026-12-27
 

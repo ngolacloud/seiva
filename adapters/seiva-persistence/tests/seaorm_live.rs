@@ -450,3 +450,81 @@ async fn audit_log_reads_back_filtered_newest_first() {
     )
     .await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_statement_whose_error_was_ignored_is_not_a_commit() {
+    use sea_orm::TransactionTrait;
+
+    let Some(conn) = conn().await else {
+        eprintln!("skipping: set SEIVA_SEAORM_TEST_DSN to run the ignored-error proof");
+        return;
+    };
+    run(&conn, "DROP TABLE IF EXISTS seaorm_ignored").await;
+    run(&conn, "CREATE TABLE seaorm_ignored (id int PRIMARY KEY)").await;
+    async fn insert(id: i32) -> Result<(), BoxError> {
+        with_current_tx(move |txn| {
+            Box::pin(async move {
+                txn.execute_raw(Statement::from_sql_and_values(
+                    DatabaseBackend::Postgres,
+                    "INSERT INTO seaorm_ignored VALUES ($1)",
+                    vec![Value::from(id)],
+                ))
+                .await?;
+                Ok(())
+            })
+        })
+        .await
+    }
+    let kept = || count(&conn, "SELECT count(*)::int8 FROM seaorm_ignored");
+    let uow = SeaOrmUnitOfWork::new(conn.clone());
+
+    // Ignored by the use case.
+    let outcome = uow
+        .transaction(Scope::Global, || async {
+            insert(1).await?;
+            let _ = insert(1).await;
+            Ok(())
+        })
+        .await;
+    assert_eq!(kept().await, 0, "PostgreSQL rolled everything back");
+    let error = outcome.expect_err("nothing was kept, so it is not a success");
+    assert!(error.to_string().contains("was rolled back"), "{error}");
+
+    // Ignored by the repository, so no error ever left `with_current_tx`.
+    let outcome = uow
+        .transaction(Scope::Global, || async {
+            insert(1).await?;
+            with_current_tx(|txn| {
+                Box::pin(async move {
+                    let _ = txn.execute_unprepared("SELECT 1 / 0").await;
+                    Ok(())
+                })
+            })
+            .await
+        })
+        .await;
+    assert_eq!(kept().await, 0, "PostgreSQL rolled everything back");
+    let error = outcome.expect_err("nothing was kept, so it is not a success");
+    assert!(error.to_string().contains("was rolled back"), "{error}");
+
+    // A failure contained in a savepoint is dealt with, and the rest commits.
+    uow.transaction(Scope::Global, || async {
+        insert(1).await?;
+        with_current_tx(|txn| {
+            Box::pin(async move {
+                let savepoint = txn.begin().await?;
+                let failed = savepoint
+                    .execute_unprepared("INSERT INTO seaorm_ignored VALUES (1)")
+                    .await;
+                assert!(failed.is_err());
+                savepoint.rollback().await?;
+                Ok(())
+            })
+        })
+        .await?;
+        insert(2).await
+    })
+    .await
+    .expect("the transaction commits");
+    assert_eq!(kept().await, 2);
+}

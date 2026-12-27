@@ -62,9 +62,10 @@ pub trait Widgets {
     #[requires("widgets.create")]
     async fn create(&self, cmd: CreateWidget) -> Result<WidgetDto, WidgetError>;
 
-    /// Fetch one widget by id (guarded, `GET /v2/widgets/{id}`).
+    /// Fetch one widget by id (guarded, `GET /v2/widgets/{widget_id}`). The `impl`
+    /// calls the parameter `id`: the path takes its name from the contract.
     #[requires("widgets.read")]
-    async fn get(&self, id: u64) -> Result<WidgetDto, WidgetError>;
+    async fn get(&self, widget_id: u64) -> Result<WidgetDto, WidgetError>;
 
     /// List widgets — explicitly public, no authorization (`GET /v2/widgets`).
     /// `#[public]` is the auditable opt-out; omitting both it and `#[requires]`

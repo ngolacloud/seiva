@@ -48,6 +48,8 @@ match saved {
 }
 ```
 
+O mesmo vale em SeaORM, onde o savepoint é `txn.begin()`.
+
 ## A outbox transaccional
 
 O `SqlxOutboxPublisher` escreve o evento na tabela `seiva_outbox` na mesma transacção: a

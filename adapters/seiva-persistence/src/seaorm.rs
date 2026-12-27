@@ -17,7 +17,7 @@
 use async_trait::async_trait;
 use sea_orm::{
     ConnectOptions, ConnectionTrait, Database, DatabaseBackend, DatabaseConnection,
-    DatabaseTransaction, Statement, TransactionTrait, Value,
+    DatabaseTransaction, DbErr, RuntimeErr, Statement, TransactionTrait, Value,
 };
 use seiva::ambient_tx::{
     boxed, current_scope as shared_current_scope, with_current_tx_ref, TxState,
@@ -69,6 +69,9 @@ pub async fn connect(config: &SeaOrmConfig) -> Result<DatabaseConnection, sea_or
 /// bound), which is what lets the body `.await` while holding the reference.
 /// Errors if called outside a transaction (the task-local is unbound).
 ///
+/// A statement that fails aborts the whole transaction, even if its error is ignored. To go
+/// on after a failure that is expected, run the statement in a savepoint: `txn.begin()`.
+///
 /// ```ignore
 /// seiva_persistence::seaorm::with_current_tx(|txn| Box::pin(async move {
 ///     use sea_orm::{ConnectionTrait, Statement, DatabaseBackend, Value};
@@ -103,6 +106,10 @@ pub fn current_scope() -> Option<Scope> {
 /// `Ok` and rolls back when it returns `Err`**. The body's original (typed) error
 /// is returned unchanged — a rollback failure does not mask it — so a status-bearing
 /// error survives to the HTTP edge.
+///
+/// `Ok` means that the data was kept. When the body returns `Ok` after a statement failed
+/// and its error was ignored, PostgreSQL has rolled everything back, and `transaction`
+/// answers with an error.
 pub struct SeaOrmUnitOfWork {
     conn: DatabaseConnection,
 }
@@ -139,6 +146,7 @@ impl UnitOfWork for SeaOrmUnitOfWork {
                 .ok_or_else(|| BoxError::from("ambient transaction already consumed"))?;
             match result {
                 Ok(value) => {
+                    refuse_aborted(&txn).await?;
                     txn.commit().await.map_err(boxed)?;
                     Ok(value)
                 }
@@ -149,6 +157,27 @@ impl UnitOfWork for SeaOrmUnitOfWork {
             }
         })
     }
+}
+
+/// Asks the server whether `txn` can still be committed. After a failed statement it refuses
+/// any other, while the `COMMIT` itself would roll back and report success. SeaORM does not
+/// expose the state of the transaction, so this costs a round trip.
+async fn refuse_aborted(txn: &DatabaseTransaction) -> PortResult<()> {
+    /// `in_failed_sql_transaction`.
+    const ABORTED: &str = "25P02";
+    let Err(error) = txn.execute_unprepared("SELECT").await else {
+        return Ok(());
+    };
+    if let DbErr::Exec(RuntimeErr::SqlxError(cause)) = &error {
+        let code = cause.as_database_error().and_then(|e| e.code());
+        if code.as_deref() == Some(ABORTED) {
+            return Err(
+                "the transaction was rolled back: a statement in it failed and its error was ignored"
+                    .into(),
+            );
+        }
+    }
+    Err(boxed(error))
 }
 
 /// The DDL for the transactional outbox (`seiva_outbox`): the table of `seiva::persistence::sqlx`, whose

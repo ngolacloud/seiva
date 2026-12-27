@@ -37,7 +37,8 @@
 //!
 //! For a facade named `Notes` at version `v1`, the **resource** is the facade
 //! name lowercased and pluralised (see [`resource_of`]), and `{version}` is the
-//! descriptor's version. Each method maps to one operation:
+//! descriptor's version. The rule is [`resolve_route`](crate::contract::resolve_route),
+//! which the generated controller reads too. Each method maps to one operation:
 //!
 //! | method name | HTTP          | path                              | body / parameters                         |
 //! |-------------|---------------|-----------------------------------|-------------------------------------------|
@@ -52,8 +53,8 @@
 //!
 //! ## Context parameters are not wire parameters
 //!
-//! A parameter typed exactly `&Ctx` or `Ctx` is the framework request context,
-//! injected by the transport — it is never a wire field. Such parameters are
+//! A parameter typed `&Ctx` or `Ctx`, alone or at the end of a path, is the framework
+//! request context, injected by the transport — it is never a wire field. Such parameters are
 //! skipped when building request bodies, path parameters and query parameters.
 //!
 //! ## Request bodies are the parameter DTO directly
@@ -112,7 +113,9 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 use serde_json::{json, Value};
 
-use crate::contract::{FacadeDescriptor, MethodDescriptor, Param};
+use crate::contract::{
+    resource_segment, ArgSource, FacadeDescriptor, MethodDescriptor, Param, Route, Verb,
+};
 
 /// The top-level `info` a generated document carries: the service title and
 /// version shown to clients. Maps to OpenAPI's required `info.title` and
@@ -153,17 +156,19 @@ pub fn openapi_document(info: ApiInfo, facades: &[FacadeDescriptor]) -> Value {
     let mut any_guarded = false;
 
     for facade in facades {
-        let resource = resource_of(facade.name);
         for method in facade.methods {
             if method.is_guarded() {
                 any_guarded = true;
             }
-            let route = route_for(facade, &resource, method);
+            let route = facade.route(method);
             let operation = operation_for(facade, method, &route);
             let item = paths.entry(route.path).or_default();
             match route.verb {
                 Verb::Get => item.get = Some(operation),
                 Verb::Post => item.post = Some(operation),
+                Verb::Put => item.put = Some(operation),
+                Verb::Patch => item.patch = Some(operation),
+                Verb::Delete => item.delete = Some(operation),
             }
         }
     }
@@ -188,29 +193,12 @@ pub fn openapi_document(info: ApiInfo, facades: &[FacadeDescriptor]) -> Value {
 
 /// The resource segment for a facade: its name lowercased, then pluralised.
 ///
-/// A path convention, not a linguistics engine, but it must match the route the
-/// `#[seiva::controller]` macro generates: a name already ending in `s` is taken
+/// The rule is [`resource_segment`], the one every route uses: a name already ending in `s` is taken
 /// as plural (`Notes` → `notes`), a consonant + `y` becomes `ies` (`Inventory` →
 /// `inventories`), `ch`, `sh`, `x` and `z` take `es` (`Search` → `searches`), otherwise
 /// `s` is appended (`Account` → `accounts`).
 pub fn resource_of(facade_name: &str) -> String {
-    let lower = facade_name.to_ascii_lowercase();
-    let bytes = lower.as_bytes();
-    if lower.ends_with('s') {
-        lower
-    } else if lower.ends_with('y')
-        && bytes.len() >= 2
-        && !matches!(bytes[bytes.len() - 2], b'a' | b'e' | b'i' | b'o' | b'u')
-    {
-        format!("{}ies", &lower[..lower.len() - 1])
-    } else if ["ch", "sh", "x", "z"]
-        .iter()
-        .any(|end| lower.ends_with(end))
-    {
-        format!("{lower}es")
-    } else {
-        format!("{lower}s")
-    }
+    resource_segment(facade_name)
 }
 
 /// Maps a Rust type string to a JSON Schema fragment, honestly.
@@ -259,12 +247,6 @@ pub fn schema_for_rust_type(ty: &str) -> Value {
     }
 }
 
-/// Whether a parameter is the framework request context (typed exactly `&Ctx`
-/// or `Ctx`) and so must not appear on the wire.
-fn is_context_param(param: &Param) -> bool {
-    matches!(param.ty.trim(), "Ctx" | "&Ctx")
-}
-
 /// The success payload type of a return string: one leading `Result<T, E>` /
 /// `Result<T>` layer is unwrapped to `T`; anything else is returned unchanged.
 fn success_payload(output: &str) -> &str {
@@ -294,140 +276,71 @@ fn first_type_argument(args: &str) -> &str {
     args.trim()
 }
 
-/// The HTTP verb an operation uses.
-#[derive(Debug, Clone, Copy)]
-enum Verb {
-    Get,
-    Post,
-}
-
-/// A method's resolved routing: the path template and the verb.
-struct Route {
-    path: String,
-    verb: Verb,
-    /// The success status code (`"201"` for `create`, else `"200"`).
-    status: &'static str,
-    /// For a `get`, the name of the path parameter (the first non-context
-    /// parameter), if any.
-    path_param: Option<&'static str>,
-}
-
-/// Resolves a method to its route per the crate's conventions.
-fn route_for(facade: &FacadeDescriptor, resource: &str, method: &MethodDescriptor) -> Route {
-    let base = format!("/{}/{}", facade.version, resource);
-    match method.name {
-        "create" => Route {
-            path: base,
-            verb: Verb::Post,
-            status: "201",
-            path_param: None,
-        },
-        "get" => {
-            let path_param = method
-                .params
-                .iter()
-                .find(|param| !is_context_param(param))
-                .map(|param| param.name);
-            let path = match path_param {
-                Some(name) => format!("{base}/{{{name}}}"),
-                None => base,
-            };
-            Route {
-                path,
-                verb: Verb::Get,
-                status: "200",
-                path_param,
-            }
-        }
-        "list" => Route {
-            path: base,
-            verb: Verb::Get,
-            status: "200",
-            path_param: None,
-        },
-        other => Route {
-            path: format!("{base}/{other}"),
-            verb: Verb::Post,
-            status: "200",
-            path_param: None,
-        },
-    }
-}
-
 /// Builds the operation object for a method under its resolved route.
 fn operation_for(facade: &FacadeDescriptor, method: &MethodDescriptor, route: &Route) -> Operation {
-    // Wire parameters: every declared parameter that is not the request context.
-    let wire_params: Vec<&Param> = method
-        .params
-        .iter()
-        .filter(|param| !is_context_param(param))
-        .collect();
-
     let mut parameters = Vec::new();
-    let mut request_body = None;
-
-    match route.verb {
-        Verb::Get => {
-            // GET carries no body: each wire parameter is a path or query field.
-            for param in &wire_params {
-                let in_path = route.path_param == Some(param.name);
-                parameters.push(Parameter {
-                    name: param.name.to_string(),
-                    location: if in_path { "path" } else { "query" }.to_string(),
-                    required: in_path,
-                    schema: schema_for_rust_type(param.ty),
-                });
+    let mut body: Vec<&Param> = Vec::new();
+    for (param, source) in method.params.iter().zip(&route.sources) {
+        let in_path = match source {
+            ArgSource::Context => continue,
+            ArgSource::Body => {
+                body.push(param);
+                continue;
             }
-        }
-        Verb::Post => {
-            // The generated `#[controller]` deserialises a write body AS the single
-            // parameter's DTO directly (`seiva::http::Valid<T>`), and rejects more
-            // than one body parameter. So the body schema IS that DTO's schema — an
-            // object keyed by parameter name would mis-document the wire contract.
-            match wire_params.as_slice() {
-                [] => {}
-                [only] => {
-                    request_body = Some(RequestBody {
-                        required: true,
-                        content: media("application/json", schema_for_rust_type(only.ty)),
-                    });
-                }
-                many => {
-                    // Unreachable through `#[controller]` (it forbids >1 body
-                    // parameter), but a hand-built descriptor could declare it;
-                    // document it honestly as an object keyed by parameter name.
-                    let mut properties = serde_json::Map::new();
-                    let mut required = Vec::new();
-                    for param in many {
-                        properties.insert(param.name.to_string(), schema_for_rust_type(param.ty));
-                        required.push(Value::from(param.name));
-                    }
-                    let schema = json!({
-                        "type": "object",
-                        "properties": Value::Object(properties),
-                        "required": Value::Array(required),
-                    });
-                    request_body = Some(RequestBody {
-                        required: true,
-                        content: media("application/json", schema),
-                    });
-                }
-            }
-        }
+            ArgSource::Path => true,
+            ArgSource::Query => false,
+        };
+        parameters.push(Parameter {
+            name: param.name.to_string(),
+            location: if in_path { "path" } else { "query" }.to_string(),
+            required: in_path,
+            schema: schema_for_rust_type(param.ty),
+        });
     }
 
-    let response_schema = schema_for_rust_type(success_payload(method.output));
-    let mut responses = BTreeMap::new();
-    responses.insert(
-        route.status.to_string(),
-        ResponseObject {
-            description: if route.status == "201" {
-                "Created"
-            } else {
-                "OK"
+    // The generated `#[controller]` deserialises a write body AS the single
+    // parameter's DTO directly (`seiva::http::Valid<T>`), and rejects more
+    // than one body parameter. So the body schema IS that DTO's schema — an
+    // object keyed by parameter name would mis-document the wire contract.
+    let body_schema = match body.as_slice() {
+        [] => None,
+        [only] => Some(schema_for_rust_type(only.ty)),
+        many => {
+            // Unreachable through `#[controller]` (it forbids >1 body
+            // parameter), but a hand-built descriptor could declare it;
+            // document it honestly as an object keyed by parameter name.
+            let mut properties = serde_json::Map::new();
+            let mut required = Vec::new();
+            for param in many {
+                properties.insert(param.name.to_string(), schema_for_rust_type(param.ty));
+                required.push(Value::from(param.name));
             }
-            .to_string(),
-            content: Some(media("application/json", response_schema)),
+            Some(json!({
+                "type": "object",
+                "properties": Value::Object(properties),
+                "required": Value::Array(required),
+            }))
+        }
+    };
+    let request_body = body_schema.map(|schema| RequestBody {
+        required: true,
+        content: media("application/json", schema),
+    });
+
+    let mut responses = BTreeMap::new();
+    let (description, content) = match route.success {
+        204 => ("No Content", None),
+        status => {
+            let schema = schema_for_rust_type(success_payload(method.output));
+            let description = if status == 201 { "Created" } else { "OK" };
+            (description, Some(media("application/json", schema)))
+        }
+    };
+    responses.insert(
+        route.success.to_string(),
+        ResponseObject {
+            description: description.to_string(),
+            content,
         },
     );
 
@@ -453,6 +366,16 @@ fn operation_for(facade: &FacadeDescriptor, method: &MethodDescriptor, route: &R
             "403".to_string(),
             ResponseObject {
                 description: "Forbidden — the caller lacks the required permission".to_string(),
+                content: problem(),
+            },
+        );
+    }
+    if !parameters.is_empty() {
+        responses.insert(
+            "400".to_string(),
+            ResponseObject {
+                description: "Bad Request — a value of the path or the query does not fit its type"
+                    .to_string(),
                 content: problem(),
             },
         );
@@ -529,6 +452,12 @@ struct PathItem {
     get: Option<Operation>,
     #[serde(skip_serializing_if = "Option::is_none")]
     post: Option<Operation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    put: Option<Operation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    patch: Option<Operation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    delete: Option<Operation>,
 }
 
 /// An operation object.
@@ -638,6 +567,7 @@ mod tests {
     const CTX_FACADE: FacadeDescriptor = FacadeDescriptor {
         name: "Accounts",
         version: "v2",
+        path: None,
         methods: &[
             MethodDescriptor {
                 name: "create",
@@ -653,6 +583,7 @@ mod tests {
                     },
                 ],
                 output: "Result<AccountDto, String>",
+                route: None,
             },
             MethodDescriptor {
                 name: "get",
@@ -668,6 +599,7 @@ mod tests {
                     },
                 ],
                 output: "Result<AccountDto>",
+                route: None,
             },
         ],
     };
@@ -805,6 +737,35 @@ mod tests {
             params[0]["schema"],
             json!({ "type": "integer", "format": "u64" })
         );
+    }
+
+    /// The controller knows the context by the last segment of its type. The document
+    /// must know it the same way, or it publishes the caller's identity as an input.
+    #[test]
+    fn a_context_written_with_its_path_is_not_on_the_wire_either() {
+        const FACADE: FacadeDescriptor = FacadeDescriptor {
+            name: "Accounts",
+            version: "v1",
+            path: None,
+            methods: &[MethodDescriptor {
+                name: "close",
+                requires: "accounts.close",
+                params: &[Param {
+                    name: "ctx",
+                    ty: "&seiva::http::Ctx",
+                }],
+                output: "Result<()>",
+                route: None,
+            }],
+        };
+        let info = ApiInfo {
+            title: "Accounts API".into(),
+            version: "1.0.0".into(),
+        };
+        let doc = openapi_document(info, &[FACADE]);
+        let close = &doc["paths"]["/v1/accounts/close"]["post"];
+        assert!(close.is_object());
+        assert!(close.get("requestBody").is_none(), "{close}");
     }
 
     #[test]
