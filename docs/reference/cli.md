@@ -603,7 +603,7 @@ renamed dependency, one with a `path` or a `git`, and a `[features]` entry as th
 lists each one with its line.
 
 It also sets every framework crate's version requirement to this CLI's
-(`"0.4"`), and repairs the project schema (ADR 0055). A CLI installed from git also writes
+(`"0.8"`), in every member of the workspace and every path dependency inside the project, and repairs the project schema (ADR 0055). A CLI installed from git also writes
 the `[patch.crates-io]` that takes those versions from its own revision, and one from
 crates.io removes it. A patch you wrote is left alone. For the schema, it writes
 `schema/<project>.schema` when the project lacks it, with a namespace per module and

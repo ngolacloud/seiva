@@ -8,6 +8,13 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`seiva upgrade` moves every crate of the workspace.** It read a list of folders, so a crate the
+  project had added elsewhere, such as `shared/platform`, stayed on the old version and the build got
+  two copies of the framework. It now follows the workspace members and the path dependencies inside
+  the project, and names a member pattern it cannot read.
+
 ## [0.8.0] - 2026-12-27
 
 A lost write on sqlx is an error and no longer a success, and a subscriber that panics no longer
