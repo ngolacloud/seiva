@@ -29,6 +29,10 @@ Todo o serviço construído sobre `router_with_modules` ganha, sem configuraçã
 - **Um `request-id` de correlação** em cada pedido/resposta.
 - **Entrada validada** → RFC 9457 `422` (ver [Validação](validation.md)), incluindo
   campos que o DTO não declara.
+- **Só se lê como JSON o que é JSON** — uma escrita com corpo cujo `Content-Type` não seja JSON, ou
+  falte, recebe um `415`. Um navegador pode enviá-las a partir de outro site sem preflight CORS.
+  Não é uma defesa completa contra CSRF, e uma escrita sem corpo não é verificada: se guardas uma
+  credencial num cookie, põe-lhe também `SameSite`.
 - **Protecção contra inventário impróprio (API9)** — o `/openapi.json` lista *todas*
   as fachadas montadas via descoberta em tempo de ligação, pelo que a superfície
   documentada corresponde à real.

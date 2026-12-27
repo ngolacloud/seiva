@@ -47,9 +47,10 @@ error responses as RFC 9457 problems:
 
 - The **request body** is the real DTO — add a field to `PlaceOrder` and it appears
   here on the next build, with no serializer to edit (ADR 0007).
-- The **`401` / `403` / `422`** responses are generated from the guard and the
+- The **`401` / `403` / `415` / `422`** responses are generated from the guard and the
   validator: a missing bearer is `401`, a caller without `orders.manage` is `403`,
-  and a body that fails `Validate` is a `422` `problem+json`. The contract
+  a body not sent as JSON is `415`, and one that fails `Validate` is a `422`
+  `problem+json`. The contract
   documents how the route *actually* behaves, because the same descriptor drives
   both the behaviour and the document.
 

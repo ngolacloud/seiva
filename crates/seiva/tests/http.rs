@@ -125,6 +125,28 @@ async fn guarded_route_anonymous_is_denied() {
 }
 
 #[tokio::test]
+async fn a_body_not_declared_as_json_is_a_415_problem() {
+    for content_type in [Some("text/plain"), None] {
+        let mut request = Request::builder()
+            .method("POST")
+            .uri("/demo")
+            .extension(Arc::new(Principal::new("user-1", ["demo.create"])));
+        if let Some(content_type) = content_type {
+            request = request.header("content-type", content_type);
+        }
+        let request = request.body(Body::from(r#"{"title":"first"}"#)).unwrap();
+
+        let response = guarded_app().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+        assert_eq!(response.headers()["content-type"], PROBLEM_JSON);
+        let body = json_body(response.into_body()).await;
+        assert_eq!(body["type"], "urn:seiva:unsupported-media-type");
+        assert_eq!(body["instance"], "/demo");
+        assert!(body["request_id"].is_string());
+    }
+}
+
+#[tokio::test]
 async fn invalid_body_is_a_422_problem() {
     let request = Request::builder()
         .method("POST")

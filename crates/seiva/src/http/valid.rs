@@ -1,13 +1,15 @@
 //! A typed, validated JSON body extractor.
 //!
 //! [`Valid<T>`] is the `Valid<Json<T>>`-style extractor: it reads the request
-//! body as JSON into `T`, then runs `T`'s [`Validate`] check. A parse failure or
-//! a validation failure both become a `422`
-//! [`Problem`]; otherwise the handler receives a value
-//! already known to be well-formed and valid.
+//! body as JSON into `T`, then runs `T`'s [`Validate`] check. A body not declared
+//! as JSON is a `415` [`Problem`], and a parse failure or a validation failure is
+//! a `422`; otherwise the handler receives a value already known to be
+//! well-formed and valid.
 
 use axum::body::Bytes;
 use axum::extract::{FromRequest, Request};
+use axum::http::header::CONTENT_TYPE;
+use axum::http::{HeaderMap, StatusCode};
 use serde::de::DeserializeOwned;
 
 use crate::http::problem::{problem_type, Problem, ProblemResponse};
@@ -18,6 +20,24 @@ use crate::http::request_id::RequestIdExt;
 // crate (ADR 0003). Re-exported here, so `seiva::http::{Validate, ValidationError}`
 // and the `Valid<T>` extractor below are unchanged for every existing caller.
 pub use seiva_core::wire::{Validate, ValidationError};
+
+/// Whether the request declares its body as JSON: `application/json` or
+/// `application/<name>+json`, with any parameters.
+fn declares_json(headers: &HeaderMap) -> bool {
+    let Some(value) = headers.get(CONTENT_TYPE).and_then(|v| v.to_str().ok()) else {
+        return false;
+    };
+    let media_type = value.split(';').next().unwrap_or_default().trim();
+    let Some((kind, subtype)) = media_type.split_once('/') else {
+        return false;
+    };
+    let subtype = subtype.to_ascii_lowercase();
+    kind.eq_ignore_ascii_case("application")
+        && (subtype == "json"
+            || subtype
+                .strip_suffix("+json")
+                .is_some_and(|name| !name.is_empty()))
+}
 
 /// A request body that deserialized into `T` and passed `T`'s [`Validate`]
 /// check. Destructure it as `Valid(value)` in a handler.
@@ -36,6 +56,23 @@ where
     async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
         let request_id = request.extensions().request_id();
         let instance = request.uri().path().to_owned();
+        // A browser sends a cross-origin `text/plain` or form body, or one with no
+        // type, without a CORS preflight. Reading those as JSON would let another
+        // site write on behalf of a user whose credential the browser attaches by
+        // itself, such as a cookie (CSRF). Checked before the body is read.
+        if !declares_json(request.headers()) {
+            return Err(
+                Problem::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "Unsupported Media Type")
+                    .with_type(problem_type::UNSUPPORTED_MEDIA_TYPE)
+                    .with_detail(
+                        "the request body must be sent with `Content-Type: application/json`",
+                    )
+                    .with_instance(instance)
+                    .with_request_id_opt(request_id)
+                    .into(),
+            );
+        }
+
         // Use axum's `Bytes` extractor rather than `into_body()` + `to_bytes(_,
         // usize::MAX)`: `Bytes` honours the router's `DefaultBodyLimit`, so an
         // oversized body is rejected before it is buffered into memory (OWASP
@@ -99,7 +136,6 @@ where
 mod tests {
     use super::*;
     use axum::body::Body;
-    use axum::http::StatusCode;
 
     #[derive(Debug, serde::Deserialize)]
     struct Dto {
@@ -116,11 +152,61 @@ mod tests {
     }
 
     async fn extract(json: &str) -> Result<Valid<Dto>, ProblemResponse> {
-        let request = Request::builder()
-            .uri("/v1/things")
-            .body(Body::from(json.to_owned()))
-            .unwrap();
+        extract_as(Some("application/json"), json).await
+    }
+
+    async fn extract_as(
+        content_type: Option<&str>,
+        json: &str,
+    ) -> Result<Valid<Dto>, ProblemResponse> {
+        let mut request = Request::builder().uri("/v1/things");
+        if let Some(content_type) = content_type {
+            request = request.header("content-type", content_type);
+        }
+        let request = request.body(Body::from(json.to_owned())).unwrap();
         Valid::<Dto>::from_request(request, &()).await
+    }
+
+    #[tokio::test]
+    async fn accepts_every_spelling_of_a_json_content_type() {
+        for content_type in [
+            "application/json",
+            "application/json; charset=utf-8",
+            "Application/JSON ;charset=UTF-8",
+            "application/merge-patch+json",
+            "application/vnd.api+json; ext=x",
+        ] {
+            let valid = extract_as(Some(content_type), r#"{"name":"widget"}"#).await;
+            assert!(valid.is_ok(), "{content_type} must be accepted");
+        }
+    }
+
+    #[tokio::test]
+    async fn refuses_a_body_that_is_not_declared_as_json_with_415() {
+        // The first three are what a browser sends across origins without a CORS
+        // preflight; so is a body with no type at all.
+        for content_type in [
+            Some("text/plain"),
+            Some("application/x-www-form-urlencoded"),
+            Some("multipart/form-data; boundary=x"),
+            Some("text/plain; application/json"),
+            Some("text/plain, application/json"),
+            Some("text/plain;+json"),
+            Some("text/json"),
+            Some("application/jsonp"),
+            Some("application/+json"),
+            Some(""),
+            None,
+        ] {
+            let err = extract_as(content_type, r#"{"name":"widget"}"#)
+                .await
+                .expect_err(&format!("{content_type:?} must be refused"));
+            assert_eq!(
+                err.0.status,
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "{content_type:?}"
+            );
+        }
     }
 
     #[tokio::test]

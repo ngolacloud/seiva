@@ -25,8 +25,9 @@ O handler `#[seiva::controller]` extrai exactamente o que o método precisa:
 - um **`get`** lê o id a partir do caminho; um **`list`** lê uma consulta opcional.
 
 Um corpo de tamanho excessivo (acima do limite por omissão de 1 MiB) é rejeitado com
-`413` antes de o handler correr, e um campo que o DTO não declara é recusado com `422`.
-Para ficheiros grandes, ver [Armazenamento de objectos](../object-storage.md).
+`413` antes de o handler correr, um que não venha como JSON com `415`, e um campo que o
+DTO não declara é recusado com `422`. Para ficheiros grandes, ver
+[Armazenamento de objectos](../object-storage.md).
 
 ## Respostas
 

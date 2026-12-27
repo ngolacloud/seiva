@@ -69,7 +69,8 @@ pub struct ServiceRequest {
 
 impl ServiceRequest {
     /// A request with no headers and an empty body — the common starting point a
-    /// caller then fills in.
+    /// caller then fills in. A JSON body needs its `Content-Type: application/json`:
+    /// a Seiva service answers `415` without it.
     #[must_use]
     pub fn new(method: impl Into<String>, path: impl Into<String>) -> Self {
         Self {

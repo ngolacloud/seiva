@@ -55,6 +55,7 @@ a lista inteira, para um cliente que queira conferir o seu catálogo contra ela.
 | `urn:seiva:idempotent-request-in-progress` | 409 | O primeiro pedido com esta chave ainda está a correr |
 | `urn:seiva:idempotency-key-invalid` | 400 | O cabeçalho `Idempotency-Key` falta ou está malformado |
 | `urn:seiva:request-body-rejected` | 400/413 | O corpo não se conseguiu ler, ou era grande de mais |
+| `urn:seiva:unsupported-media-type` | 415 | O pedido não declara o corpo como JSON |
 | `urn:seiva:unprocessable-entity` | 422 | O corpo leu-se mas não validou |
 | `urn:seiva:malformed-json` | 422 | O corpo não é JSON bem formado |
 | `urn:seiva:unknown-field` | 422 | O corpo leva um campo que o esquema não aceita |

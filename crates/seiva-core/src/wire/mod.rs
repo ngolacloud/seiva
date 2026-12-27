@@ -215,6 +215,8 @@ pub mod problem_type {
     /// `400`/`413` — the request body could not be read, or was too large. The
     /// status varies; the reason does not.
     pub const REQUEST_BODY_REJECTED: &str = "urn:seiva:request-body-rejected";
+    /// `415` — the request does not declare its body as JSON.
+    pub const UNSUPPORTED_MEDIA_TYPE: &str = "urn:seiva:unsupported-media-type";
     /// `422` — the body is not well-formed JSON.
     pub const MALFORMED_JSON: &str = "urn:seiva:malformed-json";
     /// `422` — the body carries a field the schema does not accept.
@@ -241,7 +243,7 @@ pub mod problem_type {
 
     /// Every published type, for a client that wants the whole list and for the
     /// tests that keep it well-formed.
-    pub const ALL: [&str; 23] = [
+    pub const ALL: [&str; 24] = [
         UNAUTHORIZED,
         FORBIDDEN,
         NOT_FOUND,
@@ -255,6 +257,7 @@ pub mod problem_type {
         CREDENTIAL_REJECTED,
         AUTHENTICATION_UNAVAILABLE,
         REQUEST_BODY_REJECTED,
+        UNSUPPORTED_MEDIA_TYPE,
         MALFORMED_JSON,
         UNKNOWN_FIELD,
         VALIDATION_FAILED,

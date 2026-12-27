@@ -25,8 +25,8 @@ The `#[seiva::controller]` handler extracts exactly what the method needs:
 - a **`get`** reads the id from the path; a **`list`** reads an optional query.
 
 An oversized body (over the 1 MiB default) is rejected with `413` before the handler
-runs, and a field the DTO does not declare is refused with `422`. For large files, see
-[Object storage](../object-storage.md).
+runs, one not sent as JSON with `415`, and a field the DTO does not declare is refused
+with `422`. For large files, see [Object storage](../object-storage.md).
 
 ## Responses
 

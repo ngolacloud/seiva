@@ -29,6 +29,8 @@ O controlador gerado lê um corpo de escrita com `seiva::http::Valid<T>`: desser
 o JSON para `T` e depois chama `T::validate()`. O corpo **é** o DTO — não há objecto
 de envolvimento. Em caso de falha:
 
+- um corpo que não venha como `application/json` (ou `application/*+json`), ou sem
+  `Content-Type` → `415`;
 - um corpo JSON malformado ou uma incompatibilidade de tipo → **`422 Unprocessable
   Entity`**;
 - um campo que o DTO não declara → `422`, com o nome do campo;
