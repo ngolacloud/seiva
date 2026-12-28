@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub mod lite;
+mod reach;
 
 /// A single contract violation found by the check.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -211,7 +212,7 @@ fn is_data_layer_dep(dep: &str) -> bool {
 }
 
 /// Whether a dependency is a transport: a Seiva transport crate or the server
-/// stack under one. A `facade` may name none of them.
+/// stack under one. `facade`, `domain` and `application` may name none of them.
 fn is_transport_dep(dep: &str) -> bool {
     matches!(dep, "axum" | "axum-core" | "hyper" | "tonic" | "tower")
 }
@@ -232,8 +233,12 @@ fn forbidden_layer_dep(module: &str, layer: &str, dep: &str) -> Option<String> {
     let suffix = layer_suffix(dep);
     match layer {
         // Depends only on shared kernel types.
-        "domain" => (dep == "seiva" || dep == "seiva-core" || is_dorm(dep) || suffix.is_some())
-            .then(|| format!("`domain` depends only on shared kernel types, not `{dep}`")),
+        "domain" => (dep == "seiva"
+            || dep == "seiva-core"
+            || is_dorm(dep)
+            || is_transport_dep(dep)
+            || suffix.is_some())
+        .then(|| format!("`domain` depends only on shared kernel types, not `{dep}`")),
         // The public contract: shared kernel + `seiva-core` only, and no
         // transport — the same contract drives HTTP, gRPC and MCP, so naming one
         // of them would drag it into every caller. The request context `Ctx`,
@@ -266,6 +271,11 @@ fn forbidden_layer_dep(module: &str, layer: &str, dep: &str) -> Option<String> {
             if dep == "seiva" || is_dorm(dep) {
                 Some(format!(
                     "`application` stays free of the framework runtime and the data layer, not `{dep}`"
+                ))
+            } else if is_transport_dep(dep) {
+                Some(format!(
+                    "`application` stays free of the transport, not `{dep}`: a use case does not \
+                     know who calls it, so HTTP belongs in `interface`"
                 ))
             } else if matches!(suffix, Some("infrastructure" | "interface")) {
                 Some(format!(
@@ -476,8 +486,30 @@ pub enum LintError {
 /// an empty clean report (0 modules checked) rather than an error.
 pub fn lint_project(root: &Path) -> Result<Report, LintError> {
     let modules_dir = root.join("modules");
+    let registered = std::fs::read_to_string(root.join("seiva.toml"))
+        .ok()
+        .map(|project| crate::scaffold::registered_modules(&project));
+    // A registered module the scan below cannot find would leave every rule unread, which
+    // must not look like passing them.
+    let missing: Vec<Violation> = registered
+        .iter()
+        .flatten()
+        .filter(|name| !modules_dir.join(name).join("module.toml").is_file())
+        .map(|name| Violation {
+            rule: "missing-manifest",
+            module: name.clone(),
+            message: format!(
+                "seiva.toml registers [modules.{name}], but modules/{name}/module.toml does not \
+                 exist, so its contract cannot be checked: write the manifest, or remove the \
+                 registration"
+            ),
+        })
+        .collect();
     if !modules_dir.is_dir() {
-        return Ok(Report::default());
+        return Ok(Report {
+            violations: missing,
+            ..Report::default()
+        });
     }
 
     let mut manifests = Vec::new();
@@ -509,11 +541,14 @@ pub fn lint_project(root: &Path) -> Result<Report, LintError> {
     }
 
     let mut report = check_contracts(&manifests);
+    // Their layers are still there to read.
+    let without_manifest = missing.iter().map(|v| modules_dir.join(&v.module));
+    module_dirs.extend(without_manifest.filter(|dir| dir.is_dir()));
+    report.violations.extend(missing);
 
     // A module on disk that seiva.toml does not register is served by nothing: it is
     // what a generator that stopped half-way leaves behind.
-    if let Ok(project) = std::fs::read_to_string(root.join("seiva.toml")) {
-        let registered = crate::scaffold::registered_modules(&project);
+    if let Some(registered) = &registered {
         for dir in &module_dirs {
             let name = dir.file_name().unwrap_or_default().to_string_lossy();
             if !registered.iter().any(|m| *m == name) {
@@ -533,8 +568,27 @@ pub fn lint_project(root: &Path) -> Result<Report, LintError> {
     // Fitness function 2: the layer dependency rule, read from each module's
     // five layer-crate Cargo.toml files.
     let mut module_layers = Vec::new();
+    let mut reached = Vec::new();
     for dir in &module_dirs {
         if let Some(scanned) = scan_one_module(dir)? {
+            let layered = identity_is_layered(dir);
+            for layer in reach::LAYERS_FOLLOWED {
+                let Some(names) = scanned.layers.get(layer) else {
+                    continue;
+                };
+                let (manifest_dir, only) = if layered {
+                    (dir.join(layer), None)
+                } else {
+                    (dir.clone(), Some(names.as_slice()))
+                };
+                reached.extend(reach::check(
+                    root,
+                    &scanned.module,
+                    layer,
+                    &manifest_dir,
+                    only,
+                ));
+            }
             module_layers.push(scanned);
         }
         // A lite module's code outside its five layers escapes the rule: report it.
@@ -545,6 +599,7 @@ pub fn lint_project(root: &Path) -> Result<Report, LintError> {
         }
     }
     report.violations.extend(check_layers(&module_layers));
+    report.violations.extend(reached);
     // Fitness function 3: data-layer neutrality (ADR 0030) — no ORM/adapter crate
     // named by `application`/`domain`.
     report
