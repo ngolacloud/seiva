@@ -14,6 +14,9 @@
 //! - **The lease recovers work.** A row left `in_flight` by a crashed worker
 //!   becomes claimable again once `lease_expires_at` has passed, which is why a
 //!   lease exists rather than a timeout that merely reports.
+//! - **One clock, the database's.** Leases, delays and "due now" are stamped and compared
+//!   with `statement_timestamp()`. With each worker's own clock, one that runs ahead takes a
+//!   job another is still running. A `run_at` the caller chose is the caller's.
 //! - **The attempt is spent at claim time**, exactly as the in-memory double
 //!   spends it. A worker that crashes mid-handle must not get its attempt back, or
 //!   a job that reliably crashes its worker is retried forever and never
@@ -280,6 +283,21 @@ fn at(time: SystemTime) -> DateTime<Utc> {
     DateTime::<Utc>::from(time)
 }
 
+/// The database's clock. `clock_timestamp()` would do, but it is volatile, and a comparison
+/// with a volatile value cannot use the index.
+const NOW: &str = "statement_timestamp()";
+
+/// SQL for the database's clock plus the microseconds bound at `$bind`.
+fn now_plus(bind: u8) -> String {
+    format!("{NOW} + ${bind}::BIGINT * INTERVAL '1 microsecond'")
+}
+
+/// `duration` for [`now_plus`], held to a century: more is past what `TIMESTAMPTZ` adds.
+fn micros(duration: Duration) -> i64 {
+    const CENTURY: i64 = 100 * 365 * 24 * 60 * 60 * 1_000_000;
+    i64::try_from(duration.as_micros()).map_or(CENTURY, |us| us.min(CENTURY))
+}
+
 /// `TIMESTAMPTZ` back to an instant.
 fn instant(time: DateTime<Utc>) -> SystemTime {
     SystemTime::from(time)
@@ -360,13 +378,13 @@ impl JobQueue for PgJobQueue {
         check_new_job(&new)?;
         let table = self.table();
         let scope = idempotency_scope(new.scope());
-        let run_at = at(new.due_at().unwrap_or_else(SystemTime::now));
+        let run_at = new.due_at().map(at);
         let id = mint_id()?;
 
         let Some(key) = new.key() else {
             let sql = format!(
                 "INSERT INTO {table} (id, kind, payload, scope, status, run_at, max_attempts) \
-                 VALUES ($1, $2, $3, $4, 'pending', $5, $6)"
+                 VALUES ($1, $2, $3, $4, 'pending', COALESCE($5, {NOW}), $6)"
             );
             sqlx::query(AssertSqlSafe(sql))
                 .bind(id.0.as_slice())
@@ -390,7 +408,7 @@ impl JobQueue for PgJobQueue {
         let sql = format!(
             "INSERT INTO {table} \
                  (id, kind, payload, scope, status, run_at, max_attempts, idempotency_key) \
-             VALUES ($1, $2, $3, $4, 'pending', $5, $6, $7) \
+             VALUES ($1, $2, $3, $4, 'pending', COALESCE($5, {NOW}), $6, $7) \
              ON CONFLICT (scope, idempotency_key) WHERE idempotency_key IS NOT NULL \
              DO NOTHING \
              RETURNING id"
@@ -442,8 +460,6 @@ impl JobQueue for PgJobQueue {
             return Ok(Vec::new());
         }
         let table = self.table();
-        let now = SystemTime::now();
-        let expires = at(now + lease);
         let owned: Vec<String> = kinds.iter().map(|k| (*k).to_owned()).collect();
 
         // The sweep comes first, and it is not an optimisation. A row whose lease
@@ -465,14 +481,13 @@ impl JobQueue for PgJobQueue {
                 SET status = 'dead',
                     lease_expires_at = NULL,
                     last_error = $1,
-                    failed_at = $2
+                    failed_at = {NOW}
               WHERE status = 'in_flight'
-                AND lease_expires_at <= $2
+                AND lease_expires_at <= {NOW}
                 AND attempt >= max_attempts"
         );
         sqlx::query(AssertSqlSafe(sweep))
             .bind(LEASE_LAPSED_WITH_NO_ATTEMPTS_LEFT)
-            .bind(at(now))
             .execute(&self.pool)
             .await
             .map_err(backend)?;
@@ -490,23 +505,23 @@ impl JobQueue for PgJobQueue {
                 SET status = 'in_flight',
                     attempt = j.attempt + 1,
                     claim_token = j.claim_token + 1,
-                    lease_expires_at = $1
+                    lease_expires_at = {expires}
               WHERE j.id IN (
                       SELECT c.id FROM {table} AS c
                        WHERE c.kind = ANY($2)
-                         AND ( (c.status = 'pending' AND c.run_at <= $3)
-                            OR (c.status = 'in_flight' AND c.lease_expires_at <= $3) )
+                         AND ( (c.status = 'pending' AND c.run_at <= {NOW})
+                            OR (c.status = 'in_flight' AND c.lease_expires_at <= {NOW}) )
                        ORDER BY c.run_at
-                       LIMIT $4
+                       LIMIT $3
                        FOR UPDATE SKIP LOCKED
                     )
           RETURNING j.id, j.kind, j.payload, j.scope, j.attempt, j.max_attempts,
-                    j.claim_token, j.lease_expires_at"
+                    j.claim_token, j.lease_expires_at",
+            expires = now_plus(1),
         );
         let rows: Vec<LeasedRow> = sqlx::query_as(AssertSqlSafe(sql))
-            .bind(expires)
+            .bind(micros(lease))
             .bind(&owned[..])
-            .bind(at(now))
             .bind(i64::try_from(limit).unwrap_or(i64::MAX))
             .fetch_all(&self.pool)
             .await
@@ -530,14 +545,15 @@ impl JobQueue for PgJobQueue {
 
     async fn renew(&self, job: &LeasedJob, lease: Duration) -> JobResult<bool> {
         let sql = format!(
-            "UPDATE {} SET lease_expires_at = $3 \
+            "UPDATE {} SET lease_expires_at = {} \
               WHERE id = $1 AND claim_token = $2 AND status = 'in_flight'",
-            self.table()
+            self.table(),
+            now_plus(3)
         );
         let affected = sqlx::query(AssertSqlSafe(sql))
             .bind(job.id().0.as_slice())
             .bind(token_to_sql(job.claim()))
-            .bind(at(SystemTime::now() + lease))
+            .bind(micros(lease))
             .execute(&self.pool)
             .await
             .map_err(backend)?
@@ -559,15 +575,16 @@ impl JobQueue for PgJobQueue {
         // job back cannot also ack it. The attempt is **not** touched: it was spent
         // at claim time, which is where the double spends it too.
         let sql = format!(
-            "UPDATE {} SET status = 'pending', run_at = $3, lease_expires_at = NULL, \
+            "UPDATE {} SET status = 'pending', run_at = {}, lease_expires_at = NULL, \
                            claim_token = $4 \
               WHERE id = $1 AND claim_token = $2",
-            self.table()
+            self.table(),
+            now_plus(3)
         );
         let affected = sqlx::query(AssertSqlSafe(sql))
             .bind(job.id().0.as_slice())
             .bind(token_to_sql(job.claim()))
-            .bind(at(SystemTime::now() + delay))
+            .bind(micros(delay))
             .bind(token_to_sql(ClaimToken::UNCLAIMED))
             .execute(&self.pool)
             .await
@@ -579,7 +596,7 @@ impl JobQueue for PgJobQueue {
     async fn fail(&self, job: &LeasedJob, error: &str) -> JobResult<bool> {
         let sql = format!(
             "UPDATE {} SET status = 'dead', lease_expires_at = NULL, \
-                           last_error = $3, failed_at = $4 \
+                           last_error = $3, failed_at = {NOW} \
               WHERE id = $1 AND claim_token = $2",
             self.table()
         );
@@ -587,7 +604,6 @@ impl JobQueue for PgJobQueue {
             .bind(job.id().0.as_slice())
             .bind(token_to_sql(job.claim()))
             .bind(error)
-            .bind(at(SystemTime::now()))
             .execute(&self.pool)
             .await
             .map_err(backend)?
@@ -696,7 +712,7 @@ impl DeadLetterQueue for PgJobQueue {
         // reads it while the row is pending, and `fail` writes it afresh if this
         // run dies too.
         let sql = format!(
-            "UPDATE {} SET status = 'pending', run_at = $3, attempt = 0, \
+            "UPDATE {} SET status = 'pending', run_at = {NOW}, attempt = 0, \
                            claim_token = 0, lease_expires_at = NULL, failed_at = NULL \
               WHERE id = $1 AND scope = $2 AND status = 'dead'",
             self.table()
@@ -704,7 +720,6 @@ impl DeadLetterQueue for PgJobQueue {
         let affected = sqlx::query(AssertSqlSafe(sql))
             .bind(id.0.as_slice())
             .bind(idempotency_scope(scope))
-            .bind(at(SystemTime::now()))
             .execute(&self.pool)
             .await
             .map_err(backend)?
