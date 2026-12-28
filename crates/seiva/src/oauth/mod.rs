@@ -6,8 +6,9 @@
 //!
 //! # The two rules a caller cannot break
 //!
-//! **An unknown `client_id` or a redirect URI that is not an exact match never
-//! redirects.** [`AuthorizeError::redirectable`] says so for every error, and it
+//! **An unknown `client_id` or a redirect URI that is not registered never
+//! redirects.** The match is exact, except for the port of a native client's loopback
+//! address ([`Client::allows_redirect`]). [`AuthorizeError::redirectable`] says so for every error, and it
 //! is `false` for exactly those two. Redirecting an error to an unvalidated URI
 //! makes the authorization server an open redirector, and hands it the `state`
 //! and any code of a legitimate client.
