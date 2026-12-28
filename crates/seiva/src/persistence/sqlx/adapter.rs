@@ -1,6 +1,6 @@
 //! The sqlx adapter proper, gated behind the `sqlx` feature.
 
-use super::network::Relay;
+use super::network::{self, Relay};
 use crate::ambient_tx::{
     boxed, current_scope as shared_current_scope, with_current_tx_mut, TxState,
 };
@@ -354,9 +354,9 @@ pub async fn connect_with(config: &SqlxConfig, limits: PoolLimits) -> Result<PgP
 
 /// Whether sqlx may use clear text over a network without anybody having asked for it.
 fn may_be_in_clear(options: &PgConnectOptions) -> bool {
-    let host = options.get_host().trim_matches(['[', ']']);
+    let host = network::address(options);
     let local = options.get_socket().is_some()
-        || host.starts_with('/')
+        || options.get_host().starts_with('/')
         || host == "localhost"
         || host
             .parse::<std::net::IpAddr>()
@@ -907,6 +907,7 @@ mod tests {
             ("postgres://u@db.example.com/x", true),
             ("postgres://u@10.0.0.7/x", true),
             ("postgres://u@db/x?sslmode=allow", true),
+            ("postgres://u@localhost/x?hostaddr=10.0.0.7", true),
             // Asked for, or never in clear text.
             ("postgres://u@db/x?sslmode=disable", false),
             ("postgres://u@db/x?sslmode=require", false),
@@ -915,6 +916,7 @@ mod tests {
             ("postgres://u@localhost/x", false),
             ("postgres://u@127.0.0.1/x", false),
             ("postgres://u@[::1]/x", false),
+            ("postgres://u@db/x?hostaddr=127.0.0.1", false),
             ("postgres:///x?host=/var/run/postgresql", false),
         ] {
             assert_eq!(may_be_in_clear(&dsn.parse().unwrap()), surprise, "{dsn}");

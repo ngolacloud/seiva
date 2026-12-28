@@ -137,3 +137,29 @@ async fn other_routes_keep_the_rule_of_the_credential() {
         assert_eq!((answer.0, answer.1.as_str()), (200, home), "{verb} {uri}");
     }
 }
+
+/// The audit runs before the authorizer, and still records where the change was made.
+#[tokio::test]
+async fn the_audit_has_the_tenant_of_the_parent() {
+    let sink = seiva_core::testing::RecordingAuditSink::new();
+    let state: Arc<dyn seiva_core::ports::AuditSink> = Arc::new(sink.clone());
+    let app = ScopedAccess::new(Arc::new(Memberships)).protect(channels_router(Service));
+    let app = app.layer(axum::middleware::from_fn_with_state(
+        state,
+        seiva::http::audit,
+    ));
+    // Allowed in `a b`, refused in `b`, and not a member of `c`.
+    for org in ["a%20b", "b", "c"] {
+        let request = Request::delete(format!("/v1/orgs/{org}/channels/1"));
+        let request = request.extension(Arc::new(ana().unwrap()));
+        let request = request.body(Body::empty()).unwrap();
+        app.clone().oneshot(request).await.unwrap();
+    }
+    let entries = sink.entries();
+    let seen: Vec<_> = entries
+        .iter()
+        .map(|entry| (entry.outcome.as_str(), entry.tenant.as_deref()))
+        .collect();
+    let home = ("404", Some("home"));
+    assert_eq!(seen, [("200", Some("a b")), ("403", Some("b")), home]);
+}

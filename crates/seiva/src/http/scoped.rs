@@ -90,6 +90,11 @@ impl ScopedAccess {
     }
 }
 
+/// On a response: the tenant the request acted in, for [`audit`](crate::http::audit), which
+/// runs before the authorizer and sees only the tenant of the credential.
+#[derive(Clone)]
+pub(crate) struct ActedIn(pub(crate) Option<String>);
+
 /// What the guard of one generated route checks. For the code `#[seiva::controller]` writes.
 #[doc(hidden)]
 #[derive(Clone)]
@@ -130,6 +135,11 @@ pub async fn route_guard(
                 Ok(request) => request,
                 Err(refused) => return *refused,
             };
+            let tenant = request.extensions().get::<Arc<Principal>>();
+            let tenant = ActedIn(tenant.and_then(|principal| principal.tenant.clone()));
+            let mut response = enforce(guard.required, request, next).await;
+            response.extensions_mut().insert(tenant);
+            return response;
         }
     }
     enforce(guard.required, request, next).await
