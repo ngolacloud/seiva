@@ -24,7 +24,7 @@
 //! ```
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use argon2::password_hash::{
@@ -124,8 +124,11 @@ impl PasswordHasher for Argon2idHasher {
 /// string, so hashes made by any registered backend (including ones imported from
 /// another system) verify. [`needs_rehash`](Self::needs_rehash) reports when a
 /// stored hash should be upgraded on the next successful login.
+///
+/// A clone shares the same backends.
+#[derive(Clone)]
 pub struct PasswordHashers {
-    hashers: Vec<Box<dyn PasswordHasher>>,
+    hashers: Vec<Arc<dyn PasswordHasher>>,
 }
 
 impl std::fmt::Debug for PasswordHashers {
@@ -144,7 +147,7 @@ impl Default for PasswordHashers {
     /// [`verify_password`] functions.
     fn default() -> Self {
         Self {
-            hashers: vec![Box::new(Argon2idHasher)],
+            hashers: vec![Arc::new(Argon2idHasher)],
         }
     }
 }
@@ -153,7 +156,7 @@ impl PasswordHashers {
     /// A registry whose preferred (new-password) hasher is `preferred`.
     pub fn new(preferred: impl PasswordHasher + 'static) -> Self {
         Self {
-            hashers: vec![Box::new(preferred)],
+            hashers: vec![Arc::new(preferred)],
         }
     }
 
@@ -161,7 +164,7 @@ impl PasswordHashers {
     /// always use the preferred one). Returns `self` so calls can be chained.
     #[must_use]
     pub fn with(mut self, fallback: impl PasswordHasher + 'static) -> Self {
-        self.hashers.push(Box::new(fallback));
+        self.hashers.push(Arc::new(fallback));
         self
     }
 
@@ -931,7 +934,6 @@ mod tests {
     #[tokio::test]
     async fn replicas_share_one_login_limit() {
         use seiva_core::testing::InMemoryRateLimitStore;
-        use std::sync::Arc;
 
         // One store, two processes.
         let store = Arc::new(InMemoryRateLimitStore::new());
@@ -986,6 +988,39 @@ mod tests {
         assert_ne!(key("acme", "alice"), key("acme", "bob"));
         assert_ne!(key("a:b", "c"), key("a", "b:c"));
         assert_ne!(key("ab", "c"), key("a", "bc"));
+    }
+
+    /// On this one-thread runtime, a hash computed by the task would stop every other task.
+    #[tokio::test]
+    async fn a_login_leaves_the_runtime_free_while_it_hashes() {
+        use seiva_core::testing::InMemoryRateLimitStore;
+        /// Verifies only once another task has run.
+        struct Waits(std::sync::Mutex<std::sync::mpsc::Receiver<()>>);
+        impl PasswordHasher for Waits {
+            fn id(&self) -> &'static str {
+                "waits"
+            }
+            fn hash(&self, _: &str) -> Result<String, AuthError> {
+                Ok(String::new())
+            }
+            fn identifies(&self, _: &str) -> bool {
+                true
+            }
+            fn verify(&self, _: &str, _: &str) -> Result<bool, AuthError> {
+                let other = self.0.lock().unwrap();
+                Ok(other.recv_timeout(Duration::from_secs(5)).is_ok())
+            }
+            fn needs_rehash(&self, _: &str) -> bool {
+                false
+            }
+        }
+        let (ran, waits) = std::sync::mpsc::channel();
+        let hashers = PasswordHashers::new(Waits(std::sync::Mutex::new(waits)));
+        let throttle = SharedLoginThrottle::new(Arc::new(InMemoryRateLimitStore::new()), "acme");
+        let other = tokio::spawn(async move { ran.send(()) });
+        let login = throttle.authenticate(&hashers, "x", "right", Some("$waits$"));
+        assert!(login.await.is_ok(), "no other task ran during the hash");
+        other.await.unwrap().unwrap();
     }
 
     #[tokio::test]

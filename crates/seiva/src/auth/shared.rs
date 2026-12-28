@@ -22,7 +22,8 @@ pub enum SharedLoginError {
     BadCredentials,
     /// The stored hash could not be used: a data error, not a wrong guess.
     Auth(AuthError),
-    /// The store did not answer, so the password was not checked. Answer `503`.
+    /// The store did not answer, or the server is stopping, so the password was not checked.
+    /// Answer `503`.
     Store(BoxError),
 }
 
@@ -118,8 +119,10 @@ impl SharedLoginThrottle {
     /// [`authenticate_account`](super::authenticate_account) of a service with replicas.
     ///
     /// The key is what the caller chooses, usually the username. Write it the same way every
-    /// time (one case, no spaces around), or each spelling has its own budget. The password hash
-    /// is computed on the calling task.
+    /// time (one case, no spaces around), or each spelling has its own budget.
+    ///
+    /// The password hash is computed on tokio's blocking threads, so other tasks go on
+    /// meanwhile. Outside a tokio runtime it is computed on the calling thread.
     ///
     /// With the username alone, anybody who knows it can spend its attempts and keep its owner
     /// out. The username with the address of the client, in one key, avoids that; then keep a
@@ -149,7 +152,23 @@ impl SharedLoginThrottle {
             // A decision this build does not know is not a permission.
             _ => return Err(SharedLoginError::LockedOut(self.window)),
         }
-        match hashers.verify_account(password, stored_phc) {
+        let verified = match tokio::runtime::Handle::try_current() {
+            Err(_) => hashers.verify_account(password, stored_phc),
+            Ok(runtime) => {
+                let hashers = hashers.clone();
+                let (password, stored) = (password.to_owned(), stored_phc.map(str::to_owned));
+                let verify = move || hashers.verify_account(&password, stored.as_deref());
+                match runtime.spawn_blocking(verify).await {
+                    Ok(verified) => verified,
+                    Err(e) => match e.try_into_panic() {
+                        Ok(panic) => std::panic::resume_unwind(panic),
+                        // The runtime is shutting down, and the password was not checked.
+                        Err(e) => return Err(SharedLoginError::Store(e.into())),
+                    },
+                }
+            }
+        };
+        match verified {
             Ok(Some(authenticated)) => Ok(authenticated),
             Ok(None) => Err(SharedLoginError::BadCredentials),
             Err(e) => Err(SharedLoginError::Auth(e)),
