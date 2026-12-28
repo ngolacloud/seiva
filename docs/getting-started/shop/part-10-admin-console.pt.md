@@ -31,6 +31,12 @@ omissão que a API (Parte 5). As flags `can.*` apenas escondem affordances; o ba
 continua a impor cada operação, por isso a consola nunca pode conceder um acesso que
 o contrato negue.
 
+Um módulo que serve a sua lista passa a uma tabela. A consola encontra a edição e a eliminação pelo
+verbo e pelo caminho do contrato: `PATCH` ou `PUT`, e `DELETE`, em `…/{id}`, ou `POST …/update` e
+`POST …/delete`. Numa fachada
+[sob um recurso pai](../../topics/transport/controllers-and-routing.md#uma-fachada-sob-um-recurso-pai), pede primeiro
+o pai. Um campo que se pode limpar tem uma caixa *clear*.
+
 ## Montar a consola na raiz de composição
 
 Em `apps/shop-api` a consola é fundida no router dos módulos *antes* das camadas da

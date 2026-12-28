@@ -47,7 +47,7 @@ try {
   await form.waitFor();
   const username = `e2e_${Date.now()}`;
   await form.locator('[data-k="username"]').fill(username);
-  await form.locator('[data-k="password"]').fill("s3cr3t-p@ss");
+  await form.locator('[data-k="password"]').fill("s3cr3t-p@ssphrase");
   await form.locator('button[type="submit"]').click();
   const out = form.locator(".out");
   await out.waitFor();
@@ -59,7 +59,7 @@ try {
   const outText = await out.textContent();
   assert.match(outText, /\b20[01]\b/, `create should return 2xx, got: ${outText}`);
   assert.ok(outText.includes(username), "the response echoes the created username");
-  assert.ok(!outText.includes("s3cr3t-p@ss"), "the response must NOT leak the password");
+  assert.ok(!outText.includes("s3cr3t-p@ssphrase"), "the response must NOT leak the password");
   log("create form → 2xx, username echoed, password not leaked");
 
   console.log("admin E2E: PASS");

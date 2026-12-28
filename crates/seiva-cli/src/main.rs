@@ -515,12 +515,18 @@ enum GenerateWhat {
     /// application, the method as a stub that answers, and a unit test of it;
     /// to the interface, the controller's delegation. `create`, `get` and `list`
     /// are routed specially and are refused.
+    ///
+    /// `--route "PATCH {id}"` declares another verb and path. In a facade with a
+    /// `path`, the method also takes the parameters of that path.
     Operation {
         /// The module that gets the operation.
         #[arg(add = ArgValueCandidates::new(complete::modules))]
         module: String,
         /// The operation name, snake_case (e.g. `archive`).
         name: String,
+        /// The verb and the path after the resource, e.g. `"DELETE {id}"`.
+        #[arg(long, value_name = "VERB PATH", value_parser = scaffold::operation::OperationRoute::parse)]
+        route: Option<scaffold::operation::OperationRoute>,
         /// Print the files it would edit, and write nothing.
         #[arg(long)]
         dry_run: bool,
@@ -3295,8 +3301,13 @@ fn client_generate(out: &Path, service: Option<&str>) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// `seiva generate operation <module> <name> [--dry-run]`.
-fn generate_operation(module: &str, op: &str, dry_run: bool) -> ExitCode {
+/// `seiva generate operation <module> <name> [--route "VERB path"] [--dry-run]`.
+fn generate_operation(
+    module: &str,
+    op: &str,
+    route: Option<&scaffold::operation::OperationRoute>,
+    dry_run: bool,
+) -> ExitCode {
     if !Path::new("seiva.toml").is_file() {
         eprintln!(
             "seiva: no seiva.toml here — run this inside a project (see `seiva project new`)."
@@ -3331,7 +3342,7 @@ fn generate_operation(module: &str, op: &str, dry_run: bool) -> ExitCode {
         application: texts.remove(0),
         interface: texts.remove(0),
     };
-    let out = match scaffold::add_operation_for_shape(module, op, &files, shape) {
+    let out = match scaffold::add_operation_with_route(module, op, &files, shape, route) {
         Ok(out) => out,
         Err(err) => {
             eprintln!("seiva: {err}");
@@ -3342,6 +3353,13 @@ fn generate_operation(module: &str, op: &str, dry_run: bool) -> ExitCode {
         print_dry_run(&[], &paths);
         return ExitCode::SUCCESS;
     }
+    let (verb, url) = scaffold::operation::operation_url(
+        &out.facade,
+        &scaffold::facade_trait_name(module),
+        op,
+        route,
+    );
+    let out_facade = out.facade.clone();
     let mut changes = staged::Staged::default();
     for (path, text) in paths
         .iter()
@@ -3358,11 +3376,16 @@ fn generate_operation(module: &str, op: &str, dry_run: bool) -> ExitCode {
     }
     format_rust(Path::new("."), paths.iter().cloned());
     let trait_name = scaffold::facade_trait_name(module);
+    let request = format!("{}Request", scaffold::facade_trait_name(op));
+    let fields = if out_facade.contains(&format!("pub struct {request} ")) {
+        format!("give `{request}` its fields, ")
+    } else {
+        String::new()
+    };
     println!(
-        "\nAdded `{op}` to the `{trait_name}` facade: `POST` on its resource, guarded by \
-         `{module}.{op}`.\nNext: give `{}Request` its fields, implement the use case in \
-         the application, and grant `{module}.{op}` to the callers that need it.",
-        scaffold::facade_trait_name(op)
+        "\nAdded `{op}` to the `{trait_name}` facade: `{verb} {url}`, guarded by \
+         `{module}.{op}`.\nNext: {fields}implement the use case in the application, and grant \
+         `{module}.{op}` to the callers that need it."
     );
     ExitCode::SUCCESS
 }
@@ -5175,8 +5198,9 @@ fn main() -> ExitCode {
             GenerateWhat::Operation {
                 module,
                 name,
+                route,
                 dry_run,
-            } => generate_operation(&module, &name, dry_run),
+            } => generate_operation(&module, &name, route.as_ref(), dry_run),
         },
         Command::Upgrade { dry_run } => upgrade(dry_run),
         Command::Ext { action } => match action {

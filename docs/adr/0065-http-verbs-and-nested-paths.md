@@ -213,7 +213,7 @@ uploads, and media types other than JSON.
 
 ## Implementation status (2026-12-27)
 
-**Built in part.** Steps 1 to 4 of the order of work are built. A method can declare its verb and path, and a
+**Built in part.** Steps 1 to 5 of the order of work are built. A method can declare its verb and path, and a
 facade the path it lives under. No existing URL changed.
 
 ### Built: one function resolves a route (point 6)
@@ -251,7 +251,6 @@ argument. The generated controller, the OpenAPI document and the text the CLI wr
   read in order and the body ends the request. The macro says so.
 - **A bad value in a path or a query is now a problem document** on every generated route. It was plain
   text, with the same status.
-- **Not done.** The admin console and `#[seiva::tools]` do not know a declared route, until step 5.
 
 ### Built: a facade under a parent, and the check at boot (points 2, 7 and 8)
 
@@ -269,8 +268,7 @@ argument. The generated controller, the OpenAPI document and the text the CLI wr
   stop the boot.
 - **With a `path`, every mistake is a compile error at the facade.** Without one, a method that HTTP cannot
   serve is still refused only where a controller is written, as a facade may never be served over HTTP.
-- **Not done.** No example checks that the parent belongs to the caller, until step 6. `seiva generate
-  operation` does not know a `path`, until step 5.
+- **Not done.** No example checks that the parent belongs to the caller, until step 6.
 
 ### Built: a field that can be cleared (point 9)
 
@@ -287,8 +285,25 @@ argument. The generated controller, the OpenAPI document and the text the CLI wr
   fails for a newtype such as `struct UserRef(String)`, which it had not tried. `Change<T>` asks serde
   for a newtype and then for an `Option`, so `T` reads its own type, and a missing field is still an
   error.
-- **Not done:** the admin console shows such a field as text, so it can neither send a number in it nor
-  clear it. Leaving it empty keeps the value. It is part of step 5.
+
+### Built: the tools that read a route (step 5)
+
+- **The admin console finds the operations by the facade and the version**, and edit and delete by verb and
+  path. It asks for the parent of a nested facade first, sends each value with its type, and offers to clear
+  a `Change<T>`. A field of that type that did not change is left out.
+- **It refuses an empty value, `.` and `..` in a path**, which would reach another route.
+- **Tested in Chromium**, in `e2e/admin/disks.mjs`, on a facade under `projects/{project}` with `POST`, `GET`,
+  `PATCH`, `PUT` and `DELETE`. That test runs on demand and not in CI, as the console's other ones.
+- **An agent tool with several parameters takes one argument for each**, by its name in the facade. A tool
+  with one parameter keeps its schema, but an `Option` is no longer required.
+- **The TypeScript client already sent each verb and filled each path.** Two faults were found: an object in
+  the query was sent as `[object Object]`, and a path parameter called `body` or `class` gave a file that does
+  not compile. The client was run in Node against the service of the console's test, by hand.
+- **`seiva generate operation --route "PATCH {id}"`** writes the verb and the path, and takes the parameters
+  of the facade's `path`. What it wrote in a new project compiled and passed its tests, by hand.
+- **Each test was seen to fail** with the code broken on purpose.
+- **Not done.** The second console, `/admin/dx`, still knows only the names `/update` and `/delete`. Its
+  script is built in another repository and copied here (ADR 0016).
 
 ### Measured before writing
 
@@ -321,7 +336,7 @@ The layers that need no change were read in the code: the TypeScript generator a
 2. `Change<T>`, which depends on nothing else here. **Built.**
 3. `#[route]` and the markers. **Built.**
 4. `path = "…"` on the facade, and the check at boot. **Built.**
-5. The console, the agent tools, the TypeScript client and `seiva generate operation`.
+5. The console, the agent tools, the TypeScript client and `seiva generate operation`. **Built.**
 6. The example, and the pages on routing and validation, in both languages.
 
 ---

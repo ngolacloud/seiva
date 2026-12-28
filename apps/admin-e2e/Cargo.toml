@@ -12,8 +12,11 @@ publish = false
 
 [dependencies]
 seiva = { version = "0.8.0", path = "../../crates/seiva", default-features = false, features = ["server", "console-admin"] }
+axum = "0.8"
+seiva-core = { version = "0.8.0", path = "../../crates/seiva-core" }
 accounts-interface = { path = "../../examples/accounts/interface" }
 accounts-infrastructure = { path = "../../examples/accounts/infrastructure" }
+serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal"] }
 
 [[bin]]

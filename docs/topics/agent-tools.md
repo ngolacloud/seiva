@@ -50,6 +50,25 @@ The tool is `payments_refund`; its input schema is `RefundPayment`'s `WireSchema
 parameter that is not an object becomes one argument named after it); its permission is
 the method's `#[requires]`.
 
+A method with several parameters takes one argument for each, with its name in the facade. A
+facade under a parent has such methods: `resize(project, disk, cmd)` takes
+`{"project": "p1", "disk": 7, "cmd": {"gib": 20}}`. An `Option` may be left out.
+
+In a [`Change<T>`](validation.md) field, `null` removes the value. The tool's schema says so, and
+the person sees the `null` in the approval.
+
+## The rules of the body
+
+A DTO that HTTP reads from the body is held to the same rules in a tool call: a field it does not
+declare is refused, and so is a value that fails its [`Validate`](validation.md). The model gets the
+problem as the tool's error, such as `422 Unprocessable Entity: amount_cents must be positive`, and
+the method does not run. A write is refused before the person is asked to approve it.
+
+`#[seiva::tools]` therefore needs `Validate` on every such DTO, as `#[seiva::controller]` does. A
+`String`, a number, a `bool`, or an `Option` or `Vec` of them needs nothing. When no route fits a
+method that takes a DTO, declare one with [`#[route(..)]`](transport/controllers-and-routing.md): it
+says which parameter is the body.
+
 ## On behalf of the person
 
 The MCP client presents **the person's own token**, checked by the same `Authenticator`
@@ -71,7 +90,7 @@ For a write that a role may run unattended, `auto_approve("payments_refund",
 
 ## Audited
 
-Every call, approval and refusal goes to the `AuditSink`. A write is recorded **before**
+Every call, approval and refusal goes to the `AuditSink`, a call with invalid arguments included. A write is recorded **before**
 it runs and does not run if that record fails. Arguments appear only as a digest.
 
 ## Related

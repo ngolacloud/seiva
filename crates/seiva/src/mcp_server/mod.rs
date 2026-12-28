@@ -29,6 +29,9 @@
 //!   tool's `#[requires]` is enforced here, and the method runs with that person's
 //!   `Ctx` — so the BOLA scope (ADR 0005) applies exactly as over HTTP. A tool the
 //!   caller may not use is neither listed nor callable (reported as unknown).
+//! - **The rules of HTTP.** A body argument is refused if it has an unknown field or
+//!   fails its `Validate`, as `seiva::http::Valid` does, before the method runs and
+//!   before a person is asked to approve it.
 //! - **Writes wait for a person.** A write tool's first call returns an approval
 //!   request; the app (the MCP host — not the model) shows it to the person
 //!   (`GET /mcp/approvals/{id}`) and confirms it with their token (`POST`); the
@@ -55,18 +58,32 @@ pub use tools::{FacadeTools, Tool, ToolFailure, ToolFuture, ToolSet, ToolSetErro
 #[doc(hidden)]
 pub mod __private {
     pub use crate::http::Ctx;
-    pub use crate::mcp_server::tools::ToolFuture;
+    pub use crate::mcp_server::tools::{ReadArg, Scalar, ToolFailure, ToolFuture};
     pub use serde_json::Value;
 
-    use crate::mcp_server::tools::ToolFailure;
+    use crate::contract::{FacadeDescriptor, ToolDescriptor};
+    use crate::mcp_server::tools::FacadeTools;
 
-    /// Decode a tool's arguments into the method's parameter.
-    pub fn from_args<T: serde::de::DeserializeOwned>(
+    /// The tools of a facade, whose dispatcher reads the arguments before the call.
+    pub fn facade_tools<F>(
+        descriptor: FacadeDescriptor,
+        tools: &'static [ToolDescriptor],
+        dispatch: F,
+    ) -> FacadeTools
+    where
+        F: Fn(Ctx, &str, &Value) -> Result<ToolFuture, ToolFailure> + Send + Sync + 'static,
+    {
+        FacadeTools::prepared(descriptor, tools, dispatch)
+    }
+
+    /// Read one of a tool's arguments, from the source `S`, into the method's parameter.
+    pub fn from_args<S: ReadArg<T>, T>(
         args: &Value,
-        descriptor: &crate::contract::FacadeDescriptor,
+        descriptor: &FacadeDescriptor,
         method: &str,
+        index: usize,
     ) -> Result<T, ToolFailure> {
-        crate::mcp_server::tools::from_args(args, descriptor, method)
+        crate::mcp_server::tools::from_args::<S, T>(args, descriptor, method, index)
     }
 
     /// Encode a method's result.

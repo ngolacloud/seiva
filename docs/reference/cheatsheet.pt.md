@@ -31,6 +31,7 @@ $ seiva check                         # antes de um pull request
 | `seiva module new <nome> --admin` | Mostra também o módulo na consola de administração |
 | `seiva module reshape <nome> --to layered` | Converte um módulo entre `lite` e `layered` |
 | `seiva generate operation <módulo> <nome>` | Acrescenta uma operação, em todas as camadas |
+| `seiva generate operation <módulo> <nome> --route "PATCH {id}"` | O mesmo, com verbo e caminho próprios |
 | `seiva service add <módulo>` | Põe o módulo também como microserviço |
 | `seiva service remove <módulo>` | Remove esse serviço; o módulo fica no monólito. Alterações por gravar no git pedem `--allow-dirty` |
 | `seiva ext add console-admin` | Monta a consola de administração |

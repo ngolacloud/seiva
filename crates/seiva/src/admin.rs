@@ -67,9 +67,9 @@ pub struct AdminPermissions {
 pub struct AdminResource {
     /// The owning module/namespace, e.g. `"inventory"`.
     pub namespace: &'static str,
-    /// The resource id within the namespace, e.g. `"items"`. Matches the
-    /// resource segment of the module's routes (`/{version}/{resource}`), so the
-    /// console can pair the registration with the operations in `/openapi.json`.
+    /// The resource id within the namespace, e.g. `"items"`. It names the resource in
+    /// the console. The console finds the operations by `facade` and `version`, so a
+    /// facade may live under a parent (`#[facade(path = "projects/{project}/disks")]`).
     pub resource: &'static str,
     /// A human-readable label for the console (e.g. `"Catalogue items"`).
     pub label: &'static str,
