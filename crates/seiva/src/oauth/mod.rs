@@ -51,6 +51,8 @@ mod refresh;
 #[cfg(feature = "oauth-server")]
 mod server;
 #[cfg(feature = "oauth-server")]
+mod sessions;
+#[cfg(feature = "oauth-server")]
 mod workload;
 
 #[cfg(feature = "testing")]

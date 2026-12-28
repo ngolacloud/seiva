@@ -172,17 +172,22 @@ impl App {
         (status, serde_json::from_str(&body).unwrap_or(Value::Null))
     }
 
-    /// The whole flow of a person: the page, the approval and the code.
-    async fn code(&self, client: &str) -> String {
-        let query = ask(client, &[]);
-        let page = Request::get(&query).header("cookie", "who=ana");
+    /// The cookie and the hidden field of the page Ana gets.
+    async fn page(&self, query: &str) -> (String, String) {
+        let page = Request::get(query).header("cookie", "who=ana");
         let page = self.send(page, String::new()).await;
         assert_eq!(page.status(), 200);
         let cookie = page.headers()["set-cookie"].to_str().unwrap().to_owned();
         let cookie = cookie.split(';').next().unwrap().to_owned();
         let html = text(page).await;
         let (_, token) = html.split_once("name=\"consent\" value=\"").unwrap();
-        let token = token[..64].to_owned();
+        (cookie, token[..64].to_owned())
+    }
+
+    /// The whole flow of a person: the page, the approval and the code.
+    async fn code(&self, client: &str) -> String {
+        let query = ask(client, &[]);
+        let (cookie, token) = self.page(&query).await;
         let answer = Request::post(&query).header("cookie", format!("who=ana; {cookie}"));
         let form = encode(&[("consent", &token), ("decision", "approve")]);
         let to = location(&self.send(answer, form).await);
@@ -304,9 +309,9 @@ async fn another_site_cannot_approve() {
         let request = Request::post(ask("cli", &[])).header("cookie", cookie);
         assert_eq!(app.send(request, form).await.status(), 403, "{cookie}");
     }
-    let cookie = format!("who=ana; __Host-seiva-consent={guess}");
-    let request = Request::post(ask("cli", &[])).header("cookie", cookie);
-    let denied = app.send(request, encode(&[("consent", &guess)])).await;
+    let (cookie, token) = app.page(&ask("cli", &[])).await;
+    let request = Request::post(ask("cli", &[])).header("cookie", format!("who=ana; {cookie}"));
+    let denied = app.send(request, encode(&[("consent", &token)])).await;
     assert!(location(&denied).starts_with(&format!("{BACK}&error=access_denied&")));
 }
 
@@ -583,13 +588,8 @@ async fn the_keys_verify_the_tokens() {
 #[tokio::test]
 async fn a_page_left_open_does_not_approve_for_the_next_person() {
     let app = app();
-    let page = Request::get(ask("cli", &[])).header("cookie", "who=ana");
-    let page = app.send(page, String::new()).await;
-    let cookie = page.headers()["set-cookie"].to_str().unwrap().to_owned();
-    let cookie = cookie.split(';').next().unwrap().to_owned();
-    let html = text(page).await;
-    let (_, token) = html.split_once("name=\"consent\" value=\"").unwrap();
-    let form = encode(&[("consent", &token[..64]), ("decision", "approve")]);
+    let (cookie, token) = app.page(&ask("cli", &[])).await;
+    let form = encode(&[("consent", &token), ("decision", "approve")]);
     for (who, status) in [("bob", 403), ("ana", 303)] {
         let cookies = format!("who={who}; {cookie}");
         let answer = Request::post(ask("cli", &[])).header("cookie", cookies);

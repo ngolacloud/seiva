@@ -21,7 +21,7 @@ use seiva_core::ports::{BoxError, Clock, PortResult, RefreshTokenRecord, Refresh
 use serde_json::json;
 
 use crate::identity::{AccessTokenIssuer, RefreshError, RefreshPolicy, RefreshTokens};
-use crate::oauth::refresh::OwnDigests;
+use crate::oauth::sessions::OwnDigests;
 use crate::oauth::{
     client_credentials, digest, parse_scope, random_hex32, ApprovedRequest, AuthorizationCodeStore,
     AuthorizationRequest, AuthorizationServer, AuthorizeError, Client, ClientCredentialsError,
@@ -425,6 +425,7 @@ fn consent_cookie(headers: &HeaderMap) -> Option<&str> {
 impl Server {
     /// The request, once its client and its redirect URI are proved. Before that an error is
     /// shown here, and never sent to an address that nobody registered.
+    #[allow(clippy::result_large_err)] // The handler returns it as it is.
     async fn request(&self, query: Pairs) -> Result<ApprovedRequest, Response> {
         let params = Params::new(query).map_err(IntoResponse::into_response)?;
         let need = |name| params.need(name).map_err(IntoResponse::into_response);
