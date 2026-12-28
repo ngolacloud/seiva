@@ -181,7 +181,9 @@ mfa = [
     "dep:sha2", "dep:subtle",
 ]
 # `seiva::oauth`: the OAuth 2.1 authorization server (ADR 0038).
-oauth = ["dep:async-trait", "dep:base64", "dep:getrandom", "dep:sha2"]
+oauth = ["identity", "dep:async-trait", "dep:base64"]
+# Its endpoints, which sign the tokens.
+oauth-server = ["oauth", "http", "jwt"]
 # `seiva::scim`: provisioning (ADR 0039). Its endpoints come with `http`.
 scim = ["dep:async-trait"]
 # `seiva::kms`: envelope encryption (ADR 0049), with the key in a file. Each remote

@@ -190,6 +190,12 @@ pub trait Clock: Send + Sync {
     fn now(&self) -> SystemTime;
 }
 
+impl<T: Clock + ?Sized> Clock for std::sync::Arc<T> {
+    fn now(&self) -> SystemTime {
+        (**self).now()
+    }
+}
+
 /// Mints new identifiers. Injected so a test double can hand out a predictable
 /// sequence instead of random values.
 pub trait IdGenerator: Send + Sync {

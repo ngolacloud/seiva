@@ -49,6 +49,8 @@ pub mod jobs;
 mod network;
 #[cfg(feature = "notifications")]
 mod notifications;
+#[cfg(feature = "oauth")]
+mod oauth;
 mod outbox;
 #[cfg(feature = "rag")]
 pub mod pgvector;
@@ -69,6 +71,8 @@ pub use audit_chain::{chained_audit_migrations, SqlxAuditChain, SqlxChainedAudit
 pub use notifications::{
     notification_migrations, SqlxNotificationPreferences, SqlxNotificationStore,
 };
+#[cfg(feature = "oauth")]
+pub use oauth::{oauth_migrations, SqlxOAuthStore};
 pub use outbox::{DeadEvent, SqlxOutboxRelay};
 pub use refresh_tokens::{refresh_token_migrations, SqlxRefreshTokenStore};
 pub use rls::{

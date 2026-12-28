@@ -47,6 +47,11 @@ mod client;
 mod client_credentials;
 mod code;
 mod pkce;
+mod refresh;
+#[cfg(feature = "oauth-server")]
+mod server;
+#[cfg(feature = "oauth-server")]
+mod workload;
 
 #[cfg(feature = "testing")]
 pub mod testing;
@@ -57,6 +62,11 @@ pub use client_credentials::{
 };
 pub use code::{AuthorizationCodeRecord, AuthorizationCodeStore};
 pub use pkce::{challenge_for, PkceChallenge, PkceError, VERIFIER_MAX, VERIFIER_MIN};
+pub use refresh::{RefreshGrant, RefreshGrantStore};
+#[cfg(feature = "oauth-server")]
+pub use server::{Accounts, ConsentPage, OAuthServer, OAuthStores, Owner};
+#[cfg(feature = "oauth-server")]
+pub use workload::{TrustedWorkloads, Workload, WorkloadTrust};
 
 /// The operating system's entropy source failed.
 #[derive(Debug)]
@@ -205,9 +215,9 @@ pub enum RedeemError {
     /// The code was already spent. **This is a leak signal**, not a retry: the
     /// legitimate client has its tokens already.
     ///
-    /// OAuth 2.1 says the server SHOULD also revoke the tokens previously issued
-    /// for this code. That cascade needs ADR 0035's store and is a later slice;
-    /// this slice detects and refuses.
+    /// `OAuthServer` (feature `oauth-server`) also ends the session the code opened, as
+    /// OAuth 2.1 asks. A caller of its own does it with
+    /// [`RefreshGrantStore::find_by_code`].
     CodeReused,
     /// A different client presented the code than the one it was issued to.
     ClientMismatch,
@@ -267,8 +277,7 @@ impl std::error::Error for RedeemError {
     }
 }
 
-/// What a redeemed code grants. The access token itself is minted by a later
-/// slice; this is everything that slice needs and nothing more.
+/// What a redeemed code grants: everything an access token needs, and nothing more.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Grant {
     /// The person who approved the request.
@@ -385,7 +394,7 @@ impl<C: ClientStore, S: AuthorizationCodeStore, K: Clock> AuthorizationServer<C,
         let now = self.clock.now();
         let record = AuthorizationCodeRecord {
             id,
-            code_hash: hex32(&Sha256::digest(code.as_bytes()).into()),
+            code_hash: digest(&code),
             client_id: approved.client_id.clone(),
             redirect_uri: approved.redirect_uri.clone(),
             challenge: approved.challenge.clone(),
@@ -424,7 +433,7 @@ impl<C: ClientStore, S: AuthorizationCodeStore, K: Clock> AuthorizationServer<C,
         redirect_uri: &str,
         code_verifier: &str,
     ) -> Result<Grant, RedeemError> {
-        let hash = hex32(&Sha256::digest(code.as_bytes()).into());
+        let hash = digest(code);
         let record = self
             .codes
             .find_by_hash(&hash)
@@ -494,6 +503,11 @@ impl<C: ClientStore, S: AuthorizationCodeStore, K: Clock> AuthorizationServer<C,
     pub fn codes(&self) -> &S {
         &self.codes
     }
+}
+
+/// Lowercase-hex SHA-256: how a code and a refresh token are kept.
+fn digest(secret: &str) -> String {
+    hex32(&Sha256::digest(secret.as_bytes()).into())
 }
 
 /// 256 bits of OS entropy as lowercase hex.

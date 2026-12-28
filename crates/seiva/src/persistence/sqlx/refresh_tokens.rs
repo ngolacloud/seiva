@@ -220,12 +220,6 @@ impl RefreshTokenStore for SqlxRefreshTokenStore {
 }
 
 fn record(row: &PgRow) -> PortResult<RefreshTokenRecord> {
-    let id = |bytes: Vec<u8>| -> PortResult<Id> {
-        let bytes = bytes
-            .try_into()
-            .map_err(|_| "a refresh token id is not 16 bytes")?;
-        Ok(Id(bytes))
-    };
     Ok(RefreshTokenRecord {
         id: id(row.try_get("id")?)?,
         family_id: id(row.try_get("family_id")?)?,
@@ -244,11 +238,16 @@ fn record(row: &PgRow) -> PortResult<RefreshTokenRecord> {
     })
 }
 
-fn micros(at: SystemTime) -> PortResult<i64> {
+pub(super) fn id(bytes: Vec<u8>) -> PortResult<Id> {
+    let bytes = bytes.try_into().map_err(|_| "an id is not 16 bytes")?;
+    Ok(Id(bytes))
+}
+
+pub(super) fn micros(at: SystemTime) -> PortResult<i64> {
     Ok(i64::try_from(at.duration_since(UNIX_EPOCH)?.as_micros())?)
 }
 
-fn instant(micros: i64) -> PortResult<SystemTime> {
+pub(super) fn instant(micros: i64) -> PortResult<SystemTime> {
     let since = Duration::from_micros(u64::try_from(micros)?);
     UNIX_EPOCH
         .checked_add(since)

@@ -222,6 +222,18 @@ impl<S: RefreshTokenStore, C: Clock> RefreshTokens<S, C> {
         Ok(pair)
     }
 
+    /// The record of `presented`, live or not, without spending it: for a caller that has a
+    /// rule of its own to check before the rotation.
+    ///
+    /// # Errors
+    ///
+    /// [`RefreshError::Store`] if the store fails.
+    pub async fn find(&self, presented: &str) -> Result<Option<RefreshTokenRecord>, RefreshError> {
+        let hash = hex32(&crate::identity::token_digest(presented));
+        let found = self.store.find_by_hash(&hash).await;
+        found.map_err(RefreshError::Store)
+    }
+
     /// Spend `presented` and mint its successor in the same family.
     ///
     /// The answers, in the order they are decided:
@@ -242,13 +254,7 @@ impl<S: RefreshTokenStore, C: Clock> RefreshTokens<S, C> {
     ///
     /// Any [`RefreshError`]; see the list above.
     pub async fn rotate(&self, presented: &str) -> Result<IssuedPair, RefreshError> {
-        let hash = hex32(&crate::identity::token_digest(presented));
-        let record = self
-            .store
-            .find_by_hash(&hash)
-            .await
-            .map_err(RefreshError::Store)?
-            .ok_or(RefreshError::NotFound)?;
+        let record = self.find(presented).await?.ok_or(RefreshError::NotFound)?;
 
         let tolerant = !self.policy.retry_window.is_zero();
         if record.revoked {
