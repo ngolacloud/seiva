@@ -14,6 +14,9 @@ While the project is pre-1.0, the public API may change in a minor release.
   They have new public fields. Code that uses `#[facade]` does not change.
 - **A transaction on SeaORM that kept nothing is now an error,** as on sqlx since 0.8. If the failure of a
   statement is expected, run it in a savepoint, as `docs/topics/data-layer/transactions.md` shows.
+- **Implement `Validate` on the body DTO of every method under `#[seiva::tools]`.** The build fails without
+  it, as it does under `#[seiva::controller]`; a service that has both does not change. A `String`, a
+  number, a `bool`, or an `Option` or `Vec` of them needs nothing. A DTO with no rule returns `Ok(())`.
 
 - **Add `retry_window` to a `RefreshPolicy` written in full, and `retried: false` to an `IssuedPair` built by
   hand.** `Duration::ZERO` keeps the behaviour of 0.8. `seiva::orm::Error` has a new `CommitUnknown`.
@@ -24,6 +27,8 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Added
 
+- **`ToolSet::check` and `agent::Tool::check`** say whether a tool call has valid arguments, without running
+  it. An agent of your own can call the first before it asks a person to approve a write.
 - **`seiva_core::contract::resolve_route`** and `FacadeDescriptor::route` give the verb, the path, the
   success status and the source of each argument of a facade method. The generated controller, the
   OpenAPI document and the CLI now read this one rule (ADR 0065, step 1). No URL changed.
@@ -36,6 +41,9 @@ While the project is pre-1.0, the public API may change in a minor release.
   nothing keeps its route (ADR 0065, step 3; see `docs/topics/transport/controllers-and-routing.md`).
 - **`#[facade(path = "projects/{project}/vms")]` puts a facade under a parent resource**, in place of the
   plural of its name. Each method takes the parent as a parameter (ADR 0065, step 4).
+- **`seiva generate operation <module> <name> --route "PATCH {id}"`** writes a method with its own verb and
+  path. In a facade with a `path`, the operation also takes the parameters of that path (ADR 0065, step 5).
+- **An agent tool may take several parameters**, one argument for each, as a facade under a parent needs.
 
 - **`connect_with` and `PoolLimits` for PostgreSQL**: how long to wait for a connection, and for how long the
   network may be silent before a connection is closed. A slow statement is not cut. A commit that got no answer
@@ -60,6 +68,11 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **The route label of a `get` uses the parameter's name from the facade.** In metrics and traces,
   `/v1/buckets/{id}` becomes `/v1/buckets/{name}` when the facade calls it `name`, as the OpenAPI
   document already did. Dashboards that filter by that label need the new one.
+- **The admin console reads the verb and the path of each operation.** It edits with `PATCH` or `PUT`, deletes
+  with `DELETE`, asks for the parent of a nested facade, and can clear a `Change<T>`. It finds the operations by
+  the `facade` and `version` of the registration. The console at `/admin/dx` does not do this yet.
+- **The admin console leaves an empty optional field out of an edit.** It sent an empty text, which a number
+  refused.
 
 - **Replicas share the count of refused credentials**, in the store of `router_with_modules_distributed`. Each
   one had its own, so an attacker had as many attempts as there were replicas (#284).
@@ -68,6 +81,9 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Fixed
 
+- **An agent tool holds its body to the rules HTTP has.** A tool call skipped the DTO's `Validate` and dropped
+  unknown fields in silence, over MCP and in-process. Both are now the tool's error, the method does not
+  run, and a person is not asked to approve such a write.
 - **A context written with its path, such as `&seiva::http::Ctx`, is no longer published as a request
   body** in the OpenAPI document. The controller never read it from the body.
 - **The `422` for an unknown field names the path the client sent.** Inside an `Option` it said
@@ -90,6 +106,11 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **`seiva lint` reads every module of `seiva.toml`, and follows the crates of the project.** It skipped a module
   without a `module.toml` (#277), let `domain` and `application` name a transport (#278), and did not see a
   forbidden crate reached through a crate of the project (#279).
+- **The admin console no longer turns a text such as `123` into a number**, nor cuts a value at a quote when it
+  opens the editor.
+- **The generated TypeScript client sends an object in the query as its fields.** It sent `[object Object]`, so
+  the filters of a `list` never arrived. A path parameter called `body` or `class` no longer breaks the file.
+- **An agent tool no longer requires a parameter that is an `Option`.**
 
 ## [0.8.0] - 2026-12-27
 

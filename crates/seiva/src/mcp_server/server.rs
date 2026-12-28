@@ -306,6 +306,32 @@ impl McpServer {
             .and_then(|m| m.remove(APPROVAL_ARG))
             .and_then(|v| v.as_str().map(str::to_owned));
         let digest = digest(&args);
+        // The arguments are read now, and the call runs below. A person is not asked to
+        // approve a write that would then be refused.
+        let ready = self
+            .inner
+            .tools
+            .prepare(&tool.name, Ctx::new(principal.clone()), &args)
+            .ok_or_else(unknown)?;
+        let future = match ready {
+            Ok(future) => future,
+            Err(refused) => {
+                // The refusal may quote an argument, so the record has only the digest.
+                let _ = self
+                    .record(
+                        principal,
+                        &tool.name,
+                        "failed",
+                        &[
+                            ("effect", tool.effect.as_str().into()),
+                            ("reason", "the arguments were refused".into()),
+                            ("arguments_digest", digest),
+                        ],
+                    )
+                    .await;
+                return Ok(tool_error(&refused.to_string()));
+            }
+        };
 
         if tool.effect == ToolEffect::Write {
             let auto = self
@@ -374,12 +400,6 @@ impl McpServer {
             }
         }
 
-        let ctx = Ctx::new(principal.clone());
-        let future = self
-            .inner
-            .tools
-            .call(&tool.name, ctx, args)
-            .ok_or_else(unknown)?;
         let outcome = match tokio::time::timeout(self.inner.call_timeout, future).await {
             Err(_) => Err(format!(
                 "the call took longer than {} seconds",

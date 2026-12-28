@@ -14,7 +14,7 @@ use seiva::mcp_server::{McpServer, ToolSet, APPROVAL_ARG, PROTOCOL_VERSION};
 use seiva::{facade, tools, WireSchema};
 use seiva_core::ports::{AuditEntry, AuditSink, PortResult};
 use seiva_core::testing::RecordingAuditSink;
-use seiva_core::wire::Problem;
+use seiva_core::wire::{Problem, Validate, ValidationError};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tower::ServiceExt;
@@ -24,6 +24,15 @@ use tower::ServiceExt;
 pub struct RefundPayment {
     pub payment: String,
     pub amount_cents: u64,
+}
+
+impl Validate for RefundPayment {
+    fn validate(&self) -> Result<(), ValidationError> {
+        if self.amount_cents == 0 {
+            return Err(ValidationError::new("amount_cents must be positive"));
+        }
+        Ok(())
+    }
 }
 
 /// A refund, as returned.
@@ -593,4 +602,230 @@ async fn guessing_a_token_runs_out_of_attempts() {
         assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{path}");
         assert!(headers.contains_key("retry-after"));
     }
+}
+
+/// Command DTO of a tool that has a parent too.
+#[derive(Debug, Clone, Deserialize, Serialize, WireSchema)]
+pub struct ResizeDisk {
+    pub gib: u32,
+    // The name of the parent too: the two must stay apart.
+    pub project: Option<String>,
+}
+
+impl Validate for ResizeDisk {
+    fn validate(&self) -> Result<(), ValidationError> {
+        if self.gib == 0 {
+            return Err(ValidationError::new("gib must be positive"));
+        }
+        Ok(())
+    }
+}
+
+/// Query DTO. It needs no `Validate`, as over HTTP.
+#[derive(Debug, Clone, Deserialize, Serialize, WireSchema)]
+pub struct DiskFilter {
+    pub min_gib: Option<u32>,
+}
+
+/// A facade under a parent (ADR 0065): its methods take several parameters.
+#[facade(version = "v1", path = "projects/{project}/disks")]
+pub trait Disks {
+    /// Resize a disk of a project.
+    #[requires("disks.update")]
+    #[route(PATCH, "{disk}")]
+    #[tool(effect = "write")]
+    async fn resize(
+        &self,
+        project: String,
+        ctx: &Ctx,
+        disk: u64,
+        cmd: ResizeDisk,
+    ) -> Result<String, PayError>;
+
+    /// Delete a disk of a project.
+    #[requires("disks.delete")]
+    #[route(DELETE, "{disk}")]
+    #[tool(effect = "write")]
+    async fn delete(&self, project: String, disk: u64, force: Option<bool>)
+        -> Result<(), PayError>;
+
+    /// List the disks of a project.
+    #[requires("disks.read")]
+    #[tool(effect = "read")]
+    async fn list(&self, project: String, filter: DiskFilter) -> Result<String, PayError>;
+}
+
+#[derive(Clone, Default)]
+struct DiskService(Arc<Mutex<Vec<String>>>);
+
+#[tools]
+impl Disks for DiskService {
+    // Other names than the facade's, whose names the arguments have.
+    async fn resize(
+        &self,
+        parent: String,
+        ctx: &Ctx,
+        id: u64,
+        body: ResizeDisk,
+    ) -> Result<String, PayError> {
+        let by = &ctx.principal().subject;
+        Ok(format!(
+            "{by}: {parent}/{id} to {} ({:?})",
+            body.gib, body.project
+        ))
+    }
+
+    async fn delete(&self, a: String, b: u64, c: Option<bool>) -> Result<(), PayError> {
+        self.0.lock().unwrap().push(format!("{a}/{b} {c:?}"));
+        Ok(())
+    }
+
+    async fn list(&self, project: String, filter: DiskFilter) -> Result<String, PayError> {
+        Ok(format!("{project} {:?}", filter.min_gib))
+    }
+}
+
+#[tokio::test]
+async fn a_tool_takes_each_parameter_of_a_nested_method_by_name() {
+    let service = DiskService::default();
+    let tools = ToolSet::new().with(disks_tools(service.clone())).unwrap();
+    let schema = &tools.get("disks_resize").unwrap().input_schema;
+    assert_eq!(schema["required"], json!(["project", "disk", "cmd"]));
+    assert_eq!(schema["properties"]["project"]["type"], "string");
+    assert_eq!(schema["properties"]["disk"]["type"], "integer");
+    assert_eq!(
+        schema["properties"]["cmd"]["properties"]["gib"]["type"],
+        "integer"
+    );
+    let schema = &tools.get("disks_delete").unwrap().input_schema;
+    assert_eq!(schema["required"], json!(["project", "disk"]));
+
+    let ana = Principal::in_tenant("ana", "acme", ["disks.update", "disks.delete"]);
+    let args = json!({"project": "p1", "disk": 7, "cmd": {"gib": 20, "project": "p2"}});
+    let done = tools.invoke("disks_resize", &ana, args).await.unwrap();
+    assert_eq!(done, json!("ana: p1/7 to 20 (Some(\"p2\"))"));
+
+    let args = json!({"project": "p1", "disk": 7});
+    let done = tools.invoke("disks_delete", &ana, args).await.unwrap();
+    assert_eq!(done, Value::Null);
+    assert_eq!(*service.0.lock().unwrap(), ["p1/7 None"]);
+
+    // A missing parent is an error that names it, and nothing runs.
+    let args = json!({"disk": 7});
+    let refused = tools.invoke("disks_delete", &ana, args).await.unwrap_err();
+    assert!(refused.to_string().contains("at `project`"), "{refused}");
+    assert_eq!(service.0.lock().unwrap().len(), 1);
+}
+
+/// Arguments that a `RefundPayment` refuses over HTTP, and what the refusal says.
+fn refused_refunds() -> [(Value, &'static str); 3] {
+    [
+        (
+            json!({"payment": "P-1", "amount_cents": 0}),
+            "422 Unprocessable Entity: amount_cents must be positive",
+        ),
+        (
+            json!({"payment": "P-1", "amount_cents": 5, "approved_by": "me"}),
+            "422 Unprocessable Entity: unknown field `approved_by` is not accepted",
+        ),
+        (
+            json!({"payment": "P-1", "amount_cents": "P-secret"}),
+            "422 Unprocessable Entity: invalid JSON body",
+        ),
+    ]
+}
+
+#[tokio::test]
+async fn a_body_that_http_refuses_is_refused_over_mcp() {
+    let audit = RecordingAuditSink::new();
+    let f = fixture_audit(Arc::new(audit.clone()), |b| {
+        b.auto_approve("payments_refund", "payments.refund.auto")
+    });
+    for (args, says) in refused_refunds() {
+        // Bob needs no approval; Ana is not asked for one, since she could only
+        // approve something that then fails.
+        for token in [BOB, ANA] {
+            let res = call(&f.app, token, "payments_refund", args.clone()).await;
+            assert_eq!(res["result"]["isError"], true, "{args}: {res}");
+            assert!(
+                res["result"]["structuredContent"].is_null(),
+                "no approval is opened: {res}"
+            );
+            let text = res["result"]["content"][0]["text"].as_str().unwrap();
+            assert!(text.contains(says), "{args}: {text}");
+        }
+    }
+    assert!(f.service.refunds.lock().unwrap().is_empty(), "nothing ran");
+
+    // Each refusal is recorded, with the arguments as a digest only.
+    let entries = audit.entries();
+    assert_eq!(entries.len(), 6);
+    for e in entries {
+        assert_eq!(e.outcome, "failed");
+        let e = format!("{e:?}");
+        assert!(e.contains("arguments_digest"), "{e}");
+        assert!(!e.contains("P-1") && !e.contains("P-secret"), "{e}");
+    }
+}
+
+#[tokio::test]
+async fn invalid_arguments_do_not_spend_an_approval() {
+    let f = fixture_with(|b| b);
+    let args = json!({"payment": "P-1", "amount_cents": 500});
+    let first = call(&f.app, ANA, "payments_refund", args.clone()).await;
+    let id = first["result"]["structuredContent"]["approval_required"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let path = format!("/mcp/approvals/{id}");
+    send(&f.app, "POST", &path, Some(ANA), None).await;
+
+    let invalid = json!({"payment": "P-1", "amount_cents": 0, APPROVAL_ARG: id});
+    let refused = call(&f.app, ANA, "payments_refund", invalid).await;
+    assert_eq!(refused["result"]["isError"], true);
+    assert!(f.service.refunds.lock().unwrap().is_empty());
+
+    let mut approved = args;
+    approved[APPROVAL_ARG] = json!(id);
+    let done = call(&f.app, ANA, "payments_refund", approved).await;
+    assert_eq!(done["result"]["isError"], false, "{done}");
+}
+
+#[tokio::test]
+async fn a_body_that_http_refuses_is_refused_in_process() {
+    let service = Service::default();
+    let tools = ToolSet::new()
+        .with(payments_tools(service.clone()))
+        .unwrap();
+    let ana = Principal::in_tenant("ana", "acme", ["payments.refund"]);
+    for (args, says) in refused_refunds() {
+        let refused = tools
+            .invoke("payments_refund", &ana, args)
+            .await
+            .unwrap_err();
+        assert!(refused.to_string().contains(says), "{refused}");
+    }
+    assert!(service.refunds.lock().unwrap().is_empty(), "nothing ran");
+}
+
+#[tokio::test]
+async fn only_the_body_among_several_arguments_is_held_to_its_rules() {
+    let tools = ToolSet::new()
+        .with(disks_tools(DiskService::default()))
+        .unwrap();
+    let ana = Principal::in_tenant("ana", "acme", ["disks.update", "disks.read"]);
+    for (cmd, says) in [
+        (json!({"gib": 0}), "gib must be positive"),
+        (json!({"gib": 5, "tier": "x"}), "unknown field `tier`"),
+        (json!({}), "missing field `gib`"),
+    ] {
+        let args = json!({"project": "p1", "disk": 7, "cmd": cmd});
+        let refused = tools.invoke("disks_resize", &ana, args).await.unwrap_err();
+        let text = refused.to_string();
+        assert!(text.contains(says) && text.contains("`cmd`"), "{text}");
+    }
+    // A query is read as over HTTP too: a key it does not have is ignored.
+    let args = json!({"project": "p1", "filter": {"min_gib": 5, "other": 1}});
+    let listed = tools.invoke("disks_list", &ana, args).await.unwrap();
+    assert_eq!(listed, json!("p1 Some(5)"));
 }

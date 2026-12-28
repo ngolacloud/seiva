@@ -31,6 +31,7 @@ $ seiva check                         # before a pull request
 | `seiva module new <name> --admin` | Also list the module in the admin console |
 | `seiva module reshape <name> --to layered` | Convert a module between `lite` and `layered` |
 | `seiva generate operation <module> <name>` | Add an operation, through every layer |
+| `seiva generate operation <module> <name> --route "PATCH {id}"` | The same, with its own verb and path |
 | `seiva service add <module>` | Also deploy the module as its own microservice |
 | `seiva service remove <module>` | Remove that service; the module stays in the monolith. Uncommitted changes need `--allow-dirty` |
 | `seiva ext add console-admin` | Mount the admin console |

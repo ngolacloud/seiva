@@ -51,6 +51,26 @@ A ferramenta chama-se `payments_refund`; o esquema de entrada é o `WireSchema` 
 `RefundPayment` (um parâmetro que não é um objecto passa a um argumento com o seu nome); a
 permissão é o `#[requires]` do método.
 
+Um método com vários parâmetros recebe um argumento por cada um, com o nome que tem na facade. É
+o caso de uma facade sob um pai: `resize(project, disk, cmd)` recebe
+`{"project": "p1", "disk": 7, "cmd": {"gib": 20}}`. Um `Option` pode ser omitido.
+
+Num campo [`Change<T>`](validation.md), o `null` remove o valor. O esquema da ferramenta di-lo, e a
+pessoa vê o `null` na aprovação.
+
+## As regras do corpo
+
+Um DTO que o HTTP lê do corpo tem as mesmas regras numa chamada de ferramenta: um campo que ele não
+declara é recusado, e um valor que não passa no seu [`Validate`](validation.md) também. O modelo
+recebe o problema como erro da ferramenta, por exemplo
+`422 Unprocessable Entity: amount_cents must be positive`, e o método não corre. Uma escrita é
+recusada antes de se pedir a aprovação à pessoa.
+
+Por isso, o `#[seiva::tools]` exige `Validate` em cada um desses DTOs, tal como o
+`#[seiva::controller]`. Uma `String`, um número, um `bool`, ou um `Option` ou `Vec` deles não precisa
+de nada. Quando nenhuma rota serve a um método que recebe um DTO, declara uma com
+[`#[route(..)]`](transport/controllers-and-routing.md): é ela que diz qual dos parâmetros é o corpo.
+
 ## Em nome da pessoa
 
 O cliente MCP apresenta **o token da própria pessoa**, verificado pelo mesmo
@@ -73,7 +93,7 @@ Para uma escrita que um papel pode correr sem supervisão, `auto_approve("paymen
 
 ## Auditado
 
-Cada chamada, aprovação e recusa vai para o `AuditSink`. Uma escrita é registada **antes**
+Cada chamada, aprovação e recusa vai para o `AuditSink`, incluindo uma chamada com argumentos inválidos. Uma escrita é registada **antes**
 de correr e não corre se esse registo falhar. Os argumentos aparecem só como um digest.
 
 ## Relacionadas

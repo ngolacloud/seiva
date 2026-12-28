@@ -263,6 +263,18 @@ In a lite module the same three edits land in `facade.rs`, `application.rs` and
 because the controller routes them itself. `--dry-run` lists the three files
 without writing them.
 
+`--route "VERB path"` declares another verb and path
+([ADR 0065](../adr/0065-http-verbs-and-nested-paths.md)):
+
+```console
+$ seiva generate operation polls rename --route "PATCH {id}"
+$ seiva generate operation polls delete --route "DELETE {id}"
+```
+
+Each `{name}` becomes a parameter, with the type another method gives it, or `String`. `GET`
+and `DELETE` have no request DTO, and `DELETE` answers `204`. In a facade with a `path`, every
+operation also takes the parameters of that path.
+
 ### Fields of your own — `--field name:type`
 
 The generated record has one sample field, `title`. `--field`, repeated, puts yours in its

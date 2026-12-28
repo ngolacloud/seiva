@@ -31,6 +31,11 @@ the API (Part 5). The `can.*` flags only hide affordances; the backend still
 enforces every operation, so the console can never grant access the contract
 denies.
 
+A module whose list is served becomes a table. The console finds edit and delete by the verb and path
+of the contract: `PATCH` or `PUT`, and `DELETE`, on `…/{id}`, or `POST …/update` and `POST …/delete`.
+For a facade [under a parent](../../topics/transport/controllers-and-routing.md#a-facade-under-a-parent)
+it asks for the parent first. A field that can be cleared has a *clear* box.
+
 ## Mount the console in the composition root
 
 In `apps/shop-api` the console is merged into the modules router *before* the

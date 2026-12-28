@@ -267,6 +267,18 @@ Num módulo lite, as mesmas três edições vão para `facade.rs`, `application.
 porque o controller encaminha-os ele próprio. O `--dry-run` lista os três
 ficheiros sem os escrever.
 
+O `--route "VERBO caminho"` declara outro verbo e outro caminho
+([ADR 0065](../adr/0065-http-verbs-and-nested-paths.md)):
+
+```console
+$ seiva generate operation polls rename --route "PATCH {id}"
+$ seiva generate operation polls delete --route "DELETE {id}"
+```
+
+Cada `{nome}` passa a parâmetro, com o tipo que outro método lhe dá, ou `String`. O `GET` e o
+`DELETE` não têm DTO de pedido, e o `DELETE` responde `204`. Numa facade com `path`, cada
+operação recebe também os parâmetros desse caminho.
+
 ### Campos teus — `--field name:type`
 
 O registo gerado tem um campo de exemplo, `title`. O `--field`, repetido, põe os teus no

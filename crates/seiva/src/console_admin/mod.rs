@@ -119,8 +119,10 @@ const ADMIN_CSS: &str = r#"
   header { padding: 16px 24px; border-bottom: 1px solid var(--b); display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
   header h1 { font-size: 18px; margin: 0; }
   header .tok { flex: 1; min-width: 240px; }
-  input, textarea, button { font: inherit; padding: 6px 8px; border: 1px solid var(--b); border-radius: 6px; background: transparent; color: inherit; }
-  input, textarea { width: 100%; }
+  input, textarea, select, button { font: inherit; padding: 6px 8px; border: 1px solid var(--b); border-radius: 6px; background: transparent; color: inherit; }
+  input, textarea, select { width: 100%; }
+  input[type=checkbox] { width: auto; }
+  .clear { font-size: 12px; }
   main { padding: 24px; max-width: 920px; margin: 0 auto; }
   .res { border: 1px solid var(--b); border-radius: 10px; margin: 0 0 20px; overflow: hidden; }
   .res > h2 { margin: 0; padding: 12px 16px; font-size: 16px; background: var(--b); }
@@ -153,72 +155,154 @@ const ADMIN_CSS: &str = r#"
 /// escapes every value it renders, so no `unsafe-inline`/`unsafe-hashes` is
 /// needed.
 const ADMIN_JS: &str = r#"
-function esc(s){ return String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
-function inputFor(name, schema){
-  const t = (schema && schema.type) || 'string';
-  const ph = t === 'object' ? 'JSON object' : t;
-  if (t === 'object' || t === 'array') return `<textarea data-k="${esc(name)}" data-json="1" rows="3" placeholder="${esc(ph)}"></textarea>`;
-  const it = t === 'integer' || t === 'number' ? 'number' : (t === 'boolean' ? 'checkbox' : 'text');
-  return `<input data-k="${esc(name)}" data-type="${esc(t)}" type="${it}" placeholder="${esc(ph)}" />`;
+function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+// What a field accepts. A field that an update can clear (`Change<T>`) is published
+// as `anyOf` its own schema and `null`.
+function kindOf(schema){
+  const any = (schema && schema.anyOf) || [];
+  const clearable = any.some(s => s.type === 'null');
+  const own = clearable ? (any.find(s => s.type !== 'null') || {}) : (schema || {});
+  return { type: own.type || 'string', clearable };
 }
-function collect(form){
-  const body = {};
-  form.querySelectorAll('[data-k]').forEach(el => {
+// One field. `value` is what the record holds, or undefined in a form that starts empty.
+function inputFor(name, schema, opts){
+  const { value, required, readonly } = opts || {};
+  const { type, clearable } = kindOf(schema);
+  const empty = value === undefined || value === null;
+  const at = `data-k="${esc(name)}" data-type="${esc(type)}"` + (readonly ? ' readonly' : '');
+  let field;
+  if (type === 'object' || type === 'array') {
+    field = `<textarea ${at} rows="3" placeholder="JSON ${esc(type)}">${empty ? '' : esc(JSON.stringify(value))}</textarea>`;
+  } else if (type === 'boolean' && required && empty) {
+    field = `<input ${at} type="checkbox" />`;
+  } else if (type === 'boolean') {
+    // Three states: a field left out is not `false`.
+    const opt = (v, text) => `<option value="${v}"${String(empty ? '' : value) === v ? ' selected' : ''}>${text}</option>`;
+    field = `<select ${at}>${opt('', '—')}${opt('true', 'true')}${opt('false', 'false')}</select>`;
+  } else {
+    const it = type === 'integer' || type === 'number' ? 'number" step="any' : 'text';
+    field = `<input ${at} type="${it}" placeholder="${esc(type)}" value="${empty ? '' : esc(value)}" />`;
+  }
+  return field + (clearable ? `<span class="clear"><input type="checkbox" data-clear="${esc(name)}" aria-label="clear ${esc(name)}" /> clear</span>` : '');
+}
+function fieldLabel(name, schema, opts){
+  return `<label>${esc(name)} <span class="muted">(${esc(kindOf(schema).type)})</span>${inputFor(name, schema, opts)}</label>`;
+}
+// The JSON value of a field, or undefined when it is empty.
+function valueOf(el){
+  if (el.type === 'checkbox') return el.checked;
+  if (el.dataset.type === 'string') return el.value === '' ? undefined : el.value;
+  const text = el.value.trim();
+  if (text === '') return undefined;
+  switch (el.dataset.type) {
+    case 'integer': case 'number': return Number(text);
+    case 'boolean': return text === 'true';
+    case 'object': case 'array': return JSON.parse(text);
+    default: return el.value;
+  }
+}
+// The body of a write. A field that can be cleared is sent as `null` when its box is
+// ticked, and is left out when it did not change. `loaded` is the record being edited.
+function collect(root, loaded){
+  const clear = new Set([...root.querySelectorAll('[data-clear]')].filter(c => c.checked).map(c => c.dataset.clear));
+  const clearable = new Set([...root.querySelectorAll('[data-clear]')].map(c => c.dataset.clear));
+  let body = {};
+  root.querySelectorAll('[data-k]').forEach(el => {
     const k = el.dataset.k;
-    if (el.dataset.json) { if (el.value.trim()) body[k] = JSON.parse(el.value); return; }
-    if (el.type === 'checkbox') { body[k] = el.checked; return; }
-    if (el.value === '') return;
-    body[k] = (el.dataset.type === 'integer' || el.dataset.type === 'number') ? Number(el.value) : el.value;
+    if (clear.has(k)) { body[k] = null; return; }
+    let v = valueOf(el);
+    const old = loaded ? loaded[k] : undefined;
+    const had = old !== undefined && old !== null;
+    if (clearable.has(k) && loaded && JSON.stringify(v) === JSON.stringify(had ? old : undefined)) return;
+    // Text that was erased is empty text; for any other type there is nothing to send.
+    if (v === undefined && had && el.dataset.type === 'string') v = '';
+    if (v === undefined) return;
+    if (k === '') body = v; else body[k] = v;
   });
   return body;
+}
+// The names in the `{name}` segments of a path.
+function pathNames(path){ return [...path.matchAll(/\{([^}]+)\}/g)].map(m => m[1]); }
+// The path with its values. It refuses one that would reach another route: an empty
+// segment, or `.` and `..`, which a URL resolves even when they are escaped.
+function fillPath(path, values){
+  return path.replace(/\{([^}]+)\}/g, (_, name) => {
+    const v = String(values[name] === undefined || values[name] === null ? '' : values[name]);
+    if (v === '' || v === '.' || v === '..') throw new Error('fill in ' + name);
+    return encodeURIComponent(v);
+  });
+}
+// The parameters of an operation as fields. An object in the query is its fields.
+function paramFields(op, where){
+  const out = [];
+  for (const p of op.parameters || []) {
+    if (p.in !== where) continue;
+    const props = where === 'query' && p.schema && p.schema.properties;
+    if (props) out.push(...Object.entries(props)); else out.push([p.name, p.schema]);
+  }
+  return out;
+}
+function collectParams(form){
+  const read = (where) => {
+    const values = {};
+    form.querySelectorAll(`[data-in="${where}"] [data-k]`).forEach(el => { const v = valueOf(el); if (v !== undefined) values[el.dataset.k] = v; });
+    return values;
+  };
+  const query = new URLSearchParams(Object.entries(read('query'))).toString();
+  return { path: read('path'), query: query ? '?' + query : '' };
 }
 async function run(ev){
   ev.preventDefault();
   const f = ev.target, out = f.querySelector('.out');
   out.style.display = 'block'; out.textContent = '…';
-  const headers = { 'content-type': 'application/json' };
-  const tok = document.getElementById('token').value.trim();
-  if (tok) headers['authorization'] = 'Bearer ' + tok;
-  const opts = { method: f.dataset.method, headers };
-  if (f.dataset.method !== 'GET') { try { opts.body = JSON.stringify(collect(f)); } catch (e) { out.textContent = 'invalid JSON: ' + e; return; } }
+  let path, body;
   try {
-    const res = await fetch(f.dataset.path, opts);
-    const text = await res.text();
-    let pretty = text; try { pretty = JSON.stringify(JSON.parse(text), null, 2); } catch (_) {}
-    out.textContent = res.status + ' ' + res.statusText + '\n' + pretty;
+    const params = collectParams(f);
+    path = fillPath(f.dataset.path, { ...f.parentValues, ...params.path }) + params.query;
+    const fields = f.querySelector('[data-in="body"]');
+    if (f.dataset.body) body = fields ? collect(fields) : {};
+  } catch (e) { out.textContent = e instanceof SyntaxError ? 'invalid JSON: ' + e : String(e.message || e); return; }
+  try {
+    const res = await apiCall(f.dataset.method, path, body);
+    out.textContent = res.status + ' ' + res.statusText + '\n' + (res.json === null ? res.text : JSON.stringify(res.json, null, 2));
   } catch (e) { out.textContent = 'request failed: ' + e; }
+  if (f.after) f.after();
 }
-// Operations in the contract whose resource segment (`/{version}/{resource}`)
-// matches a registered resource — the console shows ONLY these.
-function opsForResource(spec, resource){
-  const out = [];
-  const paths = spec.paths || {};
-  for (const [path, item] of Object.entries(paths)) {
+// Operations of a registered resource: those of its facade in its version, wherever
+// they live, or else those with its resource segment (`/{version}/{resource}`). The
+// console shows ONLY these.
+function opsForResource(spec, r){
+  const byFacade = [], bySegment = [];
+  for (const [path, item] of Object.entries(spec.paths || {})) {
     const seg = path.split('/').filter(Boolean);
-    const res = seg[1] || seg[0];
-    if (res !== resource) continue;
     for (const method of ['get','post','put','patch','delete']) {
       const op = item[method]; if (!op) continue;
-      out.push({ method, path, op });
+      const o = { method, path, op };
+      if (seg[0] === r.version && String(op.operationId || '').startsWith(r.facade.toLowerCase() + '_')) byFacade.push(o);
+      if ((seg[1] || seg[0]) === r.resource) bySegment.push(o);
     }
   }
-  return out;
+  return byFacade.length ? byFacade : bySegment;
 }
-function formFor(method, path, op){
+function bodySchema(op){ return (((op.requestBody||{}).content||{})['application/json']||{}).schema; }
+// A form for one operation. `parent` names the path parameters that the resource's own
+// toolbar already asks for.
+function formFor(method, path, op, parent){
   const req = op.requires || op['x-seiva-requires'];
-  const schema = (((op.requestBody||{}).content||{})['application/json']||{}).schema || {};
-  const props = schema.properties || (schema.type === 'object' ? {} : null);
-  let fields = '';
-  if (method !== 'get') {
-    if (props && Object.keys(props).length) {
-      fields = '<div class="fields">' + Object.entries(props).map(([n,s]) =>
-        `<label>${esc(n)} <span class="muted">(${esc((s&&s.type)||'string')})</span>${inputFor(n,s)}</label>`).join('') + '</div>';
-    } else if (schema.type) {
-      fields = `<div class="fields"><label>body <span class="muted">(${esc(schema.type)})</span><textarea data-k="" data-json="1" rows="3"></textarea></label></div>`;
-    }
+  const schema = bodySchema(op);
+  const group = (where, fields) => fields.length ? `<div class="fields" data-in="${where}">${fields.join('')}</div>` : '';
+  const needed = (schema && schema.required) || [];
+  const params = paramFields(op, 'path').filter(([n]) => !(parent || []).includes(n));
+  let fields = group('path', params.map(([n,s]) => fieldLabel(n, s, { required: true })))
+    + group('query', paramFields(op, 'query').map(([n,s]) => fieldLabel(n, s)));
+  if (schema && schema.properties) {
+    fields += group('body', Object.entries(schema.properties).map(([n,s]) => fieldLabel(n, s, { required: needed.includes(n) })));
+  } else if (schema && schema.type && schema.type !== 'object') {
+    fields += `<div class="fields" data-in="body"><label>body <span class="muted">(${esc(schema.type)})</span>${inputFor('', schema)}</label></div>`;
   }
   const form = document.createElement('form'); form.className = 'op';
   form.dataset.method = method.toUpperCase(); form.dataset.path = path;
+  if (schema) form.dataset.body = '1';
   form.innerHTML =
     `<div class="sig"><span class="m">${method.toUpperCase()}</span><span class="path">${esc(path)}</span>`
     + (req ? `<span class="req">requires <code>${esc(req)}</code></span>` : `<span class="req">public</span>`) + `</div>`
@@ -226,40 +310,45 @@ function formFor(method, path, op){
   form.addEventListener('submit', run);
   return form;
 }
-// Headers for an API call: JSON + the bearer from the token field.
-function apiHeaders(){
-  const h = { 'content-type': 'application/json' };
+// Headers for an API call: the bearer from the token field, and JSON when there is a body.
+function apiHeaders(body){
+  const h = body === undefined ? {} : { 'content-type': 'application/json' };
   const t = document.getElementById('token').value.trim();
   if (t) h['authorization'] = 'Bearer ' + t;
   return h;
 }
-// Classify a resource's operations by CRUD role from the contract's path shape:
-// list = GET /{ver}/{res}; get = GET with a {param}; create = POST /{ver}/{res};
-// update/delete = POST .../update|delete.
-function classifyOps(spec, resource){
-  const k = {};
-  for (const o of opsForResource(spec, resource)){
-    const param = o.path.includes('{');
-    if (o.method === 'get' && !param) k.list = o;
-    else if (o.method === 'get' && param) k.get = o;
-    else if (o.method === 'post' && /\/update$/.test(o.path)) k.update = o;
-    else if (o.method === 'post' && /\/delete$/.test(o.path)) k.delete = o;
-    else if (o.method === 'post') k.create = o;
-  }
+// Classify a resource's operations by CRUD role, from their verbs and paths.
+// list = GET on the facade's own path; create = POST there; get, update and delete =
+// GET, PATCH or PUT, and DELETE on `{path}/{id}`. Without a declared route, update and
+// delete are POST `{path}/update` and `{path}/delete`.
+function classifyOps(spec, r){
+  const ops = opsForResource(spec, r);
+  if (!ops.length) return {};
+  // The facade's own path is the start of every other one. No route is at it when
+  // the facade has neither a list nor a create.
+  const base = ops.map(o => o.path).reduce((a, b) => b.length < a.length ? b : a);
+  if (/\}$/.test(base) || !ops.every(o => o.path === base || o.path.startsWith(base + '/'))) return {};
+  const isItem = (o) => /^\/\{[^}]+\}$/.test(o.path.slice(base.length));
+  const find = (method, test) => ops.find(o => o.method === method && test(o));
+  const at = (path) => (o) => o.path === path;
+  const k = {
+    base,
+    list: find('get', at(base)),
+    get: find('get', isItem),
+    update: find('patch', isItem) || find('put', isItem) || find('post', at(base + '/update')),
+    delete: find('delete', isItem) || find('post', at(base + '/delete')),
+  };
+  k.create = find('post', at(base))
+    || find('post', o => o !== k.update && o !== k.delete && pathNames(o.path).length === pathNames(base).length);
   return k;
 }
-// The request-body field names for an operation (from its JSON schema).
-function bodyFields(op){
-  const schema = (((op.requestBody||{}).content||{})['application/json']||{}).schema || {};
-  return Object.keys(schema.properties || {});
-}
 async function apiCall(method, path, body){
-  const opts = { method, headers: apiHeaders() };
+  const opts = { method, headers: apiHeaders(body) };
   if (body !== undefined) opts.body = JSON.stringify(body);
   const res = await fetch(path, opts);
   const text = await res.text();
   let json = null; try { json = JSON.parse(text); } catch (_) {}
-  return { ok: res.ok, status: res.status, json, text };
+  return { ok: res.ok, status: res.status, statusText: res.statusText, json, text };
 }
 // A resource with a `list` operation gets a real admin table: list + create +
 // per-row edit/delete, all through the module's contract operations.
@@ -270,10 +359,26 @@ function renderDataResource(r, spec, k){
   const msg = document.createElement('div'); msg.className = 'rowmsg';
   const say = (t) => { msg.textContent = t || ''; };
 
+  // The parent's parameters (`/v1/projects/{project}/disks`): one field each, for every
+  // operation of this resource.
+  const parentNames = pathNames(k.base);
+  const parent = {};
+  if (parentNames.length){
+    const pb = document.createElement('div'); pb.className = 'toolbar parent';
+    for (const name of parentNames){
+      const input = document.createElement('input');
+      input.dataset.parent = name; input.placeholder = name; input.setAttribute('aria-label', name);
+      input.addEventListener('change', () => { parent[name] = input.value.trim(); state.page = 0; refresh(); });
+      pb.appendChild(input);
+    }
+    el.appendChild(pb);
+  }
+
   // Create form (if the caller may create).
   if (k.create && r.can && r.can.create){
-    const cf = formFor('post', k.create.path, k.create.op);
-    cf.addEventListener('submit', () => setTimeout(() => refresh(), 150));
+    const cf = formFor('post', k.create.path, k.create.op, parentNames);
+    cf.parentValues = parent;
+    cf.after = () => refresh();
     el.appendChild(cf);
   }
 
@@ -316,9 +421,19 @@ function renderDataResource(r, spec, k){
     state.page = 0; refresh();
   }));
 
+  // An operation on one record. The path's own name for the record (`{id}`, `{name}`) is
+  // a field of it, or else it is the `id`.
+  async function callItem(o, item, body){
+    const values = { ...parent };
+    for (const name of pathNames(o.path)) {
+      if (!parentNames.includes(name)) values[name] = item[name] === undefined ? item.id : item[name];
+    }
+    try { return await apiCall(o.method.toUpperCase(), fillPath(o.path, values), body); }
+    catch (e) { return { ok: false, status: String(e.message || e), text: '' }; }
+  }
   function renderRow(item){
     const tr = document.createElement('tr');
-    tr.innerHTML = fields.map(f => `<td>${esc(item[f] === undefined ? '' : item[f])}</td>`).join('');
+    tr.innerHTML = fields.map(f => `<td>${esc(item[f] === undefined || item[f] === null ? '' : item[f])}</td>`).join('');
     const td = document.createElement('td'); td.className = 'acts';
     if (k.update && r.can && r.can.change){
       const b = document.createElement('button'); b.textContent = 'Edit';
@@ -328,7 +443,7 @@ function renderDataResource(r, spec, k){
       const b = document.createElement('button'); b.className = 'danger'; b.textContent = 'Delete';
       b.addEventListener('click', async () => {
         if (!confirm('Delete this record?')) return;
-        const res = await apiCall('POST', k.delete.path, { id: item.id });
+        const res = await callItem(k.delete, item, bodySchema(k.delete.op) ? { id: item.id } : undefined);
         if (res.ok) { say('deleted'); refresh(); } else { say('delete failed: ' + res.status); }
       });
       td.appendChild(b);
@@ -337,37 +452,40 @@ function renderDataResource(r, spec, k){
     return tr;
   }
   function editRow(tr, item){
-    const cols = bodyFields(k.update.op);
+    const schema = bodySchema(k.update.op) || {};
     const form = document.createElement('tr');
     const cell = document.createElement('td'); cell.colSpan = fields.length + 1;
     // `id` and `version` ride along read-only: `version` is the optimistic-
     // concurrency token the server checks, so it must be the value we loaded, not
     // something the operator retypes.
-    const ro = (c) => (c === 'id' || c === 'version') ? ' readonly' : '';
-    const inputs = cols.map(c =>
-      `<label>${esc(c)} <input data-k="${esc(c)}"${ro(c)} value="${esc(item[c] === undefined ? '' : item[c])}" /></label>`).join(' ');
+    const inputs = Object.entries(schema.properties || {}).map(([c, s]) => fieldLabel(c, s, {
+      value: item[c], required: (schema.required || []).includes(c), readonly: c === 'id' || c === 'version',
+    })).join(' ');
     cell.innerHTML = `<div class="fields">${inputs}</div><div class="acts"><button data-save>Save</button><button data-cancel>Cancel</button></div>`;
     form.appendChild(cell); tr.replaceWith(form);
     cell.querySelector('[data-cancel]').addEventListener('click', () => refresh());
     cell.querySelector('[data-save]').addEventListener('click', async () => {
-      const body = {};
-      cell.querySelectorAll('[data-k]').forEach(i => {
-        const n = Number(i.value);
-        body[i.dataset.k] = (i.value !== '' && !Number.isNaN(n) && /^-?\d+$/.test(i.value.trim())) ? n : i.value;
-      });
-      const res = await apiCall('POST', k.update.path, body);
+      let body;
+      try { body = collect(cell, item); } catch (e) { say('invalid JSON: ' + e); return; }
+      const res = await callItem(k.update, item, body);
       if (res.ok) { say('saved'); refresh(); } else { say('save failed: ' + res.status + ' ' + res.text); }
     });
   }
+  // Only the last refresh may write rows: a slower one could be of another parent.
+  let turn = 0;
   async function refresh(){
+    const mine = ++turn;
     tbody.innerHTML = '';
     const qs = new URLSearchParams();
     if (state.search) qs.set('search', state.search);
     if (state.order) { qs.set('order', state.order); if (state.desc) qs.set('desc', 'true'); }
     qs.set('page', String(state.page));
     qs.set('page_size', String(state.pageSize));
-    const url = k.list.path + '?' + qs.toString();
+    let url;
+    try { url = fillPath(k.list.path, parent) + '?' + qs.toString(); }
+    catch (e) { say(e.message); prev.disabled = next.disabled = true; return; }
     const res = await apiCall('GET', url);
+    if (mine !== turn) return;
     if (!res.ok) { say('could not list: ' + res.status); return; }
     const rows = Array.isArray(res.json) ? res.json : [];
     say(rows.length ? '' : (state.page > 0 ? 'no more records' : 'no records yet'));
@@ -386,14 +504,14 @@ function renderDataResource(r, spec, k){
   return el;
 }
 function renderResource(r, spec){
-  const k = classifyOps(spec, r.resource);
+  const k = classifyOps(spec, r);
   // A resource exposing a `list` operation renders the full admin table UI.
   if (k.list) return renderDataResource(r, spec, k);
   // Otherwise fall back to the operation forms (an operations-only resource).
   const el = document.createElement('div'); el.className = 'res';
   el.innerHTML = `<h2>${esc(r.label)} <span class="muted">${esc(r.namespace)}/${esc(r.resource)}</span></h2>`;
   let shown = 0;
-  for (const {method, path, op} of opsForResource(spec, r.resource)) {
+  for (const {method, path, op} of opsForResource(spec, r)) {
     const isWrite = method !== 'get';
     if (isWrite && !(r.can && (r.can.create || r.can.change))) continue;
     el.appendChild(formFor(method, path, op));
