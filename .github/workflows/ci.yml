@@ -384,6 +384,19 @@ jobs:
           fi
           grep -q 'a_job_outlives_the_process_that_enqueued_it \.\.\. ' sqlx.log
           grep -q 'of_two_saves_of_one_version_exactly_one_wins \.\.\. ' sqlx.log
+      # Packets that vanish are the only way to see it. By address, because the rules are of
+      # IPv4 and `localhost` may be IPv6. On its own: the other tests need the network.
+      - name: A network that stops answering
+        env:
+          SEIVA_SQLX_TEST_DSN: "postgres://postgres:postgres@127.0.0.1:5432/seiva_sqlx"
+          SEIVA_CUT_WITH: "sudo -n iptables"
+        run: |
+          set -o pipefail
+          cargo test -p seiva --no-default-features --features sqlx,orm,jobs,notifications,rag,webhook-delivery,testing,tracing-otlp --test sqlx_connection --locked -- --nocapture network_that_went_away | tee cut.log
+          if grep 'set SEIVA_' cut.log; then
+            echo "::error::the network was never cut"
+            exit 1
+          fi
       - name: Install the sqlx command
         run: cargo install sqlx-cli --version 0.9.1 --locked --no-default-features --features rustls,postgres
       - name: Migrations written from the schema (ADR 0063)

@@ -109,6 +109,11 @@ pub enum Error {
     #[error("the transaction was rolled back: a statement in it failed and its error was ignored")]
     TransactionAborted,
 
+    /// The connection was lost while the transaction was being committed, so the data may have
+    /// been kept or not. Look before repeating the work.
+    #[error("the commit was not confirmed, so the data may have been kept or not: {0}")]
+    CommitUnknown(String),
+
     /// An optimistic-concurrency check failed: the row's version moved under the
     /// writer's feet between read and write, so the update touched no row. The
     /// caller re-reads and retries. `actual` is the version now in the database,

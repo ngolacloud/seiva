@@ -1,5 +1,6 @@
 //! The sqlx adapter proper, gated behind the `sqlx` feature.
 
+use super::network::Relay;
 use crate::ambient_tx::{
     boxed, current_scope as shared_current_scope, with_current_tx_mut, TxState,
 };
@@ -9,8 +10,8 @@ use seiva_core::ports::{
     AuditEntry, AuditLog, AuditQuery, AuditSink, EventPublisher, IdempotencyOutcome,
     IdempotencyStore, PortResult, Scope, UnitOfWork,
 };
-use sqlx::postgres::{PgPool, PgPoolOptions};
-use sqlx::{Executor as _, Postgres, Transaction};
+use sqlx::postgres::{PgConnectOptions, PgConnection, PgPool, PgPoolOptions};
+use sqlx::{Executor as _, Postgres, Row as _, Transaction};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -49,6 +50,31 @@ pub(crate) enum Fault {
     Lost,
     #[error("the transaction was rolled back: a statement in it failed and its error was ignored")]
     Aborted,
+    #[error(transparent)]
+    Unknown(CommitOutcomeUnknown),
+}
+
+/// The connection was lost while the transaction was being committed, so the data may have been
+/// kept or not. Every other failure of a [`SqlxUnitOfWork`] means that nothing was kept.
+///
+/// Repeat the work only if doing it twice is harmless, or after looking at what is there. To
+/// find it in the error of a unit of work: `error.downcast_ref::<CommitOutcomeUnknown>()`.
+#[derive(Debug, thiserror::Error)]
+#[error("the connection was lost during the commit; it is not known whether the data was kept")]
+pub struct CommitOutcomeUnknown(#[source] sqlx::Error);
+
+/// What a failed `COMMIT` means.
+fn commit_fault(error: sqlx::Error) -> Fault {
+    let refused = match &error {
+        // Class 57 is the server going away, in the middle of the commit too.
+        sqlx::Error::Database(e) => !e.code().is_some_and(|code| code.starts_with("57P")),
+        _ => false,
+    };
+    if refused {
+        Fault::Sqlx(error)
+    } else {
+        Fault::Unknown(CommitOutcomeUnknown(error))
+    }
 }
 
 /// Runs `work` with `tx` as the ambient transaction, then commits on `Ok` and rolls back on
@@ -83,7 +109,7 @@ where
     if open.lent.load(Ordering::Relaxed) {
         refuse_aborted(&mut tx).await.map_err(&fault)?;
     }
-    tx.commit().await.map_err(|e| fault(e.into()))?;
+    tx.commit().await.map_err(|e| fault(commit_fault(e)))?;
     Ok(value)
 }
 
@@ -118,6 +144,7 @@ pub(crate) mod ambient {
                 Fault::Sqlx(e) => e.into(),
                 Fault::Lost => Error::TransactionLost,
                 Fault::Aborted => Error::TransactionAborted,
+                Fault::Unknown(e) => Error::CommitUnknown(e.0.to_string()),
             }
         }
     }
@@ -216,13 +243,106 @@ pub struct SqlxConfig {
     pub pool_max: u32,
 }
 
+/// How long a pool waits, for [`connect_with`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PoolLimits {
+    /// How long a caller waits for a connection. 30 seconds by default, as in sqlx.
+    pub acquire_timeout: Duration,
+    /// For how long the network may be silent before a connection is closed and its statement
+    /// ends in an error. `None`, the default, waits for as long as the operating system does,
+    /// which may be for ever.
+    ///
+    /// It is about the network only: a slow statement on a server that is reachable is not cut.
+    /// At least 4 seconds. The connections then pass through a relay inside this process, which
+    /// costs two more copies of each message. Outside Linux, a statement that was still being
+    /// sent when the network went away waits for the system's own limit.
+    pub network_timeout: Option<Duration>,
+}
+
+impl Default for PoolLimits {
+    fn default() -> Self {
+        Self {
+            acquire_timeout: Duration::from_secs(30),
+            network_timeout: None,
+        }
+    }
+}
+
+impl PoolLimits {
+    /// Sets [`acquire_timeout`](Self::acquire_timeout).
+    #[must_use]
+    pub fn acquire_timeout(mut self, timeout: Duration) -> Self {
+        self.acquire_timeout = timeout;
+        self
+    }
+
+    /// Sets [`network_timeout`](Self::network_timeout).
+    #[must_use]
+    pub fn network_timeout(mut self, timeout: Duration) -> Self {
+        self.network_timeout = Some(timeout);
+        self
+    }
+}
+
 /// Builds a Postgres connection [`PgPool`] from `config`. The pool is the handle a
 /// [`SqlxUnitOfWork`] / [`SqlxAuditSink`] / [`SqlxIdempotencyStore`] is built from.
+///
+/// See [`connect_with`], which this calls with the default [`PoolLimits`].
 pub async fn connect(config: &SqlxConfig) -> Result<PgPool, sqlx::Error> {
-    PgPoolOptions::new()
+    connect_with(config, PoolLimits::default()).await
+}
+
+/// Builds a pool as [`connect`] does, with these `limits`.
+///
+/// Once the pool has had a connection that accepts writes, one that accepts only reads is
+/// closed instead of handed out again. That is what an old primary is after a switchover. A
+/// pool on a read replica never has the first, and keeps its connections.
+pub async fn connect_with(config: &SqlxConfig, limits: PoolLimits) -> Result<PgPool, sqlx::Error> {
+    let options: PgConnectOptions = config.dsn.parse()?;
+    let (relay, options) = match limits.network_timeout {
+        Some(silence) => Relay::bind(options, silence, limits.acquire_timeout).await?,
+        None => (None, options),
+    };
+    let writes = Arc::new(AtomicBool::new(false));
+    let opened = Arc::clone(&writes);
+    let pool = PgPoolOptions::new()
         .max_connections(config.pool_max)
-        .connect(&config.dsn)
-        .await
+        .acquire_timeout(limits.acquire_timeout)
+        // The question below finds a dead connection as well, for the same round trip.
+        .test_before_acquire(false)
+        .after_connect(move |connection, _| {
+            let writes = Arc::clone(&opened);
+            Box::pin(async move {
+                if accepts_writes(connection).await? {
+                    writes.store(true, Ordering::Relaxed);
+                }
+                Ok(())
+            })
+        })
+        .before_acquire(move |connection, _| {
+            let writes = Arc::clone(&writes);
+            Box::pin(async move {
+                Ok(accepts_writes(connection).await? || !writes.load(Ordering::Relaxed))
+            })
+        })
+        .connect_lazy_with(options);
+    if let Some(relay) = relay {
+        tokio::spawn(relay.run(pool.close_event()));
+    }
+    // Fails here, and not at the first use, when the server cannot be reached.
+    drop(pool.acquire().await?);
+    Ok(pool)
+}
+
+/// Whether a transaction opened now could write: not on a standby, nor where
+/// `default_transaction_read_only` is on.
+async fn accepts_writes(connection: &mut PgConnection) -> Result<bool, sqlx::Error> {
+    // The simple protocol: one round trip, and no prepared statement for a pooler to lose.
+    let row = connection
+        .fetch_one(sqlx::raw_sql("SHOW transaction_read_only"))
+        .await?;
+    Ok(row.try_get::<String, _>(0)? == "off")
 }
 
 /// Runs `f` with the current unit of work's live `sqlx` transaction (SG1), the
@@ -310,6 +430,7 @@ impl UnitOfWork for SqlxUnitOfWork {
             let tx = pool.begin().await.map_err(boxed)?;
             run(&pool, tx, Some(scope), work, |fault| match fault {
                 Fault::Sqlx(e) => boxed(e),
+                Fault::Unknown(e) => boxed(e),
                 other => boxed(other),
             })
             .await
