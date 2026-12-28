@@ -69,6 +69,6 @@ let modules = ScopedAccess::new(Arc::new(Memberships)).protect(modules);
 
 ## Estado da implementação (2026-12-28)
 
-Construído: `seiva::http::{ScopedAuthorizer, Parents, ScopedAccess}`, consultado pela guarda que o
+**Construído.** `seiva::http::{ScopedAuthorizer, Parents, ScopedAccess}`, consultado pela guarda que o
 `#[seiva::controller]` monta. Testes: `crates/seiva/tests/controller/scoped.rs`. Não construído: a mesma
 pergunta para as ferramentas de agentes.

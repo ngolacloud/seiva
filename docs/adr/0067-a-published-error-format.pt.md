@@ -54,5 +54,5 @@ let app = format.apply(router_with_modules(health, &security, auth, modules));
 
 ## Estado da implementação (2026-12-28)
 
-Construído: `seiva::http::ErrorFormat`. Testes: `crates/seiva/tests/controller/error_format.rs`, com a guarda, a
+**Construído.** `seiva::http::ErrorFormat`. Testes: `crates/seiva/tests/controller/error_format.rs`, com a guarda, a
 autenticação, um corpo recusado, o limite de pedidos e o documento servido.
