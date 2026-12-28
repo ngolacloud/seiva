@@ -20,6 +20,9 @@
 //! - [`JwtAuthenticator`] — verifies an OIDC/JWT against an injected JWKS
 //!   (RS256 / ES256, `iss`/`aud`/`exp`/`nbf`), mapping its claims to a principal.
 //!
+//! The JWT types, [`JwksCache`] and [`AccessTokenIssuer`] need the feature `jwt`, which
+//! `server` brings. `http` alone does not, so it compiles no C code.
+//!
 //! # Key rotation
 //!
 //! A fixed JWKS trusts the keys it booted with, so an identity provider rotating
@@ -37,13 +40,19 @@
 
 #![deny(missing_docs)]
 
+#[cfg(feature = "jwt")]
 pub mod issuer;
+#[cfg(feature = "jwt")]
 pub mod jwks;
+#[cfg(feature = "jwt")]
 pub mod jwt;
 pub mod refresh;
 
+#[cfg(feature = "jwt")]
 pub use issuer::{AccessTokenIssuer, IssuerError};
+#[cfg(feature = "jwt")]
 pub use jwks::{JwksCache, JwksError, JwksPolicy, JwksSource};
+#[cfg(feature = "jwt")]
 pub use jwt::JwtAuthenticator;
 pub use refresh::{IssuedPair, RefreshError, RefreshPolicy, RefreshTokens};
 

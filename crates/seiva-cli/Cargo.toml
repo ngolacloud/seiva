@@ -38,7 +38,7 @@ path = "src/main.rs"
 doc = false
 
 [dependencies]
-seiva = { workspace = true, features = ["identity"] }
+seiva = { workspace = true, features = ["jwt"] }
 thiserror = { workspace = true }
 # What `APP_ENV` means, read by the server's own rule: `db reset` must refuse every
 # spelling of production the server accepts. std only.

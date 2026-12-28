@@ -19,6 +19,27 @@ gets `403`, and one that presented no credential gets `401`.
 This is OWASP API5 (broken function-level authorization), closed by construction —
 the permission travels with the contract, not a hand-written middleware list.
 
+### When the permission depends on the organization
+
+A person may have a different role in each organization. For a facade under a parent, such as
+`path = "orgs/{org}/channels"`, say who the caller is there:
+
+```rust
+#[async_trait]
+impl ScopedAuthorizer for Memberships {
+    async fn principal_in(&self, who: &Principal, parents: &Parents) -> PortResult<Option<Principal>> {
+        let Some(org) = parents.get("org") else { return Ok(None) };
+        let role = self.permissions_of(&who.subject, org).await?;
+        Ok(role.map(|permissions| Principal::in_tenant(&who.subject, org, permissions)))
+    }
+}
+// in the composition root, after the modules are merged
+let modules = ScopedAccess::new(Arc::new(Memberships { pool })).protect(modules);
+```
+
+`None` answers `404`, and a member without the permission gets `403`. The service receives a `Ctx` of that
+organization. It covers HTTP only, not [agent tools](agent-tools.md) (ADR 0066).
+
 ## Object-level: `Scoped<T>` (BOLA)
 
 Function-level permission is not enough: a caller allowed to read *a* note must

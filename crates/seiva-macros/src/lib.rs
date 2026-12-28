@@ -1354,8 +1354,8 @@ pub fn controller(attr: TokenStream, item: TokenStream) -> TokenStream {
                         },
                     )
                     .layer(::axum::middleware::from_fn_with_state(
-                        ::seiva::http::RequiredPermission(__method.requires),
-                        ::seiva::http::permission_guard,
+                        ::seiva::http::RouteGuard::new(&__descriptor, __method),
+                        ::seiva::http::route_guard,
                     )),
                 );
                 __router = __router.merge(__leaf);

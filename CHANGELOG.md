@@ -19,6 +19,9 @@ While the project is pre-1.0, the public API may change in a minor release.
   hand.** `Duration::ZERO` keeps the behaviour of 0.8. `seiva::orm::Error` has a new `CommitUnknown`.
 - **`seiva lint` can report a project that passed.** It now reads modules and crates that it skipped; see Fixed.
 
+- **Add the feature `jwt` if you use `seiva` without its defaults and name `JwtAuthenticator`, `JwksCache` or
+  `AccessTokenIssuer`.** `server`, on by default, brings it.
+
 ### Added
 
 - **`seiva_core::contract::resolve_route`** and `FacadeDescriptor::route` give the verb, the path, the
@@ -42,6 +45,11 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **`KeyRing::open_kms1_with_aad`** opens a `kms1` blob that was sealed with associated data (#280).
 - **`RateLimitStore::peek`** asks about a budget without counting. A store of your own keeps working without it.
 
+- **`ScopedAuthorizer`** checks a permission in the organization that the path names, for a facade under a
+  parent (#287, ADR 0066).
+- **`ErrorFormat`** answers errors in a format the product already published, and describes it in the OpenAPI
+  document (#288, ADR 0067).
+
 ### Changed
 
 - **The check at boot compares routes, not only resources.** It now finds two methods on one verb and path
@@ -55,6 +63,8 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 - **Replicas share the count of refused credentials**, in the store of `router_with_modules_distributed`. Each
   one had its own, so an attacker had as many attempts as there were replicas (#284).
+
+- **`http` no longer compiles `jsonwebtoken` and AWS-LC.** The JWT types are in the feature `jwt` (#283).
 
 ### Fixed
 

@@ -510,6 +510,32 @@ struct ResponseObject {
 /// The `$ref` every error response points at for the shared `Problem` schema.
 const PROBLEM_REF: &str = "#/components/schemas/Problem";
 
+/// Describes the errors of `document` as `schema`, sent as `media_type`. The component keeps
+/// its name, so a generated client keeps the name of its type.
+#[cfg(feature = "http")]
+pub(crate) fn replace_error_schema(document: &mut Value, media_type: &str, schema: Value) {
+    document["components"]["schemas"]["Problem"] = schema;
+    let operations = document["paths"]
+        .as_object_mut()
+        .into_iter()
+        .flat_map(|paths| paths.values_mut())
+        .filter_map(Value::as_object_mut)
+        .flat_map(|item| item.values_mut());
+    for operation in operations {
+        let responses = operation
+            .get_mut("responses")
+            .and_then(Value::as_object_mut);
+        for response in responses.into_iter().flat_map(|all| all.values_mut()) {
+            let content = response.get_mut("content").and_then(Value::as_object_mut);
+            if let Some(content) = content {
+                if let Some(problem) = content.remove("application/problem+json") {
+                    content.insert(media_type.to_owned(), problem);
+                }
+            }
+        }
+    }
+}
+
 /// The reusable RFC 9457 `Problem` schema (`application/problem+json`): the shape
 /// every error response carries.
 fn problem_schema() -> Value {

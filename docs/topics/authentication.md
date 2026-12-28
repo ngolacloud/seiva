@@ -79,6 +79,12 @@ let auth = auth_from_config(&config)?.with_api_key(Arc::new(keys));
 `ApiKeyAuthenticator` is an in-memory map. To look keys up in your own store,
 implement `Authenticator` over it.
 
+## Without JWT
+
+`seiva` with `default-features = false` and the feature `http` has the router and your own `Authenticator`,
+and compiles no C code. `JwtAuthenticator`, `JwksCache` and `AccessTokenIssuer` are in the feature `jwt`,
+which `server`, on by default, brings.
+
 ## Key rotation
 
 The environment configuration reads the JWKS file **once, at startup**: after your
