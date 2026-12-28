@@ -1,6 +1,6 @@
 # ADR 0065 — A facade method may declare its HTTP verb and path with `#[route]`, and a facade may live under a parent resource
 
-- Status: Accepted (2026-12-27; built in part — see "Implementation status")
+- Status: Accepted (2026-12-27; built, except in the console at `/admin/dx` — see "Implementation status")
 - Date: 2026-12-27
 - Deciders: NgolaCloud
 - Follows: ADR 0003 (layering and the facade), ADR 0007 (contract fidelity), ADR 0019 (fail-closed authorization), ADR 0048 (facade methods as agent tools)
@@ -213,8 +213,9 @@ uploads, and media types other than JSON.
 
 ## Implementation status (2026-12-27)
 
-**Built in part.** Steps 1 to 5 of the order of work are built. A method can declare its verb and path, and a
-facade the path it lives under. No existing URL changed.
+**Built, except in one console.** The six steps of the order of work are built. A method can declare its verb
+and path, and a facade the path it lives under. No existing URL changed. The console at `/admin/dx` still
+knows only the old names; see "the tools that read a route" below.
 
 ### Built: one function resolves a route (point 6)
 
@@ -268,7 +269,7 @@ argument. The generated controller, the OpenAPI document and the text the CLI wr
   stop the boot.
 - **With a `path`, every mistake is a compile error at the facade.** Without one, a method that HTTP cannot
   serve is still refused only where a controller is written, as a facade may never be served over HTTP.
-- **Not done.** No example checks that the parent belongs to the caller, until step 6.
+- **The check that the parent belongs to the caller** is the service's work. `examples/vms` shows it.
 
 ### Built: a field that can be cleared (point 9)
 
@@ -314,6 +315,22 @@ attribute and not a parameter, because a header means nothing to gRPC or to an a
 one. The names that carry a credential, and `Accept` and `Content-Type`, are refused. What a version in `If-Match`
 means, and the `ETag` of an answer, stay for an ADR of their own.
 
+### Built: the example, and the pages (step 6)
+
+`examples/vms` is a lite module (ADR 0058) under `projects/{project}/vms`, with `POST`, `GET`, `PATCH`, `PUT`
+and `DELETE`, and a `Change<T>`. It keeps the VMs in memory, and no application of this repository mounts it.
+
+- **Each use case checks the parent.** It asks the port `Projects` whether the tenant has the project, and
+  the repository takes the tenant and the project in every call. A caller with no tenant gets `403`.
+- **A caller of another tenant gets `404`** on the six operations, with every permission. The body is the
+  one of a project or a VM that does not exist, also when both tenants have a project of the same name.
+- **The routes served are the routes published**, in the example's own test, which sends the five verbs to
+  its paths and to some near them.
+- **Each test was seen to fail** with the code broken on purpose: a parent that is not checked, a tenant or a
+  project that is ignored, a caller with no tenant let through, a `Change<T>` not applied, a wrong verb, a
+  wrong permission, and a verb missing from the document only or from the router only.
+- **The pages on routing and on validation** point to it, in both languages.
+
 ### Measured before writing
 
 A prototype outside the repository, on axum 0.8.9, with the marker written by hand in place of the
@@ -346,7 +363,7 @@ The layers that need no change were read in the code: the TypeScript generator a
 3. `#[route]` and the markers. **Built.**
 4. `path = "…"` on the facade, and the check at boot. **Built.**
 5. The console, the agent tools, the TypeScript client and `seiva generate operation`. **Built.**
-6. The example, and the pages on routing and validation, in both languages.
+6. The example, and the pages on routing and validation, in both languages. **Built.**
 
 ---
 

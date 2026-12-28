@@ -55,7 +55,8 @@ cinco camadas e a mesma regra num **só** crate: `src/facade.rs` …
 uma dependência proibida; quem a recusa é o `seiva lint`, que lê que camadas irmãs
 e que crates o código de cada camada nomeia, por isso um projecto lite tem de
 correr o `seiva lint` no CI. É o começo mais leve para um módulo pequeno; o
-`examples/bookmarks` é a referência. O `seiva service add` separa um módulo lite
+`examples/bookmarks` é a referência, e o `examples/vms` a de uma fachada sob um
+recurso pai (ADR 0065). O `seiva service add` separa um módulo lite
 da mesma maneira, e o `seiva module reshape <m> --to layered` passa-o a cinco
 crates quando deixar de caber num.
 
