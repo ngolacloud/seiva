@@ -64,6 +64,18 @@ pub trait Vms {
 
 Um método tem uma só rota, por isso juntar `#[route]` a um método já publicado parte os seus clientes.
 
+Para ler um cabeçalho do pedido, declara-o num método que receba `ctx: &Ctx`:
+
+```rust
+#[route(PATCH, "{id}")]
+#[header("If-Match", required)]            // without it, 400
+#[header("Idempotency-Key")]
+async fn update(&self, ctx: &Ctx, id: String, cmd: UpdateVm) -> Result<VmDto, VmError>;
+// in the service: ctx.header("If-Match")
+```
+
+O documento OpenAPI lista-o. O `ctx.header` responde `None` para um cabeçalho que o método não declara.
+
 ### Uma fachada sob um recurso pai
 
 O `path` no `#[facade]` diz onde vive a fachada inteira, a seguir à versão e em vez do plural do seu

@@ -639,7 +639,9 @@ pub async fn serve_router(
 /// 3. Keep accepting and serving for `drain` — normally
 ///    [`ServerConfig::shutdown_drain`] — so the orchestrator removes the process
 ///    from rotation while it still answers the requests already routed to it.
-/// 4. Stop accepting and let in-flight requests finish (graceful shutdown).
+/// 4. Stop accepting and let in-flight requests finish (graceful shutdown), for
+///    [`SHUTDOWN_GRACE_SECS_VAR`] at most (default 20 s). A connection still open
+///    then, such as a stream of events, is closed.
 ///
 /// A zero `drain` skips step 3 (the behaviour of [`serve_router`]).
 ///
@@ -683,7 +685,7 @@ pub async fn serve_router_with_drain(
         return Err(ServeError::RouteCollision(collisions));
     }
 
-    let header_timeout = connections::header_timeout().map_err(ServeError::Serve)?;
+    let limits = connections::Limits::from_process_env().map_err(ServeError::Serve)?;
     let listener = TcpListener::bind(addr).await.map_err(ServeError::Bind)?;
 
     // The socket is live: Starting -> Ready, so /health/ready passes.
@@ -692,7 +694,7 @@ pub async fn serve_router_with_drain(
     connections::serve(
         listener,
         connections::plain(router),
-        header_timeout,
+        limits,
         drain_then_stop(health, drain, shutdown),
     )
     .await;
@@ -724,7 +726,10 @@ pub(crate) async fn drain_then_stop(
 }
 
 mod connections;
-pub use connections::{DEFAULT_HEADER_TIMEOUT, HEADER_TIMEOUT_SECS_VAR};
+pub use connections::{
+    DEFAULT_HEADER_TIMEOUT, DEFAULT_SHUTDOWN_GRACE, HEADER_TIMEOUT_SECS_VAR,
+    SHUTDOWN_GRACE_SECS_VAR,
+};
 
 #[cfg(feature = "mtls")]
 pub mod mtls;

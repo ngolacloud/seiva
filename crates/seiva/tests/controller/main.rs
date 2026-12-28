@@ -2,6 +2,7 @@
 //! `tower::ServiceExt::oneshot` — no live server, no database.
 
 mod error_format;
+mod headers;
 mod nested;
 mod routed;
 mod scoped;

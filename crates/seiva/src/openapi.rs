@@ -298,6 +298,15 @@ fn operation_for(facade: &FacadeDescriptor, method: &MethodDescriptor, route: &R
         });
     }
 
+    for header in method.headers {
+        parameters.push(Parameter {
+            name: header.name.to_string(),
+            location: "header".to_string(),
+            required: header.required,
+            schema: json!({ "type": "string" }),
+        });
+    }
+
     // The generated `#[controller]` deserialises a write body AS the single
     // parameter's DTO directly (`seiva::http::Valid<T>`), and rejects more
     // than one body parameter. So the body schema IS that DTO's schema — an
@@ -374,8 +383,13 @@ fn operation_for(facade: &FacadeDescriptor, method: &MethodDescriptor, route: &R
         responses.insert(
             "400".to_string(),
             ResponseObject {
-                description: "Bad Request — a value of the path or the query does not fit its type"
-                    .to_string(),
+                description: if method.headers.is_empty() {
+                    "Bad Request — a value of the path or the query does not fit its type"
+                } else {
+                    "Bad Request — a value of the path, the query or a header is missing or \
+                     does not fit its type"
+                }
+                .to_string(),
                 content: problem(),
             },
         );
@@ -610,6 +624,7 @@ mod tests {
                 ],
                 output: "Result<AccountDto, String>",
                 route: None,
+                headers: &[],
             },
             MethodDescriptor {
                 name: "get",
@@ -626,6 +641,7 @@ mod tests {
                 ],
                 output: "Result<AccountDto>",
                 route: None,
+                headers: &[],
             },
         ],
     };
@@ -782,6 +798,7 @@ mod tests {
                 }],
                 output: "Result<()>",
                 route: None,
+                headers: &[],
             }],
         };
         let info = ApiInfo {

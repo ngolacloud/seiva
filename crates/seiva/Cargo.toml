@@ -244,6 +244,9 @@ sqlx = [
     "ambient-tx", "events", "dep:chrono", "dep:getrandom", "dep:socket2", "dep:sqlx", "dep:thiserror",
     "dep:tokio", "dep:tracing", "tokio/io-util", "tokio/macros", "tokio/net", "tokio/rt", "tokio/time",
 ]
+# TLS to PostgreSQL, with `ring` as everywhere else and the public roots of webpki. A private
+# CA goes in the DSN, as `sslrootcert`.
+sqlx-tls = ["sqlx", "sqlx/tls-rustls-ring"]
 # `seiva::orm`: DORM, the native ORM (ADR 0063), over `sqlx` and in its transactions.
 orm = [
     "sqlx", "dep:base64", "dep:futures-util", "dep:hmac", "dep:sha2", "dep:thiserror",

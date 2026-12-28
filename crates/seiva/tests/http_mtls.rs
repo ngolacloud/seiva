@@ -573,3 +573,78 @@ async fn a_stalled_handshake_neither_blocks_others_nor_lives_forever() {
         .expect("the stalled connection was never closed");
     assert!(matches!(read, Ok(0) | Err(_)));
 }
+
+/// The certificate the server presents to `client`, or `None` when it refuses it.
+#[cfg(feature = "server")]
+async fn presented(ca: &Ca, client: &Leaf, addr: SocketAddr) -> Option<CertificateDer<'static>> {
+    let client = Client::new(ca).with_identity(client);
+    let mut tls = client.connect(addr, &[]).await.ok()?;
+    // In TLS 1.3 the client learns that it was refused only when it reads.
+    tls.write_all(b"GET / HTTP/1.1\r\nhost: x\r\nconnection: close\r\n\r\n")
+        .await
+        .ok()?;
+    let mut said = Vec::new();
+    tls.read_to_end(&mut said).await.ok()?;
+    let shown = tls.get_ref().1.peer_certificates()?.first()?.clone();
+    (!said.is_empty()).then(|| shown.into_owned())
+}
+
+#[cfg(feature = "server")]
+#[tokio::test(flavor = "multi_thread")]
+async fn new_files_reach_a_running_server_and_a_broken_set_does_not() {
+    use std::time::Duration;
+
+    let ca = Ca::new("Sentinel Test CA");
+    let dir = std::env::temp_dir().join(format!("seiva-mtls-reload-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = |name: &str| dir.join(name).to_string_lossy().into_owned();
+    let write = |name: &str, body: String| std::fs::write(dir.join(name), body).unwrap();
+    let (first, second) = (1, 2);
+    let [first, second] =
+        [first, second].map(|n| ca.issue("localhost", vec![dns("localhost")], n, false));
+    write("cert", first.cert.pem());
+    write("key", first.key.serialize_pem());
+    write("ca", ca.cert.pem());
+    write("crl", ca.crl_revoking(99));
+    let files = seiva::server::MtlsFiles {
+        cert_file: path("cert"),
+        key_file: path("key"),
+        client_ca_file: path("ca"),
+        client_auth: ClientAuth::Required,
+        crl_file: Some(path("crl")),
+    };
+    let config = files.load().unwrap();
+    let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let listener = MtlsListener::from_tcp(tcp, &config).unwrap();
+    let addr = axum::serve::Listener::local_addr(&listener).unwrap();
+    tokio::spawn(async move { axum::serve(listener, mtls_make_service(app())).await });
+
+    let device = device(&ca, "pc-0009", 9);
+    let shown = presented(&ca, &device, addr).await;
+    assert_eq!(shown.as_ref(), Some(first.cert.der()));
+
+    // A certificate without its key yet: the old pair stays, whole.
+    write("cert", second.cert.pem());
+    assert!(files.reload(&config).is_err());
+    let shown = presented(&ca, &device, addr).await;
+    assert_eq!(shown.as_ref(), Some(first.cert.der()));
+
+    write("key", second.key.serialize_pem());
+    files.reload(&config).unwrap();
+    let shown = presented(&ca, &device, addr).await;
+    assert_eq!(shown.as_ref(), Some(second.cert.der()));
+
+    // By itself, from here on. The device is revoked, and gets in until the next look.
+    tokio::spawn(files.keep_fresh(config.clone(), Duration::from_secs(1)));
+    write("crl", ca.crl_revoking(9));
+    let mut refused = false;
+    for _ in 0..50 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        refused = presented(&ca, &device, addr).await.is_none();
+        if refused {
+            break;
+        }
+    }
+    assert!(refused, "a revoked client still gets in");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

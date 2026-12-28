@@ -10,7 +10,7 @@ use seiva_core::ports::{
     AuditEntry, AuditLog, AuditQuery, AuditSink, EventPublisher, IdempotencyOutcome,
     IdempotencyStore, PortResult, Scope, UnitOfWork,
 };
-use sqlx::postgres::{PgConnectOptions, PgConnection, PgPool, PgPoolOptions};
+use sqlx::postgres::{PgConnectOptions, PgConnection, PgPool, PgPoolOptions, PgSslMode};
 use sqlx::{Executor as _, Postgres, Row as _, Transaction};
 use std::future::Future;
 use std::pin::Pin;
@@ -288,6 +288,9 @@ impl PoolLimits {
 /// Builds a Postgres connection [`PgPool`] from `config`. The pool is the handle a
 /// [`SqlxUnitOfWork`] / [`SqlxAuditSink`] / [`SqlxIdempotencyStore`] is built from.
 ///
+/// sqlx uses TLS only with the feature `sqlx-tls`, and with `sslmode=prefer`, its default, it
+/// connects in clear text without it. That is logged as a warning when the server is remote.
+///
 /// See [`connect_with`], which this calls with the default [`PoolLimits`].
 pub async fn connect(config: &SqlxConfig) -> Result<PgPool, sqlx::Error> {
     connect_with(config, PoolLimits::default()).await
@@ -300,6 +303,7 @@ pub async fn connect(config: &SqlxConfig) -> Result<PgPool, sqlx::Error> {
 /// pool on a read replica never has the first, and keeps its connections.
 pub async fn connect_with(config: &SqlxConfig, limits: PoolLimits) -> Result<PgPool, sqlx::Error> {
     let options: PgConnectOptions = config.dsn.parse()?;
+    let remote_host = may_be_in_clear(&options).then(|| options.get_host().to_owned());
     let (relay, options) = match limits.network_timeout {
         Some(silence) => Relay::bind(options, silence, limits.acquire_timeout).await?,
         None => (None, options),
@@ -331,8 +335,33 @@ pub async fn connect_with(config: &SqlxConfig, limits: PoolLimits) -> Result<PgP
         tokio::spawn(relay.run(pool.close_event()));
     }
     // Fails here, and not at the first use, when the server cannot be reached.
-    drop(pool.acquire().await?);
+    let mut connection = pool.acquire().await?;
+    if let Some(host) = remote_host {
+        let ssl = "SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()";
+        // Something else than PostgreSQL may not have the view, and then nothing is known.
+        let ssl = connection.fetch_one(sqlx::raw_sql(ssl)).await;
+        if matches!(ssl.and_then(|row| row.try_get::<bool, _>(0)), Ok(false)) {
+            tracing::warn!(
+                %host,
+                "the connection to PostgreSQL is not encrypted: turn on the feature `sqlx-tls` \
+                 and use sslmode=verify-full, or say sslmode=disable if this is on purpose"
+            );
+        }
+    }
+    drop(connection);
     Ok(pool)
+}
+
+/// Whether sqlx may use clear text over a network without anybody having asked for it.
+fn may_be_in_clear(options: &PgConnectOptions) -> bool {
+    let host = options.get_host().trim_matches(['[', ']']);
+    let local = options.get_socket().is_some()
+        || host.starts_with('/')
+        || host == "localhost"
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback());
+    !local && matches!(options.get_ssl_mode(), PgSslMode::Prefer | PgSslMode::Allow)
 }
 
 /// Whether a transaction opened now could write: not on a standby, nor where
@@ -870,5 +899,25 @@ mod tests {
             claimed.is_err(),
             "with_current_tx outside a transaction must error"
         );
+    }
+
+    #[test]
+    fn clear_text_is_a_surprise_only_when_remote_and_not_asked_for() {
+        for (dsn, surprise) in [
+            ("postgres://u@db.example.com/x", true),
+            ("postgres://u@10.0.0.7/x", true),
+            ("postgres://u@db/x?sslmode=allow", true),
+            // Asked for, or never in clear text.
+            ("postgres://u@db/x?sslmode=disable", false),
+            ("postgres://u@db/x?sslmode=require", false),
+            ("postgres://u@db/x?sslmode=verify-full", false),
+            // No network.
+            ("postgres://u@localhost/x", false),
+            ("postgres://u@127.0.0.1/x", false),
+            ("postgres://u@[::1]/x", false),
+            ("postgres:///x?host=/var/run/postgresql", false),
+        ] {
+            assert_eq!(may_be_in_clear(&dsn.parse().unwrap()), surprise, "{dsn}");
+        }
     }
 }

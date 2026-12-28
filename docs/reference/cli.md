@@ -307,7 +307,8 @@ register what reacts to one in `apps/shop-api/src/main.rs`. `seiva service add p
 gives the service its own database, read from `PRODUCTS_DATABASE_URL`.
 
 The code is yours to change. Before production, add the tenant filter if the service has
-several tenants, and a `tls-*` feature of sqlx if the database requires TLS. `--data dorm` writes the
+several tenants, and `sslmode=verify-full` to the DSN of a remote database: the generated
+manifest has TLS on (`sqlx-tls`), but `prefer`, the default, accepts clear text. `--data dorm` writes the
 same with a repository on [`seiva::orm`](../dorm/using-from-seiva.md). SeaORM has no such option.
 
 ## 4. Run it — `seiva start`

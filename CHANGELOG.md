@@ -10,7 +10,8 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Upgrading
 
-- **Add `route: None` to a `MethodDescriptor` built by hand, and `path: None` to a `FacadeDescriptor`.**
+- **Add `route: None` and `headers: &[]` to a `MethodDescriptor` built by hand, and `path: None` to a
+  `FacadeDescriptor`.**
   They have new public fields. Code that uses `#[facade]` does not change.
 - **A transaction on SeaORM that kept nothing is now an error,** as on sqlx since 0.8. If the failure of a
   statement is expected, run it in a savepoint, as `docs/topics/data-layer/transactions.md` shows.
@@ -24,6 +25,10 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 - **Add the feature `jwt` if you use `seiva` without its defaults and name `JwtAuthenticator`, `JwksCache` or
   `AccessTokenIssuer`.** `server`, on by default, brings it.
+
+- **A stream still open 20 s after the drain delay is closed.** Set `SEIVA_SHUTDOWN_GRACE_SECS` if your requests take
+  longer, and `terminationGracePeriodSeconds` with it.
+- **Turn on `sqlx-tls` in a service whose database is remote**, and use `sslmode=verify-full`. See Added.
 
 ### Added
 
@@ -57,6 +62,12 @@ While the project is pre-1.0, the public API may change in a minor release.
   parent (#287, ADR 0066).
 - **`ErrorFormat`** answers errors in a format the product already published, and describes it in the OpenAPI
   document (#288, ADR 0067).
+
+- **`#[header("If-Match", required)]` declares a header that a facade method reads**, with `ctx.header(..)`. It is in
+  the OpenAPI document, and a request without a required one is a `400` (#299, ADR 0065).
+- **`MtlsFiles::reload` and `keep_fresh`** give a running server a new certificate, key, client CA and CRL (#310).
+- **The feature `sqlx-tls`** encrypts the connection to PostgreSQL. `connect` now warns when it is in clear text to
+  a remote server and nobody asked for it, and `seiva module new --persist` turns the feature on (#311).
 
 ### Changed
 
@@ -111,6 +122,7 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **The generated TypeScript client sends an object in the query as its fields.** It sent `[object Object]`, so
   the filters of a `list` never arrived. A path parameter called `body` or `class` no longer breaks the file.
 - **An agent tool no longer requires a parameter that is an `Option`.**
+- **A stream of events no longer holds the shutdown for ever** (#309).
 
 ## [0.8.0] - 2026-12-27
 

@@ -179,6 +179,7 @@ pub fn is_context(param: &Param) -> bool {
 ///         ],
 ///         output: "Result<NoteDto, String>",
 ///         route: None,
+///         headers: &[],
 ///     }],
 /// };
 ///
@@ -558,6 +559,7 @@ mod tests {
                 ],
                 output: "Result<AccountDto, String>",
                 route: None,
+                headers: &[],
             },
             MethodDescriptor {
                 name: "ping",
@@ -565,6 +567,7 @@ mod tests {
                 params: &[],
                 output: "Result<()>",
                 route: None,
+                headers: &[],
             },
         ],
     };

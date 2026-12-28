@@ -130,7 +130,8 @@ If you added methods to `RecordRepository`, write their queries too.
 - Filter by tenant in every query, and turn on
   [row-level security](../topics/data-layer/transactions.md#row-level-security). The
   generated queries return the records of everyone.
-- If the database requires TLS, add one of sqlx's `tls-*` features to the module's manifest.
+- Use `sslmode=verify-full` in the DSN of a remote database, with `sslrootcert` for a private CA. The
+  default, `prefer`, accepts clear text when the server offers nothing else.
 - Run `seiva db migrate` as a step of the deploy, before the new version starts.
 - Delete delivered events now and then, with `SqlxOutboxRelay::purge_delivered`.
 

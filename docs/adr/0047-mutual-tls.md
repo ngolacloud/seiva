@@ -141,6 +141,14 @@ boot. A file that cannot be read is the startup error `ServeError::Tls`.
   takes a restart. A reloadable `MtlsConfig` can come later without changing the
   `CertificateAuthenticator` contract.
 
+### Added on 2026-12-28
+
+- **The certificate, the key, the client CA and the CRL can be replaced in a running server**, together or
+  not at all: `MtlsConfig::replace`, and `MtlsFiles::reload` and `keep_fresh` over files. It replaces the
+  consequence above. A new handshake uses the new set, and no session of the old one is resumed. A
+  connection already open stays open, also one from a client revoked later; `CertificateAuthenticator` runs
+  on each request and is where such a client is refused at once.
+
 ## Related
 
 - ADR 0006: identity and authentication (the `Principal`, the `authn` order).

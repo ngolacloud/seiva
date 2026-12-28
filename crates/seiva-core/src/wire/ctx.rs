@@ -31,6 +31,7 @@ pub struct Ctx {
     method: String,
     path: String,
     idempotency_key: Option<IdempotencyKey>,
+    headers: Vec<(&'static str, String)>,
 }
 
 impl Ctx {
@@ -53,6 +54,7 @@ impl Ctx {
             method: String::new(),
             path: String::new(),
             idempotency_key: None,
+            headers: Vec::new(),
         }
     }
 
@@ -132,6 +134,25 @@ impl Ctx {
     #[must_use]
     pub fn idempotency_key(&self) -> Option<&IdempotencyKey> {
         self.idempotency_key.as_ref()
+    }
+
+    /// The value of a request header that the method declares with `#[header(..)]`. `None`
+    /// when the caller did not send it, and also when the method does not declare it.
+    #[must_use]
+    pub fn header(&self, name: &str) -> Option<&str> {
+        let found = self
+            .headers
+            .iter()
+            .find(|(declared, _)| declared.eq_ignore_ascii_case(name));
+        found.map(|(_, value)| value.as_str())
+    }
+
+    /// Attaches the value of a declared header: for a transport, and for a test that calls
+    /// the method directly.
+    #[must_use]
+    pub fn with_header(mut self, name: &'static str, value: impl Into<String>) -> Self {
+        self.headers.push((name, value.into()));
+        self
     }
 }
 

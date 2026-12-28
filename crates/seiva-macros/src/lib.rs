@@ -43,6 +43,8 @@ struct MethodInfo {
     tool: Option<(String, String)>,
     /// `#[route(..)]`.
     route: Option<RouteAttr>,
+    /// Each `#[header(..)]`.
+    headers: Vec<HeaderAttr>,
     /// The position and the marker type of each argument on the wire, or `None` when
     /// HTTP cannot serve the method.
     sources: Option<Vec<(usize, syn::Ident)>>,
@@ -79,6 +81,63 @@ impl syn::parse::Parse for RouteAttr {
         }
         check_route_path(&path, "route", "facade's")?;
         Ok(Self { verb, path })
+    }
+}
+
+/// `#[header("If-Match")]` or `#[header("If-Match", required)]`, already checked.
+struct HeaderAttr {
+    name: String,
+    required: bool,
+}
+
+impl syn::parse::Parse for HeaderAttr {
+    fn parse(input: syn::parse::ParseStream) -> syn::Result<Self> {
+        let written: LitStr = input.parse()?;
+        let name = written.value();
+        let token = |c: char| c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c);
+        if name.is_empty() || !name.chars().all(token) {
+            return Err(syn::Error::new_spanned(
+                written,
+                "this is not the name of a header",
+            ));
+        }
+        // OpenAPI ignores the first three as parameters, and the others are how a caller
+        // proves who they are, which is not the method's to read.
+        const TAKEN: [&str; 5] = [
+            "accept",
+            "content-type",
+            "authorization",
+            "cookie",
+            "x-api-key",
+        ];
+        if TAKEN.contains(&name.to_ascii_lowercase().as_str()) {
+            return Err(syn::Error::new_spanned(
+                written,
+                "the framework reads this header, so a method does not declare it",
+            ));
+        }
+        let mut required = false;
+        if !input.is_empty() {
+            input.parse::<syn::Token![,]>()?;
+            let word: syn::Ident = input.parse()?;
+            if word != "required" || !input.is_empty() {
+                return Err(syn::Error::new_spanned(
+                    word,
+                    "after its name, `#[header]` takes only `required`",
+                ));
+            }
+            required = true;
+        }
+        Ok(Self { name, required })
+    }
+}
+
+impl quote::ToTokens for HeaderAttr {
+    fn to_tokens(&self, tokens: &mut proc_macro2::TokenStream) {
+        let Self { name, required } = self;
+        tokens.extend(quote! {
+            ::seiva_core::contract::DeclaredHeader { name: #name, required: #required }
+        });
     }
 }
 
@@ -353,6 +412,7 @@ pub fn facade(attr: TokenStream, item: TokenStream) -> TokenStream {
         let doc = doc_text(&method.attrs);
         let mut tool: Option<(String, String)> = None;
         let mut route: Option<RouteAttr> = None;
+        let mut headers: Vec<HeaderAttr> = Vec::new();
         method.attrs.retain(|attr| {
             if attr.path().is_ident("route") {
                 match attr.parse_args::<RouteAttr>() {
@@ -360,6 +420,20 @@ pub fn facade(attr: TokenStream, item: TokenStream) -> TokenStream {
                         errors.push(syn::Error::new_spanned(attr, "`#[route]` appears twice"));
                     }
                     Ok(parsed) => route = Some(parsed),
+                    Err(err) => errors.push(err),
+                }
+                return false;
+            }
+            if attr.path().is_ident("header") {
+                match attr.parse_args::<HeaderAttr>() {
+                    Ok(new)
+                        if headers
+                            .iter()
+                            .any(|h| h.name.eq_ignore_ascii_case(&new.name)) =>
+                    {
+                        errors.push(syn::Error::new_spanned(attr, "this header appears twice"));
+                    }
+                    Ok(new) => headers.push(new),
                     Err(err) => errors.push(err),
                 }
                 return false;
@@ -497,6 +571,22 @@ pub fn facade(attr: TokenStream, item: TokenStream) -> TokenStream {
             });
         }
 
+        let unread = if headers.is_empty() {
+            None
+        } else if !params.iter().any(|param| param.is_ctx) {
+            Some("declares a header, and reads it with `ctx.header(..)`: add a `&Ctx` parameter")
+        } else if tool.is_some() && headers.iter().any(|header| header.required) {
+            Some("is a `#[tool]`, and an agent sends no headers: it cannot require one")
+        } else {
+            None
+        };
+        if let Some(why) = unread {
+            let message = format!("facade method `{}` {why}", method.sig.ident);
+            return syn::Error::new_spanned(&method.sig, message)
+                .to_compile_error()
+                .into();
+        }
+
         let sources = match arg_sources(&method.sig, &params, path.as_ref(), route.as_ref()) {
             Ok(sources) => sources,
             Err(err) => return err.to_compile_error().into(),
@@ -516,6 +606,7 @@ pub fn facade(attr: TokenStream, item: TokenStream) -> TokenStream {
             output,
             tool,
             route,
+            headers,
             sources,
         });
     }
@@ -535,6 +626,7 @@ pub fn facade(attr: TokenStream, item: TokenStream) -> TokenStream {
             params,
             output,
             route,
+            headers,
             ..
         } = method;
         let route = match route {
@@ -558,6 +650,7 @@ pub fn facade(attr: TokenStream, item: TokenStream) -> TokenStream {
                 params: &[ #(#param_descs),* ],
                 output: #output,
                 route: #route,
+                headers: &[ #(#headers),* ],
             }
         }
     });
@@ -1347,6 +1440,7 @@ pub fn controller(attr: TokenStream, item: TokenStream) -> TokenStream {
                     .expect(#missing);
                 #servable
                 let __route = __descriptor.route(__method);
+                let __headers = __method.headers;
                 let __success = ::axum::http::StatusCode::from_u16(__route.success)
                     .expect("the contract resolves a valid HTTP status");
                 let __leaf: ::axum::Router<#self_ty> = ::axum::Router::new().route(
@@ -1358,6 +1452,11 @@ pub fn controller(attr: TokenStream, item: TokenStream) -> TokenStream {
                             __request: ::axum::extract::Request,
                         | async move {
                             let mut __incoming = ::seiva::http::args::Incoming::new(__request);
+                            if let ::core::result::Result::Err(__refused) =
+                                __incoming.headers(__headers)
+                            {
+                                return __refused;
+                            }
                             #(#reads)*
                             // Both arms yield an `axum::Response`. The error maps
                             // to a transport-neutral `seiva_core::wire::Problem` (via
