@@ -415,10 +415,10 @@ impl<C: ClientStore, S: AuthorizationCodeStore, K: Clock> AuthorizationServer<C,
 
     /// Redeem a code at the token endpoint.
     ///
-    /// The checks, in order: the code exists; it is not already spent; it has not
-    /// expired; it was issued to this client and for this redirect URI; the
-    /// client authenticated as its registration requires; and the
-    /// `code_verifier` is the challenge's pre-image. Only then is the code marked
+    /// The checks, in order: the code exists; it was issued to this client and for
+    /// this redirect URI; the client authenticated as its registration requires;
+    /// the `code_verifier` is the challenge's pre-image; the code is not already
+    /// spent; and it has not expired. Only then is the code marked
     /// spent — and if that mark finds it already spent, a concurrent request won
     /// the race and this one is reuse.
     ///
@@ -441,12 +441,6 @@ impl<C: ClientStore, S: AuthorizationCodeStore, K: Clock> AuthorizationServer<C,
             .map_err(RedeemError::Store)?
             .ok_or(RedeemError::UnknownCode)?;
 
-        if record.redeemed {
-            return Err(RedeemError::CodeReused);
-        }
-        if self.clock.now() >= record.expires_at {
-            return Err(RedeemError::CodeExpired);
-        }
         if record.client_id != client_id {
             return Err(RedeemError::ClientMismatch);
         }
@@ -473,6 +467,15 @@ impl<C: ClientStore, S: AuthorizationCodeStore, K: Clock> AuthorizationServer<C,
             .map_err(RedeemError::Pkce)?
         {
             return Err(RedeemError::PkceMismatch);
+        }
+
+        // Only now: a reuse ends a session, so it takes everything a valid request takes. It
+        // comes before the expiry, because a stolen code may be tried late.
+        if record.redeemed {
+            return Err(RedeemError::CodeReused);
+        }
+        if self.clock.now() >= record.expires_at {
+            return Err(RedeemError::CodeExpired);
         }
 
         if !self

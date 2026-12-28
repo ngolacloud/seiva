@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime};
 
 use axum::body::Body;
 use axum::http::{HeaderMap, Request, StatusCode};
-use axum::response::{IntoResponse, Redirect, Response};
+use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::Router;
 use base64::Engine as _;
 use seiva::identity::{
@@ -16,7 +16,7 @@ use seiva::identity::{
 };
 use seiva::oauth::testing::{InMemoryClientStore, InMemoryCodeStore, InMemoryRefreshGrantStore};
 use seiva::oauth::{
-    challenge_for, Accounts, Client, OAuthServer, OAuthStores, Owner, TrustedWorkloads,
+    challenge_for, Accounts, Client, ConsentPage, OAuthServer, OAuthStores, Owner, TrustedWorkloads,
 };
 use seiva_core::ports::{Clock, PortResult};
 use seiva_core::testing::InMemoryRefreshTokenStore;
@@ -28,8 +28,10 @@ const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
 const BACK: &str = "https://app.example.com/back?x=1";
 const FORM: &str = "application/x-www-form-urlencoded";
 
-/// Ana is signed in with the cookie `who=ana`. `may` is what she may do now.
+/// Ana is signed in with the cookie `who=ana`, and Bob with `who=bob`. `may` is what they may do
+/// now. With `page`, the application has a consent page of its own.
 struct People {
+    page: bool,
     may: Mutex<Option<Vec<&'static str>>>,
 }
 
@@ -37,9 +39,14 @@ struct People {
 impl Accounts for People {
     async fn signed_in(&self, headers: &HeaderMap) -> PortResult<Option<Owner>> {
         let cookies = headers.get("cookie").and_then(|c| c.to_str().ok());
-        let ana = cookies.is_some_and(|cookies| cookies.contains("who=ana"));
-        Ok(ana.then(|| Owner {
-            subject: "ana<b>".to_owned(),
+        let who = |name: &str| cookies.is_some_and(|cookies| cookies.contains(name));
+        let subject = match (who("who=ana"), who("who=bob")) {
+            (true, _) => "ana<b>",
+            (_, true) => "bob",
+            _ => return Ok(None),
+        };
+        Ok(Some(Owner {
+            subject: subject.to_owned(),
             tenant: Some("acme".to_owned()),
         }))
     }
@@ -58,6 +65,12 @@ impl Accounts for People {
             may.map(str::to_owned).collect()
         };
         Ok(may.map(within))
+    }
+    fn consent(&self, page: &ConsentPage<'_>) -> Response {
+        if self.page {
+            return format!("our page: {}", page.token).into_response();
+        }
+        Html(page.html()).into_response()
     }
 }
 
@@ -79,7 +92,12 @@ fn issuer(name: &str, audience: &str) -> AccessTokenIssuer {
 }
 
 fn app() -> App {
+    build(InMemoryClientStore::new(), false, true)
+}
+
+fn build(clients: InMemoryClientStore, page: bool, trusting: bool) -> App {
     let people = Arc::new(People {
+        page,
         may: Mutex::new(Some(vec!["notes.read", "notes.write", "admin"])),
     });
     let client = |client: Client| {
@@ -88,10 +106,11 @@ fn app() -> App {
             .with_scope("notes.read")
             .with_scope("notes.write")
     };
-    let clients = InMemoryClientStore::new()
+    let clients = clients
         .with(client(Client::public("cli", "The <CLI>")))
         .with(client(Client::public("other", "Other")))
-        .with(client(Client::confidential("web", "Web", "s3cret +%")));
+        .with(client(Client::confidential("web", "Web", "s3cret +%")))
+        .with(Client::confidential("job", "Job", "s3cret +%").with_scope("notes.read"));
     let sessions = InMemoryRefreshTokenStore::default();
     let stores = OAuthStores {
         clients: Arc::new(clients),
@@ -105,9 +124,11 @@ fn app() -> App {
         "repo:acme/shop:main",
         Principal::in_tenant("ci:shop", "acme", ["releases.create", "releases.read"]),
     );
-    let router = OAuthServer::new(stores, issuer("https://id.example", "api"), people.clone())
-        .trusting(Arc::new(trust))
-        .router();
+    let mut server = OAuthServer::new(stores, issuer("https://id.example", "api"), people.clone());
+    if trusting {
+        server = server.trusting(Arc::new(trust));
+    }
+    let router = server.router();
     App {
         router,
         people,
@@ -159,7 +180,9 @@ impl App {
         assert_eq!(page.status(), 200);
         let cookie = page.headers()["set-cookie"].to_str().unwrap().to_owned();
         let cookie = cookie.split(';').next().unwrap().to_owned();
-        let token = cookie.split_once('=').unwrap().1.to_owned();
+        let html = text(page).await;
+        let (_, token) = html.split_once("name=\"consent\" value=\"").unwrap();
+        let token = token[..64].to_owned();
         let answer = Request::post(&query).header("cookie", format!("who=ana; {cookie}"));
         let form = encode(&[("consent", &token), ("decision", "approve")]);
         let to = location(&self.send(answer, form).await);
@@ -170,12 +193,16 @@ impl App {
     }
 
     async fn redeem(&self, client: &str, code: &str) -> (u16, Value) {
+        self.redeem_with(client, code, VERIFIER).await
+    }
+
+    async fn redeem_with(&self, client: &str, code: &str, verifier: &str) -> (u16, Value) {
         let form = [
             ("grant_type", "authorization_code"),
             ("client_id", client),
             ("code", code),
             ("redirect_uri", BACK),
-            ("code_verifier", VERIFIER),
+            ("code_verifier", verifier),
         ];
         self.post("/oauth/token", &form).await
     }
@@ -379,6 +406,14 @@ async fn a_withdrawn_permission_ends_at_the_next_refresh() {
 async fn a_code_used_twice_ends_the_session_it_opened() {
     let app = app();
     let (code, tokens) = app.sign_in("cli").await;
+    // Whoever only read the code, in a log or in the history of a browser, ends nothing.
+    let guess = "a".repeat(43);
+    for (client, verifier) in [("cli", &*guess), ("other", VERIFIER)] {
+        let refused = app.redeem_with(client, &code, verifier).await;
+        assert_eq!(error(&refused), (400, "invalid_grant"));
+    }
+    let (_, tokens) = app.refresh("cli", &tokens, "").await;
+    assert!(tokens["refresh_token"].is_string(), "the session ended");
     let again = app.redeem("cli", &code).await;
     assert_eq!(error(&again), (400, "invalid_grant"));
     assert_eq!(app.refresh("cli", &tokens, "").await.0, 400);
@@ -416,7 +451,7 @@ async fn a_confidential_client_proves_its_secret() {
             let encoded = base64::engine::general_purpose::STANDARD.encode(basic);
             request = request.header("authorization", format!("Basic {encoded}"));
         } else {
-            form.push(("client_id", "web"));
+            form.push(("client_id", "job"));
         }
         form.extend(secret.map(|secret| ("client_secret", secret)));
         let app = &app;
@@ -431,22 +466,25 @@ async fn a_confidential_client_proves_its_secret() {
             )
         }
     };
-    for (secret, basic) in [(Some("s3cret +%"), None), (None, Some("web:s3cret+%2B%25"))] {
+    for (secret, basic) in [(Some("s3cret +%"), None), (None, Some("job:s3cret+%2B%25"))] {
         let (status, tokens) = ask(secret, basic).await;
         assert_eq!(status, 200, "{tokens}");
-        let web = who(&tokens);
-        // A machine is never taken for a person called `web`.
-        assert_eq!((web.subject.as_str(), web.tenant), ("client:web", None));
+        let job = who(&tokens);
+        // A machine is never taken for a person called `job`.
+        assert_eq!((job.subject.as_str(), job.tenant), ("client:job", None));
         assert!(tokens.get("refresh_token").is_none());
     }
     for (secret, basic, status) in [
         (Some("wrong"), None, 401),
         (None, None, 401),
-        (None, Some("web:wrong"), 401),
-        (Some("s3cret +%"), Some("web:s3cret+%2B%25"), 400),
+        (None, Some("job:wrong"), 401),
+        (Some("s3cret +%"), Some("job:s3cret+%2B%25"), 400),
     ] {
         assert_eq!(ask(secret, basic).await.0, status, "{secret:?} {basic:?}");
     }
+    // `web` signs people in: what they may approve is not for itself.
+    let (status, refused) = ask(None, Some("web:s3cret+%2B%25")).await;
+    assert_eq!(error(&(status, refused)), (400, "unauthorized_client"));
     let public = [("grant_type", "client_credentials"), ("client_id", "cli")];
     let public = app.post("/oauth/token", &public).await;
     assert_eq!(error(&public), (401, "invalid_client"));
@@ -539,4 +577,61 @@ async fn the_keys_verify_the_tokens() {
     let verifier = JwtAuthenticator::new(keys, "https://id.example", "api");
     let token = tokens["access_token"].as_str().unwrap();
     assert!(verifier.authenticate(token).is_ok());
+}
+
+/// Tab 1 shows Ana's page, and then Bob signs in on tab 2.
+#[tokio::test]
+async fn a_page_left_open_does_not_approve_for_the_next_person() {
+    let app = app();
+    let page = Request::get(ask("cli", &[])).header("cookie", "who=ana");
+    let page = app.send(page, String::new()).await;
+    let cookie = page.headers()["set-cookie"].to_str().unwrap().to_owned();
+    let cookie = cookie.split(';').next().unwrap().to_owned();
+    let html = text(page).await;
+    let (_, token) = html.split_once("name=\"consent\" value=\"").unwrap();
+    let form = encode(&[("consent", &token[..64]), ("decision", "approve")]);
+    for (who, status) in [("bob", 403), ("ana", 303)] {
+        let cookies = format!("who={who}; {cookie}");
+        let answer = Request::post(ask("cli", &[])).header("cookie", cookies);
+        let answer = app.send(answer, form.clone()).await;
+        assert_eq!(answer.status(), status, "{who}");
+    }
+}
+
+#[tokio::test]
+async fn a_scope_taken_from_the_client_is_taken_from_its_sessions() {
+    let clients = InMemoryClientStore::new();
+    let app = build(clients.clone(), false, true);
+    let (_, tokens) = app.sign_in("cli").await;
+    let less = Client::public("cli", "The CLI").with_scope("notes.read");
+    let _ = clients.with(less);
+    let (_, tokens) = app.refresh("cli", &tokens, "").await;
+    assert_eq!(tokens["scope"], "notes.read");
+    assert!(!who(&tokens).has("notes.write"));
+}
+
+#[tokio::test]
+async fn a_page_of_the_application_is_not_framed_either() {
+    let app = build(InMemoryClientStore::new(), true, true);
+    let page = Request::get(ask("cli", &[])).header("cookie", "who=ana");
+    let page = app.send(page, String::new()).await;
+    assert_eq!(page.headers()["x-frame-options"], "DENY");
+    let policy = page.headers()["content-security-policy"].to_str().unwrap();
+    assert!(policy.contains("frame-ancestors 'none'"));
+    assert!(text(page).await.starts_with("our page: "));
+}
+
+#[tokio::test]
+async fn nothing_is_exchanged_until_somebody_is_trusted() {
+    let app = build(InMemoryClientStore::new(), false, false);
+    let form = [
+        (
+            "grant_type",
+            "urn:ietf:params:oauth:grant-type:token-exchange",
+        ),
+        ("subject_token_type", "urn:ietf:params:oauth:token-type:jwt"),
+        ("subject_token", "x"),
+    ];
+    let refused = app.post("/oauth/token", &form).await;
+    assert_eq!(error(&refused), (400, "unsupported_grant_type"));
 }

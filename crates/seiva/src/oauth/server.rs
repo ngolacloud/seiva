@@ -382,8 +382,11 @@ async fn answer(
     };
     // Another site can post this form with the cookies of the person. It can neither read the
     // page nor set the cookie, so it cannot make the two match.
-    let cookie = consent_cookie(&headers);
-    let (Some(owner), true) = (owner, cookie.is_some() && cookie == params.get("consent")) else {
+    let shown = |owner: &Owner| {
+        let expected = consent_cookie(&headers).map(|cookie| proof(cookie, owner));
+        expected.is_some() && expected.as_deref() == params.get("consent")
+    };
+    let Some(owner) = owner.filter(shown) else {
         let refused = Refusal {
             status: StatusCode::FORBIDDEN,
             ..Refusal::request("the answer did not come from the consent page")
@@ -399,6 +402,12 @@ async fn answer(
         Ok(code) => server.back(&request, &[("code", &code)]),
         Err(error) => server.failed(&request, error),
     })
+}
+
+/// What the form carries: it is of this browser and of the person the page named, so a page
+/// left open does not approve for whoever signed in after.
+fn proof(cookie: &str, owner: &Owner) -> String {
+    digest(&json!([cookie, owner.subject, owner.tenant]).to_string())
 }
 
 /// The cookie of an earlier page, so that two tabs do not undo each other.
@@ -451,20 +460,20 @@ impl Server {
     }
 
     fn consent(&self, request: &ApprovedRequest, owner: &Owner, headers: &HeaderMap) -> Response {
-        let token = match consent_cookie(headers) {
-            Some(token) => token.to_owned(),
+        let cookie = match consent_cookie(headers) {
+            Some(cookie) => cookie.to_owned(),
             None => match random_hex32() {
-                Ok(token) => token,
+                Ok(cookie) => cookie,
                 Err(error) => return self.failed(request, error),
             },
         };
         let page = ConsentPage {
             request,
             owner,
-            token: &token,
+            token: &proof(&cookie, owner),
         };
         let mut response = self.accounts.consent(&page);
-        let cookie = format!("{CONSENT_COOKIE}={token}; Path=/; Secure; HttpOnly; SameSite=Lax");
+        let cookie = format!("{CONSENT_COOKIE}={cookie}; Path=/; Secure; HttpOnly; SameSite=Lax");
         let headers = response.headers_mut();
         headers.append(
             SET_COOKIE,
@@ -707,7 +716,8 @@ impl Server {
     }
 
     /// `client_credentials`: a service as itself. Its subject starts with `client:`, so it is
-    /// never taken for a person.
+    /// never taken for a person. A client that signs people in has a redirect URI, and its
+    /// scopes are what **they** may approve: it does not get them for itself.
     async fn machine(
         &self,
         headers: &HeaderMap,
@@ -715,6 +725,10 @@ impl Server {
     ) -> Result<serde_json::Value, Refusal> {
         let (client_id, secret) = credentials(headers, params)?;
         let secret = secret.ok_or_else(Refusal::client)?;
+        if !self.client(headers, params).await?.redirect_uris.is_empty() {
+            let refused = "a client with a redirect_uri acts for people";
+            return Err(Refusal::new("unauthorized_client", refused));
+        }
         let scope = params.get("scope").unwrap_or_default();
         let granted = client_credentials(self.codes.clients(), &client_id, &secret, scope).await;
         let grant = granted.map_err(|error| match error {

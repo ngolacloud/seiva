@@ -149,7 +149,7 @@ compiled. The separate product of that name is retired
 | Runtime | `seiva` (`server`, `config`, `worker`, `observability`, `resilience`, `ratelimit`) |
 | Data | `seiva` (`sqlx`, `ambient_tx`, `storage`), `seiva-persistence`, `seiva-analytics` |
 | Events and jobs | `seiva` (`events`, `messaging`, `jobs`, `persistence::sqlx::jobs`) |
-| Identity and security | `seiva` (`identity`, `auth`, `mfa`, `oauth`, `scim`, `kms`, `egress`), `seiva-passkeys` |
+| Identity and security | `seiva` (`identity`, `auth`, `mfa`, `oauth`, `oauth-server`, `scim`, `kms`, `egress`), `seiva-passkeys` |
 | Mail, notifications, webhooks | `seiva` (`mail`, `notifications`, `webhooks`) |
 | AI | `seiva` (`llm`, `ai_gateway`, `mcp_server`, `agent`, `rag`, `persistence::sqlx::pgvector`) |
 | Tooling | `seiva-cli` (the CLI, the scaffold and the lint), `seiva` (`console_admin`) |

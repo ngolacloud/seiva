@@ -135,6 +135,52 @@ time says which usernames do. `authenticate_account` still shows it in one case:
 by the owner during an attack restarts that count. Keep that in your endpoint: answer every `BadCredentials`
 alike.
 
+## Signing other applications in (OAuth 2.1)
+
+With the feature `oauth-server`, `seiva::oauth::OAuthServer` lets a CLI, another application or a CI job
+get a token of your service. The tables are in `oauth_migrations()` and `refresh_token_migrations()`.
+
+```rust
+let store = Arc::new(SqlxOAuthStore::new(pool.clone()));
+store.register(&Client::public("cli", "Acme CLI")
+    .with_redirect_uri("http://127.0.0.1/callback").with_scope("notes.read")).await?;
+
+let stores = OAuthStores {
+    clients: store.clone(), codes: store.clone(), grants: store,
+    sessions: Arc::new(SqlxRefreshTokenStore::new(pool)),
+};
+let oauth = OAuthServer::new(stores, issuer, Arc::new(MyAccounts))
+    .trusting(Arc::new(TrustedWorkloads::default().trust(
+        Arc::new(github),                        // a JwtAuthenticator: issuer and audience
+        "repo:acme/shop:ref:refs/heads/main",    // the exact subject
+        Principal::in_tenant("ci:shop", "acme", ["releases.create"]),
+    )))
+    .router();                                   // merge it beside the modules
+```
+
+| Route | What it does |
+| --- | --- |
+| `GET`, `POST /oauth/authorize` | Asks the person for consent, and sends the code to the client |
+| `POST /oauth/token` | `authorization_code` with PKCE, `refresh_token`, `client_credentials` and token exchange (RFC 8693) |
+| `POST /oauth/revoke` | Ends the session of a refresh token |
+| `GET /oauth/jwks.json` | The keys that verify the tokens |
+
+`MyAccounts` implements `Accounts`: who is signed in, where to sign in, and what a person may do with the
+scopes. The last one is asked again at each refresh. Its `consent` replaces the page.
+
+- **An access token cannot be revoked.** It ends by itself, after 15 minutes by default.
+- **`sessions` may be the store of your own login.** Neither accepts a token of the other, and `revoke_all`
+  ends both.
+- **The consent page needs HTTPS**, because its cookie is `Secure`. Some browsers also accept `localhost`.
+- **Behind the authentication of the service, a client sends its secret in the form.** That layer refuses
+  `Authorization: Basic`. Outside of it the server accepts both, but then add the rate limit, the request
+  timeout and the security headers to the router yourself.
+- **Only a client without a redirect URI gets `client_credentials`.** The scopes of the others are what a person
+  may approve. Register a service of its own for a machine.
+- **Authorize by the `permissions` of the token, not by its `scope`.** The `scope` may still name a permission
+  that the person lost.
+- **The token of a CI job can be exchanged more than once** until it expires. Give the trust few permissions.
+
 ## Second factors, passkeys and provisioning
 
 These crates are optional, and each one keeps the policy in your product:
@@ -144,7 +190,7 @@ These crates are optional, and each one keeps the policy in your product:
 | `seiva::auth` | Argon2id password hashing, the [policy and the login check](#passwords) |
 | `seiva::mfa` | TOTP codes, recovery codes and step-up |
 | `seiva-passkeys` | Passkeys: registration and authentication ceremonies |
-| `seiva::oauth` | An OAuth 2.1 authorization server's logic: clients, PKCE, codes. You write the HTTP endpoints |
+| `seiva::oauth` | An OAuth 2.1 [authorization server](#signing-other-applications-in-oauth-21); its endpoints come with `oauth-server` |
 | `seiva::scim` | SCIM 2.0 `/Users` and `/Groups`, pushed by an identity provider (features `scim` and `http`) |
 
 ## Related
