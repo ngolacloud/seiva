@@ -6,11 +6,13 @@
 //! a `422`; otherwise the handler receives a value already known to be
 //! well-formed and valid.
 
+use std::fmt::Display;
+
 use axum::body::Bytes;
 use axum::extract::{FromRequest, Request};
 use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderMap, StatusCode};
-use serde::de::DeserializeOwned;
+use serde::de::{DeserializeOwned, Deserializer};
 
 use crate::http::problem::{problem_type, Problem, ProblemResponse};
 use crate::http::request_id::RequestIdExt;
@@ -90,50 +92,56 @@ where
                 .with_request_id_opt(request_id.clone())
         })?;
 
-        // Reject unknown fields (OWASP API6 — mass assignment): a body carrying
-        // keys the DTO does not declare is refused instead of silently dropped,
-        // so a client cannot smuggle server-controlled fields (`role`, `tenant`,
-        // `is_admin`) past a DTO that happens to omit `#[serde(deny_unknown_fields)]`.
-        // `serde_ignored` reports each key the DTO ignored; the first one fails
-        // the request. This holds for every DTO without touching the wire shape
-        // of valid requests.
-        let mut unknown_field: Option<String> = None;
-        let deserializer = &mut serde_json::Deserializer::from_slice(&bytes);
-        let value: T = serde_ignored::deserialize(deserializer, |path| {
-            if unknown_field.is_none() {
-                // The path has a `?` for each `Option` or newtype it goes through, which
-                // is not in the JSON the client sent.
-                let path = path.to_string();
-                let named: Vec<&str> = path.split('.').filter(|part| *part != "?").collect();
-                unknown_field = Some(named.join("."));
-            }
-        })
-        .map_err(|error| {
-            Problem::unprocessable_entity(format!("invalid JSON body: {error}"))
-                .with_type(problem_type::MALFORMED_JSON)
-                .with_instance(instance.clone())
-                .with_request_id_opt(request_id.clone())
-        })?;
-
-        if let Some(field) = unknown_field {
-            return Err(Problem::unprocessable_entity(format!(
-                "unknown field `{field}` is not accepted"
-            ))
-            .with_type(problem_type::UNKNOWN_FIELD)
-            .with_instance(instance.clone())
-            .with_request_id_opt(request_id.clone())
-            .into());
-        }
-
-        value.validate().map_err(|error| {
-            Problem::unprocessable_entity(error.to_string())
-                .with_type(problem_type::VALIDATION_FAILED)
-                .with_instance(instance)
-                .with_request_id_opt(request_id)
-        })?;
-
-        Ok(Valid(value))
+        read_body(&mut serde_json::Deserializer::from_slice(&bytes))
+            .map(Valid)
+            .map_err(|problem| {
+                problem
+                    .with_instance(instance)
+                    .with_request_id_opt(request_id)
+                    .into()
+            })
     }
+}
+
+/// Reads a body DTO: it must fit `T`, carry no field `T` does not declare, and pass
+/// [`Validate`]. HTTP and the agent tools both read a body here, so what one refuses the
+/// other refuses too.
+///
+/// An unknown field is refused and not dropped (OWASP API6, mass assignment), so a client
+/// cannot smuggle a server-controlled one (`role`, `tenant`, `is_admin`) past a DTO that
+/// omits `#[serde(deny_unknown_fields)]`.
+pub(crate) fn read_body<'de, T, D>(deserializer: D) -> Result<T, Problem>
+where
+    T: DeserializeOwned + Validate,
+    D: Deserializer<'de>,
+    D::Error: Display,
+{
+    let mut unknown_field: Option<String> = None;
+    let value: T = serde_ignored::deserialize(deserializer, |path| {
+        if unknown_field.is_none() {
+            // The path has a `?` for each `Option` or newtype it goes through, which
+            // is not in the JSON the client sent.
+            let path = path.to_string();
+            let named: Vec<&str> = path.split('.').filter(|part| *part != "?").collect();
+            unknown_field = Some(named.join("."));
+        }
+    })
+    .map_err(|error| {
+        Problem::unprocessable_entity(format!("invalid JSON body: {error}"))
+            .with_type(problem_type::MALFORMED_JSON)
+    })?;
+
+    if let Some(field) = unknown_field {
+        return Err(Problem::unprocessable_entity(format!(
+            "unknown field `{field}` is not accepted"
+        ))
+        .with_type(problem_type::UNKNOWN_FIELD));
+    }
+
+    value.validate().map_err(|error| {
+        Problem::unprocessable_entity(error.to_string()).with_type(problem_type::VALIDATION_FAILED)
+    })?;
+    Ok(value)
 }
 
 #[cfg(test)]
