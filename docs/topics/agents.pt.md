@@ -43,7 +43,8 @@ fim.
 
 Uma ferramenta de escrita só corre se o `Approver` concordar. O valor por omissão,
 `DenyWrites`, recusa todas as escritas: um agente sem ninguém a quem perguntar não muda
-nada. Os `Hook` vêem cada chamada antes (e podem pará-la) e depois.
+nada. Os `Hook` vêem cada chamada antes (e podem pará-la) e depois. Uma
+ferramenta de uma fachada com argumentos inválidos é recusada antes de se perguntar ao `Approver`.
 
 ## Servidores MCP, com as ferramentas fixadas
 

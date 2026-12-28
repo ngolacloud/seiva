@@ -16,7 +16,7 @@ use seiva::llm::{
 };
 use seiva::{facade, tools, WireSchema};
 use seiva_core::testing::{FixedClock, RecordingAuditSink};
-use seiva_core::wire::Problem;
+use seiva_core::wire::{Problem, Validate, ValidationError};
 use serde::{Deserialize, Serialize};
 
 /// Command DTO: refund part of a payment.
@@ -24,6 +24,15 @@ use serde::{Deserialize, Serialize};
 pub struct RefundPayment {
     pub payment: String,
     pub amount_cents: u64,
+}
+
+impl Validate for RefundPayment {
+    fn validate(&self) -> Result<(), ValidationError> {
+        if self.amount_cents == 0 {
+            return Err(ValidationError::new("amount_cents must be positive"));
+        }
+        Ok(())
+    }
 }
 
 /// A payment, as shown.

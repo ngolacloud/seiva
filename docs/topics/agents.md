@@ -41,7 +41,8 @@ stops a run from outside. A limit ends the run with its `StopCause` (`StepLimit`
 
 A write tool runs only if the `Approver` agrees. The default, `DenyWrites`, refuses every
 write: an agent with nobody to ask changes nothing. `Hook`s see each call before (and may
-stop it) and after.
+stop it) and after. A facade's tool whose arguments are invalid is refused before the
+`Approver` is asked.
 
 ## MCP servers, pinned
 
