@@ -90,7 +90,7 @@ impl ScopedAccess {
     }
 }
 
-/// On a response: the tenant the request acted in, for [`audit`](crate::http::audit), which
+/// On a response: the tenant the request acted in, for [`audit`](crate::http::audit()), which
 /// runs before the authorizer and sees only the tenant of the credential.
 #[derive(Clone)]
 pub(crate) struct ActedIn(pub(crate) Option<String>);

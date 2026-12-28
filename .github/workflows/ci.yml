@@ -373,7 +373,7 @@ jobs:
         # because `tee` would hide a failure of the tests.
         run: |
           set -o pipefail
-          cargo test -p seiva --no-default-features --features sqlx,orm,jobs,notifications,rag,webhook-delivery,testing,tracing-otlp --lib --test 'sqlx_*' --test 'orm_*' --locked -- --test-threads=1 --nocapture | tee sqlx.log
+          cargo test -p seiva --no-default-features --features sqlx,sqlx-tls,orm,jobs,notifications,rag,webhook-delivery,testing,tracing-otlp --lib --test 'sqlx_*' --test 'orm_*' --locked -- --test-threads=1 --nocapture | tee sqlx.log
       # Every live test passes without a database too: it prints `skipping` and returns.
       - name: The live tests really ran
         run: |
@@ -392,7 +392,7 @@ jobs:
           SEIVA_CUT_WITH: "sudo -n iptables"
         run: |
           set -o pipefail
-          cargo test -p seiva --no-default-features --features sqlx,orm,jobs,notifications,rag,webhook-delivery,testing,tracing-otlp --test sqlx_connection --locked -- --nocapture network_that_went_away | tee cut.log
+          cargo test -p seiva --no-default-features --features sqlx,sqlx-tls,orm,jobs,notifications,rag,webhook-delivery,testing,tracing-otlp --test sqlx_connection --locked -- --nocapture network_that_went_away | tee cut.log
           if grep 'set SEIVA_' cut.log; then
             echo "::error::the network was never cut"
             exit 1
