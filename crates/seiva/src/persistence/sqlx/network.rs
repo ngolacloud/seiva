@@ -38,12 +38,17 @@ pub(super) struct Relay {
 
 /// Where sqlx connects over the network: `hostaddr`, or else the host.
 pub(super) fn address(options: &PgConnectOptions) -> String {
-    let url = options.to_url_lossy();
-    let hostaddr = url.query_pairs().find(|(name, _)| name == "hostaddr");
-    match hostaddr {
-        Some((_, address)) => address.into_owned(),
-        None => options.get_host().trim_matches(['[', ']']).to_owned(),
+    let host = options.get_host();
+    // `to_url_lossy` panics on a host that no URL can hold: a socket, or `fe80::1%en0`.
+    let in_url = |c: char| c.is_ascii_alphanumeric() || ".-_:[]".contains(c);
+    if !host.is_empty() && host.chars().all(in_url) {
+        let url = options.to_url_lossy();
+        let hostaddr = url.query_pairs().find(|(name, _)| name == "hostaddr");
+        if let Some((_, address)) = hostaddr {
+            return address.into_owned();
+        }
     }
+    host.trim_matches(['[', ']']).to_owned()
 }
 
 impl Relay {
