@@ -172,7 +172,7 @@ client = ["resilience", "dep:async-trait"]
 # `seiva::identity`: who the caller is. Bearer tokens, JWT over JWKS, refresh sessions.
 identity = ["dep:getrandom", "dep:jsonwebtoken", "dep:sha2"]
 # `seiva::auth`: passwords (Argon2id), permissions and the login throttle.
-auth = ["identity", "dep:argon2", "dep:password-hash", "dep:rpassword", "dep:tokio", "tokio/rt"]
+auth = ["identity", "dep:argon2", "dep:password-hash", "dep:rpassword", "dep:tokio", "tokio/rt", "tokio/sync"]
 # `seiva::mfa`: TOTP, recovery codes and step-up (ADR 0036). With `kms`, secrets are sealed.
 mfa = [
     "dep:async-trait", "dep:data-encoding", "dep:getrandom", "dep:hmac", "dep:sha1",

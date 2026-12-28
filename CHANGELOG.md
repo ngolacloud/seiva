@@ -88,7 +88,7 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **The pool drops a connection to a server that stopped accepting writes**, as an old primary does after a
   switchover. It kept handing it out, and every write failed (#300).
 - **`SharedLoginThrottle` hashes the password on a blocking thread.** A burst of logins held the threads that
-  serve every other request (#282).
+  serve every other request. At most one password for each CPU is hashed at a time (#282).
 - **The job queue takes every instant from the clock of the database.** A replica with a wrong clock ran jobs
   early or late, or took one that another was still running (#307).
 - **A native OAuth client may use any port on the loopback address**, as RFC 8252 asks: a registered
