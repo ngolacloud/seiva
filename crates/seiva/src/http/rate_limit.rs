@@ -439,10 +439,11 @@ impl DistributedRateLimit {
         self
     }
 
-    /// The limit on refused credentials that goes with this limiter. It counts in this
-    /// process: the store has no way to ask without counting.
+    /// The limit on refused credentials that goes with this limiter, in the same store.
     pub(crate) fn auth_failures(&self) -> AuthFailures {
-        AuthFailures::new(self.limit).trusting_forwarded_for(self.trust_forwarded_for)
+        AuthFailures::new(self.limit)
+            .shared(std::sync::Arc::clone(&self.store))
+            .trusting_forwarded_for(self.trust_forwarded_for)
     }
 }
 

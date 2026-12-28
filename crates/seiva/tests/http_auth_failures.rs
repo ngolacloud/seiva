@@ -17,6 +17,7 @@ use seiva::http::{
     DistributedRateLimit, Health, HttpSecurity, Principal, RateLimit, RateLimitDecision,
     RateLimitStore, TokenAuthenticator,
 };
+use seiva_core::testing::InMemoryRateLimitStore;
 use tower::ServiceExt;
 
 const GOOD: &str = "the-right-token";
@@ -159,6 +160,68 @@ async fn the_distributed_limiter_does_not_leave_guessing_unlimited() {
         module(),
         DistributedRateLimit::new(Arc::new(AlwaysPermits), LIMIT),
     );
+    assert_eq!(
+        statuses(&app, "198.51.100.1", WRONG_BEARER, 4).await,
+        [401, 401, 401, 429]
+    );
+}
+
+fn distributed(store: Arc<dyn RateLimitStore>) -> Router {
+    router_with_modules_distributed(
+        Health::starting(),
+        &HttpSecurity::default(),
+        auth(),
+        module(),
+        DistributedRateLimit::new(store, LIMIT),
+    )
+}
+
+#[tokio::test]
+async fn replicas_share_one_budget_of_refused_credentials() {
+    let store = Arc::new(InMemoryRateLimitStore::new());
+    let (a, b) = (distributed(store.clone()), distributed(store));
+    assert_eq!(
+        statuses(&a, "198.51.100.1", WRONG_BEARER, 2).await,
+        [401, 401]
+    );
+    assert_eq!(
+        statuses(&b, "198.51.100.1", WRONG_BEARER, 2).await,
+        [401, 429]
+    );
+    // Neither replica verifies the right guess, and another address signs in on both.
+    for replica in [&a, &b] {
+        let right = send(replica, "198.51.100.1", RIGHT).await;
+        assert_eq!(right.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert!(right.headers().contains_key("retry-after"));
+        assert_eq!(statuses(replica, "198.51.100.2", RIGHT, 1).await, [200]);
+    }
+}
+
+struct Down;
+
+#[async_trait::async_trait]
+impl RateLimitStore for Down {
+    async fn check(
+        &self,
+        _: &str,
+        _: u32,
+        _: Duration,
+    ) -> seiva_core::ports::PortResult<RateLimitDecision> {
+        Err("down".into())
+    }
+    async fn peek(
+        &self,
+        _: &str,
+        _: u32,
+        _: Duration,
+    ) -> seiva_core::ports::PortResult<Option<RateLimitDecision>> {
+        Err("down".into())
+    }
+}
+
+#[tokio::test]
+async fn while_the_store_is_down_each_process_still_counts() {
+    let app = distributed(Arc::new(Down));
     assert_eq!(
         statuses(&app, "198.51.100.1", WRONG_BEARER, 4).await,
         [401, 401, 401, 429]

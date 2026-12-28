@@ -434,6 +434,23 @@ impl RateLimitStore for InMemoryRateLimitStore {
             Ok(RateLimitDecision::Limited { retry_after })
         }
     }
+
+    async fn peek(
+        &self,
+        key: &str,
+        limit: u32,
+        window: Duration,
+    ) -> PortResult<Option<RateLimitDecision>> {
+        let windows = self.windows.lock().expect("rate-limit store poisoned");
+        let spent = windows.get(key).and_then(|(count, start)| {
+            let left = window.checked_sub(start.elapsed())?;
+            (*count >= limit && !left.is_zero()).then_some(left)
+        });
+        Ok(Some(match spent {
+            Some(retry_after) => RateLimitDecision::Limited { retry_after },
+            None => RateLimitDecision::Permitted,
+        }))
+    }
 }
 
 /// An in-memory [`RefreshTokenStore`] (ADR 0035).
@@ -504,6 +521,40 @@ impl RefreshTokenStore for InMemoryRefreshTokenStore {
         };
         record.rotated_to = Some(successor.id);
         records.push(successor.clone());
+        Ok(true)
+    }
+
+    async fn replace_unused(
+        &self,
+        id: Id,
+        replacement: &RefreshTokenRecord,
+        not_before: std::time::SystemTime,
+    ) -> PortResult<bool> {
+        let mut records = self.records.lock().expect("refresh store poisoned");
+        if records
+            .iter()
+            .any(|r| r.token_hash == replacement.token_hash)
+        {
+            return Err("refresh token hash already present".into());
+        }
+        let Some(spent) = records.iter().position(|r| r.id == id && !r.revoked) else {
+            return Ok(false);
+        };
+        let Some(unused) = records.iter().position(|r| {
+            Some(r.id) == records[spent].rotated_to
+                && r.rotated_to.is_none()
+                && !r.revoked
+                && r.issued_at >= not_before
+        }) else {
+            return Ok(false);
+        };
+        records[unused].revoked = true;
+        records[spent].rotated_to = Some(replacement.id);
+        let issued_at = records[unused].issued_at;
+        records.push(RefreshTokenRecord {
+            issued_at,
+            ..replacement.clone()
+        });
         Ok(true)
     }
 

@@ -61,6 +61,7 @@ pub fn mint(
                 access_expires_at: expires,
                 subject: subject.to_owned(),
                 tenant: tenant.map(ToOwned::to_owned),
+                retried: false,
             },
             permissions,
         )

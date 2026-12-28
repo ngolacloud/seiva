@@ -149,6 +149,41 @@ impl RefreshTokenStore for SqlxRefreshTokenStore {
         Ok(true)
     }
 
+    async fn replace_unused(
+        &self,
+        id: Id,
+        replacement: &RefreshTokenRecord,
+        not_before: SystemTime,
+    ) -> PortResult<bool> {
+        let mut tx = self.locked(&replacement.subject).await?;
+        let issued_at: Option<i64> = sqlx::query_scalar(
+            "UPDATE seiva_refresh_token AS unused SET revoked = true \
+             FROM seiva_refresh_token AS spent \
+             WHERE spent.id = $1 AND NOT spent.revoked AND unused.id = spent.rotated_to \
+               AND unused.rotated_to IS NULL AND NOT unused.revoked AND unused.issued_at >= $2 \
+             RETURNING unused.issued_at",
+        )
+        .bind(id.0.as_slice())
+        .bind(micros(not_before)?)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(issued_at) = issued_at else {
+            return Ok(false);
+        };
+        sqlx::query("UPDATE seiva_refresh_token SET rotated_to = $2 WHERE id = $1")
+            .bind(id.0.as_slice())
+            .bind(replacement.id.0.as_slice())
+            .execute(&mut *tx)
+            .await?;
+        let replacement = RefreshTokenRecord {
+            issued_at: instant(issued_at)?,
+            ..replacement.clone()
+        };
+        insert(&mut tx, &replacement).await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
     async fn revoke_family(&self, family_id: Id) -> PortResult<u64> {
         // A family has one subject for life, so reading it before the lock is safe.
         let subject: Option<String> = sqlx::query_scalar(
