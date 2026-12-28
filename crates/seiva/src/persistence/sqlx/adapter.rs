@@ -908,6 +908,7 @@ mod tests {
             ("postgres://u@10.0.0.7/x", true),
             ("postgres://u@db/x?sslmode=allow", true),
             ("postgres://u@localhost/x?hostaddr=10.0.0.7", true),
+            ("postgres://u@/x?host=fe80::1%25en0", true),
             // Asked for, or never in clear text.
             ("postgres://u@db/x?sslmode=disable", false),
             ("postgres://u@db/x?sslmode=require", false),
