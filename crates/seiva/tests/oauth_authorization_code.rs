@@ -225,13 +225,15 @@ async fn pkce_is_mandatory_even_for_a_confidential_client() {
 
 #[tokio::test]
 async fn a_code_is_spent_once_and_the_second_try_is_reported_as_reuse() {
-    let (srv, _codes, _clock) = server(public_client());
+    let (srv, _codes, clock) = server(public_client());
     let approved = srv.validate(&request()).await.unwrap();
     let code = srv.issue_code(&approved, "alice", None).await.unwrap();
 
     srv.redeem(&code, "app", None, REDIRECT, VERIFIER)
         .await
         .expect("the first redemption succeeds");
+    // A stolen code may be tried after it expired, and is still a reuse.
+    clock.advance(Duration::from_secs(61));
 
     let err = srv
         .redeem(&code, "app", None, REDIRECT, VERIFIER)
