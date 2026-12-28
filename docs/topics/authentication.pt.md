@@ -122,7 +122,8 @@ let login = SharedLoginThrottle::new(store, tenant)
   armazém não responder, o login é recusado. Passa o nome de utilizador escrito de uma só
   maneira, por exemplo em minúsculas. Quem conhece um nome de utilizador pode gastar as
   tentativas dele e deixar o dono de fora: para o evitar, junta à chave o endereço do
-  cliente e mantém um segundo limite, mais largo, só com o nome.
+  cliente e mantém um segundo limite, mais largo, só com o nome. O hash corre nas threads de
+  bloqueio do tokio, por isso uma vaga de logins não pára os outros pedidos.
 - **`authenticate_account`** é a mesma verificação para um só processo, com o bloqueio do
   `LoginThrottle` em memória.
 

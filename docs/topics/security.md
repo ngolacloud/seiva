@@ -68,7 +68,8 @@ proxy's rate-limit budget. The names and defaults are in the
 
 The limiter counts per process. To share one budget between replicas, build
 the router with `router_with_modules_distributed` over the store in
-`seiva::ratelimit` (feature `ratelimit-redis`). The login lockout has the same choice:
+`seiva::ratelimit` (feature `ratelimit-redis`). Refused credentials are then counted there
+too. The login lockout has the same choice:
 [Passwords](authentication.md#passwords).
 
 ## Beyond the request

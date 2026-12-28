@@ -592,7 +592,9 @@ versiona um `openapi.json`: falha quando as fachadas já não batem com ele. Um
 projecto acabado de sair do `seiva new` passa em tudo — os geradores correm o
 `rustfmt` sobre o que escrevem.
 
-`lint` é a passagem de funções de fitness (ver [Testes](../topics/testing.md));
+`lint` é a passagem de funções de fitness (ver [Testes](../topics/testing.md)). Segue os
+crates do próprio projecto, para que uma camada não alcance por um deles o que não pode nomear,
+e aponta um módulo do `seiva.toml` que não tenha `module.toml`;
 `expand` é o inspector "sem magia escondida".
 
 ## Actualizar um projecto existente — `seiva upgrade`

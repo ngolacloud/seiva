@@ -237,3 +237,11 @@ publicar `/.well-known/oauth-protected-resource`) — que é, de resto, um consu
 
 O estado é **Aceite (2026-12-16; construído em parte — ver «Estado da
 implementação»)**.
+
+### Acrescentado em 2026-12-28
+
+- **Uma excepção à correspondência exacta do URI de redirect**, como pedem o OAuth 2.1 e o RFC
+  8252 (secção 7.3). Um cliente público que registou `http://127.0.0.1/…` ou `http://[::1]/…`
+  pode usar aí qualquer porto, porque uma aplicação nativa recebe o seu porto do sistema. O
+  esquema, o endereço, o caminho e a query continuam a ter de ser iguais. O `localhost` não está
+  incluído: um nome pode apontar para outro lado.

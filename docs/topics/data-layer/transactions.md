@@ -87,6 +87,27 @@ Do not call another service or send mail inside it: the row locks last as long a
 slowest call. Publish an event and react to it, or
 [queue a job](../durable-jobs.md).
 
+## When the network or the primary goes away
+
+`connect` waits 30 seconds for a connection, and for as long as the operating system does for
+an answer. `connect_with` takes both limits:
+
+```rust
+let limits = PoolLimits::default()
+    .acquire_timeout(Duration::from_secs(5))
+    .network_timeout(Duration::from_secs(10));
+let pool = connect_with(&config, limits).await?;
+```
+
+The network limit closes a connection whose server stopped answering, and its statement ends
+in an error. A slow statement on a server that answers is not cut. The connections then pass
+through a relay inside the process, so set it where losing the network is a real case.
+
+- A commit that got no answer is a `CommitOutcomeUnknown`: the data may be there or not. Look
+  before you repeat the work. Any other error of the unit of work means that nothing was kept.
+- After a switchover, the pool closes the connections to the old primary, which accept no
+  writes. A pool on a read replica keeps its own.
+
 ## Related
 
 - [Making queries](queries.md) · [Messaging and events](../messaging-and-events.md)

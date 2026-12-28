@@ -15,6 +15,10 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **A transaction on SeaORM that kept nothing is now an error,** as on sqlx since 0.8. If the failure of a
   statement is expected, run it in a savepoint, as `docs/topics/data-layer/transactions.md` shows.
 
+- **Add `retry_window` to a `RefreshPolicy` written in full, and `retried: false` to an `IssuedPair` built by
+  hand.** `Duration::ZERO` keeps the behaviour of 0.8. `seiva::orm::Error` has a new `CommitUnknown`.
+- **`seiva lint` can report a project that passed.** It now reads modules and crates that it skipped; see Fixed.
+
 ### Added
 
 - **`seiva_core::contract::resolve_route`** and `FacadeDescriptor::route` give the verb, the path, the
@@ -30,6 +34,14 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **`#[facade(path = "projects/{project}/vms")]` puts a facade under a parent resource**, in place of the
   plural of its name. Each method takes the parent as a parameter (ADR 0065, step 4).
 
+- **`connect_with` and `PoolLimits` for PostgreSQL**: how long to wait for a connection, and for how long the
+  network may be silent before a connection is closed. A slow statement is not cut. A commit that got no answer
+  is a `CommitOutcomeUnknown`, apart from a refused one (#300; see `docs/topics/data-layer/transactions.md`).
+- **`RefreshPolicy::retry_window`** accepts, for a few seconds, the retry of a client that never got its new
+  refresh token. It is off by default (#303, ADR 0035).
+- **`KeyRing::open_kms1_with_aad`** opens a `kms1` blob that was sealed with associated data (#280).
+- **`RateLimitStore::peek`** asks about a budget without counting. A store of your own keeps working without it.
+
 ### Changed
 
 - **The check at boot compares routes, not only resources.** It now finds two methods on one verb and path
@@ -40,6 +52,9 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **The route label of a `get` uses the parameter's name from the facade.** In metrics and traces,
   `/v1/buckets/{id}` becomes `/v1/buckets/{name}` when the facade calls it `name`, as the OpenAPI
   document already did. Dashboards that filter by that label need the new one.
+
+- **Replicas share the count of refused credentials**, in the store of `router_with_modules_distributed`. Each
+  one had its own, so an attacker had as many attempts as there were replicas (#284).
 
 ### Fixed
 
@@ -54,6 +69,17 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **`SeaOrmUnitOfWork` no longer reports a lost write as a success.** After a failed statement whose
   error was ignored, PostgreSQL rolled everything back and `transaction` returned `Ok`. It now asks
   the server first, which costs one round trip in every transaction that ends in `Ok`.
+- **The pool drops a connection to a server that stopped accepting writes**, as an old primary does after a
+  switchover. It kept handing it out, and every write failed (#300).
+- **`SharedLoginThrottle` hashes the password on a blocking thread.** A burst of logins held the threads that
+  serve every other request (#282).
+- **The job queue takes every instant from the clock of the database.** A replica with a wrong clock ran jobs
+  early or late, or took one that another was still running (#307).
+- **A native OAuth client may use any port on the loopback address**, as RFC 8252 asks: a registered
+  `http://127.0.0.1/callback` accepts the port the system gave the application (#298).
+- **`seiva lint` reads every module of `seiva.toml`, and follows the crates of the project.** It skipped a module
+  without a `module.toml` (#277), let `domain` and `application` name a transport (#278), and did not see a
+  forbidden crate reached through a crate of the project (#279).
 
 ## [0.8.0] - 2026-12-27
 

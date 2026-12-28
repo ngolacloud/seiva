@@ -579,7 +579,9 @@ OpenAPI step runs when the project commits an `openapi.json`: it fails when the
 facades no longer match it. A project fresh from `seiva new` passes all of it —
 the generators run `rustfmt` on what they write.
 
-`lint` is the fitness-function pass (see [Testing](../topics/testing.md));
+`lint` is the fitness-function pass (see [Testing](../topics/testing.md)). It follows the
+project's own crates, so a layer cannot reach through one what it may not name, and it reports
+a module of `seiva.toml` that has no `module.toml`;
 `expand` is the "no hidden magic" inspector.
 
 ## Upgrade an existing project — `seiva upgrade`
