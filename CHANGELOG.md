@@ -37,6 +37,8 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **`seiva generate operation <module> <name> --route "PATCH {id}"`** writes a method with its own verb and
   path. In a facade with a `path`, the operation also takes the parameters of that path (ADR 0065, step 5).
 - **An agent tool may take several parameters**, one argument for each, as a facade under a parent needs.
+- **`examples/vms`, a module under a parent with the five verbs.** It checks that the project belongs to the
+  caller's tenant, and answers another tenant with the `404` of what does not exist (ADR 0065, step 6).
 
 ### Changed
 
