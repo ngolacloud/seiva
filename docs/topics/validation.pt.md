@@ -75,6 +75,9 @@ valor com `self.due.value()`.
 - Mudar um campo já publicado de `Option<T>` para `Change<T>` dá ao `null` um efeito novo. Um
   cliente que envie `null` no que não preencheu começa a apagar dados.
 
+O `examples/vms` usa-o na nota de uma VM, em `PATCH /v1/projects/{project}/vms/{vm}`. Um `PUT` é para o
+outro caso, em que o cliente envia o valor inteiro: aí as etiquetas de uma VM são um simples `Vec<String>`.
+
 ## Onde vive a validação
 
 Mantém a validação de *entrada* em `Validate` (formato, campos obrigatórios,

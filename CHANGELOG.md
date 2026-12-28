@@ -42,6 +42,8 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **The generated TypeScript client sends the headers that the document declares**, as an argument of the
   method. `ApiError` has the headers of the answer, and `withResponse` gives those of a call that went well. A
   facade cannot declare a header yet, so this serves a document completed by hand (#299).
+- **`examples/vms`, a module under a parent with the five verbs.** It checks that the project belongs to the
+  caller's tenant, and answers another tenant with the `404` of what does not exist (ADR 0065, step 6).
 
 ### Changed
 

@@ -84,9 +84,27 @@ pub trait Vms {
   and `list` keep their routes under the new path, and a `#[route]` is added after it.
 - `path` does not start with `/`, and a mistake in it does not compile.
 - **The parent proves nothing.** `project` is input from the caller. Check in the service that the caller
-  may use that project and that the VM is in it, and answer `404` when it is not.
+  may use that project and that the VM is in it, and answer `404` when it is not. Use the same words for a
+  VM of another tenant and for one that does not exist, or the answer tells which it is.
 - The parent is text, not a dependency: the module that owns the projects is not imported.
 - Changing the `path` of a published facade breaks its clients.
+
+`examples/vms` is a whole module of this kind, with the five verbs. Each use case starts by asking a port
+whether the project belongs to the caller's tenant, and every query takes the tenant and the project:
+
+```rust
+async fn owned(&self, scope: &Scope, project: String) -> PortResult<ProjectRef> {
+    let tenant = scope.tenant_id().ok_or(DomainError::NotFound)?;
+    let project = ProjectRef { tenant: tenant.as_str().to_owned(), project };
+    if !self.projects.exists(&project).await? {
+        return Err(DomainError::NotFound.into());
+    }
+    Ok(project)
+}
+```
+
+The tenant comes from `ctx.scope()` and never from the request. The composition root chooses who answers
+the port. Copy the tests in `examples/vms/tests/http.rs` too: they send each operation as another tenant.
 
 ### The plural
 

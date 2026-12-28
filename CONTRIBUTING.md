@@ -80,7 +80,8 @@ in `.claude/skills/`.
 A module has **five layers** (`domain`, `application`, `facade`,
 `infrastructure`, `interface`). By default each one is a crate: copy the shape from
 `examples/notes` or `examples/accounts`. A small module can keep the five as modules
-of one crate, the *lite* shape: copy `examples/bookmarks`. Either way, add the crates
+of one crate, the *lite* shape: copy `examples/bookmarks`, or `examples/vms` for resources that
+belong to another one. Either way, add the crates
 to the root `Cargo.toml` `members`, and run `seiva lint` (the architecture fitness
 functions) before pushing.
 

@@ -1,6 +1,6 @@
 # ADR 0065 — Um método da facade pode declarar o verbo HTTP e o caminho com `#[route]`, e uma facade pode viver sob um recurso pai
 
-- Estado: Aceite (2026-12-27; construído em parte — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-27; construído, excepto na consola `/admin/dx` — ver «Estado da implementação»)
 - Data: 2026-12-27
 - Decisores: NgolaCloud
 - Segue: ADR 0003 (camadas e a facade), ADR 0007 (fidelidade do contrato), ADR 0019 (autorização que falha fechada), ADR 0048 (métodos da facade como ferramentas de agentes)
@@ -215,8 +215,9 @@ ficheiros, e tipos de conteúdo que não JSON.
 
 ## Estado da implementação (2026-12-27)
 
-**Construído em parte.** Os passos 1 a 5 da ordem do trabalho estão construídos. Um método pode declarar o
-seu verbo e o seu caminho, e uma facade o caminho sob o qual vive. Nenhum URL existente mudou.
+**Construído, excepto numa consola.** Os seis passos da ordem do trabalho estão construídos. Um método pode
+declarar o seu verbo e o seu caminho, e uma facade o caminho sob o qual vive. Nenhum URL existente mudou. A
+consola `/admin/dx` continua a conhecer só os nomes antigos; ver «as ferramentas que lêem uma rota», abaixo.
 
 ### Construído: uma só função resolve uma rota (ponto 6)
 
@@ -271,7 +272,7 @@ O `path = "…"` é o `FacadeDescriptor::path`, e o `resource_segment` devolve-o
 - **Com um `path`, qualquer engano é um erro de compilação na facade.** Sem ele, um método que o HTTP não
   pode servir continua a ser recusado só onde se escreve um controlador, porque uma facade pode nunca ser
   servida por HTTP.
-- **Por fazer.** Nenhum exemplo verifica que o pai é de quem chama, até ao passo 6.
+- **Verificar que o pai é de quem chama** é trabalho do serviço. O `examples/vms` mostra-o.
 
 ### Construído: um campo que se pode limpar (ponto 9)
 
@@ -308,6 +309,22 @@ O `seiva_core::wire::Change<T>` tem os três estados, e `is_keep`, `value` e `ap
 - **Por fazer.** A segunda consola, `/admin/dx`, continua a conhecer só os nomes `/update` e `/delete`. O
   script dela é construído noutro repositório e copiado para aqui (ADR 0016).
 
+### Construído: o exemplo, e as páginas (passo 6)
+
+O `examples/vms` é um módulo lite (ADR 0058) sob `projects/{project}/vms`, com `POST`, `GET`, `PATCH`, `PUT`
+e `DELETE`, e um `Change<T>`. Guarda as VMs em memória, e nenhuma aplicação deste repositório o monta.
+
+- **Cada caso de uso verifica o pai.** Pergunta ao port `Projects` se o tenant tem o projecto, e o
+  repositório recebe o tenant e o projecto em cada chamada. Quem não tem tenant recebe `403`.
+- **Quem é de outro tenant recebe `404`** nas seis operações, mesmo com todas as permissões. O corpo é o de um
+  projecto ou de uma VM que não existe, também quando os dois tenants têm um projecto com o mesmo nome.
+- **As rotas servidas são as publicadas**, no teste do próprio exemplo, que envia os cinco verbos aos seus
+  caminhos e a alguns próximos deles.
+- **Cada teste foi visto a falhar** com o código partido de propósito: um pai que não é verificado, um tenant
+  ou um projecto ignorado, alguém sem tenant que passa, um `Change<T>` não aplicado, um verbo errado, uma
+  permissão errada, e um verbo em falta só no documento ou só no router.
+- **As páginas sobre rotas e sobre validação** apontam para ele, nas duas línguas.
+
 ### Medido antes de escrever
 
 Um protótipo fora do repositório, sobre o axum 0.8.9, com o marcador escrito à mão em vez da macro:
@@ -341,7 +358,7 @@ o CORS já permite os cinco verbos, e a auditoria da ADR 0013 já regista `PUT`,
 4. O `path = "…"` na facade, e a verificação no arranque. **Construído.**
 5. A consola, as ferramentas de agentes, o cliente TypeScript e o `seiva generate operation`.
    **Construído.**
-6. O exemplo, e as páginas sobre rotas e validação, nas duas línguas.
+6. O exemplo, e as páginas sobre rotas e validação, nas duas línguas. **Construído.**
 
 ---
 
