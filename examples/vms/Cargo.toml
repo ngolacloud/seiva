@@ -1,0 +1,23 @@
+[package]
+name = "vms"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Reference module for a facade under a parent with the five HTTP verbs (ADR 0065), in the lite shape (ADR 0058)."
+
+# A lite module: one crate, so its dependencies are the union of what its five
+# layers need. `seiva lint` checks which layer may name which crate.
+
+[dependencies]
+seiva = { workspace = true, features = ["http"] }
+seiva-core = { path = "../../crates/seiva-core" }
+serde = { workspace = true }
+serde_json = "1"
+tracing = "0.1"
+axum = "0.8"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros"] }
+tower = { version = "0.5", features = ["util"] }
+seiva-core = { workspace = true, features = ["testing"] }

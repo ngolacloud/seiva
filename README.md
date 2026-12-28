@@ -153,7 +153,7 @@ compiled. The separate product of that name is retired
 | Mail, notifications, webhooks | `seiva` (`mail`, `notifications`, `webhooks`) |
 | AI | `seiva` (`llm`, `ai_gateway`, `mcp_server`, `agent`, `rag`, `persistence::sqlx::pgvector`) |
 | Tooling | `seiva-cli` (the CLI, the scaffold and the lint), `seiva` (`console_admin`) |
-| Reference modules | `examples/notes`, `accounts`, `polls`, `shop/*` (one crate per layer) and `bookmarks` (lite) |
+| Reference modules | `examples/notes`, `accounts`, `polls`, `shop/*` (one crate per layer) and `bookmarks`, `vms` (lite) |
 
 [The crates](docs/reference/crates/index.md) describes each one.
 

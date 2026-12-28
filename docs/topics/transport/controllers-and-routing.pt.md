@@ -96,9 +96,27 @@ pub trait Vms {
   `get` e `list` mantêm as suas rotas sob o novo caminho, e um `#[route]` junta-se a seguir.
 - O `path` não começa por `/`, e um engano nele não compila.
 - **O pai não prova nada.** O `project` é um dado de quem chama. Verifica no serviço que quem chama pode
-  usar esse projecto e que a VM está nele, e responde `404` quando não está.
+  usar esse projecto e que a VM está nele, e responde `404` quando não está. Usa as mesmas palavras para
+  uma VM de outro tenant e para uma que não existe, ou a resposta diz qual das duas é.
 - O pai é texto, não uma dependência: o módulo dono dos projectos não é importado.
 - Mudar o `path` de uma fachada já publicada parte os seus clientes.
+
+O `examples/vms` é um módulo inteiro deste género, com os cinco verbos. Cada caso de uso começa por
+perguntar a um port se o projecto é do tenant de quem chama, e cada consulta recebe o tenant e o projecto:
+
+```rust
+async fn owned(&self, scope: &Scope, project: String) -> PortResult<ProjectRef> {
+    let tenant = scope.tenant_id().ok_or(DomainError::NotFound)?;
+    let project = ProjectRef { tenant: tenant.as_str().to_owned(), project };
+    if !self.projects.exists(&project).await? {
+        return Err(DomainError::NotFound.into());
+    }
+    Ok(project)
+}
+```
+
+O tenant vem do `ctx.scope()` e nunca do pedido. É a raiz de composição que escolhe quem responde ao port.
+Copia também os testes do `examples/vms/tests/http.rs`: enviam cada operação como outro tenant.
 
 ### O plural
 
