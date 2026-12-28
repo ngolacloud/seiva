@@ -215,7 +215,7 @@ ficheiros, e tipos de conteúdo que não JSON.
 
 ## Estado da implementação (2026-12-27)
 
-**Construído em parte.** Os passos 1 a 4 da ordem do trabalho estão construídos. Um método pode declarar o
+**Construído em parte.** Os passos 1 a 5 da ordem do trabalho estão construídos. Um método pode declarar o
 seu verbo e o seu caminho, e uma facade o caminho sob o qual vive. Nenhum URL existente mudou.
 
 ### Construído: uma só função resolve uma rota (ponto 6)
@@ -253,8 +253,6 @@ implementa o `ArgOf` na facade para cada argumento, e o controlador lê o argume
   lidos por ordem e o corpo esgota o pedido. A macro di-lo.
 - **Um valor errado no caminho ou na query é agora um documento de problema** em todas as rotas geradas.
   Era texto simples, com o mesmo estado.
-- **Por fazer.** A consola de administração e o `#[seiva::tools]` não conhecem uma rota declarada, até ao
-  passo 5.
 
 ### Construído: uma facade sob um recurso pai, e a verificação no arranque (pontos 2, 7 e 8)
 
@@ -273,8 +271,7 @@ O `path = "…"` é o `FacadeDescriptor::path`, e o `resource_segment` devolve-o
 - **Com um `path`, qualquer engano é um erro de compilação na facade.** Sem ele, um método que o HTTP não
   pode servir continua a ser recusado só onde se escreve um controlador, porque uma facade pode nunca ser
   servida por HTTP.
-- **Por fazer.** Nenhum exemplo verifica que o pai é de quem chama, até ao passo 6. O `seiva generate
-  operation` não conhece um `path`, até ao passo 5.
+- **Por fazer.** Nenhum exemplo verifica que o pai é de quem chama, até ao passo 6.
 
 ### Construído: um campo que se pode limpar (ponto 9)
 
@@ -291,8 +288,25 @@ O `seiva_core::wire::Change<T>` tem os três estados, e `is_keep`, `value` e `ap
   falha com um newtype como `struct UserRef(String)`, que ele não tinha experimentado. O `Change<T>` pede
   ao serde um newtype e depois um `Option`, por isso o `T` lê o seu próprio tipo, e um campo em falta
   continua a ser um erro.
-- **Por fazer:** a consola de administração mostra um campo destes como texto, por isso não consegue
-  enviar nele um número nem limpá-lo. Deixá-lo vazio mantém o valor. Faz parte do passo 5.
+
+### Construído: as ferramentas que lêem uma rota (passo 5)
+
+- **A consola de administração encontra as operações pela facade e pela versão**, e a edição e a eliminação
+  pelo verbo e pelo caminho. Pede primeiro o pai de uma facade aninhada, envia cada valor com o seu tipo, e
+  permite limpar um `Change<T>`. Um campo desse tipo que não mudou é omitido.
+- **Recusa um valor vazio, `.` e `..` num caminho**, que chegariam a outra rota.
+- **Testada no Chromium**, em `e2e/admin/disks.mjs`, numa facade sob `projects/{project}` com `POST`, `GET`,
+  `PATCH`, `PUT` e `DELETE`. Esse teste corre a pedido e não no CI, como os outros da consola.
+- **Uma ferramenta de agente com vários parâmetros recebe um argumento por cada um**, com o nome que tem na
+  facade. Uma com um só parâmetro mantém o esquema, mas um `Option` deixa de ser obrigatório.
+- **O cliente TypeScript já enviava cada verbo e preenchia cada caminho.** Encontraram-se dois defeitos: um
+  objecto na query seguia como `[object Object]`, e um parâmetro do caminho chamado `body` ou `class` dava um
+  ficheiro que não compila. O cliente correu no Node contra o serviço do teste da consola, à mão.
+- **O `seiva generate operation --route "PATCH {id}"`** escreve o verbo e o caminho, e recebe os parâmetros
+  do `path` da facade. O que escreveu num projecto novo compilou e passou os seus testes, à mão.
+- **Cada teste foi visto a falhar** com o código partido de propósito.
+- **Por fazer.** A segunda consola, `/admin/dx`, continua a conhecer só os nomes `/update` e `/delete`. O
+  script dela é construído noutro repositório e copiado para aqui (ADR 0016).
 
 ### Medido antes de escrever
 
@@ -326,6 +340,7 @@ o CORS já permite os cinco verbos, e a auditoria da ADR 0013 já regista `PUT`,
 3. O `#[route]` e os marcadores. **Construído.**
 4. O `path = "…"` na facade, e a verificação no arranque. **Construído.**
 5. A consola, as ferramentas de agentes, o cliente TypeScript e o `seiva generate operation`.
+   **Construído.**
 6. O exemplo, e as páginas sobre rotas e validação, nas duas línguas.
 
 ---

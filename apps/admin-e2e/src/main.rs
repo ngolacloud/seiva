@@ -6,8 +6,11 @@
 //!
 //! A valid bearer is `clerk-token` → a principal holding `accounts.read`
 //! (so the resource is visible) and `accounts.create` (so the create form runs).
+//! `ops-token` holds the permissions of [`disks`].
 //! Bind address from `ADMIN_E2E_ADDR` (default `127.0.0.1:8099`). Runs until
 //! killed; the E2E runner starts it, drives Chrome, then stops it.
+
+mod disks;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -25,15 +28,24 @@ async fn main() {
     let repo = accounts_infrastructure::InMemoryCredentialRepository::new();
     let modules =
         accounts_interface::accounts_router(accounts_interface::AccountsController::new(repo));
+    // A facade under a parent, with the five verbs (ADR 0065).
+    let modules = modules.merge(disks::disks_router(disks::Service::default()));
     let modules = seiva::console_admin::mount_dx(modules);
 
     let health = Health::starting();
     health.set_ready();
 
-    let auth: Arc<dyn Authenticator> = Arc::new(TokenAuthenticator::new().with_token(
-        "clerk-token",
-        Principal::new("clerk", ["accounts.read", "accounts.create"]),
-    ));
+    let auth: Arc<dyn Authenticator> = Arc::new(
+        TokenAuthenticator::new()
+            .with_token(
+                "clerk-token",
+                Principal::in_tenant("clerk", "acme", ["accounts.read", "accounts.create"]),
+            )
+            .with_token(
+                "ops-token",
+                Principal::new("ops", ["disks.read", "disks.write"]),
+            ),
+    );
 
     let app = router_with_modules(
         health.clone(),

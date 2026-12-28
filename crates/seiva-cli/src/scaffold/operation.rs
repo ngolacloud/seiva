@@ -11,6 +11,11 @@
 //!   a stub that answers, and a unit test of it;
 //! - in `interface`: the controller's delegation to the service.
 //!
+//! With a route, such as `DELETE {id}`, the method declares it with `#[route(..)]`
+//! (ADR 0065) and takes its `{name}`s as parameters. A `GET` or a `DELETE` has no
+//! body, so it gets no request DTO, and a `DELETE` answers `204`. In a facade with a
+//! `path`, each method also takes the parameters of that path.
+//!
 //! The edits are text insertions located by brace matching that skips comments,
 //! strings and character literals, so a `{id}` in a doc comment cannot misplace
 //! them. Pure: the three files in, the three files out.
@@ -65,6 +70,76 @@ pub fn is_routed_name(op: &str) -> bool {
     !route.path.ends_with(&format!("/{op}"))
 }
 
+/// The verb and the path an operation declares with `#[route(..)]`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OperationRoute {
+    verb: String,
+    path: String,
+}
+
+impl OperationRoute {
+    /// Reads `"PATCH {id}"`: a verb, then a path after the facade's (which may be empty).
+    ///
+    /// # Errors
+    ///
+    /// What is wrong with the text, for the person who typed it.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let mut words = text.split_whitespace();
+        let verb = words.next().unwrap_or_default().to_ascii_uppercase();
+        if !["GET", "POST", "PUT", "PATCH", "DELETE"].contains(&verb.as_str()) {
+            return Err(format!(
+                "`{text}` does not start with GET, POST, PUT, PATCH or DELETE"
+            ));
+        }
+        let path = words.next().unwrap_or_default().to_owned();
+        if words.next().is_some() {
+            return Err(format!("`{text}` has more than a verb and a path"));
+        }
+        if path.starts_with('/') || path.ends_with('/') || path.contains("//") {
+            return Err(format!(
+                "`{path}` is added to the facade's path: write it without a `/` at the start or \
+                 the end, such as `{{id}}`"
+            ));
+        }
+        for segment in path.split('/').filter(|s| !s.is_empty()) {
+            let fits = match segment.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
+                Some(name) => {
+                    super::validate_operation_name(name).is_ok() && !RESERVED.contains(&name)
+                }
+                None => segment
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')),
+            };
+            if !fits {
+                return Err(format!(
+                    "`{segment}` is not a segment: use letters, digits and `-`, or a `{{name}}` in \
+                     snake_case"
+                ));
+            }
+        }
+        let mut names = placeholders(&path);
+        names.sort_unstable();
+        if names.windows(2).any(|pair| pair[0] == pair[1]) {
+            return Err(format!("`{path}` has one name twice"));
+        }
+        Ok(Self { verb, path })
+    }
+
+    fn has_body(&self) -> bool {
+        !matches!(self.verb.as_str(), "GET" | "DELETE")
+    }
+}
+
+/// Names the generated method uses for something else.
+const RESERVED: &[&str] = &["cmd", "ctx"];
+
+/// The names of the `{name}` segments of a path.
+fn placeholders(path: &str) -> Vec<&str> {
+    path.split('/')
+        .filter_map(|s| s.strip_prefix('{')?.strip_suffix('}'))
+        .collect()
+}
+
 /// Adds the operation `op` to `module`'s three layer files.
 ///
 /// # Errors
@@ -97,6 +172,23 @@ pub fn add_operation_for_shape(
     files: &OperationFiles,
     shape: ModuleShape,
 ) -> Result<OperationFiles, ScaffoldError> {
+    add_operation_with_route(module, op, files, shape, None)
+}
+
+/// [`add_operation_for_shape`] with the verb and the path that the method declares.
+/// Without a route, the operation is `POST /{version}/{resource}/{op}`.
+///
+/// # Errors
+///
+/// As [`add_operation`], and [`ScaffoldError::InvalidName`] for a name in the route
+/// that the facade's own path already has.
+pub fn add_operation_with_route(
+    module: &str,
+    op: &str,
+    files: &OperationFiles,
+    shape: ModuleShape,
+    declared: Option<&OperationRoute>,
+) -> Result<OperationFiles, ScaffoldError> {
     validate_name(module)?;
     super::validate_operation_name(op)?;
     if is_routed_name(op) {
@@ -125,16 +217,55 @@ pub fn add_operation_for_shape(
         anchor: format!("a `-> Result<_, Error>` method in `{trait_name}`"),
         what: facade_path.clone(),
     })?;
-    let version = facade_version(&files.facade).unwrap_or_else(|| "v1".to_owned());
-    let route = seiva::contract::resolve_route(&version, &trait_name, op, &[]);
-    let (verb, path) = (route.verb, route.path);
+    let parent = facade_attr(&files.facade, "path");
+    let parent = parent.as_deref().unwrap_or_default();
+    let (verb, path) = operation_url(&files.facade, &trait_name, op, declared);
+    // The parent's parameters, then the route's: the body comes last.
+    let mut names = placeholders(parent);
+    for name in placeholders(declared.map_or("", |route| &route.path)) {
+        if names.contains(&name) {
+            return Err(ScaffoldError::InvalidName(name.to_owned()));
+        }
+        names.push(name);
+    }
+    let params: Vec<(&str, String)> = names
+        .into_iter()
+        .map(|name| {
+            (
+                name,
+                param_type(body, name).unwrap_or_else(|| "String".to_owned()),
+            )
+        })
+        .collect();
+    let has_body = declared.is_none_or(OperationRoute::has_body);
+    let no_content = verb == "DELETE";
+    let mut typed: Vec<String> = params.iter().map(|(n, ty)| format!("{n}: {ty}")).collect();
+    let mut args: Vec<&str> = params.iter().map(|(n, _)| *n).collect();
+    let mut imports: Vec<&str> = Vec::new();
+    if has_body {
+        typed.push(format!("cmd: {request}"));
+        args.push("cmd");
+        imports.push(&request);
+    }
+    if !no_content {
+        imports.push(&response);
+    }
+    let output = if no_content { "()" } else { response.as_str() };
+    let signature = format!(
+        "async fn {op}(&self{}) -> Result<{output}, {error}>",
+        typed.iter().map(|p| format!(", {p}")).collect::<String>()
+    );
+    let attribute = declared.map_or_else(String::new, |route| {
+        format!("    #[route({}, \"{}\")]\n", route.verb, route.path)
+    });
     let method = format!(
         "\n    /// The `{op}` operation (guarded; `{verb} {path}`).\n    \
          /// Describe what it does here: this line is its OpenAPI summary.\n    \
-         #[requires(\"{module}.{op}\")]\n    \
-         async fn {op}(&self, cmd: {request}) -> Result<{response}, {error}>;\n"
+         #[requires(\"{module}.{op}\")]\n\
+         {attribute}    \
+         {signature};\n"
     );
-    let dtos = format!(
+    let request_dto = format!(
         "\n/// Command DTO: the JSON body of `{op}`, validated by the controller's\n\
          /// `Valid<T>` extractor. Add the fields the command carries.\n\
          #[derive(Debug, Clone, Deserialize, Serialize, WireSchema)]\n\
@@ -144,28 +275,47 @@ pub fn add_operation_for_shape(
          fn validate(&self) -> Result<(), ValidationError> {{\n        \
          Ok(())\n    \
          }}\n\
-         }}\n\
-         \n\
-         /// Response DTO: what `{op}` returns. Replace `accepted` with the real shape.\n\
+         }}\n"
+    );
+    let response_dto = format!(
+        "\n/// Response DTO: what `{op}` returns. Replace `accepted` with the real shape.\n\
          #[derive(Debug, Clone, PartialEq, Eq, Serialize, WireSchema)]\n\
          pub struct {response} {{\n    \
          /// Whether the command was accepted.\n    \
          pub accepted: bool,\n\
          }}\n"
     );
+    let mut dtos = String::new();
+    if has_body {
+        dtos.push_str(&request_dto);
+    }
+    if !no_content {
+        dtos.push_str(&response_dto);
+    }
     let mut facade = files.facade.clone();
     let trait_end = close + 1;
-    facade.insert_str(trait_end, &format!("\n{}", dtos.trim_end_matches('\n')));
+    if !dtos.is_empty() {
+        facade.insert_str(trait_end, &format!("\n{}", dtos.trim_end_matches('\n')));
+    }
     facade.insert_str(close, &method);
     let facade = ensure_line_end(&facade);
 
     // --- application ---------------------------------------------------------
-    let signature = format!("async fn {op}(&self, cmd: {request}) -> Result<{response}, {error}>");
     let (_, app_close) =
         impl_body(&files.application, &trait_name).ok_or_else(|| ScaffoldError::MissingAnchor {
             anchor: format!("impl<..> {trait_name} for .. {{ .. }}"),
             what: application_path.clone(),
         })?;
+    let unused = match args.as_slice() {
+        [] => String::new(),
+        [only] => format!("let _ = {only};\n        "),
+        many => format!("let _ = ({});\n        ", many.join(", ")),
+    };
+    let answer = if no_content {
+        "()".to_owned()
+    } else {
+        format!("{response} {{ accepted: true }}")
+    };
     let mut application = files.application.clone();
     application.insert_str(
         app_close,
@@ -173,17 +323,24 @@ pub fn add_operation_for_shape(
             "\n    {signature} {{\n        \
              // The `{op}` use case: replace this stub with the domain call. A write\n        \
              // runs inside `self.uow.transaction(..)` (ADR 0021), as `create` does.\n        \
-             let _ = cmd;\n        \
-             Ok({response} {{ accepted: true }})\n    \
+             {unused}\
+             Ok({answer})\n    \
              }}\n"
         ),
     );
-    let application = add_facade_imports(&application, &import, &[&request, &response])
-        .ok_or_else(|| ScaffoldError::MissingAnchor {
+    let application = add_facade_imports(&application, &import, &imports).ok_or_else(|| {
+        ScaffoldError::MissingAnchor {
             anchor: format!("use {import}::{{..}};"),
             what: application_path.clone(),
-        })?;
-    let application = add_test(&application, op, &request);
+        }
+    })?;
+    let application = add_test(
+        &application,
+        op,
+        &params,
+        has_body.then_some(request.as_str()),
+        no_content,
+    );
 
     // --- interface -----------------------------------------------------------
     let (if_open, if_close) =
@@ -200,15 +357,17 @@ pub fn add_operation_for_shape(
     let mut interface = files.interface.clone();
     interface.insert_str(
         if_close,
-        &format!("\n    {signature} {{\n        {receiver}.{op}(cmd).await\n    }}\n"),
+        &format!(
+            "\n    {signature} {{\n        {receiver}.{op}({}).await\n    }}\n",
+            args.join(", ")
+        ),
     );
-    let interface =
-        add_facade_imports(&interface, &import, &[&request, &response]).ok_or_else(|| {
-            ScaffoldError::MissingAnchor {
-                anchor: format!("use {import}::{{..}};"),
-                what: interface_path.clone(),
-            }
-        })?;
+    let interface = add_facade_imports(&interface, &import, &imports).ok_or_else(|| {
+        ScaffoldError::MissingAnchor {
+            anchor: format!("use {import}::{{..}};"),
+            what: interface_path.clone(),
+        }
+    })?;
 
     Ok(OperationFiles {
         facade,
@@ -412,14 +571,69 @@ fn error_type(body: &str) -> Option<String> {
     None
 }
 
-/// The `version` of `#[facade(version = "v1")]`.
-fn facade_version(src: &str) -> Option<String> {
-    let at = code_matches(src, "#[facade(").into_iter().next()?;
+/// The verb and the URL of the operation `op` of the facade `trait_name`, for a
+/// person to read.
+#[must_use]
+pub fn operation_url(
+    facade: &str,
+    trait_name: &str,
+    op: &str,
+    declared: Option<&OperationRoute>,
+) -> (String, String) {
+    let version = facade_attr(facade, "version").unwrap_or_else(|| "v1".to_owned());
+    let base = facade_attr(facade, "path")
+        .unwrap_or_else(|| seiva::contract::resource_segment(trait_name));
+    match declared {
+        None => {
+            let by_name = seiva::contract::resolve_route(&version, trait_name, op, &[]);
+            (by_name.verb.to_string(), format!("/{version}/{base}/{op}"))
+        }
+        Some(route) if route.path.is_empty() => (route.verb.clone(), format!("/{version}/{base}")),
+        Some(route) => (
+            route.verb.clone(),
+            format!("/{version}/{base}/{}", route.path),
+        ),
+    }
+}
+
+/// The value of `key` in `#[facade(version = "v1", path = "..")]`.
+fn facade_attr(src: &str, key: &str) -> Option<String> {
+    let at = code_matches(src, "#[facade(")
+        .into_iter()
+        .chain(code_matches(src, "::facade("))
+        .next()?;
     let rest = &src[at..];
-    let v = rest.find("version")?;
-    let open = rest[v..].find('"')? + v + 1;
-    let close = rest[open..].find('"')? + open;
-    Some(rest[open..close].to_owned())
+    let rest = &rest[..rest.find(")]")?];
+    // `key` as a word followed by `=`: a path may have the word `version` in it.
+    let value = rest.match_indices(key).find_map(|(i, _)| {
+        let before = rest[..i].chars().next_back()?;
+        let after = rest[i + key.len()..].trim_start().strip_prefix('=')?;
+        (before == '(' || before == ',' || before.is_whitespace()).then_some(after)
+    })?;
+    let value = value.trim_start().strip_prefix('"')?;
+    Some(value[..value.find('"')?].to_owned())
+}
+
+/// The type another method of the trait gives to the parameter `name`.
+fn param_type(body: &str, name: &str) -> Option<String> {
+    let needle = format!("{name}:");
+    let at = code_matches(body, &needle)
+        .into_iter()
+        .find(|&at| at == 0 || !is_ident(body.as_bytes()[at - 1]))?;
+    let rest = &body[at + needle.len()..];
+    let mut depth = 0usize;
+    for (i, c) in rest.char_indices() {
+        match c {
+            '<' | '(' | '[' => depth += 1,
+            ',' | ')' if depth == 0 => {
+                let ty = rest[..i].trim();
+                return (!ty.is_empty()).then(|| ty.to_owned());
+            }
+            '>' | ')' | ']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    None
 }
 
 /// Adds `names` to `use <import>::{..};` (`<module>_facade` or `crate::facade`),
@@ -461,8 +675,26 @@ fn delegation_receiver(body: &str) -> Option<String> {
     Some(call[..dot].to_owned())
 }
 
-/// A unit test of the stub, in `mod tests` when it has the scaffold's `service()`.
-fn add_test(src: &str, op: &str, request: &str) -> String {
+/// A unit test of the stub, in `mod tests` when it has the scaffold's `service()` and
+/// the parameters have a value that is known here.
+fn add_test(
+    src: &str,
+    op: &str,
+    params: &[(&str, String)],
+    request: Option<&str>,
+    no_content: bool,
+) -> String {
+    let mut args = Vec::new();
+    for (name, ty) in params {
+        args.push(match ty.as_str() {
+            "String" => format!("\"{name}\".to_owned()"),
+            "u8" | "u16" | "u32" | "u64" | "u128" | "usize" | "i8" | "i16" | "i32" | "i64"
+            | "i128" | "isize" => "1".to_owned(),
+            _ => return src.to_owned(),
+        });
+    }
+    args.extend(request.map(|request| format!("{request} {{}}")));
+    let args = args.join(", ");
     let Some(at) = code_matches(src, "mod tests {").into_iter().next() else {
         return src.to_owned();
     };
@@ -475,12 +707,19 @@ fn add_test(src: &str, op: &str, request: &str) -> String {
     if code_matches(&src[open..close], "fn service(").is_empty() {
         return src.to_owned();
     }
+    let check = if no_content {
+        format!("service().{op}({args}).await.unwrap();")
+    } else {
+        format!(
+            "let response = service().{op}({args}).await.unwrap();\n        \
+             assert!(response.accepted);"
+        )
+    };
     let test = format!(
         "\n    #[tokio::test]\n    \
          async fn {op}_answers() {{\n        \
          // Replace with the use case's real rules once the stub is implemented.\n        \
-         let response = service().{op}({request} {{}}).await.unwrap();\n        \
-         assert!(response.accepted);\n    \
+         {check}\n    \
          }}\n"
     );
     let mut out = src.to_owned();
@@ -739,5 +978,141 @@ pub fn openapi() -> serde_json::Value {
             Some("MyError")
         );
         assert_eq!(error_type("fn x();"), None);
+    }
+
+    fn route(text: &str) -> OperationRoute {
+        OperationRoute::parse(text).unwrap()
+    }
+
+    #[test]
+    fn a_route_is_declared_and_its_names_become_parameters() {
+        let facade = FACADE.replace(
+            "    async fn list(",
+            "    async fn get(&self, id: u64) -> Result<RecordDto, RecordError>;\n    async fn list(",
+        );
+        let files = OperationFiles { facade, ..files() };
+        let add = |op, text| {
+            add_operation_with_route(
+                "catalog",
+                op,
+                &files,
+                ModuleShape::Layered,
+                Some(&route(text)),
+            )
+            .unwrap()
+        };
+
+        // A body: the id, whose type comes from `get`, then the command.
+        let out = add("rename", "patch {id}");
+        assert!(out.facade.contains(
+            "    #[requires(\"catalog.rename\")]\n    #[route(PATCH, \"{id}\")]\n    async fn rename(&self, id: u64, cmd: RenameRequest) -> Result<RenameResponse, RecordError>;"
+        ), "{}", out.facade);
+        assert!(
+            out.facade.contains("`PATCH /v1/catalogs/{id}`"),
+            "{}",
+            out.facade
+        );
+        assert!(out.interface.contains("self.0.rename(id, cmd).await"));
+        assert!(out.application.contains("let _ = (id, cmd);"));
+        assert!(out
+            .application
+            .contains("service().rename(1, RenameRequest {}).await"));
+
+        // No body and no answer: neither DTO.
+        let out = add("delete", "DELETE {id}");
+        assert!(
+            out.facade
+                .contains("    async fn delete(&self, id: u64) -> Result<(), RecordError>;"),
+            "{}",
+            out.facade
+        );
+        for text in [&out.facade, &out.application, &out.interface] {
+            assert!(
+                !text.contains("DeleteRequest") && !text.contains("DeleteResponse"),
+                "{text}"
+            );
+        }
+        assert!(out.interface.contains("self.0.delete(id).await"));
+        assert!(out
+            .application
+            .contains("        service().delete(1).await.unwrap();"));
+
+        // An answer and no body.
+        let out = add("search", "GET search");
+        assert!(
+            out.facade
+                .contains("    async fn search(&self) -> Result<SearchResponse, RecordError>;"),
+            "{}",
+            out.facade
+        );
+        assert!(!out.facade.contains("SearchRequest"));
+        assert!(!out.application.contains("let _ = "), "{}", out.application);
+    }
+
+    #[test]
+    fn a_nested_facade_gives_the_operation_its_parent() {
+        let facade = FACADE
+            .replace(
+                "#[facade(version = \"v1\")]",
+                "#[facade(\n    path = \"projects/{project}/version/{zone}/items\",\n    version = \"v2\",\n)]",
+            )
+            .replace("list(&self)", "list(&self, project: ProjectId, zone: String)");
+        let files = OperationFiles { facade, ..files() };
+        let out = add_operation("catalog", "archive", &files).unwrap();
+        assert!(
+            out.facade
+                .contains("`POST /v2/projects/{project}/version/{zone}/items/archive`"),
+            "{}",
+            out.facade
+        );
+        assert!(
+            out.facade.contains(
+                "async fn archive(&self, project: ProjectId, zone: String, cmd: ArchiveRequest)"
+            ),
+            "{}",
+            out.facade
+        );
+        assert!(out
+            .interface
+            .contains("self.0.archive(project, zone, cmd).await"));
+        // No value of a `ProjectId` is known here, so no test that would not compile.
+        assert!(!out.application.contains("archive_answers"));
+
+        let twice = add_operation_with_route(
+            "catalog",
+            "move_to",
+            &files,
+            ModuleShape::Layered,
+            Some(&route("POST {zone}/move")),
+        );
+        assert!(matches!(twice, Err(ScaffoldError::InvalidName(name)) if name == "zone"));
+    }
+
+    #[test]
+    fn a_route_that_the_macro_would_refuse_is_refused_first() {
+        assert_eq!(
+            route("PUT"),
+            OperationRoute {
+                verb: "PUT".into(),
+                path: String::new()
+            }
+        );
+        for bad in [
+            "",
+            "{id}",
+            "FETCH {id}",
+            "GET /{id}",
+            "GET {id}/",
+            "GET a//b",
+            "GET {id}/{id}",
+            "GET {Id}",
+            "GET {}",
+            "GET x{id}",
+            "GET {id} more",
+            "PUT {cmd}",
+            "GET a\"b",
+        ] {
+            assert!(OperationRoute::parse(bad).is_err(), "{bad:?} was accepted");
+        }
     }
 }

@@ -75,8 +75,8 @@ mod names;
 pub use names::{validate_new_module_name, validate_operation_name};
 pub mod operation;
 pub use operation::{
-    add_operation, add_operation_for_shape, operation_paths, operation_paths_for_shape,
-    OperationFiles,
+    add_operation, add_operation_for_shape, add_operation_with_route, operation_paths,
+    operation_paths_for_shape, OperationFiles,
 };
 
 /// The marker line in the workspace `Cargo.toml` members array before which new

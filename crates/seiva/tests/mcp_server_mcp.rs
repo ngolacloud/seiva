@@ -594,3 +594,92 @@ async fn guessing_a_token_runs_out_of_attempts() {
         assert!(headers.contains_key("retry-after"));
     }
 }
+
+/// Command DTO of a tool that has a parent too.
+#[derive(Debug, Clone, Deserialize, Serialize, WireSchema)]
+pub struct ResizeDisk {
+    pub gib: u32,
+    // The name of the parent too: the two must stay apart.
+    pub project: Option<String>,
+}
+
+/// A facade under a parent (ADR 0065): its methods take several parameters.
+#[facade(version = "v1", path = "projects/{project}/disks")]
+pub trait Disks {
+    /// Resize a disk of a project.
+    #[requires("disks.update")]
+    #[route(PATCH, "{disk}")]
+    #[tool(effect = "write")]
+    async fn resize(
+        &self,
+        project: String,
+        ctx: &Ctx,
+        disk: u64,
+        cmd: ResizeDisk,
+    ) -> Result<String, PayError>;
+
+    /// Delete a disk of a project.
+    #[requires("disks.delete")]
+    #[route(DELETE, "{disk}")]
+    #[tool(effect = "write")]
+    async fn delete(&self, project: String, disk: u64, force: Option<bool>)
+        -> Result<(), PayError>;
+}
+
+#[derive(Clone, Default)]
+struct DiskService(Arc<Mutex<Vec<String>>>);
+
+#[tools]
+impl Disks for DiskService {
+    // Other names than the facade's, whose names the arguments have.
+    async fn resize(
+        &self,
+        parent: String,
+        ctx: &Ctx,
+        id: u64,
+        body: ResizeDisk,
+    ) -> Result<String, PayError> {
+        let by = &ctx.principal().subject;
+        Ok(format!(
+            "{by}: {parent}/{id} to {} ({:?})",
+            body.gib, body.project
+        ))
+    }
+
+    async fn delete(&self, a: String, b: u64, c: Option<bool>) -> Result<(), PayError> {
+        self.0.lock().unwrap().push(format!("{a}/{b} {c:?}"));
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_tool_takes_each_parameter_of_a_nested_method_by_name() {
+    let service = DiskService::default();
+    let tools = ToolSet::new().with(disks_tools(service.clone())).unwrap();
+    let schema = &tools.get("disks_resize").unwrap().input_schema;
+    assert_eq!(schema["required"], json!(["project", "disk", "cmd"]));
+    assert_eq!(schema["properties"]["project"]["type"], "string");
+    assert_eq!(schema["properties"]["disk"]["type"], "integer");
+    assert_eq!(
+        schema["properties"]["cmd"]["properties"]["gib"]["type"],
+        "integer"
+    );
+    let schema = &tools.get("disks_delete").unwrap().input_schema;
+    assert_eq!(schema["required"], json!(["project", "disk"]));
+
+    let ana = Principal::in_tenant("ana", "acme", ["disks.update", "disks.delete"]);
+    let args = json!({"project": "p1", "disk": 7, "cmd": {"gib": 20, "project": "p2"}});
+    let done = tools.invoke("disks_resize", &ana, args).await.unwrap();
+    assert_eq!(done, json!("ana: p1/7 to 20 (Some(\"p2\"))"));
+
+    let args = json!({"project": "p1", "disk": 7});
+    let done = tools.invoke("disks_delete", &ana, args).await.unwrap();
+    assert_eq!(done, Value::Null);
+    assert_eq!(*service.0.lock().unwrap(), ["p1/7 None"]);
+
+    // A missing parent is an error that names it, and nothing runs.
+    let args = json!({"disk": 7});
+    let refused = tools.invoke("disks_delete", &ana, args).await.unwrap_err();
+    assert!(refused.to_string().contains("at `project`"), "{refused}");
+    assert_eq!(service.0.lock().unwrap().len(), 1);
+}
