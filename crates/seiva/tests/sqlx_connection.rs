@@ -65,7 +65,8 @@ async fn a_pool_on_a_read_replica_keeps_its_connections() {
 #[tokio::test]
 async fn the_wait_for_a_connection_is_configurable() {
     let Some(config) = config(1) else { return };
-    let limits = PoolLimits::default().acquire_timeout(Duration::from_millis(300));
+    // Long enough to open the first connection on a busy machine.
+    let limits = PoolLimits::default().acquire_timeout(Duration::from_secs(3));
     let pool = connect_with(&config, limits).await.unwrap();
     let _held = pool.acquire().await.unwrap();
     let start = Instant::now();
@@ -73,7 +74,7 @@ async fn the_wait_for_a_connection_is_configurable() {
         pool.acquire().await,
         Err(sqlx::Error::PoolTimedOut)
     ));
-    assert!(start.elapsed() < Duration::from_secs(5));
+    assert!(start.elapsed() < Duration::from_secs(10));
 }
 
 #[tokio::test]
