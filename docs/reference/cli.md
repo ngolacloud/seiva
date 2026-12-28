@@ -402,6 +402,7 @@ $ seiva client generate                       # client/api.ts, from the project'
 seiva: wrote client/api.ts (4 operations).
 $ seiva client generate --out ../web/src/api.ts
 $ seiva client generate --service orders --out -   # a module's own service, to stdout
+$ seiva client generate --lang rust           # client/api.rs
 ```
 
 ```ts
@@ -425,11 +426,34 @@ same document `seiva openapi` prints:
 - a `Client` with one method per operation (`pollsCreate`), whose doc comment
   names the permission the route requires.
 
-A non-2xx answer throws an `ApiError` carrying the problem detail. The ids
+A non-2xx answer throws an `ApiError` with its `status`, its `headers` (such as `Retry-After`)
+and the problem detail, which is `undefined` when the answer came from a proxy and not from the
+service. A header that the document declares is an argument of the method. To read the headers of
+an answer that went well:
+
+```ts
+const { data, headers } = await api.withResponse((api) => api.pollsCreate({ title: "Lunch?" }));
+```
+
+An enum in an answer also accepts a value the client does not know, so a `switch` needs a
+`default`. The ids
 of a generated module are `WireId`, so they arrive as `string` with every digit. A
 64- or 128-bit integer you add is typed `number`, and its comment says that
 `JSON.parse` keeps it exact only up to 2^53. Regenerate the file
 when the facades change; it is not meant to be edited.
+
+`--lang rust` writes one Rust file from the same operations, over `serde` and `serde_json`. The
+HTTP client is yours: implement `Transport` with it, and choose there its TLS and its retries.
+
+```rust
+let api = Client::new(MyTransport::new(), "http://127.0.0.1:8080").with_token(token);
+let answer = api.polls_create(&types::PollsCreateRequest { title: "Lunch?".into() }).await?;
+println!("{} {:?}", answer.status, answer.data);
+```
+
+A value of an enum that the client does not know is kept in `Unknown`, and a field that accepts
+`null` is an `Option<Option<T>>`: left out, cleared, or set. A union of several types is a
+`serde_json::Value`.
 
 ## 6. The data layer — `seiva db …`
 

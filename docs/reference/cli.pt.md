@@ -410,6 +410,7 @@ $ seiva client generate                       # client/api.ts, a partir do docum
 seiva: wrote client/api.ts (4 operations).
 $ seiva client generate --out ../web/src/api.ts
 $ seiva client generate --service orders --out -   # o serviço próprio de um módulo, para o stdout
+$ seiva client generate --lang rust           # client/api.rs
 ```
 
 ```ts
@@ -434,11 +435,35 @@ contém:
 - um `Client` com um método por operação (`pollsCreate`), cujo comentário diz a
   permissão que a rota exige.
 
-Uma resposta fora de 2xx lança um `ApiError` com o problem detail. Os ids de
+Uma resposta fora de 2xx lança um `ApiError` com o seu `status`, os seus `headers` (como o
+`Retry-After`) e o problem detail, que fica `undefined` quando a resposta veio de um proxy e não
+do serviço. Um cabeçalho que o documento declara é um argumento do método. Para ler os
+cabeçalhos de uma resposta que correu bem:
+
+```ts
+const { data, headers } = await api.withResponse((api) => api.pollsCreate({ title: "Lunch?" }));
+```
+
+Um enum numa resposta aceita também um valor que o cliente não conhece, por isso um `switch`
+precisa de um `default`. Os ids de
 um módulo gerado são `WireId`, por isso chegam como `string` com todos os dígitos. Um
 inteiro de 64 ou 128 bits que acrescentes fica tipado como `number`, e o comentário
 avisa: o `JSON.parse` só o mantém exacto até 2^53. Regenera o
 ficheiro quando as fachadas mudam; não é para editar à mão.
+
+O `--lang rust` escreve um único ficheiro Rust a partir das mesmas operações, sobre `serde` e
+`serde_json`. O cliente HTTP é teu: implementa o `Transport` com ele, e escolhe aí o TLS e as
+repetições.
+
+```rust
+let api = Client::new(MyTransport::new(), "http://127.0.0.1:8080").with_token(token);
+let answer = api.polls_create(&types::PollsCreateRequest { title: "Lunch?".into() }).await?;
+println!("{} {:?}", answer.status, answer.data);
+```
+
+O valor de um enum que o cliente não conhece fica guardado em `Unknown`, e um campo que aceita
+`null` é um `Option<Option<T>>`: omitido, limpo ou preenchido. Uma união de vários tipos é um
+`serde_json::Value`.
 
 ## 6. A camada de dados — `seiva db …`
 

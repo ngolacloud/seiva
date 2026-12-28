@@ -79,7 +79,7 @@ $ seiva check                         # antes de um pull request
 |---|---|
 | `seiva routes` | Lista as rotas e a permissão que cada uma exige |
 | `seiva openapi > openapi.json` | Escreve o documento OpenAPI 3.1 |
-| `seiva client generate --out <ficheiro>` | Escreve um cliente TypeScript com tipos |
+| `seiva client generate --out <ficheiro>` | Escreve um cliente TypeScript com tipos; `--lang rust` para Rust |
 | `seiva proto --out <pasta>` | Escreve um ficheiro `.proto` por facade |
 | `seiva proto --facade <nome>` | Mostra o documento de um facade |
 | `seiva expand -p <crate>` | Mostra o código que as macros geram (precisa do `cargo-expand`) |

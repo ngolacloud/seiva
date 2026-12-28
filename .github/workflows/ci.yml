@@ -29,7 +29,15 @@ jobs:
         run: cargo fmt --all --check
       - name: Lint
         run: cargo clippy --all-targets --all-features -- -D warnings
+      # The generated TypeScript client is run in Node and checked by `tsc`.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Install TypeScript
+        run: npm install --ignore-scripts --prefix "$RUNNER_TEMP/tsc" typescript@5.9.3
       - name: Test
+        env:
+          SEIVA_TSC: ${{ runner.temp }}/tsc/node_modules/.bin/tsc
         run: cargo test --workspace
       # `--workspace` builds the union of the features the members ask for, and a union
       # hides a module that forgot to declare one (ADR 0061). Each feature alone.
