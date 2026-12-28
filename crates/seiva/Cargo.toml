@@ -174,7 +174,7 @@ identity = ["dep:getrandom", "dep:sha2"]
 # The JWT part of `seiva::identity`: verify over JWKS, and sign. It compiles AWS-LC, which is C.
 jwt = ["identity", "dep:jsonwebtoken"]
 # `seiva::auth`: passwords (Argon2id), permissions and the login throttle.
-auth = ["identity", "dep:argon2", "dep:password-hash", "dep:rpassword", "dep:tokio", "tokio/rt"]
+auth = ["identity", "dep:argon2", "dep:password-hash", "dep:rpassword", "dep:tokio", "tokio/rt", "tokio/sync"]
 # `seiva::mfa`: TOTP, recovery codes and step-up (ADR 0036). With `kms`, secrets are sealed.
 mfa = [
     "dep:async-trait", "dep:data-encoding", "dep:getrandom", "dep:hmac", "dep:sha1",

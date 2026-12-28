@@ -1023,6 +1023,54 @@ mod tests {
         other.await.unwrap().unwrap();
     }
 
+    /// Each hash takes 19 MiB, so a burst without a limit takes the memory of the process.
+    #[tokio::test]
+    async fn a_burst_of_logins_hashes_a_few_at_a_time() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        use std::sync::Arc;
+        let turns = Arc::new(tokio::sync::Semaphore::new(2));
+        let (now, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let login = || {
+            let (now, most) = (now.clone(), most.clone());
+            let runtime = tokio::runtime::Handle::current();
+            let hash = move || {
+                most.fetch_max(now.fetch_add(1, SeqCst) + 1, SeqCst);
+                std::thread::sleep(Duration::from_millis(20));
+                now.fetch_sub(1, SeqCst);
+            };
+            let turns = turns.clone();
+            tokio::spawn(async move { shared::hash_in_turn(turns, &runtime, hash).await })
+        };
+        // These callers go away while their hashes run, and the hashes keep their turns.
+        let gone = [login(), login()];
+        while most.load(SeqCst) < 2 {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        gone.iter().for_each(tokio::task::JoinHandle::abort);
+        let burst: Vec<_> = (0..12).map(|_| login()).collect();
+        for login in burst {
+            login.await.unwrap().unwrap();
+        }
+        assert_eq!(most.load(SeqCst), 2);
+    }
+
+    /// The limit is the one of the process, whatever the throttle.
+    #[tokio::test]
+    async fn a_login_waits_for_its_turn_to_hash() {
+        use seiva_core::testing::InMemoryRateLimitStore;
+        let cpus = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+        let all = shared::HASHES.acquire_many(cpus as u32).await.unwrap();
+        let hashers = PasswordHashers::new(CountingHasher::default());
+        let throttle =
+            SharedLoginThrottle::new(std::sync::Arc::new(InMemoryRateLimitStore::new()), "acme");
+        let mut login =
+            std::pin::pin!(throttle.authenticate(&hashers, "x", "right", Some("$plain$right")));
+        let early = tokio::time::timeout(Duration::from_millis(50), &mut login).await;
+        assert!(early.is_err(), "it did not wait");
+        drop(all);
+        assert!(login.await.is_ok());
+    }
+
     #[tokio::test]
     async fn the_shared_limit_does_not_tell_an_unknown_account_apart() {
         use seiva_core::testing::InMemoryRateLimitStore;

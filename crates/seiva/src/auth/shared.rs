@@ -1,12 +1,35 @@
 //! A login limit that every replica of a service shares.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use seiva_core::ports::{BoxError, RateLimitDecision, RateLimitStore};
 use sha2::{Digest, Sha256};
+use tokio::sync::Semaphore;
 
 use super::{AuthError, Authenticated, PasswordHashers};
+
+/// How many passwords this process hashes at once: one for each CPU. More would finish no
+/// sooner, and each Argon2 hash holds 19 MiB, on a pool of up to 512 threads.
+pub(super) static HASHES: LazyLock<Arc<Semaphore>> = LazyLock::new(|| {
+    let cpus = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    Arc::new(Semaphore::new(cpus))
+});
+
+/// Runs `hash` on a blocking thread of `runtime`, after waiting for one of `turns`. The hash
+/// keeps its turn until it ends, also when the caller stops waiting for it.
+pub(super) async fn hash_in_turn<T: Send + 'static>(
+    turns: Arc<Semaphore>,
+    runtime: &tokio::runtime::Handle,
+    hash: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, tokio::task::JoinError> {
+    let turn = turns.acquire_owned().await;
+    let work = move || {
+        let _turn = turn;
+        hash()
+    };
+    runtime.spawn_blocking(work).await
+}
 
 /// Why [`SharedLoginThrottle::authenticate`] refused.
 ///
@@ -122,7 +145,7 @@ impl SharedLoginThrottle {
     /// time (one case, no spaces around), or each spelling has its own budget.
     ///
     /// The password hash is computed on tokio's blocking threads, so other tasks go on
-    /// meanwhile. Outside a tokio runtime it is computed on the calling thread.
+    /// meanwhile, and at most one for each CPU at a time: in a burst, a login waits its turn. Outside a tokio runtime it is computed on the calling thread.
     ///
     /// With the username alone, anybody who knows it can spend its attempts and keep its owner
     /// out. The username with the address of the client, in one key, avoids that; then keep a
@@ -158,7 +181,7 @@ impl SharedLoginThrottle {
                 let hashers = hashers.clone();
                 let (password, stored) = (password.to_owned(), stored_phc.map(str::to_owned));
                 let verify = move || hashers.verify_account(&password, stored.as_deref());
-                match runtime.spawn_blocking(verify).await {
+                match hash_in_turn(HASHES.clone(), &runtime, verify).await {
                     Ok(verified) => verified,
                     Err(e) => match e.try_into_panic() {
                         Ok(panic) => std::panic::resume_unwind(panic),
