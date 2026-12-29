@@ -29,10 +29,10 @@ queue
 Cada trabalho tem um [âmbito](data-layer/transactions.md#o-ambito), por isso os trabalhos
 de um inquilino nunca são listados nem repetidos por outro.
 
-!!! warning "Pôr na fila não faz parte da tua transacção"
-    A fila usa a sua própria ligação. Para pôr na fila só se a alteração fizer commit,
-    publica um [evento](messaging-and-events.md) na transacção, e põe na fila a partir do
-    seu subscritor com uma chave de idempotência.
+!!! note "Pôr na fila faz parte da tua transacção"
+    Dentro de uma [unidade de trabalho](data-layer/transactions.md), o trabalho só fica se a
+    alteração fizer commit, e nenhum worker o vê antes. A fila e a unidade de trabalho têm de
+    partilhar o mesmo pool: com outro, o trabalho fica logo gravado. Fora de uma também.
 
 ## Tratar
 
@@ -75,6 +75,20 @@ run_worker(config, shutdown_signal(), move || {
 Um worker segura um trabalho com uma lease, de 5 minutos por omissão, renovada enquanto o
 handler corre. Um trabalho longo mantém-na, e o trabalho de um processo que morreu volta à
 fila quando a lease acaba. Várias réplicas partilham uma fila com segurança.
+
+### Repartir a fila entre inquilinos
+
+Por omissão o trabalho mais antigo vai primeiro, por isso um inquilino com mil trabalhos à espera
+faz os outros esperar por todos. O `fair_by_scope` dá a cada âmbito um lugar no lote, depois um segundo:
+
+```rust
+let config = PgJobsConfig::new().fair_by_scope();
+let queue = Arc::new(PgJobQueue::new(pool, config));
+queue.migrate().await?; // adds one index
+```
+
+Cada pedido de trabalhos lê todos os âmbitos que têm trabalho. Com milhares à espera ao mesmo tempo
+demora mais do que por omissão: medido numa máquina, 0,14 s com 5000.
 
 ## Trabalhos que falharam de vez
 

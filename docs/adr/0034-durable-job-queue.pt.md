@@ -309,6 +309,16 @@ inteira e ignorar o `exclude` do workspace.
   que um lease é mais curto do que o seu handler, e que um handler idempotente
   esconde de todos os outros sinais.
 
+**Acrescentado a 2026-12-29, depois de duas issues de um produto que está a passar para o Seiva:**
+
+- **O `enqueue` junta-se à unidade de trabalho** do pool da própria fila (#316). Um job era gravado
+  à parte da alteração que precisa dele, por isso uma falha entre as duas perdia-o. Não há um segundo
+  método que receba uma ligação: a `application` põe na fila pela porta e não nomeia base de dados.
+- **O `PgJobsConfig::fair_by_scope`** reparte cada pedido entre âmbitos (#317). Vem desligado,
+  porque o custo de um pedido passa a crescer com o número de âmbitos que têm trabalho. É uma só
+  instrução: o `FOR UPDATE` não aceita uma window function, mas pode trancar linhas que uma
+  subconsulta com uma escolheu.
+
 ### Por construir
 
 - **Nenhum backend de Redis, nem de DORM.** O `RedisJobQueue` não existe: a

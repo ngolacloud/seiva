@@ -6,8 +6,8 @@
 //!
 //! ## What the database is relied on for
 //!
-//! - **`claim` is one statement.** A `SELECT … FOR UPDATE SKIP LOCKED` inside an
-//!   `UPDATE … WHERE id IN (…)`, so two workers claiming at the same instant get
+//! - **`claim` is one statement.** An `UPDATE` of what a
+//!   `SELECT … FOR UPDATE SKIP LOCKED` picked, so two workers claiming at the same instant get
 //!   disjoint rows and neither waits on the other. `SKIP LOCKED` is the whole
 //!   reason this is a database and not a mutex: a lock-waiting claim turns N
 //!   workers into one.
@@ -33,7 +33,7 @@
 //!
 //! ## The table
 //!
-//! `migrate()` creates one table and three indexes. `(status, run_at)` is the one `claim`
+//! `migrate()` creates one table and three indexes, four with `fair_by_scope`. `(status, run_at)` is the one `claim`
 //! reads. `(status, lease_expires_at)` finds the rows of a crashed worker without scanning
 //! every job the table ever held. The partial unique index on `(scope, idempotency_key)`
 //! makes a duplicate `enqueue` a no-op under concurrency.
@@ -59,7 +59,9 @@ use crate::jobs::{
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use seiva_core::ports::{Id, Scope};
-use sqlx::AssertSqlSafe;
+use sqlx::{AssertSqlSafe, PgConnection};
+
+use super::adapter::{in_transaction_of, with_current_tx};
 
 /// The table a queue reads and writes, with the identifier checked once.
 ///
@@ -71,12 +73,14 @@ use sqlx::AssertSqlSafe;
 #[derive(Debug, Clone)]
 pub struct PgJobsConfig {
     table: String,
+    fair_by_scope: bool,
 }
 
 impl Default for PgJobsConfig {
     fn default() -> Self {
         Self {
             table: "seiva_jobs".to_owned(),
+            fair_by_scope: false,
         }
     }
 }
@@ -105,6 +109,20 @@ impl PgJobsConfig {
         }
         self.table = table;
         Ok(self)
+    }
+
+    /// Shares each claim between the scopes that have work: one job of each, then a second of
+    /// each. Without it the oldest job goes first, so a tenant with a long backlog makes the
+    /// others wait until it is done.
+    ///
+    /// Between scopes the order is random, so that none is always left out when there are more
+    /// scopes than places. Within one the oldest still goes first. A claim then costs more with
+    /// each scope that has work, whatever the length of its backlog.
+    /// [`migrate`](PgJobQueue::migrate) adds the index it needs.
+    #[must_use]
+    pub fn fair_by_scope(mut self) -> Self {
+        self.fair_by_scope = true;
+        self
     }
 
     /// The table in force.
@@ -164,8 +182,8 @@ impl PgJobQueue {
 
     /// Creates the table and its indexes if they are absent.
     ///
-    /// Idempotent, so a composition root may call it on every boot. Three indexes,
-    /// each earning its place:
+    /// Idempotent, so a composition root may call it on every boot. Three indexes, and a
+    /// fourth for [`fair_by_scope`](PgJobsConfig::fair_by_scope), each earning its place:
     ///
     /// - `(status, run_at)` — ADR 0034's own index, the one `claim` reads.
     /// - `(status, lease_expires_at)` — the orphan recovery path. Without it,
@@ -204,7 +222,11 @@ impl PgJobQueue {
             .await
             .map_err(backend)?;
 
-        for index in [
+        let fair = format!(
+            "CREATE INDEX IF NOT EXISTS {table}_scope_idx \
+             ON {table} (scope, run_at) WHERE status IN ('pending', 'in_flight')"
+        );
+        let indexes = [
             format!("CREATE INDEX IF NOT EXISTS {table}_due_idx ON {table} (status, run_at)"),
             format!(
                 "CREATE INDEX IF NOT EXISTS {table}_lease_idx \
@@ -214,7 +236,11 @@ impl PgJobQueue {
                 "CREATE UNIQUE INDEX IF NOT EXISTS {table}_key_idx \
                  ON {table} (scope, idempotency_key) WHERE idempotency_key IS NOT NULL"
             ),
-        ] {
+        ];
+        for index in indexes
+            .into_iter()
+            .chain(self.config.fair_by_scope.then_some(fair))
+        {
             sqlx::query(AssertSqlSafe(index))
                 .execute(&self.pool)
                 .await
@@ -290,6 +316,89 @@ const NOW: &str = "statement_timestamp()";
 /// SQL for the database's clock plus the microseconds bound at `$bind`.
 fn now_plus(bind: u8) -> String {
     format!("{NOW} + ${bind}::BIGINT * INTERVAL '1 microsecond'")
+}
+
+/// SQL for "this row can be claimed now".
+fn due(row: &str) -> String {
+    format!(
+        "( ({row}.status = 'pending' AND {row}.run_at <= {NOW})
+           OR ({row}.status = 'in_flight' AND {row}.lease_expires_at <= {NOW}) )"
+    )
+}
+
+/// SQL that locks the jobs of a claim, one of each scope at a time.
+///
+/// `scopes` walks the index from one scope to the next, `ready` keeps those with work, and each
+/// then gives only its first jobs. So a backlog is never read whole, as a window function over
+/// what is due would do.
+///
+/// How many each gives: enough to fill a claim even if only one scope has more than one job,
+/// and eight claims in all, because workers that claim at the same instant skip the rows that
+/// the others hold.
+///
+/// The limits are numbers in the text, and `first` has one it never reaches, for the planner. If
+/// it does not know how few rows there are, it reads the whole table, or compiles the query.
+fn fair_pick(table: &str, limit: i32) -> String {
+    let spare = i64::from(limit) * 8;
+    let ready = |row: &str| {
+        format!(
+            "{row}.scope = s.scope AND {row}.status IN ('pending', 'in_flight') \
+             AND {row}.run_at <= {NOW} AND {row}.kind = ANY($2) AND {}",
+            due(row)
+        )
+    };
+    format!(
+        "WITH RECURSIVE scopes AS (
+              (SELECT scope FROM {table} WHERE status IN ('pending', 'in_flight')
+                ORDER BY scope LIMIT 1)
+              UNION ALL
+              SELECT following.scope
+                FROM scopes
+               CROSS JOIN LATERAL (
+                      SELECT t.scope FROM {table} AS t
+                       WHERE t.status IN ('pending', 'in_flight') AND t.scope > scopes.scope
+                       ORDER BY t.scope
+                       LIMIT 1
+                    ) AS following
+            ),
+            ready AS MATERIALIZED (
+              SELECT s.scope FROM scopes AS s
+               CROSS JOIN LATERAL (
+                      SELECT 1 FROM {table} AS e WHERE {ready_e} ORDER BY e.run_at LIMIT 1
+                    ) AS one
+            ),
+            share AS MATERIALIZED (
+              SELECT GREATEST({spare} / GREATEST(COUNT(*), 1), {limit} - COUNT(*), 0) + 1 AS jobs
+                FROM ready
+            ),
+            waiting AS MATERIALIZED (
+              SELECT first.id, first.turn
+                FROM ready AS s
+               CROSS JOIN LATERAL (
+                      SELECT few.id, few.turn FROM (
+                      SELECT q.id, row_number() OVER (ORDER BY q.run_at) AS turn
+                        FROM {table} AS q
+                       WHERE {ready_q}
+                       ORDER BY q.run_at
+                       LIMIT (SELECT jobs FROM share)
+                      ) AS few LIMIT {spare} + 1
+                    ) AS first
+               ORDER BY first.turn, random()
+               LIMIT {spare}
+            ),
+            picked AS MATERIALIZED (
+              SELECT c.id
+                FROM waiting
+                JOIN {table} AS c ON c.id = waiting.id
+               WHERE {due_c}
+               ORDER BY waiting.turn, random()
+               LIMIT {limit}
+               FOR UPDATE OF c SKIP LOCKED
+            )",
+        ready_e = ready("e"),
+        ready_q = ready("q"),
+        due_c = due("c"),
+    )
 }
 
 /// `duration` for [`now_plus`], held to a century: more is past what `TIMESTAMPTZ` adds.
@@ -374,79 +483,21 @@ fn scope_from_sql(value: &str) -> JobResult<Scope> {
 
 #[async_trait]
 impl JobQueue for PgJobQueue {
+    /// In a unit of work of this queue's pool the job is written in its transaction: it is
+    /// owed if, and only if, the change commits. Elsewhere it is committed at once.
     async fn enqueue(&self, new: NewJob) -> JobResult<Enqueued> {
         check_new_job(&new)?;
-        let table = self.table();
-        let scope = idempotency_scope(new.scope());
-        let run_at = new.due_at().map(at);
-        let id = mint_id()?;
-
-        let Some(key) = new.key() else {
-            let sql = format!(
-                "INSERT INTO {table} (id, kind, payload, scope, status, run_at, max_attempts) \
-                 VALUES ($1, $2, $3, $4, 'pending', COALESCE($5, {NOW}), $6)"
-            );
-            sqlx::query(AssertSqlSafe(sql))
-                .bind(id.0.as_slice())
-                .bind(new.kind())
-                .bind(new.payload())
-                .bind(&scope)
-                .bind(run_at)
-                .bind(i32::try_from(new.attempt_budget()).unwrap_or(i32::MAX))
-                .execute(&self.pool)
-                .await
-                .map_err(backend)?;
-            return Ok(Enqueued::Accepted(id));
-        };
-
-        // `ON CONFLICT DO NOTHING` plus a `RETURNING`: the insert either lands and
-        // returns the new id, or conflicts with the partial unique index and
-        // returns nothing, which is the signal to read the winner's id back. Doing
-        // it as a read-then-write instead would let two concurrent callers both
-        // read "absent" and both insert, which is exactly the duplicate the key is
-        // there to prevent.
-        let sql = format!(
-            "INSERT INTO {table} \
-                 (id, kind, payload, scope, status, run_at, max_attempts, idempotency_key) \
-             VALUES ($1, $2, $3, $4, 'pending', COALESCE($5, {NOW}), $6, $7) \
-             ON CONFLICT (scope, idempotency_key) WHERE idempotency_key IS NOT NULL \
-             DO NOTHING \
-             RETURNING id"
-        );
-        let inserted: Option<(Vec<u8>,)> = sqlx::query_as(AssertSqlSafe(sql))
-            .bind(id.0.as_slice())
-            .bind(new.kind())
-            .bind(new.payload())
-            .bind(&scope)
-            .bind(run_at)
-            .bind(i32::try_from(new.attempt_budget()).unwrap_or(i32::MAX))
-            .bind(key)
-            .fetch_optional(&self.pool)
+        let table = self.table().to_owned();
+        if in_transaction_of(&self.pool) {
+            return with_current_tx(move |tx| {
+                // The error of the queue is a value here, to come back as it is.
+                Box::pin(async move { Ok(Self::insert(&table, tx, new).await) })
+            })
             .await
             .map_err(backend)?;
-
-        if inserted.is_some() {
-            return Ok(Enqueued::Accepted(id));
         }
-
-        let sql = format!("SELECT id FROM {table} WHERE scope = $1 AND idempotency_key = $2");
-        let existing: Option<(Vec<u8>,)> = sqlx::query_as(AssertSqlSafe(sql))
-            .bind(&scope)
-            .bind(key)
-            .fetch_optional(&self.pool)
-            .await
-            .map_err(backend)?;
-        match existing {
-            Some((bytes,)) => Ok(Enqueued::Duplicate(id_from_sql(&bytes)?)),
-            // The row conflicted and then vanished: a purge ran between the two
-            // statements. Reporting it rather than retrying keeps the caller in
-            // charge of what to do about a queue somebody is emptying underneath
-            // it.
-            None => Err(backend(
-                "the idempotency key conflicted but its job is gone; a purge ran \
-                 between the insert and the read",
-            )),
-        }
+        let mut conn = self.pool.acquire().await.map_err(backend)?;
+        Self::insert(&table, &mut conn, new).await
     }
 
     async fn claim(
@@ -492,29 +543,37 @@ impl JobQueue for PgJobQueue {
             .await
             .map_err(backend)?;
 
-        // One statement. The inner `SELECT … FOR UPDATE SKIP LOCKED` is what keeps
-        // two workers off one row without either of them waiting; the outer
-        // `UPDATE` stamps the lease and spends the attempt in the same transaction,
+        // One statement. The `SELECT … FOR UPDATE SKIP LOCKED` is what keeps two
+        // workers off one row without either of them waiting; the `UPDATE` stamps the lease and spends the attempt in the same transaction,
         // so there is no window in which a row is leased but un-attempted.
         //
         // `claim_token + 1` is the fence. It is minted in SQL rather than in Rust so
         // that two workers racing on the *same* row — which `SKIP LOCKED` prevents
         // but a lease expiry does not — cannot mint the same token.
+        let limit = i32::try_from(limit).unwrap_or(i32::MAX);
+        let picked = if self.config.fair_by_scope {
+            fair_pick(table, limit)
+        } else {
+            format!(
+                "WITH picked AS MATERIALIZED (
+                      SELECT c.id FROM {table} AS c
+                       WHERE c.kind = ANY($2) AND {due}
+                       ORDER BY c.run_at
+                       LIMIT {limit}
+                       FOR UPDATE SKIP LOCKED
+                    )",
+                due = due("c"),
+            )
+        };
         let sql = format!(
-            "UPDATE {table} AS j
+            "{picked}
+             UPDATE {table} AS j
                 SET status = 'in_flight',
                     attempt = j.attempt + 1,
                     claim_token = j.claim_token + 1,
                     lease_expires_at = {expires}
-              WHERE j.id IN (
-                      SELECT c.id FROM {table} AS c
-                       WHERE c.kind = ANY($2)
-                         AND ( (c.status = 'pending' AND c.run_at <= {NOW})
-                            OR (c.status = 'in_flight' AND c.lease_expires_at <= {NOW}) )
-                       ORDER BY c.run_at
-                       LIMIT $3
-                       FOR UPDATE SKIP LOCKED
-                    )
+               FROM picked
+              WHERE j.id = picked.id
           RETURNING j.id, j.kind, j.payload, j.scope, j.attempt, j.max_attempts,
                     j.claim_token, j.lease_expires_at",
             expires = now_plus(1),
@@ -522,7 +581,6 @@ impl JobQueue for PgJobQueue {
         let rows: Vec<LeasedRow> = sqlx::query_as(AssertSqlSafe(sql))
             .bind(micros(lease))
             .bind(&owned[..])
-            .bind(i64::try_from(limit).unwrap_or(i64::MAX))
             .fetch_all(&self.pool)
             .await
             .map_err(backend)?;
@@ -613,6 +671,80 @@ impl JobQueue for PgJobQueue {
 }
 
 impl PgJobQueue {
+    /// Writes `new` on `conn`, in whatever transaction it has open.
+    async fn insert(table: &str, conn: &mut PgConnection, new: NewJob) -> JobResult<Enqueued> {
+        let scope = idempotency_scope(new.scope());
+        let run_at = new.due_at().map(at);
+        let id = mint_id()?;
+
+        let Some(key) = new.key() else {
+            let sql = format!(
+                "INSERT INTO {table} (id, kind, payload, scope, status, run_at, max_attempts) \
+                 VALUES ($1, $2, $3, $4, 'pending', COALESCE($5, {NOW}), $6)"
+            );
+            sqlx::query(AssertSqlSafe(sql))
+                .bind(id.0.as_slice())
+                .bind(new.kind())
+                .bind(new.payload())
+                .bind(&scope)
+                .bind(run_at)
+                .bind(i32::try_from(new.attempt_budget()).unwrap_or(i32::MAX))
+                .execute(&mut *conn)
+                .await
+                .map_err(backend)?;
+            return Ok(Enqueued::Accepted(id));
+        };
+
+        // `ON CONFLICT DO NOTHING` plus a `RETURNING`: the insert either lands and
+        // returns the new id, or conflicts with the partial unique index and
+        // returns nothing, which is the signal to read the winner's id back. Doing
+        // it as a read-then-write instead would let two concurrent callers both
+        // read "absent" and both insert, which is exactly the duplicate the key is
+        // there to prevent.
+        let sql = format!(
+            "INSERT INTO {table} \
+                 (id, kind, payload, scope, status, run_at, max_attempts, idempotency_key) \
+             VALUES ($1, $2, $3, $4, 'pending', COALESCE($5, {NOW}), $6, $7) \
+             ON CONFLICT (scope, idempotency_key) WHERE idempotency_key IS NOT NULL \
+             DO NOTHING \
+             RETURNING id"
+        );
+        let inserted: Option<(Vec<u8>,)> = sqlx::query_as(AssertSqlSafe(sql))
+            .bind(id.0.as_slice())
+            .bind(new.kind())
+            .bind(new.payload())
+            .bind(&scope)
+            .bind(run_at)
+            .bind(i32::try_from(new.attempt_budget()).unwrap_or(i32::MAX))
+            .bind(key)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(backend)?;
+
+        if inserted.is_some() {
+            return Ok(Enqueued::Accepted(id));
+        }
+
+        let sql = format!("SELECT id FROM {table} WHERE scope = $1 AND idempotency_key = $2");
+        let existing: Option<(Vec<u8>,)> = sqlx::query_as(AssertSqlSafe(sql))
+            .bind(&scope)
+            .bind(key)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(backend)?;
+        match existing {
+            Some((bytes,)) => Ok(Enqueued::Duplicate(id_from_sql(&bytes)?)),
+            // The row conflicted and then vanished: a purge ran between the two
+            // statements. Reporting it rather than retrying keeps the caller in
+            // charge of what to do about a queue somebody is emptying underneath
+            // it.
+            None => Err(backend(
+                "the idempotency key conflicted but its job is gone; a purge ran \
+                 between the insert and the read",
+            )),
+        }
+    }
+
     /// Runs a fenced, two-bind `UPDATE` and reports whether it matched.
     async fn fenced(&self, sql: String, job: &LeasedJob) -> JobResult<bool> {
         let affected = sqlx::query(AssertSqlSafe(sql))

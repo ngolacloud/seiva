@@ -28,10 +28,10 @@ queue
 Every job has a [scope](data-layer/transactions.md#the-scope), so one tenant's jobs are
 never listed or replayed by another.
 
-!!! warning "Enqueuing is not part of your transaction"
-    The queue uses its own connection. To enqueue only if the change commits, publish an
-    [event](messaging-and-events.md) in the transaction, and enqueue from its subscriber
-    with an idempotency key.
+!!! note "Enqueuing is part of your transaction"
+    Inside a [unit of work](data-layer/transactions.md), the job is kept only if the change
+    commits, and no worker sees it before. The queue and the unit of work must share one pool:
+    with another pool, the job is committed at once. Outside a unit of work it is too.
 
 ## Handle
 
@@ -74,6 +74,20 @@ run_worker(config, shutdown_signal(), move || {
 A worker holds a job on a lease, 5 minutes by default, renewed while the handler runs. A
 long job keeps it, and the job of a process that died returns to the queue when the lease
 ends. Several replicas share one queue safely.
+
+### Share the queue between tenants
+
+By default the oldest job goes first, so a tenant with a thousand jobs waiting makes the others
+wait for all of them. `fair_by_scope` gives each scope one place in the batch, then a second:
+
+```rust
+let config = PgJobsConfig::new().fair_by_scope();
+let queue = Arc::new(PgJobQueue::new(pool, config));
+queue.migrate().await?; // adds one index
+```
+
+A claim reads each scope that has work. With thousands of scopes waiting at the same time it
+takes longer than the default: measured on one machine, 0.14 s with 5000 of them.
 
 ## Jobs that failed for good
 

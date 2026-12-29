@@ -31,7 +31,7 @@ tokio::task_local! {
 /// The transaction of the task, beside its handle.
 struct Open {
     /// The pool it was opened from.
-    #[cfg(feature = "orm")]
+    #[cfg(any(feature = "orm", feature = "jobs"))]
     pool: PgPool,
     /// Whether a statement of `seiva::orm` failed in it. PostgreSQL then refuses every other
     /// statement, and answers a `COMMIT` by rolling back without an error.
@@ -80,7 +80,7 @@ fn commit_fault(error: sqlx::Error) -> Fault {
 /// Runs `work` with `tx` as the ambient transaction, then commits on `Ok` and rolls back on
 /// `Err`. The error of `work` comes back unchanged: a rollback that fails does not mask it.
 async fn run<T, E, Fut>(
-    #[cfg_attr(not(feature = "orm"), allow(unused_variables))] pool: &PgPool,
+    #[cfg_attr(not(any(feature = "orm", feature = "jobs")), allow(unused_variables))] pool: &PgPool,
     tx: Transaction<'static, Postgres>,
     scope: Option<Scope>,
     work: impl FnOnce() -> Fut,
@@ -91,7 +91,7 @@ where
 {
     let state = TxState::with_scope(tx, scope);
     let open = Arc::new(Open {
-        #[cfg(feature = "orm")]
+        #[cfg(any(feature = "orm", feature = "jobs"))]
         pool: pool.clone(),
         aborted: AtomicBool::new(false),
         lent: AtomicBool::new(false),
@@ -128,9 +128,18 @@ async fn refuse_aborted(tx: &mut Transaction<'static, Postgres>) -> Result<(), F
     }
 }
 
+/// Whether the task is in a transaction of `pool`.
+#[cfg(any(feature = "orm", feature = "jobs"))]
+pub(crate) fn in_transaction_of(pool: &PgPool) -> bool {
+    // Two clones of one pool share the options they were built with.
+    OPEN.try_with(|open| std::ptr::eq(open.pool.options(), pool.options()))
+        .unwrap_or(false)
+}
+
 /// The ambient transaction, as `seiva::orm` uses it.
 #[cfg(feature = "orm")]
 pub(crate) mod ambient {
+    pub(crate) use super::in_transaction_of as is_of;
     use super::{run, Arc, AtomicBool, Fault, Future, Open, Ordering, Pin, TxState};
     use super::{PgPool, Postgres, Scope, Transaction, CURRENT, OPEN};
     use crate::orm::{Error, Result};
@@ -151,13 +160,6 @@ pub(crate) mod ambient {
 
     pub(crate) fn is_open() -> bool {
         CURRENT.try_with(|_| ()).is_ok()
-    }
-
-    /// Whether the open transaction belongs to `pool`.
-    pub(crate) fn is_of(pool: &PgPool) -> bool {
-        // Two clones of one pool share the options they were built with.
-        OPEN.try_with(|open| std::ptr::eq(open.pool.options(), pool.options()))
-            .unwrap_or(false)
     }
 
     /// Runs one statement in the open transaction.
