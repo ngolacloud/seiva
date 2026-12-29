@@ -654,6 +654,10 @@ pub static ENTRIES: &[Entry] = &[
                 "the client of a split service, to standard output",
                 "seiva client generate --service orders --out -",
             ),
+            (
+                "a Rust client, in client/api.rs",
+                "seiva client generate --lang rust",
+            ),
         ],
         see_also: &["openapi", "routes", "module split"],
     },

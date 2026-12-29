@@ -92,6 +92,7 @@ fn hand_over(command: &mut std::process::Command) -> std::io::Result<ExitCode> {
 #[cfg(feature = "demo")]
 mod demo;
 
+mod client_rust;
 mod client_ts;
 mod complete;
 mod dev_token;
@@ -687,7 +688,7 @@ enum ExtAction {
 
 #[derive(Subcommand)]
 enum ClientAction {
-    /// Write a typed TypeScript client generated from the OpenAPI document.
+    /// Write a typed client, in TypeScript or Rust, generated from the OpenAPI document.
     ///
     /// Builds and runs the composition root with `SEIVA_EMIT=openapi` (as
     /// `seiva openapi` does) and renders one dependency-free `.ts` file over
@@ -696,12 +697,15 @@ enum ClientAction {
     /// with one method per operation. A non-2xx answer throws an `ApiError`
     /// carrying the RFC 9457 problem. 64-bit and 128-bit integers are typed
     /// `number`, exact only up to 2^53 once `JSON.parse` reads them.
+    ///
+    /// With `--lang rust` it is one `.rs` file over `serde` and `serde_json`. The
+    /// HTTP client is a trait that the application implements.
     Generate {
-        /// The client language; only `typescript` today.
-        #[arg(long, default_value = "typescript", value_parser = ["typescript"])]
+        /// The client language.
+        #[arg(long, default_value = "typescript", value_parser = ["typescript", "rust"])]
         lang: String,
         /// Where to write the client (`-` for standard output; default
-        /// `client/api.ts` in the project).
+        /// `client/api.ts` or `client/api.rs` in the project).
         #[arg(long, short = 'o')]
         out: Option<PathBuf>,
         /// Generate the client of a split module's service
@@ -3271,13 +3275,16 @@ fn routes(json: bool, service: Option<&str>) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// `seiva client generate [--lang typescript] [--out <path>] [--service <module>]`.
-fn client_generate(out: &Path, service: Option<&str>) -> ExitCode {
+/// `seiva client generate [--lang typescript|rust] [--out <path>] [--service <module>]`.
+fn client_generate(lang: &str, out: &Path, service: Option<&str>) -> ExitCode {
     let doc = match project_openapi_doc(service) {
         Ok(doc) => doc,
         Err(code) => return code,
     };
-    let source = client_ts::typescript_client(&doc);
+    let source = match lang {
+        "rust" => client_rust::rust_client(&doc),
+        _ => client_ts::typescript_client(&doc),
+    };
     if out == Path::new("-") {
         print!("{source}");
         return ExitCode::SUCCESS;
@@ -3292,7 +3299,7 @@ fn client_generate(out: &Path, service: Option<&str>) -> ExitCode {
         eprintln!("seiva: cannot write {}: {err}", out.display());
         return ExitCode::FAILURE;
     }
-    let operations = source.matches("    return this.#request<").count();
+    let operations = client_ts::operations(&doc).len();
     note!(
         "seiva: wrote {} ({operations} operation{}).",
         out.display(),
@@ -5279,13 +5286,19 @@ fn main() -> ExitCode {
         Command::Openapi { compact, .. } => openapi(compact),
         Command::Routes { json, service } => routes(json, service.as_deref()),
         Command::Client {
-            action: ClientAction::Generate { out, service, .. },
+            action: ClientAction::Generate { lang, out, service },
         } => {
             let out = out.map_or_else(
-                || PathBuf::from("client/api.ts"),
+                || {
+                    PathBuf::from(if lang == "rust" {
+                        "client/api.rs"
+                    } else {
+                        "client/api.ts"
+                    })
+                },
                 |out| from_caller(caller.as_deref(), out),
             );
-            client_generate(&out, service.as_deref())
+            client_generate(&lang, &out, service.as_deref())
         }
         Command::Proto { out, facade } => {
             let out = out.map(|out| from_caller(caller.as_deref(), out));

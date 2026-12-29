@@ -33,7 +33,7 @@ $ seiva client generate            # client/api.ts, from the same document
 ```
 
 Um único ficheiro TypeScript sem dependências: um tipo por schema e um método por
-operação. Ver [a CLI](../reference/cli.md).
+operação. O `--lang rust` escreve o mesmo em Rust. Ver [a CLI](../reference/cli.md).
 
 ## As UIs interactivas dos docs (`/docs`, `/redoc`, `/scalar`)
 

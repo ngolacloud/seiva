@@ -49,6 +49,10 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **`seiva generate operation <module> <name> --route "PATCH {id}"`** writes a method with its own verb and
   path. In a facade with a `path`, the operation also takes the parameters of that path (ADR 0065, step 5).
 - **An agent tool may take several parameters**, one argument for each, as a facade under a parent needs.
+- **`seiva client generate --lang rust` writes a Rust client.** One file over `serde` and `serde_json`, from
+  the same operations as the TypeScript one. The application brings the HTTP client, behind a small trait (#306).
+- **The generated TypeScript client sends the headers that the document declares**, as an argument of the
+  method. `ApiError` has the headers of the answer, and `withResponse` gives those of a call that went well (#299).
 - **`examples/vms`, a module under a parent with the five verbs.** It checks that the project belongs to the
   caller's tenant, and answers another tenant with the `404` of what does not exist (ADR 0065, step 6).
 
@@ -76,6 +80,8 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Changed
 
+- **An enum in an answer accepts a value that the generated TypeScript client does not know.** After you
+  regenerate it, a `switch` over one needs a `default` (#305).
 - **The check at boot compares routes, not only resources.** It now finds two methods on one verb and path
   inside a facade, and two names for one position, which axum answered with a panic. Two facades may share a
   path while their routes differ. `route_collisions` returns `GET /v1/accounts`, no longer `v1/accounts`.
@@ -127,6 +133,10 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **The generated TypeScript client sends an object in the query as its fields.** It sent `[object Object]`, so
   the filters of a `list` never arrived. A path parameter called `body` or `class` no longer breaks the file.
 - **An agent tool no longer requires a parameter that is an `Option`.**
+- **The generated TypeScript client keeps the status of an error that is not JSON**, such as the HTML page of a
+  proxy. It threw a `SyntaxError` (#304).
+- **A map in the generated TypeScript client keeps the type of its values** (#305), and the file passes
+  `tsc --strict` when an operation has a query.
 - **A stream of events no longer holds the shutdown for ever** (#309).
 
 ## [0.8.0] - 2026-12-27
