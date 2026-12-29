@@ -259,10 +259,10 @@ impl PgJobQueue {
             .chain(self.config.fair_by_scope.then_some(fair))
         {
             // `CREATE INDEX` locks the table before it looks for the index, and a unit of work
-            // that has enqueued holds that lock until it ends.
+            // that has enqueued holds that lock until it ends. PostgreSQL cuts a name at 63.
             let exists: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid \
-                 WHERE i.indrelid = to_regclass($1) AND c.relname = lower($2))",
+                 WHERE i.indrelid = to_regclass($1) AND c.relname = left(lower($2), 63))",
             )
             .bind(table)
             .bind(format!("{table}_{name}_idx"))

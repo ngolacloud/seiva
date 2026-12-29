@@ -51,7 +51,7 @@ CREATE POLICY seiva_jobs_tenant ON seiva_jobs TO app_role
 ```
 
 The workers must connect as the owner of the table, which the policy does not confine. So do not use `FORCE ROW
-LEVEL SECURITY` here.
+LEVEL SECURITY` here. A `Scope::Global` unit of work with this role cannot enqueue: the policy refuses it.
 
 ## Handle
 

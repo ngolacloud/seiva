@@ -53,7 +53,7 @@ CREATE POLICY seiva_jobs_tenant ON seiva_jobs TO app_role
 ```
 
 Os workers têm de se ligar como dono da tabela, que a política não confina. Por isso não uses aqui o `FORCE ROW LEVEL
-SECURITY`.
+SECURITY`. Uma unidade de trabalho `Scope::Global` com este papel não pode pôr na fila: a política recusa-a.
 
 ## Tratar
 

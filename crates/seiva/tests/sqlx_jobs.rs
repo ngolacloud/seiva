@@ -1328,7 +1328,8 @@ async fn an_enqueue_while_the_transaction_is_in_use_is_an_error_and_not_a_hang()
 /// A replica that starts while a unit of work has enqueued.
 #[tokio::test]
 async fn migrating_again_does_not_wait_for_an_open_enqueue() {
-    let queue = live!("jobs_migrate_open");
+    // With this name, PostgreSQL cuts the names of the indexes.
+    let queue = live!("Jobs_migrate_open_with_a_name_as_long_as_a_table_can_have");
     let done: Result<(), seiva_core::ports::BoxError> = SqlxUnitOfWork::new(queue.pool().clone())
         .transaction(acme(), || async {
             queue.enqueue(job(acme())).await?;
