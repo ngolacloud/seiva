@@ -212,3 +212,16 @@ implementação»)**.
 
 Continuam por construir: as rotas HTTP, uma superfície na CLI, e o `client_id` e os
 scopes de que a concessão do ADR 0038 precisa.
+
+### Acrescentado em 2026-12-28
+
+- **`RefreshPolicy::retry_window`, zero por omissão.** Um cliente cuja resposta se perdeu só tem
+  o token gasto, e a repetição terminava-lhe a sessão. Dentro da janela, e enquanto o sucessor
+  não for usado, a repetição é aceite: o sucessor é revogado e outro toma o seu lugar
+  (`RefreshTokenStore::replace_unused`, num só passo atómico). O `IssuedPair::retried` di-lo a
+  quem chamou, para a sua auditoria.
+- **O que custa.** Um ladrão que apresente o token dentro da janela, antes de o dono usar o
+  sucessor, só é notado quando o dono voltar a renovar: um sucessor substituído que alguém tem
+  é uma reutilização, e termina a sessão. A janela conta desde a primeira rotação, e as
+  repetições não a deslocam.
+- Um armazém que não implemente o método novo trata cada segundo uso como um roubo, como antes.

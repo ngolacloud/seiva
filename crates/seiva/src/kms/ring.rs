@@ -274,8 +274,8 @@ impl KeyRing {
     }
 
     /// Opens an `sv1:` blob sealed by any key of the ring, with the same `aad`
-    /// it was sealed with. A `kms1:` blob is refused here: it carries no
-    /// associated data, so it is opened only by [`Self::open_kms1`].
+    /// it was sealed with. A `kms1:` blob is refused here: it is opened only by
+    /// [`Self::open_kms1`] or [`Self::open_kms1_with_aad`].
     pub fn open(&self, aad: &Aad, sealed: &str) -> Result<Zeroizing<Vec<u8>>, KmsError> {
         let (id, raw) = format::split(sealed, SealedFormat::Sv1)?;
         let key = self
@@ -287,12 +287,25 @@ impl KeyRing {
     /// Opens dxstorage's `kms1:` blob (AES-256-GCM, no associated data) with the
     /// key it names. For migrating: re-seal what this returns with
     /// [`Self::seal`] and the right [`Aad`].
+    ///
+    /// A blob that was sealed with associated data answers [`KmsError::Decrypt`], as a wrong
+    /// key does: open it with [`Self::open_kms1_with_aad`].
     pub fn open_kms1(&self, sealed: &str) -> Result<Zeroizing<Vec<u8>>, KmsError> {
+        self.open_kms1_with_aad(sealed, b"")
+    }
+
+    /// Opens a `kms1:` blob sealed with AES-256-GCM and `aad`, the bytes its writer bound it
+    /// to. For migrating, like [`Self::open_kms1`], which is this with no associated data.
+    pub fn open_kms1_with_aad(
+        &self,
+        sealed: &str,
+        aad: &[u8],
+    ) -> Result<Zeroizing<Vec<u8>>, KmsError> {
         let (id, raw) = format::split(sealed, SealedFormat::Kms1)?;
         let key = self
             .key(id)
             .ok_or_else(|| KmsError::UnknownKey(id.to_string()))?;
-        format::open_kms1(key, &raw)
+        format::open_kms1(key, aad, &raw)
     }
 
     /// `sealed` should be re-sealed: it is not an `sv1:` blob of the current key.
@@ -485,7 +498,7 @@ mod tests {
     #[test]
     fn dxstorage_kms1_is_readable_only_explicitly() {
         let key = DataKey::from_bytes([7; 32]);
-        let blob = format::seal_kms1_for_test("vault-abc123", &key, b"s3cr3t");
+        let blob = format::seal_kms1_for_test("vault-abc123", &key, b"", b"s3cr3t");
         let r = KeyRing::from_parts(
             WrappedRing::new(wk("vault-abc123")),
             [("vault-abc123".to_string(), key)],
@@ -509,7 +522,8 @@ mod tests {
         .unwrap();
         assert_eq!(wrong.open_kms1(&blob).unwrap_err(), KmsError::Decrypt);
         // A static key of dxstorage's, outside the ring, opens only.
-        let stat = format::seal_kms1_for_test("static-1", &DataKey::from_bytes([5; 32]), b"st");
+        let stat =
+            format::seal_kms1_for_test("static-1", &DataKey::from_bytes([5; 32]), b"", b"st");
         let with_static = ring_of("k1", 1)
             .with_open_only("static-1", DataKey::from_bytes([5; 32]))
             .unwrap();
@@ -521,6 +535,25 @@ mod tests {
         assert!(ring_of("k1", 1)
             .with_open_only("k1", DataKey::from_bytes([5; 32]))
             .is_err());
+    }
+
+    #[test]
+    fn a_kms1_blob_bound_to_its_owner_opens_only_with_the_same_data() {
+        let key = || DataKey::from_bytes([7; 32]);
+        let bound = format::seal_kms1_for_test("k1", &key(), b"bucket|b1", b"bucket key");
+        let plain = format::seal_kms1_for_test("k1", &key(), b"", b"bucket key");
+        let r = ring_of("k1", 7);
+        let opened = r.open_kms1_with_aad(&bound, b"bucket|b1").unwrap();
+        assert_eq!(&opened[..], b"bucket key");
+        assert_eq!(
+            &r.open_kms1_with_aad(&plain, b"").unwrap()[..],
+            b"bucket key"
+        );
+        for (blob, aad) in [(&bound, &b"bucket|b2"[..]), (&bound, b""), (&plain, b"x")] {
+            let refused = r.open_kms1_with_aad(blob, aad).unwrap_err();
+            assert_eq!(refused, KmsError::Decrypt);
+        }
+        assert_eq!(r.open_kms1(&bound).unwrap_err(), KmsError::Decrypt);
     }
 
     #[test]

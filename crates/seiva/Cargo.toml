@@ -105,6 +105,8 @@ serde_ignored = { version = "0.1", optional = true }
 # TOTP's default hash (RFC 6238), inside an HMAC: what authenticator apps compute.
 sha1 = { version = "0.10", optional = true }
 sha2 = { version = "0.10", optional = true }
+# The keepalive of the connections to PostgreSQL: tokio has no option for it.
+socket2 = { version = "0.6", features = ["all"], optional = true }
 # The runtime query API only, no compile-time macros: a build needs no DATABASE_URL. It
 # asks for Rust 1.94, newer than the workspace.
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "json", "chrono"], optional = true }
@@ -170,7 +172,7 @@ client = ["resilience", "dep:async-trait"]
 # `seiva::identity`: who the caller is. Bearer tokens, JWT over JWKS, refresh sessions.
 identity = ["dep:getrandom", "dep:jsonwebtoken", "dep:sha2"]
 # `seiva::auth`: passwords (Argon2id), permissions and the login throttle.
-auth = ["identity", "dep:argon2", "dep:password-hash", "dep:rpassword"]
+auth = ["identity", "dep:argon2", "dep:password-hash", "dep:rpassword", "dep:tokio", "tokio/rt", "tokio/sync"]
 # `seiva::mfa`: TOTP, recovery codes and step-up (ADR 0036). With `kms`, secrets are sealed.
 mfa = [
     "dep:async-trait", "dep:data-encoding", "dep:getrandom", "dep:hmac", "dep:sha1",
@@ -236,7 +238,10 @@ notifications = ["jobs"]
 # idempotency, audit, sessions and row-level security. With `jobs` it has the queue, with
 # `notifications` the inbox, with `webhook-delivery` the ledger of what is owed, and with
 # `rag` the pgvector index. It needs Rust 1.94.
-sqlx = ["ambient-tx", "events", "dep:chrono", "dep:getrandom", "dep:sqlx", "dep:thiserror"]
+sqlx = [
+    "ambient-tx", "events", "dep:chrono", "dep:getrandom", "dep:socket2", "dep:sqlx", "dep:thiserror",
+    "dep:tokio", "dep:tracing", "tokio/io-util", "tokio/macros", "tokio/net", "tokio/rt", "tokio/time",
+]
 # `seiva::orm`: DORM, the native ORM (ADR 0063), over `sqlx` and in its transactions.
 orm = [
     "sqlx", "dep:base64", "dep:futures-util", "dep:hmac", "dep:sha2", "dep:thiserror",

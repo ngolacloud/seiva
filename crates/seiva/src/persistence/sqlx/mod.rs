@@ -46,6 +46,7 @@ mod adapter;
 mod audit_chain;
 #[cfg(feature = "jobs")]
 pub mod jobs;
+mod network;
 #[cfg(feature = "notifications")]
 mod notifications;
 mod outbox;
@@ -59,9 +60,9 @@ mod webhook_ledger;
 #[cfg(feature = "orm")]
 pub(crate) use adapter::ambient;
 pub use adapter::{
-    audit_migrations, connect, current_scope, idempotency_migrations, outbox_migrations,
-    with_current_tx, SqlxAuditLog, SqlxAuditSink, SqlxConfig, SqlxIdempotencyStore,
-    SqlxOutboxPublisher, SqlxUnitOfWork,
+    audit_migrations, connect, connect_with, current_scope, idempotency_migrations,
+    outbox_migrations, with_current_tx, CommitOutcomeUnknown, PoolLimits, SqlxAuditLog,
+    SqlxAuditSink, SqlxConfig, SqlxIdempotencyStore, SqlxOutboxPublisher, SqlxUnitOfWork,
 };
 pub use audit_chain::{chained_audit_migrations, SqlxAuditChain, SqlxChainedAuditSink};
 #[cfg(feature = "notifications")]

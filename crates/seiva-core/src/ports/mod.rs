@@ -652,6 +652,17 @@ pub trait RateLimitStore: Send + Sync {
     /// `window`. Implementations increment-and-expire atomically.
     async fn check(&self, key: &str, limit: u32, window: Duration)
         -> PortResult<RateLimitDecision>;
+
+    /// What [`check`](Self::check) would answer now, counting nothing: `Limited` when `key`
+    /// has no budget left. `None`, the default, is a store that cannot tell.
+    async fn peek(
+        &self,
+        _key: &str,
+        _limit: u32,
+        _window: Duration,
+    ) -> PortResult<Option<RateLimitDecision>> {
+        Ok(None)
+    }
 }
 
 /// A shared limiter is still a limiter.
@@ -670,6 +681,15 @@ impl<T: RateLimitStore + ?Sized> RateLimitStore for std::sync::Arc<T> {
         window: Duration,
     ) -> PortResult<RateLimitDecision> {
         (**self).check(key, limit, window).await
+    }
+
+    async fn peek(
+        &self,
+        key: &str,
+        limit: u32,
+        window: Duration,
+    ) -> PortResult<Option<RateLimitDecision>> {
+        (**self).peek(key, limit, window).await
     }
 }
 
@@ -718,7 +738,8 @@ pub struct RefreshTokenRecord {
     pub tenant: Option<String>,
     /// An opaque device or session binding, if the caller supplied one.
     pub device: Option<String>,
-    /// When this token was minted.
+    /// When this token was minted. A replacement for a token whose response was lost keeps
+    /// the instant of that one (see [`RefreshTokenStore::replace_unused`]).
     pub issued_at: SystemTime,
     /// When this token stops being accepted.
     pub expires_at: SystemTime,
@@ -760,6 +781,25 @@ pub trait RefreshTokenStore: Send + Sync {
     /// either before the rotation or with its successor, or the successor outlives
     /// the logout.
     async fn rotate(&self, id: Id, successor: &RefreshTokenRecord) -> PortResult<bool>;
+
+    /// Put `replacement` in the place of the token that the spent `id` was rotated to, as
+    /// **one atomic step**: revoke that token, store `replacement` with its `issued_at`, and
+    /// point `id` at it. `true` when it was done.
+    ///
+    /// `false`, changing nothing, unless `id` is spent and not revoked, and the token it was
+    /// rotated to is neither spent nor revoked and was issued at `not_before` or later.
+    /// Keeping `issued_at` is what stops a client that retries for ever from moving the
+    /// window along with it.
+    ///
+    /// The default answers `false`: a store that does not implement it tolerates no retry.
+    async fn replace_unused(
+        &self,
+        _id: Id,
+        _replacement: &RefreshTokenRecord,
+        _not_before: SystemTime,
+    ) -> PortResult<bool> {
+        Ok(false)
+    }
 
     /// Revoke every token in `family_id`. Returns how many records changed, so a
     /// caller can tell a real logout from a no-op.

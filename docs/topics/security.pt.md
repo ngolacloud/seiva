@@ -70,7 +70,8 @@ limite de taxa do proxy. Os nomes e os valores por omissão estão na
 
 O limitador conta por processo. Para partilhar um só limite entre réplicas, constrói
 o router com `router_with_modules_distributed` sobre o armazém do
-`seiva::ratelimit` (feature `ratelimit-redis`). O bloqueio do login tem a mesma escolha:
+`seiva::ratelimit` (feature `ratelimit-redis`). As credenciais recusadas passam a contar-se
+também lá. O bloqueio do login tem a mesma escolha:
 [Palavras-passe](authentication.md#palavras-passe).
 
 ## Para além do pedido

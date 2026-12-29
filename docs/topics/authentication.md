@@ -119,6 +119,8 @@ let login = SharedLoginThrottle::new(store, tenant)
   answer, the login is refused. Pass the username written one way, such as lower case.
   Whoever knows a username can spend its attempts and keep its owner out: to avoid that,
   put the client's address in the key too, and keep a second, wider limit on the username.
+  The hash runs on tokio's blocking threads, so a burst of logins does not stop other requests,
+  and at most one for each CPU runs at a time, because each takes 19 MiB.
 - **`authenticate_account`** is the same check for a single process, with the lockout of
   `LoginThrottle` in memory.
 

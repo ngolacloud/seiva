@@ -153,6 +153,7 @@ mod tests {
             access_expires_at,
             subject: "alice".to_owned(),
             tenant: tenant.map(ToOwned::to_owned),
+            retried: false,
         }
     }
 

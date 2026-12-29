@@ -170,3 +170,60 @@ async fn revoking_is_scoped_idempotent_and_final_and_ended_sessions_are_purged()
     assert_eq!(store.purge_ended(at).await.unwrap(), 1);
     assert_eq!(store.find_by_hash(&old.token_hash).await.unwrap(), None);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_unused_successor_is_replaced_once_for_each_retry_and_keeps_its_instant() {
+    let Some(store) = store().await else { return };
+    let subject = unique("ana");
+    let first = token(&subject, fresh());
+    let lost = token(&subject, first.family_id);
+    store.insert(&first).await.unwrap();
+    let find = |t: &RefreshTokenRecord| {
+        let (store, hash) = (store.clone(), t.token_hash.clone());
+        async move { store.find_by_hash(&hash).await.unwrap() }
+    };
+    let since = lost.issued_at;
+    let early = token(&subject, first.family_id);
+    let live = store.replace_unused(first.id, &early, since).await.unwrap();
+    assert!(!live, "a token that was not spent has no successor");
+    assert!(store.rotate(first.id, &lost).await.unwrap());
+
+    let late = since + Duration::from_micros(1);
+    let refused = store.replace_unused(first.id, &early, late).await.unwrap();
+    assert!(!refused, "issued before the window");
+    assert_eq!(find(&early).await, None);
+
+    // Retries at the same moment: each replaces the one before, and one token is live.
+    let racers: Vec<_> = (0..8)
+        .map(|_| {
+            let mut next = token(&subject, first.family_id);
+            next.issued_at += Duration::from_secs(5);
+            let (store, id) = (store.clone(), first.id);
+            tokio::spawn(async move {
+                assert!(store.replace_unused(id, &next, since).await.unwrap());
+                next
+            })
+        })
+        .collect();
+    let mut replaced = Vec::new();
+    for racer in racers {
+        replaced.push(racer.await.unwrap());
+    }
+    let mut live = Vec::new();
+    for next in &replaced {
+        let stored = find(next).await.unwrap();
+        assert_eq!(stored.issued_at, since);
+        live.extend((!stored.revoked).then_some(stored.id));
+    }
+    assert!(find(&lost).await.unwrap().revoked);
+    assert_eq!(find(&first).await.unwrap().rotated_to, Some(live[0]));
+    assert_eq!(live.len(), 1);
+
+    // Once it was used, there is nothing left to replace; nor after a logout.
+    let used = token(&subject, first.family_id);
+    assert!(store.rotate(live[0], &used).await.unwrap());
+    assert!(!store.replace_unused(first.id, &early, since).await.unwrap());
+    let end = token(&subject, first.family_id);
+    store.revoke_family(first.family_id).await.unwrap();
+    assert!(!store.replace_unused(live[0], &end, since).await.unwrap());
+}

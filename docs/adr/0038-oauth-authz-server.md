@@ -225,3 +225,11 @@ waiting for this ADR.
 
 The status is **Accepted (2026-12-16; built in part — see "Implementation
 status")**.
+
+### Added on 2026-12-28
+
+- **One exception to the exact match of a redirect URI**, as OAuth 2.1 and RFC 8252 (section
+  7.3) ask. A public client that registered `http://127.0.0.1/…` or `http://[::1]/…` may use any
+  port there, because a native application receives its port from the system. The scheme, the
+  address, the path and the query still have to be equal. `localhost` is not included: a name can
+  point elsewhere.
