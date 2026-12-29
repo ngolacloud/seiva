@@ -229,5 +229,6 @@ fn a_location_never_names_another_host() {
         seiva::http::args::Incoming::new(request).location(Some("id"))
     };
     assert!(of("//evil.example/v1/drafts").is_none());
+    assert!(of("/\\evil.example/v1/drafts").is_none());
     assert!(of("/v1/drafts").is_some());
 }

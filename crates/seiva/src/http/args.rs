@@ -95,13 +95,13 @@ impl Incoming {
     /// Where the request creates something, if the contract says how to name it (see
     /// `FacadeDescriptor::location_param`). It is the path the client sent, so a router nested
     /// under a prefix gives a `Location` with that prefix. There is none for a path that begins
-    /// with `//`, which a client would read as the name of another host.
+    /// with `//` or `/\`, which a client would read as the name of another host.
     pub fn location(&mut self, param: Option<&'static str>) -> Option<Location> {
         let param = param?;
         let parts = self.parts();
         let sent = parts.extensions.get::<OriginalUri>();
         let path = sent.map_or(&parts.uri, |uri| &uri.0).path();
-        if path.starts_with("//") {
+        if path.starts_with("//") || path.starts_with("/\\") {
             return None;
         }
         Some(Location {
