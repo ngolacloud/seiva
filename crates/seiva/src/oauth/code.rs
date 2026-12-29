@@ -72,3 +72,16 @@ pub trait AuthorizationCodeStore: Send + Sync {
     /// reuse.
     async fn mark_redeemed(&self, id: Id) -> PortResult<bool>;
 }
+
+#[async_trait]
+impl<T: AuthorizationCodeStore + ?Sized> AuthorizationCodeStore for std::sync::Arc<T> {
+    async fn insert(&self, record: &AuthorizationCodeRecord) -> PortResult<()> {
+        (**self).insert(record).await
+    }
+    async fn find_by_hash(&self, code_hash: &str) -> PortResult<Option<AuthorizationCodeRecord>> {
+        (**self).find_by_hash(code_hash).await
+    }
+    async fn mark_redeemed(&self, id: Id) -> PortResult<bool> {
+        (**self).mark_redeemed(id).await
+    }
+}

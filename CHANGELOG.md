@@ -67,6 +67,9 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 - **`#[header("If-Match", required)]` declares a header that a facade method reads**, with `ctx.header(..)`. It is in
   the OpenAPI document, and a request without a required one is a `400` (#299, ADR 0065).
+- **`seiva::oauth::OAuthServer`**, with the feature `oauth-server`, serves OAuth 2.1 over HTTP: sign-in with
+  consent, refresh, token exchange for a CI job, and revocation. `SqlxOAuthStore` keeps its state
+  (#302, ADR 0038; see `docs/topics/authentication.md`).
 - **`MtlsFiles::reload` and `keep_fresh`** give a running server a new certificate, key, client CA and CRL (#310).
 - **The feature `sqlx-tls`** encrypts the connection to PostgreSQL. `connect` now warns when it is in clear text to
   a remote server and nobody asked for it, and `seiva module new --persist` turns the feature on (#311).

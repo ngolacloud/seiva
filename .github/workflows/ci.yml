@@ -37,7 +37,7 @@ jobs:
         run: |
           set -euo pipefail
           for feature in "" http server http2 mtls metrics tracing-otlp worker resilience client \
-                         identity auth mfa oauth scim kms kms-vault kms-gcp kms-azure kms-aws \
+                         identity jwt auth mfa oauth oauth-server scim kms kms-vault kms-gcp kms-azure kms-aws \
                          egress egress-resolve egress-client \
                          messaging messaging-nats messaging-amqp messaging-kafka events \
                          jobs webhooks webhook-delivery realtime realtime-ws realtime-redis \
@@ -75,7 +75,7 @@ jobs:
       # without it the redirect loop and the resolve-and-pin tests of `egress` are compiled
       # out. The remote guardians of `kms` run in the `kms-vault` job.
       - name: Test (auth features)
-        run: cargo test -p seiva --features auth,mfa,oauth,scim,kms,egress-client,testing
+        run: cargo test -p seiva --features auth,mfa,oauth-server,scim,kms,egress-client,testing
       # The events group (ADR 0061, slice 4). The proofs that need a broker or a Redis skip
       # here; the `realtime-redis` job has a Redis.
       - name: Test (events features)
@@ -373,7 +373,7 @@ jobs:
         # because `tee` would hide a failure of the tests.
         run: |
           set -o pipefail
-          cargo test -p seiva --no-default-features --features sqlx,sqlx-tls,orm,jobs,notifications,rag,webhook-delivery,testing,tracing-otlp --lib --test 'sqlx_*' --test 'orm_*' --locked -- --test-threads=1 --nocapture | tee sqlx.log
+          cargo test -p seiva --no-default-features --features sqlx,sqlx-tls,orm,oauth,jobs,notifications,rag,webhook-delivery,testing,tracing-otlp --lib --test 'sqlx_*' --test 'orm_*' --locked -- --test-threads=1 --nocapture | tee sqlx.log
       # Every live test passes without a database too: it prints `skipping` and returns.
       - name: The live tests really ran
         run: |

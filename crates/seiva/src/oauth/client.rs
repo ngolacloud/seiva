@@ -164,6 +164,13 @@ pub trait ClientStore: Send + Sync {
     async fn find(&self, client_id: &str) -> PortResult<Option<Client>>;
 }
 
+#[async_trait]
+impl<T: ClientStore + ?Sized> ClientStore for std::sync::Arc<T> {
+    async fn find(&self, client_id: &str) -> PortResult<Option<Client>> {
+        (**self).find(client_id).await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

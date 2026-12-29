@@ -233,3 +233,18 @@ status")**.
   port there, because a native application receives its port from the system. The scheme, the
   address, the path and the query still have to be equal. `localhost` is not included: a name can
   point elsewhere.
+- **The owner chose where the refresh grant is bound: a port of `seiva::oauth` itself**, `RefreshGrantStore`,
+  keyed on the family of the session. It keeps the client, the scopes and the code that opened the session.
+  `identity` stays free of OAuth, and no published type changed.
+- **Built, with the feature `oauth-server`:** `/oauth/authorize` with a consent page that the application can
+  replace, `/oauth/token`, `/oauth/revoke` and `/oauth/jwks.json`. They mint ES256 tokens with
+  `AccessTokenIssuer`. A code used twice ends the session it opened. `SqlxOAuthStore` keeps the clients, codes
+  and grants. This replaces the first four items of "Not built", and the last two, except as said below.
+- **Token exchange (RFC 8693) was added to the decision**, for a CI job that holds no secret of ours. The
+  application says whom it trusts by issuer, audience and exact subject (`WorkloadTrust`).
+- **The refresh tokens of OAuth have digests of their own.** The application's login may keep its sessions in
+  the same store, and there a client could otherwise present its token and get every permission of the person.
+- **Still not built:** introspection (RFC 7662), the revocation of an access token, a previous signing key
+  beside the current one, the id token of OpenID Connect, and the metadata document (RFC 8414).
+- **Accepted:** if the second use of a code arrives before the first one has stored its grant, the
+  session is not ended. The second use is still refused.
