@@ -36,6 +36,24 @@ pub(super) struct Relay {
     connect: Duration,
 }
 
+/// Where sqlx connects over the network: `hostaddr`, or else the host.
+pub(super) fn address(options: &PgConnectOptions) -> String {
+    let host = options.get_host();
+    let bare = host.trim_matches(['[', ']']);
+    // `to_url_lossy` panics on a host that no URL can hold: a socket, `db:5433`, `fe80::1%en0`.
+    let named = |c: char| c.is_ascii_alphanumeric() || ".-_".contains(c);
+    let in_url =
+        !host.is_empty() && host.chars().all(named) || bare.parse::<std::net::Ipv6Addr>().is_ok();
+    if in_url {
+        let url = options.to_url_lossy();
+        let hostaddr = url.query_pairs().find(|(name, _)| name == "hostaddr");
+        if let Some((_, address)) = hostaddr {
+            return address.into_owned();
+        }
+    }
+    bare.to_owned()
+}
+
 impl Relay {
     /// The relay, and the options that go through it. `None` for a Unix socket, which has no
     /// network to lose.
@@ -47,12 +65,7 @@ impl Relay {
         if options.get_socket().is_some() || options.get_host().starts_with('/') {
             return Ok((None, options));
         }
-        let url = options.to_url_lossy();
-        let hostaddr = url.query_pairs().find(|(name, _)| name == "hostaddr");
-        let host = match hostaddr {
-            Some((_, address)) => address.into_owned(),
-            None => options.get_host().trim_matches(['[', ']']).to_owned(),
-        };
+        let host = address(&options);
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
         let local = listener.local_addr()?.port();
         let relay = Self {

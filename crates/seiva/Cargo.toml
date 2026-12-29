@@ -137,13 +137,13 @@ default = ["server"]
 
 # `seiva::http`: the axum transport. What `#[seiva::controller]` generates names it.
 http = [
-    "dep:axum", "dep:metrics", "dep:pin-project-lite", "identity",
+    "dep:async-trait", "dep:axum", "dep:metrics", "dep:pin-project-lite", "identity",
     "dep:serde_ignored", "dep:sha2", "dep:tokio", "dep:tower-http", "dep:tower-layer",
     "dep:tower-service", "dep:tracing", "tokio/rt", "tokio/sync", "tokio/time",
 ]
 # `seiva::server`: the process around it, with config, workers and shutdown.
 server = [
-    "http", "worker", "dep:hyper", "dep:hyper-util", "dep:tower", "dep:tracing-subscriber",
+    "http", "jwt", "worker", "dep:hyper", "dep:hyper-util", "dep:tower", "dep:tracing-subscriber",
     "tokio/rt-multi-thread", "tokio/net", "tokio/signal", "tokio/macros",
 ]
 # HTTP/2 beside HTTP/1 on the server.
@@ -169,8 +169,10 @@ worker = ["dep:metrics", "dep:tokio", "dep:tracing", "tokio/macros", "tokio/time
 resilience = ["dep:thiserror", "dep:tokio", "dep:tracing", "tokio/time"]
 # `seiva::client`: calls to another service, through `resilience`.
 client = ["resilience", "dep:async-trait"]
-# `seiva::identity`: who the caller is. Bearer tokens, JWT over JWKS, refresh sessions.
-identity = ["dep:getrandom", "dep:jsonwebtoken", "dep:sha2"]
+# `seiva::identity`: who the caller is. Bearer tokens, API keys, refresh sessions.
+identity = ["dep:getrandom", "dep:sha2"]
+# The JWT part of `seiva::identity`: verify over JWKS, and sign. It compiles AWS-LC, which is C.
+jwt = ["identity", "dep:jsonwebtoken"]
 # `seiva::auth`: passwords (Argon2id), permissions and the login throttle.
 auth = ["identity", "dep:argon2", "dep:password-hash", "dep:rpassword", "dep:tokio", "tokio/rt", "tokio/sync"]
 # `seiva::mfa`: TOTP, recovery codes and step-up (ADR 0036). With `kms`, secrets are sealed.
@@ -242,6 +244,9 @@ sqlx = [
     "ambient-tx", "events", "dep:chrono", "dep:getrandom", "dep:socket2", "dep:sqlx", "dep:thiserror",
     "dep:tokio", "dep:tracing", "tokio/io-util", "tokio/macros", "tokio/net", "tokio/rt", "tokio/time",
 ]
+# TLS to PostgreSQL, with `ring` as everywhere else and the public roots of webpki. A private
+# CA goes in the DSN, as `sslrootcert`.
+sqlx-tls = ["sqlx", "sqlx/tls-rustls-ring"]
 # `seiva::orm`: DORM, the native ORM (ADR 0063), over `sqlx` and in its transactions.
 orm = [
     "sqlx", "dep:base64", "dep:futures-util", "dep:hmac", "dep:sha2", "dep:thiserror",

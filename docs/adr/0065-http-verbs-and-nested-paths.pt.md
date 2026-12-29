@@ -309,6 +309,15 @@ O `seiva_core::wire::Change<T>` tem os três estados, e `is_keep`, `value` e `ap
 - **Por fazer.** A segunda consola, `/admin/dx`, continua a conhecer só os nomes `/update` e `/delete`. O
   script dela é construído noutro repositório e copiado para aqui (ADR 0016).
 
+### Construído: um método declara os cabeçalhos que lê (acrescentado em 2026-12-28)
+
+`#[header("If-Match")]`, ou `#[header("If-Match", required)]`, num método que recebe um `&Ctx`. O valor vem de
+`ctx.header("If-Match")`, e só para um nome declarado, por isso o documento lista todos os cabeçalhos de que um
+método depende. Um cabeçalho obrigatório em falta é um `400`, tal como uma `Idempotency-Key` declarada que não seja
+uma chave válida. É um atributo e não um parâmetro, porque um cabeçalho não diz nada ao gRPC nem a uma ferramenta de
+agente: um `#[tool]` não pode exigir um. Os nomes que levam uma credencial, e o `Accept` e o `Content-Type`, são
+recusados. O que significa uma versão no `If-Match`, e o `ETag` de uma resposta, ficam para um ADR próprio.
+
 ### Construído: o exemplo, e as páginas (passo 6)
 
 O `examples/vms` é um módulo lite (ADR 0058) sob `projects/{project}/vms`, com `POST`, `GET`, `PATCH`, `PUT`

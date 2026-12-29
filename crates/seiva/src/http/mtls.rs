@@ -49,7 +49,7 @@ use std::fmt;
 use std::future::{ready, Ready};
 use std::io;
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -137,13 +137,21 @@ impl From<rustls::Error> for MtlsError {
 }
 
 /// A validated server-side mTLS configuration. Build it with
-/// [`MtlsConfig::builder`]; cheap to clone (the rustls config is shared).
+/// [`MtlsConfig::builder`]; cheap to clone. The clones share the certificates, so
+/// [`replace`](MtlsConfig::replace) on one of them reaches a running server.
 #[derive(Clone)]
 pub struct MtlsConfig {
-    tls: Arc<ServerConfig>,
+    material: Arc<RwLock<Material>>,
     client_auth: ClientAuth,
     handshake_timeout: Duration,
     max_pending_handshakes: usize,
+}
+
+/// What a handshake uses: the certificate and the verifier together.
+#[derive(Clone)]
+struct Material {
+    tls: Arc<ServerConfig>,
+    not_after: i64,
 }
 
 impl fmt::Debug for MtlsConfig {
@@ -173,7 +181,30 @@ impl MtlsConfig {
     /// The rustls server configuration (TLS 1.3 only, client verifier set).
     #[must_use]
     pub fn rustls_config(&self) -> Arc<ServerConfig> {
-        Arc::clone(&self.tls)
+        self.material().tls
+    }
+
+    /// When the server's certificate in use expires, in Unix seconds. For an alert.
+    #[must_use]
+    pub fn not_after(&self) -> i64 {
+        self.material().not_after
+    }
+
+    /// Takes the certificate, the key, the client CA, the CRL and the client policy of
+    /// `fresh`. Handshakes use them from now on; a connection already open stays open, also
+    /// one from a client that `fresh` revokes. The timeout and the cap of a listener do not
+    /// change.
+    pub fn replace(&self, fresh: &MtlsConfig) {
+        let material = fresh.material();
+        *self
+            .material
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = material;
+    }
+
+    fn material(&self) -> Material {
+        let held = self.material.read().unwrap_or_else(PoisonError::into_inner);
+        held.clone()
     }
 }
 
@@ -275,6 +306,7 @@ impl MtlsConfigBuilder {
         let ca_pem = self.client_ca_pem.ok_or(MtlsError::MissingClientCa)?;
 
         let chain = certificates(&chain_pem, "server certificate")?;
+        let not_after = ClientCertificate::from_der(chain[0].clone())?.not_after;
         let key = PrivateKeyDer::from_pem_slice(&key_pem)
             .map_err(|e| MtlsError::Pem("server private key", e.to_string()))?;
 
@@ -317,7 +349,10 @@ impl MtlsConfigBuilder {
         tls.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
 
         Ok(MtlsConfig {
-            tls: Arc::new(tls),
+            material: Arc::new(RwLock::new(Material {
+                tls: Arc::new(tls),
+                not_after,
+            })),
             client_auth: self.client_auth,
             handshake_timeout: self.handshake_timeout.unwrap_or(DEFAULT_HANDSHAKE_TIMEOUT),
             max_pending_handshakes: self
@@ -529,7 +564,7 @@ impl MtlsListener {
         let (tx, ready) = mpsc::channel(config.max_pending_handshakes);
         let acceptor = tokio::spawn(accept_loop(
             listener,
-            TlsAcceptor::from(config.rustls_config()),
+            config.clone(),
             tx,
             Arc::new(Semaphore::new(config.max_pending_handshakes)),
             config.handshake_timeout,
@@ -568,7 +603,7 @@ impl Listener for MtlsListener {
 
 async fn accept_loop(
     listener: TcpListener,
-    acceptor: TlsAcceptor,
+    config: MtlsConfig,
     ready: mpsc::Sender<(TlsStream<TcpStream>, SocketAddr)>,
     slots: Arc<Semaphore>,
     timeout: Duration,
@@ -591,7 +626,7 @@ async fn accept_loop(
                 continue;
             }
         };
-        let acceptor = acceptor.clone();
+        let acceptor = TlsAcceptor::from(config.rustls_config());
         let ready = ready.clone();
         tokio::spawn(async move {
             let _slot = slot;

@@ -134,17 +134,84 @@ impl MtlsFiles {
     /// [`ServeError::Tls`] naming the file that could not be read, or what
     /// rustls refused.
     pub fn load(&self) -> Result<MtlsConfig, ServeError> {
-        let read = |path: &str| {
-            std::fs::read(path).map_err(|e| ServeError::Tls(format!("cannot read {path}: {e}")))
-        };
+        self.build(&self.read()?)
+    }
+
+    /// The bytes of every file: certificate, key, client CA and CRL.
+    fn read(&self) -> Result<Vec<Vec<u8>>, ServeError> {
+        [&self.cert_file, &self.key_file, &self.client_ca_file]
+            .into_iter()
+            .chain(&self.crl_file)
+            .map(|path| {
+                std::fs::read(path).map_err(|e| ServeError::Tls(format!("cannot read {path}: {e}")))
+            })
+            .collect()
+    }
+
+    fn build(&self, files: &[Vec<u8>]) -> Result<MtlsConfig, ServeError> {
         let mut builder = MtlsConfig::builder()
-            .server_identity_pem(&read(&self.cert_file)?, &read(&self.key_file)?)
-            .client_ca_pem(&read(&self.client_ca_file)?)
+            .server_identity_pem(&files[0], &files[1])
+            .client_ca_pem(&files[2])
             .client_auth(self.client_auth);
-        if let Some(crl) = &self.crl_file {
-            builder = builder.crl_pem(&read(crl)?);
+        for crl in &files[3..] {
+            builder = builder.crl_pem(crl);
         }
         builder.build().map_err(|e| ServeError::Tls(e.to_string()))
+    }
+
+    /// Reads the files again and puts them in `config`, which a running server uses from its
+    /// next handshake on. All of them change together, or none does.
+    ///
+    /// # Errors
+    ///
+    /// As [`load`](Self::load). `config` then keeps what it had.
+    pub fn reload(&self, config: &MtlsConfig) -> Result<(), ServeError> {
+        config.replace(&self.load()?);
+        Ok(())
+    }
+
+    /// Looks at the files `every` so often, and [reloads](Self::reload) them when they changed.
+    /// It never returns: spawn it beside the server.
+    ///
+    /// A set that does not load, such as a new certificate whose key is not there yet, is
+    /// logged as an error and tried again. Until then the server keeps the old one.
+    ///
+    /// ```no_run
+    /// # use std::time::Duration;
+    /// # fn run() -> Result<(), Box<dyn std::error::Error>> {
+    /// # use seiva::server::MtlsFiles;
+    /// if let Some(files) = MtlsFiles::from_process_env()? {
+    ///     let mtls = files.load()?;
+    ///     tokio::spawn(files.keep_fresh(mtls.clone(), Duration::from_secs(60)));
+    ///     // serve_router_mtls_with_drain(addr, router, health, &mtls, drain, shutdown)
+    /// }
+    /// # Ok(()) }
+    /// ```
+    pub async fn keep_fresh(self, config: MtlsConfig, every: Duration) {
+        let files = std::sync::Arc::new(self);
+        // What the server has. Unknown at first: they may have changed since `load`.
+        let mut current = Vec::new();
+        loop {
+            let (reader, config) = (std::sync::Arc::clone(&files), config.clone());
+            let had = std::mem::take(&mut current);
+            let look = tokio::task::spawn_blocking(move || {
+                let attempt = || {
+                    let found = reader.read()?;
+                    if found != had {
+                        let fresh = reader.build(&found)?;
+                        config.replace(&fresh);
+                        tracing::info!(not_after = fresh.not_after(), "mTLS files loaded");
+                    }
+                    Ok::<_, ServeError>(found)
+                };
+                attempt().unwrap_or_else(|error| {
+                    tracing::error!(%error, "the new mTLS files were refused; keeping the old");
+                    had
+                })
+            });
+            current = look.await.unwrap_or_default();
+            tokio::time::sleep(every.max(Duration::from_secs(1))).await;
+        }
     }
 }
 
@@ -195,7 +262,8 @@ pub async fn serve_router_mtls_with_drain(
         return Err(ServeError::RouteCollision(collisions));
     }
 
-    let header_timeout = crate::server::connections::header_timeout().map_err(ServeError::Serve)?;
+    let limits =
+        crate::server::connections::Limits::from_process_env().map_err(ServeError::Serve)?;
     let listener = MtlsListener::bind(addr, mtls)
         .await
         .map_err(ServeError::Bind)?;
@@ -209,7 +277,7 @@ pub async fn serve_router_mtls_with_drain(
             crate::server::connections::send_at_once(io.get_ref().0);
             service.connection(io, peer)
         },
-        header_timeout,
+        limits,
         crate::server::drain_then_stop(health, drain, shutdown),
     )
     .await;

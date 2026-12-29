@@ -505,6 +505,8 @@ pub fn persist_in_app_manifest(
 ) -> Result<String, ScaffoldError> {
     let what = "the composition root's Cargo.toml";
     let mut out = turn_on_seiva_feature(cargo, repository.feature(), what)?;
+    // Without it a database that offers TLS is reached in clear text.
+    out = turn_on_seiva_feature(&out, "sqlx-tls", what)?;
     let core = |line: &str| {
         line.strip_prefix("seiva-core")
             .is_some_and(|rest| rest.starts_with([' ', '=', '.']))
@@ -708,11 +710,11 @@ mod tests {
         for (before, after) in [
             (
                 "seiva = \"0.5\"",
-                "seiva = { version = \"0.5\", features = [\"sqlx\"] }",
+                "seiva = { version = \"0.5\", features = [\"sqlx\", \"sqlx-tls\"] }",
             ),
             (
                 "seiva = { version = \"0.5\", default-features = false, features = [\"server\"] }",
-                "seiva = { version = \"0.5\", default-features = false, features = [\"server\", \"sqlx\"] }",
+                "seiva = { version = \"0.5\", default-features = false, features = [\"server\", \"sqlx\", \"sqlx-tls\"] }",
             ),
         ] {
             let manifest = format!("[dependencies]\n{before}\nserde_json = \"1\"\n");

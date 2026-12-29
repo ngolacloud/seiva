@@ -130,8 +130,8 @@ Se acrescentaste métodos ao `RecordRepository`, escreve também as suas consult
 - Filtra por inquilino em cada consulta, e liga a
   [segurança ao nível da linha](../topics/data-layer/transactions.md#seguranca-ao-nivel-da-linha).
   As consultas geradas devolvem os registos de todos.
-- Se a base de dados exigir TLS, acrescenta uma das features `tls-*` do sqlx ao manifesto do
-  módulo.
+- Usa `sslmode=verify-full` na DSN de uma base de dados remota, com `sslrootcert` para uma CA privada. O
+  valor por omissão, `prefer`, aceita texto claro quando o servidor não oferece mais nada.
 - Corre `seiva db migrate` como um passo do deploy, antes de a nova versão arrancar.
 - Apaga de vez em quando os eventos entregues, com `SqlxOutboxRelay::purge_delivered`.
 

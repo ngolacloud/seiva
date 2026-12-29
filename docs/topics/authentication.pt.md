@@ -80,6 +80,12 @@ let auth = auth_from_config(&config)?.with_api_key(Arc::new(keys));
 O `ApiKeyAuthenticator` é um mapa em memória. Para procurar as chaves no teu próprio
 armazém, implementa `Authenticator` sobre ele.
 
+## Sem JWT
+
+O `seiva` com `default-features = false` e a feature `http` tem o router e o teu próprio `Authenticator`, e
+não compila código C. O `JwtAuthenticator`, o `JwksCache` e o `AccessTokenIssuer` estão na feature `jwt`,
+que a `server`, ligada por omissão, traz.
+
 ## Rotação de chaves
 
 A configuração por ambiente lê o ficheiro JWKS **uma vez, no arranque**: depois de o

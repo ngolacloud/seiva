@@ -10,7 +10,8 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Upgrading
 
-- **Add `route: None` to a `MethodDescriptor` built by hand, and `path: None` to a `FacadeDescriptor`.**
+- **Add `route: None` and `headers: &[]` to a `MethodDescriptor` built by hand, and `path: None` to a
+  `FacadeDescriptor`.**
   They have new public fields. Code that uses `#[facade]` does not change.
 - **A transaction on SeaORM that kept nothing is now an error,** as on sqlx since 0.8. If the failure of a
   statement is expected, run it in a savepoint, as `docs/topics/data-layer/transactions.md` shows.
@@ -21,6 +22,13 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **Add `retry_window` to a `RefreshPolicy` written in full, and `retried: false` to an `IssuedPair` built by
   hand.** `Duration::ZERO` keeps the behaviour of 0.8. `seiva::orm::Error` has a new `CommitUnknown`.
 - **`seiva lint` can report a project that passed.** It now reads modules and crates that it skipped; see Fixed.
+
+- **Add the feature `jwt` if you use `seiva` without its defaults and name `JwtAuthenticator`, `JwksCache` or
+  `AccessTokenIssuer`.** `server`, on by default, brings it.
+
+- **A stream still open 20 s after the drain delay is closed.** Set `SEIVA_SHUTDOWN_GRACE_SECS` if your requests take
+  longer, and `terminationGracePeriodSeconds` with it.
+- **Turn on `sqlx-tls` in a service whose database is remote**, and use `sslmode=verify-full`. See Added.
 
 ### Added
 
@@ -52,6 +60,17 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **`KeyRing::open_kms1_with_aad`** opens a `kms1` blob that was sealed with associated data (#280).
 - **`RateLimitStore::peek`** asks about a budget without counting. A store of your own keeps working without it.
 
+- **`ScopedAuthorizer`** checks a permission in the organization that the path names, for a facade under a
+  parent (#287, ADR 0066).
+- **`ErrorFormat`** answers errors in a format the product already published, and describes it in the OpenAPI
+  document (#288, ADR 0067).
+
+- **`#[header("If-Match", required)]` declares a header that a facade method reads**, with `ctx.header(..)`. It is in
+  the OpenAPI document, and a request without a required one is a `400` (#299, ADR 0065).
+- **`MtlsFiles::reload` and `keep_fresh`** give a running server a new certificate, key, client CA and CRL (#310).
+- **The feature `sqlx-tls`** encrypts the connection to PostgreSQL. `connect` now warns when it is in clear text to
+  a remote server and nobody asked for it, and `seiva module new --persist` turns the feature on (#311).
+
 ### Changed
 
 - **The check at boot compares routes, not only resources.** It now finds two methods on one verb and path
@@ -70,6 +89,8 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 - **Replicas share the count of refused credentials**, in the store of `router_with_modules_distributed`. Each
   one had its own, so an attacker had as many attempts as there were replicas (#284).
+
+- **`http` no longer compiles `jsonwebtoken` and AWS-LC.** The JWT types are in the feature `jwt` (#283).
 
 ### Fixed
 
@@ -103,6 +124,7 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **The generated TypeScript client sends an object in the query as its fields.** It sent `[object Object]`, so
   the filters of a `list` never arrived. A path parameter called `body` or `class` no longer breaks the file.
 - **An agent tool no longer requires a parameter that is an `Option`.**
+- **A stream of events no longer holds the shutdown for ever** (#309).
 
 ## [0.8.0] - 2026-12-27
 

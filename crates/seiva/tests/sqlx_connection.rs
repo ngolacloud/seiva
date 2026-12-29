@@ -201,3 +201,31 @@ async fn a_statement_on_a_network_that_went_away_ends_in_an_error() {
     let back = tokio::time::timeout(Duration::from_secs(10), pid(&limited)).await;
     assert!(back.is_ok());
 }
+
+/// With the feature `sqlx-tls`, a server that offers TLS gets a handshake, and not the
+/// startup message in clear text.
+#[cfg(feature = "sqlx-tls")]
+#[tokio::test]
+async fn the_connection_to_a_server_that_offers_tls_is_encrypted() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = server.local_addr().unwrap().port();
+    let config = seiva::persistence::sqlx::SqlxConfig {
+        dsn: format!("postgres://u:p@127.0.0.1:{port}/x"),
+        pool_max: 1,
+    };
+    let first = async {
+        let (mut client, _) = server.accept().await.unwrap();
+        // `SSLRequest`: the length, and the code 80877103.
+        let mut asked = [0; 8];
+        client.read_exact(&mut asked).await.unwrap();
+        assert_eq!(asked, [0, 0, 0, 8, 4, 210, 22, 47]);
+        client.write_all(b"S").await.unwrap();
+        client.read_u8().await.unwrap()
+    };
+    let first = tokio::select! {
+        first = first => first,
+        refused = seiva::persistence::sqlx::connect(&config) => panic!("{refused:?}"),
+    };
+    assert_eq!(first, 0x16, "this is not a TLS handshake");
+}

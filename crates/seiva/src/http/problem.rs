@@ -52,6 +52,8 @@ impl IntoResponse for ProblemResponse {
                 response.headers_mut().insert("x-request-id", value);
             }
         }
+        // For `ErrorFormat`, which writes it another way without parsing this body.
+        response.extensions_mut().insert(problem);
         response
     }
 }

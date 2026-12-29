@@ -13,6 +13,7 @@ list of variables the framework and the CLI read.
 | `SEIVA_REQUEST_TIMEOUT_SECS` | How long, in whole seconds, a request may take until its response starts; a breach answers `408`. The body counts, so raise it for uploads over slow links, or send smaller parts. A response already streaming is not cut. Default `30`; `0` fails the boot. |
 | `SEIVA_HTTP_HEADER_TIMEOUT_SECS` | How long, in whole seconds, a client has to send the whole head of a request; the connection is then closed. It also closes a connection left idle, so keep it above the idle timeout of the load balancer in front (60 s on most). Default `75`; from `1` to `3600`, anything else fails the boot. |
 | `SEIVA_SHUTDOWN_DRAIN_SECS` | Drain delay, in whole seconds, on `SIGTERM`/Ctrl-C: `/health/ready` turns `503` at once (`/health/live` stays `200`) but the listener keeps serving for this long, so the orchestrator takes the pod out of rotation before connections are refused; then in-flight requests finish. Default `5` (staging/production), `0` in development; `0` disables it. Keep it well below `terminationGracePeriodSeconds`. |
+| `SEIVA_SHUTDOWN_GRACE_SECS` | How long, in whole seconds, the open connections have to finish after the drain delay. Those left, such as a stream of events, are then closed and counted in the log. Default `20`; from `1` to `86400`, anything else fails the boot. Added to the drain delay, keep it below `terminationGracePeriodSeconds`. |
 
 An invalid or incomplete configuration fails the boot (the service logs and exits
 non-zero) rather than starting half-configured. See [Configuration](../topics/configuration.md).
@@ -58,6 +59,10 @@ See [Authentication](../topics/authentication.md).
 configure mutual TLS in a service that serves with `serve_router_mtls_with_drain`
 (feature `mtls`, ADR 0047). A service that would serve plain HTTP while one of them
 is set, without having read it, refuses to boot.
+
+The files are read at startup. To take new ones without a restart, spawn
+`files.keep_fresh(mtls.clone(), every)` beside the server, or call `files.reload(&mtls)`. A set that does
+not load is logged and the old one stays. `mtls.not_after()` is when the certificate in use expires.
 
 ## Data layer
 

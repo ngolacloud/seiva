@@ -39,6 +39,10 @@ with `422`. For large files, see [Object storage](../object-storage.md).
   failures become `422 Unprocessable Entity`; an unmet `#[requires]` is `403`
   (or `401` when no credential was supplied, or an invalid one).
 
+  An application whose clients already read another shape can keep it, with
+  `ErrorFormat::json(…).apply(router)`: it writes the body of every `Problem` from a type of
+  yours, and describes that type in the OpenAPI document (ADR 0067).
+
   A facade that needs to tell the client more than the text can add RFC 9457
   extension members (§3.2) with `Problem::with_extension(name, value)`; they render
   beside the standard members. A standard name (`type`, `title`, `status`,
