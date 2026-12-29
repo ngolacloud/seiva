@@ -76,6 +76,7 @@ pub trait Drafts {
 pub struct Draft {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     code: String,
+    ready: bool,
 }
 
 #[derive(Clone)]
@@ -107,10 +108,13 @@ impl Counters for Service {
 #[seiva::controller]
 impl Drafts for Service {
     async fn create(&self, cmd: Channel) -> Result<Draft, Never> {
-        Ok(Draft { code: cmd.slug })
+        Ok(Draft {
+            code: cmd.slug,
+            ready: false,
+        })
     }
     async fn get(&self, code: String) -> Result<Draft, Never> {
-        Ok(Draft { code })
+        Ok(Draft { code, ready: false })
     }
 }
 
