@@ -26,6 +26,8 @@ tokio::task_local! {
     static CURRENT: Arc<TxState<Transaction<'static, Postgres>>>;
     /// What else is known of that transaction.
     static OPEN: Arc<Open>;
+    /// The address of the [`TxState`] that a [`with_current_tx`] around this code holds.
+    static HELD: usize;
 }
 
 /// The transaction of the task, beside its handle.
@@ -403,6 +405,12 @@ async fn accepts_writes(connection: &mut PgConnection) -> Result<bool, sqlx::Err
 /// A statement that fails aborts the whole transaction, even if its error is ignored: the
 /// unit of work then ends in an error, because nothing was kept. To go on after a failure
 /// that is expected, run the statement in a savepoint: `sqlx::Acquire::begin(&mut **tx)`.
+///
+/// # Errors
+///
+/// The error of `f`; or one of its own when there is no unit of work, or when this is called
+/// inside the closure of another `with_current_tx`, which has the transaction. A job is
+/// enqueued through here too, so enqueue it after the closure and not in it.
 pub async fn with_current_tx<F, T>(f: F) -> PortResult<T>
 where
     F: for<'c> FnOnce(
@@ -410,7 +418,19 @@ where
     ) -> Pin<Box<dyn Future<Output = PortResult<T>> + Send + 'c>>,
 {
     let _ = OPEN.try_with(|open| open.lent.store(true, Ordering::Relaxed));
-    with_current_tx_mut(&CURRENT, "sqlx", f).await
+    let current = CURRENT
+        .try_with(|state| Arc::as_ptr(state) as usize)
+        .unwrap_or_default();
+    // It would wait for ever for the transaction that its own caller has.
+    if HELD.try_with(|held| *held == current).unwrap_or(false) {
+        return Err(
+            "the transaction is in use by the `with_current_tx` around this call; \
+                    call it after that closure"
+                .into(),
+        );
+    }
+    HELD.scope(current, with_current_tx_mut(&CURRENT, "sqlx", f))
+        .await
 }
 
 /// The [`Scope`] the current unit of work was opened for, or `None` outside a

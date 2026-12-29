@@ -26,7 +26,9 @@ use std::time::{Duration, SystemTime};
 use seiva::jobs::{DeadLetterQueue, DEFAULT_DEAD_PAGE};
 use seiva::jobs::{Enqueued, JobError, JobQueue, NewJob, LEASE_LAPSED_WITH_NO_ATTEMPTS_LEFT};
 use seiva::persistence::sqlx::jobs::{PgJobQueue, PgJobsConfig};
-use seiva::persistence::sqlx::SqlxUnitOfWork;
+use seiva::persistence::sqlx::{
+    ensure_role, with_current_tx, RlsConfig, RlsUnitOfWork, SqlxUnitOfWork,
+};
 use seiva_core::ports::{Scope, UnitOfWork};
 use sqlx::PgPool;
 
@@ -1298,6 +1300,138 @@ async fn a_unit_of_work_of_another_pool_is_not_joined() {
         })
         .await;
     done.expect_err("refused");
+    assert_eq!(claim_kinds(&queue, 10).await, [acme()]);
+}
+
+/// The closure has the transaction, so an enqueue in it could only wait for itself.
+#[tokio::test]
+async fn an_enqueue_while_the_transaction_is_in_use_is_an_error_and_not_a_hang() {
+    let queue = live!("jobs_reentry");
+    let uow = SqlxUnitOfWork::new(queue.pool().clone());
+    let done = uow.transaction(acme(), || async {
+        let inside = queue.clone();
+        let refused = with_current_tx(move |_tx| {
+            Box::pin(async move { Ok(inside.enqueue(job(acme())).await) })
+        });
+        let refused = refused.await?.expect_err("the transaction is in use");
+        assert!(refused.to_string().contains("in use"), "{refused}");
+        // After the closure it works, and so do two at once.
+        let (a, b) = tokio::join!(queue.enqueue(job(acme())), queue.enqueue(job(acme())));
+        a.and(b)?;
+        Ok::<_, seiva_core::ports::BoxError>(())
+    });
+    let done = tokio::time::timeout(Duration::from_secs(20), done).await;
+    done.expect("it does not hang").expect("commit");
+    assert_eq!(claim_kinds(&queue, 10).await.len(), 2);
+}
+
+/// A replica that starts while a unit of work has enqueued.
+#[tokio::test]
+async fn migrating_again_does_not_wait_for_an_open_enqueue() {
+    let queue = live!("jobs_migrate_open");
+    let done: Result<(), seiva_core::ports::BoxError> = SqlxUnitOfWork::new(queue.pool().clone())
+        .transaction(acme(), || async {
+            queue.enqueue(job(acme())).await?;
+            tokio::time::timeout(Duration::from_secs(3), queue.migrate())
+                .await
+                .expect("migrate does not wait")?;
+            Ok(())
+        })
+        .await;
+    done.expect("commit");
+}
+
+/// The grants and the policy of `docs/topics/durable-jobs.md`.
+#[tokio::test]
+async fn a_confined_role_enqueues_for_its_tenant_and_reads_no_payload() {
+    let table = "jobs_confined";
+    let queue = live!(table);
+    let role = "seiva_jobs_test";
+    ensure_role(queue.pool(), role).await.expect("role");
+    let run = |sql: String| {
+        let pool = queue.pool().clone();
+        async move { sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&pool).await }
+    };
+    for sql in [
+        format!("GRANT INSERT, SELECT (id, scope, idempotency_key) ON {table} TO {role}"),
+        format!("ALTER TABLE {table} ENABLE ROW LEVEL SECURITY"),
+        format!(
+            "CREATE POLICY {table}_tenant ON {table} TO {role} \
+             USING (scope = 'tenant:' || current_setting('app.tenant_id', true)) \
+             WITH CHECK (scope = 'tenant:' || current_setting('app.tenant_id', true))"
+        ),
+    ] {
+        run(sql).await.expect("set up");
+    }
+    queue.enqueue(job(other())).await.expect("another tenant");
+
+    let config = RlsConfig::new().role(role);
+    let uow = RlsUnitOfWork::new(queue.pool().clone(), config).expect("a role");
+    let keyed = || job(acme()).idempotency_key("once");
+    let done: Result<(), seiva_core::ports::BoxError> = uow
+        .transaction(acme(), || async {
+            queue.enqueue(job(acme())).await?;
+            let first = queue.enqueue(keyed()).await?;
+            assert_eq!(
+                queue.enqueue(keyed()).await?,
+                Enqueued::Duplicate(first.id())
+            );
+            let seen = with_current_tx(|tx| {
+                Box::pin(async move {
+                    let count = sqlx::query_scalar("SELECT count(id) FROM jobs_confined");
+                    let count: i64 = count.fetch_one(&mut **tx).await?;
+                    Ok(count)
+                })
+            });
+            assert_eq!(seen.await?, 2, "the other tenant's job is not seen");
+            Ok(())
+        })
+        .await;
+    done.expect("commit");
+
+    let done: Result<(), seiva_core::ports::BoxError> = uow
+        .transaction(acme(), || async {
+            queue.enqueue(job(other())).await?;
+            Ok(())
+        })
+        .await;
+    done.expect_err("a job in another tenant's name");
+    let done: Result<(), seiva_core::ports::BoxError> = uow
+        .transaction(acme(), || async {
+            with_current_tx(|tx| {
+                Box::pin(async move {
+                    let read = sqlx::query("SELECT payload FROM jobs_confined");
+                    read.execute(&mut **tx).await?;
+                    Ok(())
+                })
+            })
+            .await
+        })
+        .await;
+    done.expect_err("the payload is not granted");
+    // The worker, which owns the table, claims them all.
+    assert_eq!(claim_kinds(&queue, 10).await.len(), 3);
+}
+
+/// `atomic` in a transaction of `seiva::orm` is a savepoint.
+#[cfg(feature = "orm")]
+#[tokio::test]
+async fn a_job_goes_with_the_savepoint_it_was_enqueued_in() {
+    use seiva::orm::{atomic, Database, Error};
+    let queue = live!("jobs_savepoint");
+    let work = atomic(|| async {
+        queue.enqueue(job(acme())).await.expect("kept");
+        let undone: Result<(), Error> = atomic(|| async {
+            queue.enqueue(job(other())).await.expect("undone");
+            Err(Error::TransactionLost)
+        })
+        .await;
+        undone.expect_err("rolled back");
+        assert!(claim_kinds(&queue, 10).await.is_empty(), "not yet");
+        Ok(())
+    });
+    let done = Database::new(queue.pool().clone()).scope(work).await;
+    done.expect("commit");
     assert_eq!(claim_kinds(&queue, 10).await, [acme()]);
 }
 

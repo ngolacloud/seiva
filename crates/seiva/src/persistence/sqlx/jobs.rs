@@ -117,7 +117,10 @@ impl PgJobsConfig {
     ///
     /// Between scopes the order is random, so that none is always left out when there are more
     /// scopes than places. Within one the oldest still goes first. A claim then costs more with
-    /// each scope that has work, whatever the length of its backlog.
+    /// each scope that has work, and with each due job of a kind this worker does not run.
+    ///
+    /// It shares the claims and not the workers: long jobs of one tenant can still occupy all of
+    /// them.
     /// [`migrate`](PgJobQueue::migrate) adds the index it needs.
     #[must_use]
     pub fn fair_by_scope(mut self) -> Self {
@@ -182,7 +185,9 @@ impl PgJobQueue {
 
     /// Creates the table and its indexes if they are absent.
     ///
-    /// Idempotent, so a composition root may call it on every boot. Three indexes, and a
+    /// Idempotent, so a composition root may call it on every boot. An index that exists is not
+    /// touched. A new one on a table in use waits at most five seconds for the open transactions
+    /// that wrote to it, and is then an error: the queue would wait behind it. Three indexes, and a
     /// fourth for [`fair_by_scope`](PgJobsConfig::fair_by_scope), each earning its place:
     ///
     /// - `(status, run_at)` — ADR 0034's own index, the one `claim` reads.
@@ -222,29 +227,59 @@ impl PgJobQueue {
             .await
             .map_err(backend)?;
 
-        let fair = format!(
-            "CREATE INDEX IF NOT EXISTS {table}_scope_idx \
-             ON {table} (scope, run_at) WHERE status IN ('pending', 'in_flight')"
+        let fair = (
+            "scope",
+            format!(
+                "CREATE INDEX IF NOT EXISTS {table}_scope_idx \
+                 ON {table} (scope, run_at) WHERE status IN ('pending', 'in_flight')"
+            ),
         );
         let indexes = [
-            format!("CREATE INDEX IF NOT EXISTS {table}_due_idx ON {table} (status, run_at)"),
-            format!(
-                "CREATE INDEX IF NOT EXISTS {table}_lease_idx \
-                 ON {table} (status, lease_expires_at)"
+            (
+                "due",
+                format!("CREATE INDEX IF NOT EXISTS {table}_due_idx ON {table} (status, run_at)"),
             ),
-            format!(
-                "CREATE UNIQUE INDEX IF NOT EXISTS {table}_key_idx \
-                 ON {table} (scope, idempotency_key) WHERE idempotency_key IS NOT NULL"
+            (
+                "lease",
+                format!(
+                    "CREATE INDEX IF NOT EXISTS {table}_lease_idx \
+                     ON {table} (status, lease_expires_at)"
+                ),
+            ),
+            (
+                "key",
+                format!(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS {table}_key_idx \
+                     ON {table} (scope, idempotency_key) WHERE idempotency_key IS NOT NULL"
+                ),
             ),
         ];
-        for index in indexes
+        for (name, index) in indexes
             .into_iter()
             .chain(self.config.fair_by_scope.then_some(fair))
         {
-            sqlx::query(AssertSqlSafe(index))
-                .execute(&self.pool)
-                .await
-                .map_err(backend)?;
+            // `CREATE INDEX` locks the table before it looks for the index, and a unit of work
+            // that has enqueued holds that lock until it ends.
+            let exists: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid \
+                 WHERE i.indrelid = to_regclass($1) AND c.relname = lower($2))",
+            )
+            .bind(table)
+            .bind(format!("{table}_{name}_idx"))
+            .fetch_one(&self.pool)
+            .await
+            .map_err(backend)?;
+            if exists {
+                continue;
+            }
+            let mut tx = self.pool.begin().await.map_err(backend)?;
+            for statement in ["SET LOCAL lock_timeout = '5s'".to_owned(), index] {
+                sqlx::query(AssertSqlSafe(statement))
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(backend)?;
+            }
+            tx.commit().await.map_err(backend)?;
         }
         Ok(())
     }
@@ -485,6 +520,9 @@ fn scope_from_sql(value: &str) -> JobResult<Scope> {
 impl JobQueue for PgJobQueue {
     /// In a unit of work of this queue's pool the job is written in its transaction: it is
     /// owed if, and only if, the change commits. Elsewhere it is committed at once.
+    ///
+    /// Until that unit of work ends, another enqueue with the same idempotency key waits for it.
+    /// So enqueue last, and several keys always in the same order.
     async fn enqueue(&self, new: NewJob) -> JobResult<Enqueued> {
         check_new_job(&new)?;
         let table = self.table().to_owned();

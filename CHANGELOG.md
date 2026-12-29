@@ -31,8 +31,9 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **Turn on `sqlx-tls` in a service whose database is remote**, and use `sslmode=verify-full`. See Added.
 
 - **A job enqueued inside a `SqlxUnitOfWork` of the queue's pool is now part of its transaction.** It is lost with a
-  rollback, on purpose. Under row-level security, grant `INSERT` and `SELECT` on `seiva_jobs` to the role of the unit
-  of work. To keep a job whatever happens, enqueue it after the unit of work (#316).
+  rollback, on purpose. To keep a job whatever happens, enqueue it after the unit of work. Inside the closure of a
+  `with_current_tx` it is an error: move it after the closure. Under row-level security, the role of the unit of work
+  needs the grant and the policy of `docs/topics/durable-jobs.md` (#316).
 
 ### Added
 

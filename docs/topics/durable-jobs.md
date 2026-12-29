@@ -33,6 +33,26 @@ never listed or replayed by another.
     commits, and no worker sees it before. The queue and the unit of work must share one pool:
     with another pool, the job is committed at once. Outside a unit of work it is too.
 
+Enqueue last in the unit of work, and several jobs with keys always in the same order: until it ends, another
+enqueue with the same key waits for it. Do it after a `with_current_tx` closure and not inside it, where it is an
+error because the closure has the transaction.
+
+### With row-level security
+
+A unit of work with a [confined role](data-layer/transactions.md) needs a grant on the table and a policy. Do not
+grant `SELECT` on the whole table: it has the payloads of all tenants. With `app_role` as the role:
+
+```sql
+GRANT INSERT, SELECT (id, scope, idempotency_key) ON seiva_jobs TO app_role;
+ALTER TABLE seiva_jobs ENABLE ROW LEVEL SECURITY;
+CREATE POLICY seiva_jobs_tenant ON seiva_jobs TO app_role
+    USING (scope = 'tenant:' || current_setting('app.tenant_id', true))
+    WITH CHECK (scope = 'tenant:' || current_setting('app.tenant_id', true));
+```
+
+The workers must connect as the owner of the table, which the policy does not confine. So do not use `FORCE ROW
+LEVEL SECURITY` here.
+
 ## Handle
 
 ```rust
@@ -87,7 +107,8 @@ queue.migrate().await?; // adds one index
 ```
 
 A claim reads each scope that has work. With thousands of scopes waiting at the same time it
-takes longer than the default: measured on one machine, 0.14 s with 5000 of them.
+takes longer than the default: measured on one machine, 0.14 s with 5000 of them. It shares the
+claims and not the workers: long jobs of one tenant can still occupy all of them.
 
 ## Jobs that failed for good
 
