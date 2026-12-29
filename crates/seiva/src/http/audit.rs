@@ -24,6 +24,7 @@ use axum::response::Response;
 use seiva_core::ports::{AuditEntry, AuditSink};
 
 use crate::http::request_id::RequestIdExt;
+use crate::http::scoped::ActedIn;
 
 /// Whether a method mutates state and so is worth auditing.
 fn is_mutation(method: &Method) -> bool {
@@ -59,6 +60,11 @@ pub async fn audit(
     let request_id = request.extensions().request_id();
 
     let response = next.run(request).await;
+    // Under a parent, the caller acts in its tenant and not in that of the credential.
+    let tenant = match response.extensions().get::<ActedIn>() {
+        Some(ActedIn(tenant)) => tenant.clone(),
+        None => tenant,
+    };
 
     let entry = AuditEntry::new(subject, operation, response.status().as_u16().to_string())
         .in_tenant(tenant)

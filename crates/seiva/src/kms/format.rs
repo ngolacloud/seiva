@@ -183,21 +183,25 @@ pub(crate) fn open_sv1(
         .map_err(|_| KmsError::Decrypt)
 }
 
-pub(crate) fn open_kms1(key: &DataKey, raw: &[u8]) -> Result<Zeroizing<Vec<u8>>, KmsError> {
+pub(crate) fn open_kms1(
+    key: &DataKey,
+    aad: &[u8],
+    raw: &[u8],
+) -> Result<Zeroizing<Vec<u8>>, KmsError> {
     let (nonce, ct) = raw.split_at(GCM_NONCE);
     Aes256Gcm::new(key.expose().into())
-        .decrypt(nonce.into(), ct)
+        .decrypt(nonce.into(), Payload { msg: ct, aad })
         .map(Zeroizing::new)
         .map_err(|_| KmsError::Decrypt)
 }
 
 #[cfg(test)]
-pub(crate) fn seal_kms1_for_test(id: &str, key: &DataKey, plain: &[u8]) -> String {
-    // Exactly dxstorage's `seal_with`: base64(nonce12 ‖ AES-256-GCM(plain)).
+pub(crate) fn seal_kms1_for_test(id: &str, key: &DataKey, aad: &[u8], plain: &[u8]) -> String {
+    // With no `aad`, exactly dxstorage's `seal_with`: base64(nonce12 ‖ AES-256-GCM(plain)).
     let mut nonce = [0u8; GCM_NONCE];
     random_bytes(&mut nonce).unwrap();
     let ct = Aes256Gcm::new(key.expose().into())
-        .encrypt((&nonce).into(), plain)
+        .encrypt((&nonce).into(), Payload { msg: plain, aad })
         .unwrap();
     let mut out = nonce.to_vec();
     out.extend_from_slice(&ct);

@@ -35,6 +35,7 @@ pub mod backpressure;
 pub mod bus;
 pub mod ctx;
 pub mod docs;
+pub mod error_format;
 pub mod guard;
 pub mod health;
 pub mod idempotency;
@@ -44,6 +45,7 @@ pub mod mtls;
 pub mod problem;
 pub mod rate_limit;
 pub mod request_id;
+pub mod scoped;
 pub mod security;
 #[cfg(feature = "tracing-otlp")]
 pub mod trace;
@@ -55,7 +57,7 @@ use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware::from_fn_with_state;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, MethodFilter};
-use axum::Router;
+use axum::{Extension, Router};
 use sha2::{Digest, Sha256};
 
 pub use audit::audit;
@@ -65,6 +67,7 @@ pub use backpressure::{with_route_controls, RouteControls, RouteLimit};
 pub use bus::{Authorize, Idempotent, DEFAULT_IDEMPOTENCY_TTL};
 pub use ctx::{Ctx, RequestCtx};
 pub use docs::{docs_handler, redoc_handler, scalar_handler, DOCS_HTML};
+pub use error_format::ErrorFormat;
 pub use guard::{permission_guard, require_permission, PrincipalExt, RequiredPermission, Scoped};
 pub use health::{
     health_router, health_router_with_dependency, Health, HealthState, ReadinessCheck,
@@ -82,14 +85,19 @@ pub use rate_limit::{
     rate_limit, rate_limit_with_store, DistributedRateLimit, RateLimit, RateLimiter,
 };
 pub use request_id::{request_id, RequestId, RequestIdLayer, REQUEST_ID_HEADER};
+#[doc(hidden)]
+pub use scoped::{route_guard, RouteGuard};
+pub use scoped::{Parents, ScopedAccess, ScopedAuthorizer};
 pub use security::{cors_layer, security_headers, HttpSecurity, SecurityHeadersLayer};
 pub use seiva_core::ports::{AuditEntry, AuditSink};
 pub use seiva_core::ports::{RateLimitDecision, RateLimitStore};
 pub use valid::{Valid, Validate, ValidationError};
 // The identity model is owned by `seiva::identity` (transport-free, shared with
 // MCP); re-exported here so a `seiva::http::Principal` import keeps working.
+#[cfg(feature = "jwt")]
+pub use crate::identity::JwtAuthenticator;
 pub use crate::identity::{
-    ApiKeyAuthenticator, AuthError, Authenticator, JwtAuthenticator, Principal, TokenAuthenticator,
+    ApiKeyAuthenticator, AuthError, Authenticator, Principal, TokenAuthenticator,
 };
 
 /// The axum filter of a contract verb. For the code `#[seiva::controller]` generates.
@@ -144,8 +152,11 @@ pub fn openapi_document() -> serde_json::Value {
 /// and `Cache-Control`, and a conditional request whose `If-None-Match` matches is
 /// answered `304 Not Modified`. This keeps an unauthenticated route from being a
 /// cheap regenerate-per-request DoS vector (OWASP API4).
-async fn openapi_handler(headers: HeaderMap) -> Response {
-    let cached = cached_openapi();
+async fn openapi_handler(format: Option<Extension<ErrorFormat>>, headers: HeaderMap) -> Response {
+    let cached = match &format {
+        Some(Extension(format)) => format.document(),
+        None => cached_openapi(),
+    };
     if let Some(inm) = headers.get(header::IF_NONE_MATCH) {
         if inm.as_bytes() == cached.etag.as_bytes() {
             return StatusCode::NOT_MODIFIED.into_response();
@@ -163,7 +174,7 @@ async fn openapi_handler(headers: HeaderMap) -> Response {
 }
 
 /// The generated OpenAPI document, serialized once per process.
-struct CachedOpenApi {
+pub(crate) struct CachedOpenApi {
     /// The serialized `application/json` body. Cloning it per request is an `O(1)`
     /// reference-count bump, not a copy of the bytes.
     body: Bytes,
@@ -176,15 +187,19 @@ struct CachedOpenApi {
 /// immutable after link time, so the initializer runs exactly once per process.
 fn cached_openapi() -> &'static CachedOpenApi {
     static CACHE: std::sync::OnceLock<CachedOpenApi> = std::sync::OnceLock::new();
-    CACHE.get_or_init(|| {
-        let body = serde_json::to_vec(&openapi_document())
-            .expect("the generated OpenAPI document always serializes");
+    CACHE.get_or_init(|| CachedOpenApi::new(&openapi_document()))
+}
+
+impl CachedOpenApi {
+    fn new(document: &serde_json::Value) -> Self {
+        let body =
+            serde_json::to_vec(document).expect("the generated OpenAPI document always serializes");
         let etag = format!("\"{}\"", idempotency::hex(Sha256::digest(&body).as_slice()));
-        CachedOpenApi {
+        Self {
             body: Bytes::from(body),
             etag,
         }
-    })
+    }
 }
 
 /// The routes that clash among **every facade linked into the binary**: two methods on

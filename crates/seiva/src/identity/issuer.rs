@@ -93,6 +93,20 @@ impl AccessTokenIssuer {
     ///
     /// [`IssuerError`] if signing fails.
     pub fn mint(&self, pair: &IssuedPair, permissions: &[String]) -> Result<String, IssuerError> {
+        let tenant = pair.tenant.as_deref();
+        let until = pair.access_expires_at;
+        self.sign(&pair.subject, tenant, permissions, until, &[])
+    }
+
+    /// Signs a token, with the claims of `more` that have a value.
+    pub(crate) fn sign(
+        &self,
+        subject: &str,
+        tenant: Option<&str>,
+        permissions: &[String],
+        expires_at: SystemTime,
+        more: &[(&str, Option<&str>)],
+    ) -> Result<String, IssuerError> {
         let seconds = |at: SystemTime| {
             at.duration_since(UNIX_EPOCH)
                 .map(|d| d.as_secs())
@@ -101,16 +115,30 @@ impl AccessTokenIssuer {
         let mut claims = json!({
             "iss": self.issuer,
             "aud": self.audience,
-            "sub": pair.subject,
-            "exp": seconds(pair.access_expires_at)?,
+            "sub": subject,
+            "exp": seconds(expires_at)?,
         });
         claims[DEFAULT_PERMISSION_CLAIM] = json!(permissions);
-        if let Some(tenant) = &pair.tenant {
-            claims[DEFAULT_TENANT_CLAIM] = json!(tenant);
+        for (name, value) in more.iter().chain(&[(DEFAULT_TENANT_CLAIM, tenant)]) {
+            if let Some(value) = value {
+                claims[*name] = json!(value);
+            }
         }
         let mut header = Header::new(Algorithm::ES256);
         header.kid = Some(self.kid.clone());
         encode(&header, &claims, &self.key).map_err(|_| IssuerError("signing failed".to_owned()))
+    }
+
+    /// The `iss` of its tokens.
+    #[cfg(feature = "oauth-server")]
+    pub(crate) fn issuer(&self) -> &str {
+        &self.issuer
+    }
+
+    /// The `aud` of its tokens.
+    #[cfg(feature = "oauth-server")]
+    pub(crate) fn audience(&self) -> &str {
+        &self.audience
     }
 
     /// The public key set, to serve at `/.well-known/jwks.json` or to give the other
@@ -153,6 +181,7 @@ mod tests {
             access_expires_at,
             subject: "alice".to_owned(),
             tenant: tenant.map(ToOwned::to_owned),
+            retried: false,
         }
     }
 

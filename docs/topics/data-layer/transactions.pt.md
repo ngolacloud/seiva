@@ -87,6 +87,28 @@ Não chames outro serviço nem envies email dentro dela: os bloqueios de linha d
 como a chamada mais lenta. Publica um evento e reage a ele, ou
 [põe um trabalho na fila](../durable-jobs.md).
 
+## Quando a rede ou o primário desaparecem
+
+O `connect` espera 30 segundos por uma ligação e, por uma resposta, tanto como o sistema
+operativo. O `connect_with` recebe os dois limites:
+
+```rust
+let limits = PoolLimits::default()
+    .acquire_timeout(Duration::from_secs(5))
+    .network_timeout(Duration::from_secs(10));
+let pool = connect_with(&config, limits).await?;
+```
+
+O limite da rede fecha uma ligação cujo servidor deixou de responder, e a instrução termina com
+um erro. Uma instrução lenta num servidor que responde não é cortada. As ligações passam então
+por um retransmissor dentro do processo, por isso usa-o onde perder a rede é um caso real.
+
+- Um commit que não teve resposta é um `CommitOutcomeUnknown`: os dados podem lá estar ou não.
+  Verifica antes de repetir o trabalho. Qualquer outro erro da unidade de trabalho significa que
+  nada foi guardado.
+- Depois de uma troca de primário, a pool fecha as ligações ao antigo, que já não aceita
+  escritas. Uma pool sobre uma réplica de leitura mantém as suas.
+
 ## Relacionado
 
 - [Fazer consultas](queries.md) · [Mensageria e eventos](../messaging-and-events.md)

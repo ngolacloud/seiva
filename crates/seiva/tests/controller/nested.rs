@@ -216,6 +216,7 @@ fn the_check_at_boot_agrees_with_axum() {
                     params: NONE,
                     output: "()",
                     route: Some(DeclaredRoute { verb: *verb, path }),
+                    headers: &[],
                 })
                 .collect();
             let facade = FacadeDescriptor {

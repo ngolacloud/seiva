@@ -45,7 +45,7 @@ jobs:
         run: |
           set -euo pipefail
           for feature in "" http server http2 mtls metrics tracing-otlp worker resilience client \
-                         identity auth mfa oauth scim kms kms-vault kms-gcp kms-azure kms-aws \
+                         identity jwt auth mfa oauth oauth-server scim kms kms-vault kms-gcp kms-azure kms-aws \
                          egress egress-resolve egress-client \
                          messaging messaging-nats messaging-amqp messaging-kafka events \
                          jobs webhooks webhook-delivery realtime realtime-ws realtime-redis \
@@ -83,7 +83,7 @@ jobs:
       # without it the redirect loop and the resolve-and-pin tests of `egress` are compiled
       # out. The remote guardians of `kms` run in the `kms-vault` job.
       - name: Test (auth features)
-        run: cargo test -p seiva --features auth,mfa,oauth,scim,kms,egress-client,testing
+        run: cargo test -p seiva --features auth,mfa,oauth-server,scim,kms,egress-client,testing
       # The events group (ADR 0061, slice 4). The proofs that need a broker or a Redis skip
       # here; the `realtime-redis` job has a Redis.
       - name: Test (events features)
@@ -381,7 +381,7 @@ jobs:
         # because `tee` would hide a failure of the tests.
         run: |
           set -o pipefail
-          cargo test -p seiva --no-default-features --features sqlx,orm,jobs,notifications,rag,webhook-delivery,testing,tracing-otlp --lib --test 'sqlx_*' --test 'orm_*' --locked -- --test-threads=1 --nocapture | tee sqlx.log
+          cargo test -p seiva --no-default-features --features sqlx,sqlx-tls,orm,oauth,jobs,notifications,rag,webhook-delivery,testing,tracing-otlp --lib --test 'sqlx_*' --test 'orm_*' --locked -- --test-threads=1 --nocapture | tee sqlx.log
       # Every live test passes without a database too: it prints `skipping` and returns.
       - name: The live tests really ran
         run: |
@@ -392,6 +392,19 @@ jobs:
           fi
           grep -q 'a_job_outlives_the_process_that_enqueued_it \.\.\. ' sqlx.log
           grep -q 'of_two_saves_of_one_version_exactly_one_wins \.\.\. ' sqlx.log
+      # Packets that vanish are the only way to see it. By address, because the rules are of
+      # IPv4 and `localhost` may be IPv6. On its own: the other tests need the network.
+      - name: A network that stops answering
+        env:
+          SEIVA_SQLX_TEST_DSN: "postgres://postgres:postgres@127.0.0.1:5432/seiva_sqlx"
+          SEIVA_CUT_WITH: "sudo -n iptables"
+        run: |
+          set -o pipefail
+          cargo test -p seiva --no-default-features --features sqlx,sqlx-tls,orm,jobs,notifications,rag,webhook-delivery,testing,tracing-otlp --test sqlx_connection --locked -- --nocapture network_that_went_away | tee cut.log
+          if grep 'set SEIVA_' cut.log; then
+            echo "::error::the network was never cut"
+            exit 1
+          fi
       - name: Install the sqlx command
         run: cargo install sqlx-cli --version 0.9.1 --locked --no-default-features --features rustls,postgres
       - name: Migrations written from the schema (ADR 0063)

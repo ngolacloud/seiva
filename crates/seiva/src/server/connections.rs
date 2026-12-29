@@ -25,7 +25,7 @@ use hyper_util::service::TowerToHyperService;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
 use tokio::sync::watch;
-use tokio::time::Sleep;
+use tokio::time::{timeout, Sleep};
 use tower::{Layer, Service, ServiceExt};
 
 /// Environment variable with the seconds a client has to send a whole request
@@ -36,22 +36,46 @@ pub const HEADER_TIMEOUT_SECS_VAR: &str = "SEIVA_HTTP_HEADER_TIMEOUT_SECS";
 /// The header timeout when [`HEADER_TIMEOUT_SECS_VAR`] is unset.
 pub const DEFAULT_HEADER_TIMEOUT: Duration = Duration::from_secs(75);
 
+/// Environment variable with the seconds that open connections have to finish, once the drain
+/// delay is over and no new one is accepted. Those left are then closed.
+pub const SHUTDOWN_GRACE_SECS_VAR: &str = "SEIVA_SHUTDOWN_GRACE_SECS";
+
+/// The limit when [`SHUTDOWN_GRACE_SECS_VAR`] is unset. With the default drain delay it ends
+/// before the 30 seconds that Kubernetes gives a pod.
+pub const DEFAULT_SHUTDOWN_GRACE: Duration = Duration::from_secs(20);
+
 /// How many bytes tell HTTP/2 from HTTP/1: the length of the HTTP/2 preface.
 const PREFACE: usize = 24;
 
-pub(crate) fn header_timeout() -> io::Result<Duration> {
-    parse(std::env::var(HEADER_TIMEOUT_SECS_VAR).ok().as_deref())
+/// How long the connections of a server may take.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Limits {
+    /// To send a whole request head.
+    header: Duration,
+    /// To finish, once the server stops.
+    grace: Duration,
 }
 
-fn parse(value: Option<&str>) -> io::Result<Duration> {
+impl Limits {
+    pub(crate) fn from_process_env() -> io::Result<Self> {
+        let read =
+            |name, default, max| parse(name, std::env::var(name).ok().as_deref(), default, max);
+        Ok(Self {
+            header: read(HEADER_TIMEOUT_SECS_VAR, DEFAULT_HEADER_TIMEOUT, 3600)?,
+            grace: read(SHUTDOWN_GRACE_SECS_VAR, DEFAULT_SHUTDOWN_GRACE, 86_400)?,
+        })
+    }
+}
+
+fn parse(name: &str, value: Option<&str>, default: Duration, max: u64) -> io::Result<Duration> {
     let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
-        return Ok(DEFAULT_HEADER_TIMEOUT);
+        return Ok(default);
     };
     match value.parse() {
-        Ok(seconds @ 1..=3600) => Ok(Duration::from_secs(seconds)),
+        Ok(seconds) if (1..=max).contains(&seconds) => Ok(Duration::from_secs(seconds)),
         _ => Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            format!("{HEADER_TIMEOUT_SECS_VAR} must be from 1 to 3600 seconds, not `{value}`"),
+            format!("{name} must be from 1 to {max} seconds, not `{value}`"),
         )),
     }
 }
@@ -75,11 +99,11 @@ pub(crate) fn plain(
 }
 
 /// Serves every connection of `listener` until `shutdown`, then lets the
-/// requests in flight finish. `connect` makes the service of one connection.
+/// requests in flight finish, within the grace of `limits`. `connect` makes the service of one connection.
 pub(crate) async fn serve<L, S>(
     mut listener: L,
     connect: impl Fn(&L::Io, SocketAddr) -> S,
-    header_timeout: Duration,
+    limits: Limits,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) where
     L: Listener<Addr = SocketAddr>,
@@ -94,6 +118,8 @@ pub(crate) async fn serve<L, S>(
         drop(running);
     });
     let (finished, open) = watch::channel(());
+    // The same again, for the connections that do not finish by themselves.
+    let (cutting, uncut) = watch::channel(());
 
     loop {
         let (io, peer) = tokio::select! {
@@ -103,14 +129,14 @@ pub(crate) async fn serve<L, S>(
         let service =
             connect(&io, peer).map_request(|request: Request<Incoming>| request.map(Body::new));
         let service = TowerToHyperService::new(service);
-        let io = TokioIo::new(Opening::new(io, header_timeout));
-        let (stopping, open) = (stopping.clone(), open.clone());
+        let io = TokioIo::new(Opening::new(io, limits.header));
+        let (stopping, cutting, open) = (stopping.clone(), cutting.clone(), open.clone());
         tokio::spawn(async move {
             let mut builder = Builder::new(TokioExecutor::new());
             builder
                 .http1()
                 .timer(TokioTimer::new())
-                .header_read_timeout(header_timeout);
+                .header_read_timeout(limits.header);
             #[cfg(feature = "http2")]
             builder
                 .http2()
@@ -118,6 +144,7 @@ pub(crate) async fn serve<L, S>(
                 .enable_connect_protocol();
             let mut connection = pin!(builder.serve_connection_with_upgrades(io, service));
             let mut stopped = pin!(stopping.closed());
+            let mut cut = pin!(cutting.closed());
             let mut told = false;
             loop {
                 tokio::select! {
@@ -131,6 +158,7 @@ pub(crate) async fn serve<L, S>(
                         told = true;
                         connection.as_mut().graceful_shutdown();
                     }
+                    () = &mut cut => break,
                 }
             }
             drop(open);
@@ -139,7 +167,17 @@ pub(crate) async fn serve<L, S>(
 
     drop(open);
     drop(listener);
-    finished.closed().await;
+    if timeout(limits.grace, finished.closed()).await.is_err() {
+        // A stream of events, most likely: it has no end of its own.
+        tracing::warn!(
+            connections = finished.receiver_count(),
+            grace_secs = limits.grace.as_secs(),
+            "closing the connections that did not finish"
+        );
+        drop(uncut);
+        // They end at their next step. One whose handler blocks its thread is not waited for.
+        let _ = timeout(Duration::from_secs(1), finished.closed()).await;
+    }
 }
 
 /// The first bytes of a connection, which must come within a time. hyper's own
@@ -228,7 +266,7 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
     use tokio::sync::oneshot;
-    use tokio::time::{sleep, timeout};
+    use tokio::time::sleep;
 
     const LIMIT: Duration = Duration::from_millis(400);
 
@@ -248,11 +286,24 @@ mod tests {
                         "done"
                     }),
                 )
+                .route(
+                    "/events",
+                    get(|| async {
+                        Body::from_stream(futures_util::stream::unfold((), |()| async {
+                            sleep(LIMIT / 8).await;
+                            Some((Ok::<_, Infallible>("tick\n"), ()))
+                        }))
+                    }),
+                )
                 .route("/echo", post(|body: String| async move { body }));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let (stop, stopped) = oneshot::channel::<()>();
-        let running = tokio::spawn(serve(listener, plain(router), LIMIT, async {
+        let limits = Limits {
+            header: LIMIT,
+            grace: LIMIT * 5,
+        };
+        let running = tokio::spawn(serve(listener, plain(router), limits, async {
             let _ = stopped.await;
         }));
         (address, stop, running)
@@ -341,6 +392,29 @@ mod tests {
         assert!(TcpStream::connect(address).await.is_err());
     }
 
+    #[tokio::test]
+    async fn a_stream_without_end_does_not_hold_the_shutdown() {
+        let (address, stop, running) = start().await;
+        let mut events = TcpStream::connect(address).await.unwrap();
+        let mut slow = TcpStream::connect(address).await.unwrap();
+        for (socket, path) in [(&mut events, "events"), (&mut slow, "slow")] {
+            let request = format!("GET /{path} HTTP/1.1\r\nHost: x\r\n\r\n");
+            socket.write_all(request.as_bytes()).await.unwrap();
+        }
+        let mut first = [0; 512];
+        assert_ne!(events.read(&mut first).await.unwrap(), 0);
+        stop.send(()).unwrap();
+        let stopped = std::time::Instant::now();
+        // What does end is left to end.
+        assert!(rest(&mut slow).await.ends_with("done"));
+        timeout(LIMIT * 8, running)
+            .await
+            .expect("the stream held the shutdown")
+            .unwrap();
+        assert!(stopped.elapsed() >= LIMIT * 5, "{:?}", stopped.elapsed());
+        assert!(rest(&mut events).await.contains("tick"));
+    }
+
     #[cfg(feature = "http2")]
     #[tokio::test]
     async fn http2_is_served_without_tls() {
@@ -358,7 +432,8 @@ mod tests {
 
     #[test]
     fn the_limit_is_a_number_of_seconds() {
-        assert_eq!(parse(None).unwrap(), DEFAULT_HEADER_TIMEOUT);
+        let parse = |value| parse("X", value, LIMIT, 3600);
+        assert_eq!(parse(None).unwrap(), LIMIT);
         assert_eq!(parse(Some(" 20 ")).unwrap(), Duration::from_secs(20));
         for wrong in ["0", "-1", "3601", "10s"] {
             assert!(parse(Some(wrong)).is_err(), "{wrong}");

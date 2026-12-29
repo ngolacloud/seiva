@@ -306,6 +306,15 @@ argument. The generated controller, the OpenAPI document and the text the CLI wr
 - **Not done.** The second console, `/admin/dx`, still knows only the names `/update` and `/delete`. Its
   script is built in another repository and copied here (ADR 0016).
 
+### Built: a method declares the headers it reads (added on 2026-12-28)
+
+`#[header("If-Match")]`, or `#[header("If-Match", required)]`, on a method that takes a `&Ctx`. The value comes from
+`ctx.header("If-Match")`, and only for a declared name, so the document lists every header a method depends on. A
+missing required header is a `400`, as is a declared `Idempotency-Key` that is not a valid key. It is an
+attribute and not a parameter, because a header means nothing to gRPC or to an agent tool: a `#[tool]` cannot require
+one. The names that carry a credential, and `Accept` and `Content-Type`, are refused. What a version in `If-Match`
+means, and the `ETag` of an answer, stay for an ADR of their own.
+
 ### Built: the example, and the pages (step 6)
 
 `examples/vms` is a lite module (ADR 0058) under `projects/{project}/vms`, with `POST`, `GET`, `PATCH`, `PUT`

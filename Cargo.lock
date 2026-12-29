@@ -4286,6 +4286,7 @@ dependencies = [
  "serde_json",
  "sha1 0.10.7",
  "sha2 0.10.9",
+ "socket2",
  "sqlx",
  "subtle",
  "thiserror 2.0.21",
@@ -4983,6 +4984,7 @@ dependencies = [
  "memchr",
  "percent-encoding",
  "rust_decimal",
+ "rustls",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -4993,6 +4995,7 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
+ "webpki-roots",
 ]
 
 [[package]]

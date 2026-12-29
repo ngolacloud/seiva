@@ -6,7 +6,10 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use seiva_core::ports::{Id, PortResult};
 
-use crate::oauth::{AuthorizationCodeRecord, AuthorizationCodeStore, Client, ClientStore};
+use crate::oauth::{
+    AuthorizationCodeRecord, AuthorizationCodeStore, Client, ClientStore, RefreshGrant,
+    RefreshGrantStore,
+};
 
 /// An in-memory [`ClientStore`].
 #[derive(Clone, Default)]
@@ -114,5 +117,33 @@ impl AuthorizationCodeStore for InMemoryCodeStore {
         }
         record.redeemed = true;
         Ok(true)
+    }
+}
+
+/// An in-memory [`RefreshGrantStore`].
+#[derive(Clone, Default)]
+pub struct InMemoryRefreshGrantStore {
+    grants: Arc<Mutex<Vec<RefreshGrant>>>,
+}
+
+impl InMemoryRefreshGrantStore {
+    fn first(&self, wanted: impl Fn(&RefreshGrant) -> bool) -> Option<RefreshGrant> {
+        let grants = self.grants.lock().expect("grant store poisoned");
+        grants.iter().find(|grant| wanted(grant)).cloned()
+    }
+}
+
+#[async_trait]
+impl RefreshGrantStore for InMemoryRefreshGrantStore {
+    async fn insert(&self, grant: &RefreshGrant) -> PortResult<()> {
+        let mut grants = self.grants.lock().expect("grant store poisoned");
+        grants.push(grant.clone());
+        Ok(())
+    }
+    async fn find(&self, family_id: Id) -> PortResult<Option<RefreshGrant>> {
+        Ok(self.first(|grant| grant.family_id == family_id))
+    }
+    async fn find_by_code(&self, code_hash: &str) -> PortResult<Option<RefreshGrant>> {
+        Ok(self.first(|grant| grant.code_hash == code_hash))
     }
 }

@@ -13,6 +13,7 @@ completa das variáveis que o framework e a CLI lêem.
 | `SEIVA_REQUEST_TIMEOUT_SECS` | Quanto tempo, em segundos inteiros, pode demorar um pedido até a resposta começar; passado o limite responde `408`. O corpo conta, por isso aumenta-o para carregamentos em ligações lentas, ou envia partes mais pequenas. Uma resposta já em curso não é cortada. Por omissão `30`; `0` impede o arranque. |
 | `SEIVA_HTTP_HEADER_TIMEOUT_SECS` | Quanto tempo, em segundos inteiros, um cliente tem para enviar o cabeçalho completo de um pedido; depois a ligação é fechada. Fecha também uma ligação parada, por isso mantém-no acima do tempo de inactividade do balanceador à frente (60 s na maioria). Por omissão `75`; de `1` a `3600`, qualquer outro valor impede o arranque. |
 | `SEIVA_SHUTDOWN_DRAIN_SECS` | Atraso de drenagem, em segundos inteiros, no `SIGTERM`/Ctrl-C: `/health/ready` passa logo a `503` (`/health/live` mantém-se `200`), mas o listener continua a servir durante este tempo, para o orquestrador tirar o pod de rotação antes de as ligações serem recusadas; depois os pedidos em curso terminam. Por omissão `5` (staging/produção), `0` em desenvolvimento; `0` desactiva-o. Mantém-no bem abaixo de `terminationGracePeriodSeconds`. |
+| `SEIVA_SHUTDOWN_GRACE_SECS` | Quanto tempo, em segundos inteiros, as ligações abertas têm para terminar depois do atraso de drenagem. As que restam, como um fluxo de eventos, são então fechadas e contadas no log. Por omissão `20`; de `1` a `86400`, qualquer outro valor impede o arranque. Somado ao atraso de drenagem, mantém-no abaixo de `terminationGracePeriodSeconds`. |
 
 Uma configuração inválida ou incompleta faz o arranque falhar (o serviço regista e
 sai com código não-zero) em vez de arrancar meio-configurado. Ver
@@ -59,6 +60,10 @@ O `SEIVA_TLS_CERT_FILE`, `_KEY_FILE`, `_CLIENT_CA_FILE`, `_CLIENT_AUTH` e `_CRL_
 configuram o TLS mútuo num serviço que serve com `serve_router_mtls_with_drain`
 (feature `mtls`, ADR 0047). Um serviço que fosse servir HTTP simples com um deles
 definido, sem o ter lido, recusa-se a arrancar.
+
+Os ficheiros são lidos no arranque. Para aceitar novos sem reiniciar, lança
+`files.keep_fresh(mtls.clone(), every)` ao lado do servidor, ou chama `files.reload(&mtls)`. Um conjunto que
+não carrega fica no log e o antigo mantém-se. O `mtls.not_after()` diz quando expira o certificado em uso.
 
 ## Camada de dados
 

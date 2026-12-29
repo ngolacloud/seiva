@@ -99,6 +99,7 @@ which does not say whether the key, the associated data or the bytes were wrong.
 `WrappedRing::from_dxstorage_json` reads its stored ring with its key ids, so
 dxstorage can adopt the crate and re-seal progressively. `open` refuses `kms1:`
 so that a caller never accepts an unbound blob where it expects a bound one.
+Since 2026-12-28, `open_kms1_with_aad` opens a `kms1:` blob that was sealed with associated data.
 `with_open_only` adds keys outside the ring that only open (dxstorage's static
 keys).
 

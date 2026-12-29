@@ -198,3 +198,16 @@ status")**.
 
 Still not built: HTTP routes, a CLI surface, and the `client_id` and scopes that ADR
 0038's grant needs.
+
+### Added on 2026-12-28
+
+- **`RefreshPolicy::retry_window`, zero by default.** A client whose response was lost holds
+  only the spent token, and its retry ended the session. Inside the window, and while the
+  successor is unused, the retry is accepted: the successor is revoked and another takes its
+  place (`RefreshTokenStore::replace_unused`, one atomic step). `IssuedPair::retried` tells the
+  caller, for its audit.
+- **What it costs.** A thief who presents the token inside the window, before its owner uses the
+  successor, is noticed only when the owner next refreshes: a replaced successor that somebody
+  holds is a reuse, and ends the session. The window counts from the first rotation, and
+  retries do not move it.
+- A store that does not implement the new method treats every second use as a theft, as before.

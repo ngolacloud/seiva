@@ -20,6 +20,17 @@
 //!   rotate(T1) ──▶ reuse: the family is revoked, T2 dies with it
 //! ```
 //!
+//! # A response that never arrived
+//!
+//! The client whose response was lost holds only the spent token, and its retry looks like
+//! a theft. [`RefreshPolicy::retry_window`] accepts that retry for a few seconds, while the
+//! successor is unused: the successor is revoked and another takes its place, so the family
+//! still has one live token.
+//!
+//! The cost: a thief who presents the token inside the window, before its owner uses the
+//! successor, is not noticed then. It is noticed when the owner next refreshes: a replaced
+//! successor that somebody does hold is a reuse, and ends the session.
+//!
 //! # What this module does not do
 //!
 //! It mints the **refresh** half only: [`IssuedPair`] carries the moment the access
@@ -50,6 +61,13 @@ pub struct RefreshPolicy {
     /// down with it. Off by default, and off is the safe setting: it disables the
     /// theft signal, so it exists only for a migration window.
     pub rotation_mandatory: bool,
+    /// For how long after a rotation the spent token may be presented again, while its
+    /// successor is unused: the retry of a client that never got the response. Zero, the
+    /// default, treats every second use as a theft. A few seconds are enough.
+    ///
+    /// The store must implement
+    /// [`replace_unused`](seiva_core::ports::RefreshTokenStore::replace_unused).
+    pub retry_window: Duration,
 }
 
 impl Default for RefreshPolicy {
@@ -59,6 +77,7 @@ impl Default for RefreshPolicy {
             refresh_ttl: Duration::from_secs(14 * 24 * 60 * 60),
             session_lifetime: Duration::from_secs(90 * 24 * 60 * 60),
             rotation_mandatory: true,
+            retry_window: Duration::ZERO,
         }
     }
 }
@@ -84,6 +103,9 @@ pub struct IssuedPair {
     pub subject: String,
     /// The tenant the session is scoped to, if any.
     pub tenant: Option<String>,
+    /// The presented token was already spent, and [`RefreshPolicy::retry_window`] accepted
+    /// it. Worth an audit entry: it is a lost response, or somebody else with the token.
+    pub retried: bool,
 }
 
 /// Why a refresh was refused.
@@ -200,17 +222,31 @@ impl<S: RefreshTokenStore, C: Clock> RefreshTokens<S, C> {
         Ok(pair)
     }
 
+    /// The record of `presented`, live or not, without spending it: for a caller that has a
+    /// rule of its own to check before the rotation.
+    ///
+    /// # Errors
+    ///
+    /// [`RefreshError::Store`] if the store fails.
+    pub async fn find(&self, presented: &str) -> Result<Option<RefreshTokenRecord>, RefreshError> {
+        let hash = hex32(&crate::identity::token_digest(presented));
+        let found = self.store.find_by_hash(&hash).await;
+        found.map_err(RefreshError::Store)
+    }
+
     /// Spend `presented` and mint its successor in the same family.
     ///
-    /// The four answers, in the order they are decided:
+    /// The answers, in the order they are decided:
     ///
-    /// 1. no record, or the record is revoked → refuse, and change nothing;
+    /// 1. no record, or the record is revoked → refuse, and change nothing, unless it is a
+    ///    successor that a retry replaced, which is a **reuse**;
     /// 2. the session is past its absolute cap → refuse with
     ///    [`SessionExpired`](RefreshError::SessionExpired), which says
     ///    "authenticate again" rather than "rotate again";
     /// 3. the token is past its own expiry → refuse;
-    /// 4. the record was already spent → **reuse**: revoke the whole family and
-    ///    refuse (unless `rotation_mandatory` is off, which downgrades this to a
+    /// 4. the record was already spent, inside [`RefreshPolicy::retry_window`] and with its
+    ///    successor unused → replace the successor and say so in [`IssuedPair::retried`];
+    ///    otherwise → **reuse**: revoke the whole family and refuse (unless `rotation_mandatory` is off, which downgrades this to a
     ///    plain refusal);
     /// 5. otherwise → mark the presented token spent, mint a successor, return it.
     ///
@@ -218,16 +254,19 @@ impl<S: RefreshTokenStore, C: Clock> RefreshTokens<S, C> {
     ///
     /// Any [`RefreshError`]; see the list above.
     pub async fn rotate(&self, presented: &str) -> Result<IssuedPair, RefreshError> {
-        let hash = hex32(&crate::identity::token_digest(presented));
-        let record = self
-            .store
-            .find_by_hash(&hash)
-            .await
-            .map_err(RefreshError::Store)?
-            .ok_or(RefreshError::NotFound)?;
+        let record = self.find(presented).await?.ok_or(RefreshError::NotFound)?;
 
+        let tolerant = !self.policy.retry_window.is_zero();
         if record.revoked {
-            return Err(RefreshError::Revoked);
+            if !tolerant {
+                return Err(RefreshError::Revoked);
+            }
+            // Revoked alone, in a session still open, is a successor that a retry replaced.
+            // Its response did arrive, so two parties hold tokens of this session.
+            return Err(match self.reused(record.family_id).await {
+                RefreshError::ReuseDetected { revoked: 0, .. } => RefreshError::Revoked,
+                refusal => refusal,
+            });
         }
         let now = self.clock.now();
         // The session cap is read **before** the token's own expiry, and the order
@@ -241,10 +280,10 @@ impl<S: RefreshTokenStore, C: Clock> RefreshTokens<S, C> {
         if now >= record.expires_at {
             return Err(RefreshError::Expired);
         }
-        if record.rotated_to.is_some() {
+        if record.rotated_to.is_some() && !tolerant {
             return Err(self.reused(record.family_id).await);
         }
-        let (pair, successor) = self.mint(
+        let (mut pair, successor) = self.mint(
             record.family_id,
             record.family_expires_at,
             &record.subject,
@@ -252,17 +291,31 @@ impl<S: RefreshTokenStore, C: Clock> RefreshTokens<S, C> {
             record.device.as_deref(),
             now,
         )?;
-        let spent = self
-            .store
-            .rotate(record.id, &successor)
-            .await
-            .map_err(RefreshError::Store)?;
-        if !spent {
-            // Live when read, spent or revoked by the time it was written: another
-            // request presented the same token at the same moment.
-            return Err(self.reused(record.family_id).await);
+        // `false` for a token that was live when read: another request presented it at the
+        // same moment, which is a second use too.
+        if record.rotated_to.is_none()
+            && self
+                .store
+                .rotate(record.id, &successor)
+                .await
+                .map_err(RefreshError::Store)?
+        {
+            return Ok(pair);
         }
-        Ok(pair)
+        let not_before = now
+            .checked_sub(self.policy.retry_window)
+            .unwrap_or(SystemTime::UNIX_EPOCH);
+        if tolerant
+            && self
+                .store
+                .replace_unused(record.id, &successor, not_before)
+                .await
+                .map_err(RefreshError::Store)?
+        {
+            pair.retried = true;
+            return Ok(pair);
+        }
+        Err(self.reused(record.family_id).await)
     }
 
     /// A token presented after it was spent: the theft signal, answered by ending the
@@ -336,6 +389,7 @@ impl<S: RefreshTokenStore, C: Clock> RefreshTokens<S, C> {
             access_expires_at: now + self.policy.access_ttl,
             subject: record.subject.clone(),
             tenant: record.tenant.clone(),
+            retried: false,
         };
         Ok((pair, record))
     }
@@ -600,6 +654,104 @@ mod tests {
 
         let err = svc.rotate(&pair.refresh_token).await.unwrap_err();
         assert!(matches!(err, RefreshError::Revoked), "got {err:?}");
+    }
+
+    fn tolerant() -> RefreshPolicy {
+        RefreshPolicy {
+            retry_window: Duration::from_secs(10),
+            ..RefreshPolicy::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_lost_response_can_be_retried_and_the_family_keeps_one_live_token() {
+        let (svc, store, clock) = service(tolerant());
+        let first = svc.issue("ana", Some("acme"), None).await.unwrap();
+        let lost = svc.rotate(&first.refresh_token).await.unwrap();
+        assert!(!lost.retried);
+        clock.advance(Duration::from_secs(4));
+        let again = svc.rotate(&first.refresh_token).await.unwrap();
+        assert!(again.retried, "the caller is told, so it can audit it");
+        let live = |r: &&RefreshTokenRecord| r.rotated_to.is_none() && !r.revoked;
+        let records = store.records();
+        let live: Vec<_> = records.iter().filter(live).map(|r| r.id).collect();
+        assert_eq!(live, [again.refresh_id]);
+
+        // The session goes on from the one that arrived.
+        let next = svc.rotate(&again.refresh_token).await.unwrap();
+        assert!(!next.retried);
+    }
+
+    #[tokio::test]
+    async fn a_replaced_successor_that_somebody_holds_ends_the_session() {
+        let (svc, store, _clock) = service(tolerant());
+        let first = svc.issue("ana", None, None).await.unwrap();
+        let owner = svc.rotate(&first.refresh_token).await.unwrap();
+        // The thief retries the spent token, and gets a live one.
+        let thief = svc.rotate(&first.refresh_token).await.unwrap();
+        let refused = svc.rotate(&owner.refresh_token).await.unwrap_err();
+        assert!(
+            matches!(refused, RefreshError::ReuseDetected { .. }),
+            "got {refused:?}"
+        );
+        assert!(store.records().iter().all(|r| r.revoked));
+        let refused = svc.rotate(&thief.refresh_token).await.unwrap_err();
+        assert!(matches!(refused, RefreshError::Revoked), "got {refused:?}");
+    }
+
+    #[tokio::test]
+    async fn the_retry_window_does_not_move_with_the_retries() {
+        let (svc, _store, clock) = service(tolerant());
+        let first = svc.issue("ana", None, None).await.unwrap();
+        svc.rotate(&first.refresh_token).await.unwrap();
+        for _ in 0..2 {
+            clock.advance(Duration::from_secs(5));
+            assert!(svc.rotate(&first.refresh_token).await.unwrap().retried);
+        }
+        clock.advance(Duration::from_secs(1));
+        let refused = svc.rotate(&first.refresh_token).await.unwrap_err();
+        assert!(
+            matches!(refused, RefreshError::ReuseDetected { .. }),
+            "11 s after the rotation, whatever came between: got {refused:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn once_the_successor_was_used_a_retry_is_theft_inside_the_window_too() {
+        let (svc, store, _clock) = service(tolerant());
+        let first = svc.issue("ana", None, None).await.unwrap();
+        let second = svc.rotate(&first.refresh_token).await.unwrap();
+        svc.rotate(&second.refresh_token).await.unwrap();
+        let refused = svc.rotate(&first.refresh_token).await.unwrap_err();
+        assert!(
+            matches!(refused, RefreshError::ReuseDetected { .. }),
+            "got {refused:?}"
+        );
+        assert!(store.records().iter().all(|r| r.revoked));
+    }
+
+    #[tokio::test]
+    async fn a_retry_never_brings_a_revoked_session_back() {
+        let (svc, _store, _clock) = service(tolerant());
+        let first = svc.issue("ana", None, None).await.unwrap();
+        svc.rotate(&first.refresh_token).await.unwrap();
+        svc.revoke(first.family_id).await.unwrap();
+        let refused = svc.rotate(&first.refresh_token).await.unwrap_err();
+        assert!(matches!(refused, RefreshError::Revoked), "got {refused:?}");
+    }
+
+    #[tokio::test]
+    async fn a_store_that_cannot_replace_treats_the_retry_as_theft() {
+        let (svc, store, clock) = service(RefreshPolicy::default());
+        let first = svc.issue("ana", None, None).await.unwrap();
+        let seen = store.records().pop().unwrap();
+        let old = RefreshTokens::new(Racing(store, seen), clock, tolerant());
+        old.rotate(&first.refresh_token).await.unwrap();
+        let refused = old.rotate(&first.refresh_token).await.unwrap_err();
+        assert!(
+            matches!(refused, RefreshError::ReuseDetected { .. }),
+            "got {refused:?}"
+        );
     }
 
     /// A store in which every reader has already seen the token live: what two

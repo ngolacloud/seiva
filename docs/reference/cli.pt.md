@@ -311,7 +311,8 @@ que reage a um deles em `apps/shop-api/src/main.rs`. O `seiva service add produc
 serviço a sua própria base de dados, lida de `PRODUCTS_DATABASE_URL`.
 
 O código é teu para mudar. Antes de produção, acrescenta o filtro de tenant se o serviço tiver
-vários tenants, e uma feature `tls-*` do sqlx se a base de dados exigir TLS. O `--data dorm`
+vários tenants, e `sslmode=verify-full` à DSN de uma base de dados remota: o
+manifesto gerado tem o TLS ligado (`sqlx-tls`), mas o `prefer`, por omissão, aceita texto claro. O `--data dorm`
 escreve o mesmo com um repositório em [`seiva::orm`](../dorm/using-from-seiva.md). O SeaORM não tem
 essa opção.
 
@@ -629,7 +630,9 @@ versiona um `openapi.json`: falha quando as fachadas já não batem com ele. Um
 projecto acabado de sair do `seiva new` passa em tudo — os geradores correm o
 `rustfmt` sobre o que escrevem.
 
-`lint` é a passagem de funções de fitness (ver [Testes](../topics/testing.md));
+`lint` é a passagem de funções de fitness (ver [Testes](../topics/testing.md)). Segue os
+crates do próprio projecto, para que uma camada não alcance por um deles o que não pode nomear,
+e aponta um módulo do `seiva.toml` que não tenha `module.toml`;
 `expand` é o inspector "sem magia escondida".
 
 ## Actualizar um projecto existente — `seiva upgrade`

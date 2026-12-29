@@ -197,26 +197,32 @@ impl From<Option<Arc<dyn Authenticator>>> for AuthConfig {
 impl Authn {
     /// The `429` for a client with no refused credentials left. It comes before the
     /// verification, so a guess costs no signature check and gets no answer.
-    fn out_of_attempts(&self, request: &Request) -> Option<Response> {
-        let failures = self.failures.as_ref()?;
-        let wait = failures.exhausted(failures.client(request))?;
+    ///
+    /// Not an `async fn`: a future that borrowed the request would not be `Send`.
+    fn out_of_attempts(
+        &self,
+        request: &Request,
+    ) -> impl std::future::Future<Output = Option<Response>> + Send + use<> {
+        let failures = self.failures.clone().map(|f| (f.client(request), f));
+        let path = request.uri().path().to_owned();
         let request_id = request.extensions().request_id();
-        Some(rate_limited_response(
-            wait,
-            request.uri().path(),
-            request_id,
-        ))
+        async move {
+            let (client, failures) = failures?;
+            let wait = failures.exhausted(client).await?;
+            Some(rate_limited_response(wait, &path, request_id))
+        }
     }
 
     /// Counts and logs a refused credential, and answers its `401`.
-    fn refuse(&self, request: Request, scheme: &'static str) -> Response {
-        let path = request.uri().path();
+    async fn refuse(&self, request: Request, scheme: &'static str) -> Response {
+        let path = request.uri().path().to_owned();
         let request_id = request_id_of(&request);
         match &self.failures {
             Some(failures) => {
-                failures.refused(failures.client(&request), scheme, path, &request_id);
+                let client = failures.client(&request);
+                failures.refused(client, scheme, &path, &request_id).await;
             }
-            None => log_refused(client_ip(&request, false), scheme, path, &request_id),
+            None => log_refused(client_ip(&request, false), scheme, &path, &request_id),
         }
         unauthorized(request, scheme)
     }
@@ -250,7 +256,7 @@ pub async fn authn(State(authn): State<Authn>, mut request: Request, next: Next)
             .map(str::trim)
             .map(str::to_owned)
         {
-            if let Some(refusal) = authn.out_of_attempts(&request) {
+            if let Some(refusal) = authn.out_of_attempts(&request).await {
                 return refusal;
             }
             return match api_key_auth.authenticate(&key) {
@@ -258,7 +264,7 @@ pub async fn authn(State(authn): State<Authn>, mut request: Request, next: Next)
                     request.extensions_mut().insert(Arc::new(principal));
                     next.run(request).await
                 }
-                Err(_) => authn.refuse(request, "ApiKey"),
+                Err(_) => authn.refuse(request, "ApiKey").await,
             };
         }
     }
@@ -286,7 +292,7 @@ pub async fn authn(State(authn): State<Authn>, mut request: Request, next: Next)
         return next.run(request).await;
     };
 
-    if let Some(refusal) = authn.out_of_attempts(&request) {
+    if let Some(refusal) = authn.out_of_attempts(&request).await {
         return refusal;
     }
 
@@ -294,7 +300,7 @@ pub async fn authn(State(authn): State<Authn>, mut request: Request, next: Next)
     // With no bearer authenticator configured (an `X-API-Key`-only deployment),
     // there is nothing to validate it against — deny, rather than fall through.
     let Some(bearer_auth) = authn.bearer.as_ref() else {
-        return authn.refuse(request, "Bearer");
+        return authn.refuse(request, "Bearer").await;
     };
 
     let bearer = header
@@ -314,7 +320,7 @@ pub async fn authn(State(authn): State<Authn>, mut request: Request, next: Next)
             request.extensions_mut().insert(Arc::new(principal));
             next.run(request).await
         }
-        Ok(Err(_)) => authn.refuse(request, "Bearer"),
+        Ok(Err(_)) => authn.refuse(request, "Bearer").await,
         // The verification task panicked — an internal fault, never an auth pass.
         Err(_) => auth_unavailable(request),
     }

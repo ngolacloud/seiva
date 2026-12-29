@@ -14,11 +14,12 @@ use axum::http::request::Parts;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use seiva_core::contract::{ArgOf, FromBody, FromPath, FromQuery};
+use seiva_core::contract::{ArgOf, DeclaredHeader, FromBody, FromPath, FromQuery};
 use serde::de::{DeserializeOwned, IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::http::ctx::{Ctx, RequestCtx};
+use crate::http::idempotency::{IdempotencyKey, IDEMPOTENCY_HEADER};
 use crate::http::problem::{Problem, ProblemResponse};
 use crate::http::request_id::RequestIdExt;
 use crate::http::valid::{Valid, Validate};
@@ -67,6 +68,8 @@ use crate::http::valid::{Valid, Validate};
 pub struct Incoming {
     /// `None` once the body was read. `#[facade]` keeps the body last.
     request: Option<(Parts, Body)>,
+    /// The headers the method declares, with their values.
+    headers: Vec<(&'static str, String)>,
 }
 
 impl Incoming {
@@ -75,13 +78,55 @@ impl Incoming {
     pub fn new(request: Request) -> Self {
         Self {
             request: Some(request.into_parts()),
+            headers: Vec::new(),
         }
+    }
+
+    /// Reads the headers the method declares, for [`Ctx::header`]. A required one that is
+    /// missing, and one that is not text, are a `400`.
+    #[allow(clippy::result_large_err)] // The generated handler returns it as it is.
+    pub fn headers(&mut self, declared: &'static [DeclaredHeader]) -> Result<(), Response> {
+        for header in declared {
+            let sent = self.parts().headers.get_all(header.name).iter();
+            // Several lines of one header mean the same as one with commas (RFC 9110, 5.3).
+            let lines: Result<Vec<_>, _> = sent.map(|value| value.to_str()).collect();
+            let value = match lines {
+                Ok(lines) if lines.is_empty() => None,
+                Ok(lines) => Some(lines.join(", ")),
+                Err(_) => return Err(self.refuse_header(header.name, "is not text")),
+            };
+            match value {
+                None if header.required => {
+                    return Err(self.refuse_header(header.name, "is required"));
+                }
+                None => {}
+                // `Ctx` treats a bad key as no key, and then a declared one would be ignored.
+                Some(value)
+                    if header.name.eq_ignore_ascii_case(IDEMPOTENCY_HEADER)
+                        && IdempotencyKey::parse(&value).is_err() =>
+                {
+                    return Err(self.refuse_header(header.name, "is not a valid key"));
+                }
+                Some(value) => self.headers.push((header.name, value)),
+            }
+        }
+        Ok(())
+    }
+
+    fn refuse_header(&mut self, name: &str, why: &str) -> Response {
+        self.refuse(
+            StatusCode::BAD_REQUEST,
+            format!("the header `{name}` {why}"),
+        )
     }
 
     /// The request context.
     pub async fn ctx(&mut self) -> Ctx {
+        let headers = std::mem::take(&mut self.headers);
         match RequestCtx::from_request_parts(self.parts(), &()).await {
-            Ok(RequestCtx(ctx)) => ctx,
+            Ok(RequestCtx(ctx)) => headers
+                .into_iter()
+                .fold(ctx, |ctx, (name, value)| ctx.with_header(name, value)),
             Err(never) => match never {},
         }
     }

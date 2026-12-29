@@ -298,6 +298,15 @@ fn operation_for(facade: &FacadeDescriptor, method: &MethodDescriptor, route: &R
         });
     }
 
+    for header in method.headers {
+        parameters.push(Parameter {
+            name: header.name.to_string(),
+            location: "header".to_string(),
+            required: header.required,
+            schema: json!({ "type": "string" }),
+        });
+    }
+
     // The generated `#[controller]` deserialises a write body AS the single
     // parameter's DTO directly (`seiva::http::Valid<T>`), and rejects more
     // than one body parameter. So the body schema IS that DTO's schema — an
@@ -374,8 +383,13 @@ fn operation_for(facade: &FacadeDescriptor, method: &MethodDescriptor, route: &R
         responses.insert(
             "400".to_string(),
             ResponseObject {
-                description: "Bad Request — a value of the path or the query does not fit its type"
-                    .to_string(),
+                description: if method.headers.is_empty() {
+                    "Bad Request — a value of the path or the query does not fit its type"
+                } else {
+                    "Bad Request — a value of the path, the query or a header is missing or \
+                     does not fit its type"
+                }
+                .to_string(),
                 content: problem(),
             },
         );
@@ -510,6 +524,32 @@ struct ResponseObject {
 /// The `$ref` every error response points at for the shared `Problem` schema.
 const PROBLEM_REF: &str = "#/components/schemas/Problem";
 
+/// Describes the errors of `document` as `schema`, sent as `media_type`. The component keeps
+/// its name, so a generated client keeps the name of its type.
+#[cfg(feature = "http")]
+pub(crate) fn replace_error_schema(document: &mut Value, media_type: &str, schema: Value) {
+    document["components"]["schemas"]["Problem"] = schema;
+    let operations = document["paths"]
+        .as_object_mut()
+        .into_iter()
+        .flat_map(|paths| paths.values_mut())
+        .filter_map(Value::as_object_mut)
+        .flat_map(|item| item.values_mut());
+    for operation in operations {
+        let responses = operation
+            .get_mut("responses")
+            .and_then(Value::as_object_mut);
+        for response in responses.into_iter().flat_map(|all| all.values_mut()) {
+            let content = response.get_mut("content").and_then(Value::as_object_mut);
+            if let Some(content) = content {
+                if let Some(problem) = content.remove("application/problem+json") {
+                    content.insert(media_type.to_owned(), problem);
+                }
+            }
+        }
+    }
+}
+
 /// The reusable RFC 9457 `Problem` schema (`application/problem+json`): the shape
 /// every error response carries.
 fn problem_schema() -> Value {
@@ -584,6 +624,7 @@ mod tests {
                 ],
                 output: "Result<AccountDto, String>",
                 route: None,
+                headers: &[],
             },
             MethodDescriptor {
                 name: "get",
@@ -600,6 +641,7 @@ mod tests {
                 ],
                 output: "Result<AccountDto>",
                 route: None,
+                headers: &[],
             },
         ],
     };
@@ -756,6 +798,7 @@ mod tests {
                 }],
                 output: "Result<()>",
                 route: None,
+                headers: &[],
             }],
         };
         let info = ApiInfo {

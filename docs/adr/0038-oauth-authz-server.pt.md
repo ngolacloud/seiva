@@ -237,3 +237,28 @@ publicar `/.well-known/oauth-protected-resource`) — que é, de resto, um consu
 
 O estado é **Aceite (2026-12-16; construído em parte — ver «Estado da
 implementação»)**.
+
+### Acrescentado em 2026-12-28
+
+- **Uma excepção à correspondência exacta do URI de redirect**, como pedem o OAuth 2.1 e o RFC
+  8252 (secção 7.3). Um cliente público que registou `http://127.0.0.1/…` ou `http://[::1]/…`
+  pode usar aí qualquer porto, porque uma aplicação nativa recebe o seu porto do sistema. O
+  esquema, o endereço, o caminho e a query continuam a ter de ser iguais. O `localhost` não está
+  incluído: um nome pode apontar para outro lado.
+- **O dono escolheu onde fica ligado o grant de refresh: um port do próprio `seiva::oauth`**, o
+  `RefreshGrantStore`, com chave na família da sessão. Guarda o cliente, os âmbitos e o código que abriu a
+  sessão. O `identity` continua livre de OAuth, e nenhum tipo publicado mudou.
+- **Construído, com a feature `oauth-server`:** o `/oauth/authorize`, com uma página de consentimento que a
+  aplicação pode substituir, o `/oauth/token`, o `/oauth/revoke` e o `/oauth/jwks.json`. Cunham tokens ES256
+  com o `AccessTokenIssuer`. Um código usado duas vezes termina a sessão que abriu. O `SqlxOAuthStore` guarda
+  os clientes, os códigos e os grants. Isto substitui os quatro primeiros pontos de «Por construir», e os dois
+  últimos, salvo o que se diz abaixo.
+- **A troca de tokens (RFC 8693) juntou-se à decisão**, para um job de CI que não guarda nenhum segredo nosso.
+  A aplicação diz em quem confia pelo emissor, pela audiência e pelo sujeito exacto (`WorkloadTrust`).
+- **Os refresh tokens do OAuth têm resumos próprios.** O login da aplicação pode guardar as suas sessões no
+  mesmo armazém, e um cliente poderia de outro modo apresentar aí o seu token e obter todas as permissões da
+  pessoa.
+- **Continua por construir:** a introspecção (RFC 7662), a revogação de um access token, uma chave de
+  assinatura anterior ao lado da actual, o id token do OpenID Connect e o documento de metadados (RFC 8414).
+- **Aceite:** se o segundo uso de um código chegar antes de o primeiro ter guardado o seu grant, a sessão não é
+  terminada. O segundo uso é recusado na mesma.

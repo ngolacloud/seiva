@@ -1,8 +1,11 @@
 //! End-to-end tests driving the generated `widgets_router` with
 //! `tower::ServiceExt::oneshot` — no live server, no database.
 
+mod error_format;
+mod headers;
 mod nested;
 mod routed;
+mod scoped;
 mod widgets;
 
 use axum::body::Body;
