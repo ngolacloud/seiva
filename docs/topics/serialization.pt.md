@@ -17,7 +17,8 @@ palavra-passe *não pode* ser serializado para fora — não há onde ele caiba.
 
 Um id gerado é um `u128`, que o JavaScript não guarda com exactidão acima de 2^53.
 Publica o id como string quando é um navegador a lê-lo (ADR 0018). Um corpo de escrita
-com um campo que o DTO não declara é recusado com `422`, não descartado em silêncio.
+com um campo que o DTO não declara é recusado com `422`, não descartado em silêncio, a menos
+que a fachada [diga o contrário](transport/request-and-response.md#ler-o-pedido).
 
 ## Versionamento
 

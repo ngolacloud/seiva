@@ -223,6 +223,7 @@ fn the_check_at_boot_agrees_with_axum() {
                 name: "X",
                 version: "v1",
                 path: None,
+                unknown_fields: seiva::contract::UnknownFields::Refuse,
                 methods: Box::leak(methods.into_boxed_slice()),
             };
             let accepted = route_collisions(&[facade]).is_empty();

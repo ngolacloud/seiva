@@ -315,6 +315,13 @@ attribute and not a parameter, because a header means nothing to gRPC or to an a
 one. The names that carry a credential, and `Accept` and `Content-Type`, are refused. What a version in `If-Match`
 means, and the `ETag` of an answer, stay for an ADR of their own.
 
+### Built: the `Location` of a `create` (added on 2026-12-29)
+
+A `201` says where the new resource is ([issue 318](https://github.com/ngolacloud/seiva/issues/318)). It is derived and
+not declared: the facade has a `get` on the path of the `create` with one parameter more, and the answer has a field of
+its name. The path is the one the client sent, so a router nested under a prefix keeps it. The document has the header
+only when the field is always in the answer. A proxy that removes a prefix from the path is not seen here.
+
 ### Built: the example, and the pages (step 6)
 
 `examples/vms` is a lite module (ADR 0058) under `projects/{project}/vms`, with `POST`, `GET`, `PATCH`, `PUT`

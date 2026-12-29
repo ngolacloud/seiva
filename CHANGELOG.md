@@ -10,8 +10,8 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Upgrading
 
-- **Add `route: None` and `headers: &[]` to a `MethodDescriptor` built by hand, and `path: None` to a
-  `FacadeDescriptor`.**
+- **Add `route: None` and `headers: &[]` to a `MethodDescriptor` built by hand, and `path: None` and
+  `unknown_fields: UnknownFields::Refuse` to a `FacadeDescriptor`.**
   They have new public fields. Code that uses `#[facade]` does not change.
 - **A transaction on SeaORM that kept nothing is now an error,** as on sqlx since 0.8. If the failure of a
   statement is expected, run it in a savepoint, as `docs/topics/data-layer/transactions.md` shows.
@@ -32,6 +32,10 @@ While the project is pre-1.0, the public API may change in a minor release.
 
 ### Added
 
+- **`#[facade(unknown_fields = "ignore")]`** lets an API that was published ignoring unknown body fields go on doing so.
+  Each one is logged. The default is still a `422` (#319, ADR 0068).
+- **A generated `create` sends `Location`** with its `201`, when the facade has the matching `get`, and the OpenAPI
+  document describes it (#318, ADR 0065).
 - **`ToolSet::check` and `agent::Tool::check`** say whether a tool call has valid arguments, without running
   it. An agent of your own can call the first before it asks a person to approve a write.
 - **`seiva_core::contract::resolve_route`** and `FacadeDescriptor::route` give the verb, the path, the

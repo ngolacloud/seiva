@@ -9,12 +9,13 @@ use std::future::Future;
 use std::marker::PhantomData;
 
 use axum::body::Body;
-use axum::extract::{FromRequest, FromRequestParts, Path, Query, RawPathParams, Request};
+use axum::extract::{FromRequestParts, OriginalUri, Path, Query, RawPathParams, Request};
+use axum::http::header::LOCATION;
 use axum::http::request::Parts;
-use axum::http::StatusCode;
+use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use seiva_core::contract::{ArgOf, DeclaredHeader, FromBody, FromPath, FromQuery};
+use seiva_core::contract::{ArgOf, DeclaredHeader, FromBody, FromPath, FromQuery, UnknownFields};
 use serde::de::{DeserializeOwned, IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -70,6 +71,7 @@ pub struct Incoming {
     request: Option<(Parts, Body)>,
     /// The headers the method declares, with their values.
     headers: Vec<(&'static str, String)>,
+    unknown_fields: UnknownFields,
 }
 
 impl Incoming {
@@ -79,7 +81,29 @@ impl Incoming {
         Self {
             request: Some(request.into_parts()),
             headers: Vec::new(),
+            unknown_fields: UnknownFields::Refuse,
         }
+    }
+
+    /// Sets what to do with a field of the body that the DTO does not declare.
+    #[must_use]
+    pub fn unknown_fields(mut self, rule: UnknownFields) -> Self {
+        self.unknown_fields = rule;
+        self
+    }
+
+    /// Where the request creates something, if the contract says how to name it (see
+    /// `FacadeDescriptor::location_param`). It is the path the client sent, so a router nested
+    /// under a prefix gives a `Location` with that prefix.
+    pub fn location(&mut self, param: Option<&'static str>) -> Option<Location> {
+        let param = param?;
+        let parts = self.parts();
+        let sent = parts.extensions.get::<OriginalUri>();
+        let path = sent.map_or(&parts.uri, |uri| &uri.0).path();
+        Some(Location {
+            collection: path.trim_end_matches('/').to_owned(),
+            param,
+        })
     }
 
     /// Reads the headers the method declares, for [`Ctx::header`]. A required one that is
@@ -202,7 +226,8 @@ impl<T: DeserializeOwned + Validate + Send> Read<T> for FromBody {
         incoming: &mut Incoming,
     ) -> Result<T, Response> {
         let (parts, body) = incoming.request.take().expect("the body is read once");
-        match Valid::from_request(Request::from_parts(parts, body), &()).await {
+        let request = Request::from_parts(parts, body);
+        match Valid::read(request, &(), incoming.unknown_fields).await {
             Ok(Valid(value)) => Ok(value),
             Err(problem) => Err(problem.into_response()),
         }
@@ -219,37 +244,83 @@ where
     F: ArgOf<METHOD, INDEX>,
 {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct Find<T>(&'static str, PhantomData<T>);
-
-        impl<'de, T: Deserialize<'de>> Visitor<'de> for Find<T> {
-            type Value = T;
-
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                write!(f, "a path with `{}`", self.0)
-            }
-
-            fn visit_map<A: MapAccess<'de>>(self, mut path: A) -> Result<T, A::Error> {
-                let mut found = None;
-                while let Some(name) = path.next_key::<String>()? {
-                    if name == self.0 {
-                        found = Some(path.next_value()?);
-                    } else {
-                        path.next_value::<IgnoredAny>()?;
-                    }
-                }
-                found.ok_or_else(|| serde::de::Error::missing_field(self.0))
-            }
-        }
-
         let value = deserializer.deserialize_map(Find(F::NAME, PhantomData))?;
         Ok(Self(value, PhantomData))
     }
 }
 
-/// The answer to a success: the value as JSON, or nothing at all on a `204`.
-pub fn success<T: Serialize>(status: StatusCode, value: T) -> Response {
+/// Reads one entry of a map, by its name.
+struct Find<T>(&'static str, PhantomData<T>);
+
+impl<'de, T: Deserialize<'de>> Visitor<'de> for Find<T> {
+    type Value = T;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "a map with `{}`", self.0)
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<T, A::Error> {
+        let mut found = None;
+        while let Some(name) = map.next_key::<String>()? {
+            if name == self.0 {
+                found = Some(map.next_value()?);
+            } else {
+                map.next_value::<IgnoredAny>()?;
+            }
+        }
+        found.ok_or_else(|| serde::de::Error::missing_field(self.0))
+    }
+}
+
+/// The answer to a success: the value as JSON, or nothing at all on a `204`. With a
+/// [`Location`], the header of that name says where the value is.
+pub fn success<T: Serialize>(status: StatusCode, value: T, location: Option<Location>) -> Response {
     if status == StatusCode::NO_CONTENT {
         return status.into_response();
     }
-    (status, Json(value)).into_response()
+    let header = location.and_then(|location| location.of(&value));
+    let mut response = (status, Json(value)).into_response();
+    if let Some(header) = header {
+        response.headers_mut().insert(LOCATION, header);
+    }
+    response
+}
+
+/// Where a request creates something: the collection, and the field of the answer that names
+/// what is new.
+pub struct Location {
+    collection: String,
+    param: &'static str,
+}
+
+impl Location {
+    fn field<T: DeserializeOwned>(&self, object: &[u8]) -> Option<T> {
+        serde_json::Deserializer::from_slice(object)
+            .deserialize_map(Find(self.param, PhantomData))
+            .ok()
+    }
+
+    /// `None` when `value` has no such field, or it is not text or a whole number.
+    fn of(&self, value: &impl Serialize) -> Option<HeaderValue> {
+        let written = serde_json::to_vec(value).ok()?;
+        // By type, because a number read as any JSON is not exact past 64 bits, and a
+        // generated id has 128.
+        let id = self
+            .field::<String>(&written)
+            .or_else(|| self.field::<u128>(&written).map(|id| id.to_string()))
+            .or_else(|| self.field::<i64>(&written).map(|id| id.to_string()))?;
+        // As a segment, these three would lead somewhere else.
+        if matches!(id.as_str(), "" | "." | "..") {
+            return None;
+        }
+        let mut header = format!("{}/", self.collection);
+        for byte in id.bytes() {
+            if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+                header.push(char::from(byte));
+            } else {
+                header.push_str(&format!("%{byte:02X}"));
+            }
+        }
+        HeaderValue::try_from(header).ok()
+    }
 }

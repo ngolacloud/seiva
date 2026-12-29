@@ -27,6 +27,7 @@
 //!         name: "Notes",
 //!         version: "v1",
 //!         path: None,
+//!         unknown_fields: seiva_core::contract::UnknownFields::Refuse,
 //!         methods: &[MethodDescriptor {
 //!             name: "create",
 //!             requires: "notes.create",
@@ -304,11 +305,80 @@ pub struct FacadeDescriptor {
     /// The path after the version that `#[facade(path = "..")]` declares, with no `/` at
     /// the start, or `None` when it is the plural of the name.
     pub path: Option<&'static str>,
+    /// What HTTP does with a field of a body that the DTO does not declare.
+    pub unknown_fields: UnknownFields,
     /// Every method the facade exposes, in declaration order.
     pub methods: &'static [MethodDescriptor],
 }
 
+/// What HTTP does with a field of a request body that the DTO does not declare (ADR 0068).
+///
+/// ```
+/// use seiva_core::contract::{Facade, UnknownFields};
+///
+/// #[seiva_core::facade(version = "v1", unknown_fields = "ignore")]
+/// pub trait Channels {
+///     #[public]
+///     async fn create(&self, slug: String) -> Result<String, String>;
+/// }
+///
+/// assert_eq!(ChannelsFacade::DESCRIPTOR.unknown_fields, UnknownFields::Ignore);
+/// ```
+///
+/// Any other word does not compile:
+///
+/// ```compile_fail
+/// #[seiva_core::facade(version = "v1", unknown_fields = "allow")]
+/// pub trait Channels {
+///     #[public]
+///     async fn create(&self, slug: String) -> Result<String, String>;
+/// }
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum UnknownFields {
+    /// The request is a `422`, so a client learns of its mistake.
+    #[default]
+    Refuse,
+    /// The field is dropped and logged. For an API that was published this way.
+    Ignore,
+}
+
 impl FacadeDescriptor {
+    /// The parameter whose value completes the `Location` of what `method` creates, or `None`
+    /// when it has none (ADR 0065). `method` answers `201`, and the facade has a `get` on the
+    /// same path with one parameter more:
+    ///
+    /// ```
+    /// use seiva_core::contract::Facade;
+    ///
+    /// #[seiva_core::facade(version = "v1")]
+    /// pub trait Notes {
+    ///     #[public]
+    ///     async fn create(&self, title: String) -> Result<String, String>;
+    ///     #[public]
+    ///     async fn get(&self, id: String) -> Result<String, String>;
+    /// }
+    ///
+    /// let notes = NotesFacade::DESCRIPTOR;
+    /// assert_eq!(notes.location_param(notes.method("create").unwrap()), Some("id"));
+    /// assert_eq!(notes.location_param(notes.method("get").unwrap()), None);
+    /// ```
+    ///
+    /// The value is the field of that name in the answer.
+    #[must_use]
+    pub fn location_param(&self, method: &MethodDescriptor) -> Option<&'static str> {
+        let created = self.route(method);
+        if created.success != 201 {
+            return None;
+        }
+        let get = self.method("get")?;
+        let read = self.route(get);
+        let last = read.path.strip_prefix(&created.path)?.strip_prefix('/')?;
+        let name = segment_param(last)?;
+        let param = get.params.iter().find(|param| param.name == name)?;
+        (read.verb == Verb::Get).then_some(param.name)
+    }
+
     /// Looks up a method by name.
     pub fn method(&self, name: &str) -> Option<&MethodDescriptor> {
         self.methods.iter().find(|method| method.name == name)
@@ -911,6 +981,7 @@ mod tests {
             name,
             version,
             path: None,
+            unknown_fields: crate::contract::UnknownFields::Refuse,
             methods: &[LIST],
         }
     }

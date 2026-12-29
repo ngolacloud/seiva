@@ -398,6 +398,7 @@ nav:
           - 0065 · HTTP verbs and nested paths: adr/0065-http-verbs-and-nested-paths.md
           - 0066 · The permission in the parent of the path: adr/0066-permission-in-the-parent-of-the-path.md
           - 0067 · A published error format: adr/0067-a-published-error-format.md
+          - 0068 · A published API may ignore unknown fields: adr/0068-a-published-api-may-ignore-unknown-fields.md
   - API reference: https://ngolacloud.github.io/seiva/api/
 
 # Raise anchor resolution from a note to a warning, so `mkdocs build --strict`

@@ -349,6 +349,7 @@ fn operation_for(facade: &FacadeDescriptor, method: &MethodDescriptor, route: &R
         route.success.to_string(),
         ResponseObject {
             description: description.to_string(),
+            headers: location_header(facade, method),
             content,
         },
     );
@@ -368,6 +369,7 @@ fn operation_for(facade: &FacadeDescriptor, method: &MethodDescriptor, route: &R
             "401".to_string(),
             ResponseObject {
                 description: "Unauthorized — missing or invalid bearer credential".to_string(),
+                headers: None,
                 content: problem(),
             },
         );
@@ -375,6 +377,7 @@ fn operation_for(facade: &FacadeDescriptor, method: &MethodDescriptor, route: &R
             "403".to_string(),
             ResponseObject {
                 description: "Forbidden — the caller lacks the required permission".to_string(),
+                headers: None,
                 content: problem(),
             },
         );
@@ -390,6 +393,7 @@ fn operation_for(facade: &FacadeDescriptor, method: &MethodDescriptor, route: &R
                      does not fit its type"
                 }
                 .to_string(),
+                headers: None,
                 content: problem(),
             },
         );
@@ -400,6 +404,7 @@ fn operation_for(facade: &FacadeDescriptor, method: &MethodDescriptor, route: &R
             ResponseObject {
                 description: "Unsupported Media Type — the request body is not declared as JSON"
                     .to_string(),
+                headers: None,
                 content: problem(),
             },
         );
@@ -408,6 +413,7 @@ fn operation_for(facade: &FacadeDescriptor, method: &MethodDescriptor, route: &R
             ResponseObject {
                 description: "Unprocessable Entity — the request body failed to parse or validate"
                     .to_string(),
+                headers: None,
                 content: problem(),
             },
         );
@@ -430,6 +436,24 @@ fn operation_for(facade: &FacadeDescriptor, method: &MethodDescriptor, route: &R
         security,
         requires,
     }
+}
+
+/// The `Location` of what a `create` creates, when its answer always has the field that the
+/// path of the `get` needs.
+fn location_header(facade: &FacadeDescriptor, method: &MethodDescriptor) -> Option<Value> {
+    let param = facade.location_param(method)?;
+    let answer = schema_for_rust_type(success_payload(method.output));
+    let always = answer["required"].as_array()?.iter().any(|f| f == param);
+    let one_segment = ["string", "integer"].map(Value::from);
+    if !always || !one_segment.contains(&answer["properties"][param]["type"]) {
+        return None;
+    }
+    Some(json!({
+        "Location": {
+            "description": "The path of what was created",
+            "schema": { "type": "string", "format": "uri-reference" },
+        }
+    }))
 }
 
 /// A single-entry `content` map for one media type and schema.
@@ -517,6 +541,8 @@ struct MediaType {
 #[derive(Serialize)]
 struct ResponseObject {
     description: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    headers: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     content: Option<BTreeMap<String, MediaType>>,
 }
@@ -608,6 +634,7 @@ mod tests {
         name: "Accounts",
         version: "v2",
         path: None,
+        unknown_fields: crate::contract::UnknownFields::Refuse,
         methods: &[
             MethodDescriptor {
                 name: "create",
@@ -789,6 +816,7 @@ mod tests {
             name: "Accounts",
             version: "v1",
             path: None,
+            unknown_fields: crate::contract::UnknownFields::Refuse,
             methods: &[MethodDescriptor {
                 name: "close",
                 requires: "accounts.close",

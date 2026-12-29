@@ -318,6 +318,13 @@ uma chave válida. É um atributo e não um parâmetro, porque um cabeçalho nã
 agente: um `#[tool]` não pode exigir um. Os nomes que levam uma credencial, e o `Accept` e o `Content-Type`, são
 recusados. O que significa uma versão no `If-Match`, e o `ETag` de uma resposta, ficam para um ADR próprio.
 
+### Construído: o `Location` de um `create` (acrescentado a 2026-12-29)
+
+Um `201` diz onde está o recurso novo ([issue 318](https://github.com/ngolacloud/seiva/issues/318)). É deduzido e não
+declarado: a fachada tem um `get` no caminho do `create` com mais um parâmetro, e a resposta tem um campo com o nome
+dele. O caminho é o que o cliente enviou, por isso um router dentro de um prefixo mantém-no. O documento só tem o
+cabeçalho quando o campo está sempre na resposta. Um proxy que tire um prefixo do caminho não se vê aqui.
+
 ### Construído: o exemplo, e as páginas (passo 6)
 
 O `examples/vms` é um módulo lite (ADR 0058) sob `projects/{project}/vms`, com `POST`, `GET`, `PATCH`, `PUT`
