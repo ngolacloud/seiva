@@ -3,6 +3,7 @@
 
 #![cfg(feature = "http")]
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use axum::body::Body;
@@ -14,7 +15,12 @@ use tower::ServiceExt;
 #[derive(serde::Deserialize)]
 pub struct Channel {
     slug: String,
+    #[serde(default)]
+    contacts: BTreeMap<String, Contact>,
 }
+
+#[derive(serde::Deserialize)]
+pub struct Contact {}
 
 impl Validate for Channel {
     fn validate(&self) -> Result<(), ValidationError> {
@@ -34,7 +40,7 @@ pub struct Service;
 #[seiva::controller]
 impl Channels for Service {
     async fn create(&self, cmd: Channel) -> Result<String, Problem> {
-        Ok(cmd.slug)
+        Ok(format!("{} {}", cmd.slug, cmd.contacts.len()))
     }
 }
 
@@ -62,7 +68,7 @@ async fn each_ignored_field_is_logged_without_its_value() {
         .finish();
     let _guard = tracing::subscriber::set_default(subscriber);
     let forged = format!("x\nforged line {}", "y".repeat(500));
-    let sent = json!({ "slug": "rtp", forged: "a secret" });
+    let sent = json!({ "slug": "rtp", "contacts": { "ana@example.com": { forged: "a secret" } } });
     let request = Request::post("/v1/channels")
         .header("content-type", "application/json")
         .body(Body::from(sent.to_string()))
@@ -73,5 +79,8 @@ async fn each_ignored_field_is_logged_without_its_value() {
     assert!(log.contains("Channel") && log.contains("ignored"), "{log}");
     assert!(log.contains("x\\nforged line"), "{log}");
     assert_eq!(log.lines().count(), 1, "{log}");
-    assert!(log.len() < 400 && !log.contains("secret"), "{log}");
+    assert!(
+        log.len() < 400 && !log.contains("secret") && !log.contains("ana@"),
+        "{log}"
+    );
 }

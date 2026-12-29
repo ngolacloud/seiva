@@ -21,7 +21,8 @@ mais um campo passaria a receber `422` num pedido que funcionava
 
 1. **Está no contrato**, porque é uma promessa aos clientes. É uma fachada de cada vez, à medida que um produto migra.
 2. **Cada pedido com um fica no log** em `info`, com o DTO e o primeiro campo. Foi o cliente que escreveu o nome, por isso
-   vai escapado e cortado aos 64 caracteres. O valor não vai para o log.
+   vai escapado e cortado aos 64 caracteres. Nem o valor nem o caminho vão para o log: um caminho pode ter a chave de um
+   mapa.
 3. **O resto não muda.** O corpo tem de caber no DTO e passar no `Validate`. Um DTO com
    `#[serde(deny_unknown_fields)]` continua a recusar.
 4. **As ferramentas de agentes continuam a recusar.** A opção é para clientes já instalados, e um agente lê o esquema de

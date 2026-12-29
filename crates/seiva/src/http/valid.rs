@@ -136,8 +136,13 @@ where
     D::Error: Display,
 {
     let mut unknown_field: Option<String> = None;
+    // Its own name, for the log: the path may have a key of a map, and that is data.
+    let mut own_name = String::new();
     let value: T = serde_ignored::deserialize(deserializer, |path| {
         if unknown_field.is_none() {
+            if let serde_ignored::Path::Map { key, .. } = &path {
+                own_name.clone_from(key);
+            }
             // The path has a `?` for each `Option` or newtype it goes through, which
             // is not in the JSON the client sent.
             let path = path.to_string();
@@ -153,7 +158,7 @@ where
     if let Some(field) = unknown_field {
         if unknown_fields == UnknownFields::Ignore {
             // The client wrote the name: it is cut and escaped.
-            let field: String = field.chars().take(64).collect();
+            let field: String = own_name.chars().take(64).collect();
             let dto = std::any::type_name::<T>();
             tracing::info!(dto, ?field, "a field of a request body was ignored");
         } else {

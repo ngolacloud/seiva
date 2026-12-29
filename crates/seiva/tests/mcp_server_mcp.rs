@@ -627,8 +627,13 @@ pub struct DiskFilter {
     pub min_gib: Option<u32>,
 }
 
-/// A facade under a parent (ADR 0065): its methods take several parameters.
-#[facade(version = "v1", path = "projects/{project}/disks")]
+/// A facade under a parent (ADR 0065): its methods take several parameters. What
+/// HTTP does with unknown fields is not what a tool does (ADR 0068).
+#[facade(
+    version = "v1",
+    path = "projects/{project}/disks",
+    unknown_fields = "ignore"
+)]
 pub trait Disks {
     /// Resize a disk of a project.
     #[requires("disks.update")]

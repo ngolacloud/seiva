@@ -20,7 +20,7 @@ field would start to get `422` on a request that worked ([issue 319](https://git
 
 1. **It is in the contract**, because it is a promise to clients. It is one facade at a time, as a product migrates.
 2. **Each request with one is logged** at `info`, with the DTO and the first field. The client wrote the name, so it is
-   escaped and cut at 64 characters. The value is not logged.
+   escaped and cut at 64 characters. Neither the value nor the path is logged: a path can have a key of a map.
 3. **The rest does not change.** The body must fit the DTO and pass `Validate`. A DTO with
    `#[serde(deny_unknown_fields)]` still refuses.
 4. **Agent tools go on refusing.** The option is for clients already in the field, and an agent reads the schema each

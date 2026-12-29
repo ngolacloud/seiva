@@ -18,6 +18,13 @@ use crate::routed::Never;
 pub struct Channel {
     slug: String,
     logo: Option<Logo>,
+    strict: Option<Strict>,
+}
+
+#[derive(Deserialize, Serialize, WireSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Strict {
+    n: u8,
 }
 
 #[derive(Deserialize, Serialize, WireSchema)]
@@ -88,7 +95,11 @@ impl Channels for Service {
         Ok(cmd)
     }
     async fn get(&self, _org: String, slug: String) -> Result<Channel, Never> {
-        Ok(Channel { slug, logo: None })
+        Ok(Channel {
+            slug,
+            logo: None,
+            strict: None,
+        })
     }
 }
 
@@ -190,10 +201,16 @@ async fn a_published_api_goes_on_ignoring_what_it_does_not_know() {
     let sent = json!({ "slug": "rtp", "new": 1, "logo": { "url": "u", "alt": "a" } });
     let path = "/api/orgs/a/channels";
     let (status, _, body) = post(channels_router(Service), path, sent.clone()).await;
-    let kept = json!({ "slug": "rtp", "logo": { "url": "u" } });
+    let kept = json!({ "slug": "rtp", "logo": { "url": "u" }, "strict": null });
     assert_eq!((status, body), (201, kept));
-    // It is still validated, and still has to fit.
-    for wrong in [slug("bad"), json!({ "slug": 1 }), json!({ "slugg": "x" })] {
+    // It is still validated, and still has to fit. A DTO that refuses by itself still does.
+    let strict = json!({ "slug": "x", "strict": { "n": 1, "m": 2 } });
+    for wrong in [
+        slug("bad"),
+        json!({ "slug": 1 }),
+        json!({ "slugg": "x" }),
+        strict,
+    ] {
         let (status, _, body) = post(channels_router(Service), path, wrong).await;
         assert_eq!(status, 422, "{body}");
     }
@@ -203,4 +220,14 @@ async fn a_published_api_goes_on_ignoring_what_it_does_not_know() {
         (status, &body["type"]),
         (422, &json!("urn:seiva:unknown-field"))
     );
+}
+
+#[test]
+fn a_location_never_names_another_host() {
+    let of = |path: &str| {
+        let request = Request::post(path).body(Body::empty()).unwrap();
+        seiva::http::args::Incoming::new(request).location(Some("id"))
+    };
+    assert!(of("//evil.example/v1/drafts").is_none());
+    assert!(of("/v1/drafts").is_some());
 }
