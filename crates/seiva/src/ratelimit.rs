@@ -111,6 +111,31 @@ impl RateLimitStore for RedisRateLimitStore {
             Ok(RateLimitDecision::Limited { retry_after: retry })
         }
     }
+
+    async fn peek(
+        &self,
+        key: &str,
+        limit: u32,
+        window: Duration,
+    ) -> PortResult<Option<RateLimitDecision>> {
+        let redis_key = format!("{}{key}", self.prefix);
+        let mut conn = self.conn.clone();
+        let (count, ttl_ms): (Option<i64>, i64) = redis::pipe()
+            .atomic()
+            .get(&redis_key)
+            .pttl(&redis_key)
+            .query_async(&mut conn)
+            .await
+            .map_err(box_err)?;
+        Ok(Some(if count.unwrap_or(0) < i64::from(limit) {
+            RateLimitDecision::Permitted
+        } else {
+            let left = u64::try_from(ttl_ms).ok().filter(|ms| *ms > 0);
+            RateLimitDecision::Limited {
+                retry_after: left.map_or(window, Duration::from_millis),
+            }
+        }))
+    }
 }
 
 #[cfg(test)]
@@ -340,6 +365,37 @@ mod tests {
         clear(&staging, key).await;
         clear(&production, key).await;
     }
+    /// Asking counts nothing, and answers what the next `check` would.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn live_peek_answers_like_check_and_spends_nothing() {
+        let Some(store) = live("peek").await else {
+            return;
+        };
+        let key = "client";
+        clear(&store, key).await;
+        const LIMIT: u32 = 2;
+        let window = Duration::from_secs(60);
+        for _ in 0..LIMIT {
+            for _ in 0..3 {
+                assert_eq!(
+                    store.peek(key, LIMIT, window).await.expect("peek"),
+                    Some(RateLimitDecision::Permitted)
+                );
+            }
+            assert_eq!(
+                store.check(key, LIMIT, window).await.expect("check"),
+                RateLimitDecision::Permitted
+            );
+        }
+        match store.peek(key, LIMIT, window).await.expect("peek") {
+            Some(RateLimitDecision::Limited { retry_after }) => {
+                assert!(retry_after > Duration::ZERO && retry_after <= window);
+            }
+            other => panic!("the budget is spent, got {other:?}"),
+        }
+        clear(&store, key).await;
+    }
+
     /// The deadline is the window's, set once, and the wait reported is that
     /// deadline's remainder.
     ///

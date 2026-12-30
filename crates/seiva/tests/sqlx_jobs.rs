@@ -1168,3 +1168,73 @@ async fn a_renewed_lease_keeps_the_job_and_a_stale_or_finished_one_cannot_be_ren
     let finished = queue.renew(&second, LONG_LEASE).await.expect("renew");
     assert!(!finished, "a finished job is nobody's");
 }
+
+#[tokio::test]
+async fn every_instant_the_queue_writes_or_compares_is_the_databases() {
+    // The database runs an hour ahead of this process: a function of that name in a schema
+    // searched before `pg_catalog`. A queue that read the worker's clock would stamp the
+    // hour before, and two workers would then judge one lease by two clocks.
+    const AHEAD: Duration = Duration::from_secs(3600);
+    let table = "jobs_one_clock";
+    let queue = live!(table);
+    let ahead = |instant: SystemTime, extra: Duration| {
+        let expected = SystemTime::now() + AHEAD + extra;
+        let off = instant
+            .duration_since(expected)
+            .unwrap_or_else(|earlier| earlier.duration());
+        assert!(off < Duration::from_secs(30), "{off:?} from the database");
+    };
+    sqlx::raw_sql(
+        "CREATE SCHEMA IF NOT EXISTS jobs_skew;
+         CREATE OR REPLACE FUNCTION jobs_skew.statement_timestamp() RETURNS timestamptz
+         LANGUAGE sql STABLE AS
+         $$ SELECT pg_catalog.statement_timestamp() + interval '1 hour' $$",
+    )
+    .execute(queue.pool())
+    .await
+    .expect("the skewed clock");
+    let options = (*queue.pool().connect_options())
+        .clone()
+        .options([("search_path", "jobs_skew,pg_catalog,public")]);
+    let pool = PgPool::connect_with(options).await.expect("connecting");
+    let queue = PgJobQueue::new(pool, PgJobsConfig::new().with_table(table).expect("table"));
+    let run_at = || async {
+        let sql = format!("SELECT run_at FROM {table}");
+        sqlx::query_scalar::<_, chrono::DateTime<chrono::Utc>>(sqlx::AssertSqlSafe(sql))
+            .fetch_one(queue.pool())
+            .await
+            .expect("run_at")
+            .into()
+    };
+    let claim = || async {
+        let mut jobs = queue.claim(&["k"], 1, LONG_LEASE).await.expect("claim");
+        assert_eq!(jobs.len(), 1, "a job due by the database's clock is due");
+        jobs.remove(0)
+    };
+
+    queue
+        .enqueue(NewJob::new("k", b"x".to_vec(), acme()))
+        .await
+        .expect("enqueue");
+    ahead(run_at().await, Duration::ZERO);
+    let job = claim().await;
+    ahead(job.lease_expires_at(), LONG_LEASE);
+    let again = queue.claim(&["k"], 1, LONG_LEASE).await.expect("claim");
+    assert!(
+        again.is_empty(),
+        "the lease holds by the clock it was set by"
+    );
+
+    // A longest possible lease is a long one, not an overflow.
+    assert!(queue.renew(&job, Duration::MAX).await.expect("renew"));
+    assert!(queue.renew(&job, LONG_LEASE).await.expect("renew"));
+    assert!(queue.retry(&job, Duration::ZERO).await.expect("retry"));
+    ahead(run_at().await, Duration::ZERO);
+
+    let job = claim().await;
+    assert!(queue.fail(&job, "no").await.expect("fail"));
+    let dead = queue.list_dead(&acme(), DEFAULT_DEAD_PAGE).await.unwrap();
+    ahead(dead[0].failed_at, Duration::ZERO);
+    assert!(queue.replay(&acme(), dead[0].id).await.expect("replay"));
+    ahead(run_at().await, Duration::ZERO);
+}

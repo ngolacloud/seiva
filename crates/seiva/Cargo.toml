@@ -105,6 +105,8 @@ serde_ignored = { version = "0.1", optional = true }
 # TOTP's default hash (RFC 6238), inside an HMAC: what authenticator apps compute.
 sha1 = { version = "0.10", optional = true }
 sha2 = { version = "0.10", optional = true }
+# The keepalive of the connections to PostgreSQL: tokio has no option for it.
+socket2 = { version = "0.6", features = ["all"], optional = true }
 # The runtime query API only, no compile-time macros: a build needs no DATABASE_URL. It
 # asks for Rust 1.94, newer than the workspace.
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "json", "chrono"], optional = true }
@@ -135,13 +137,13 @@ default = ["server"]
 
 # `seiva::http`: the axum transport. What `#[seiva::controller]` generates names it.
 http = [
-    "dep:axum", "dep:metrics", "dep:pin-project-lite", "identity",
+    "dep:async-trait", "dep:axum", "dep:metrics", "dep:pin-project-lite", "identity",
     "dep:serde_ignored", "dep:sha2", "dep:tokio", "dep:tower-http", "dep:tower-layer",
     "dep:tower-service", "dep:tracing", "tokio/rt", "tokio/sync", "tokio/time",
 ]
 # `seiva::server`: the process around it, with config, workers and shutdown.
 server = [
-    "http", "worker", "dep:hyper", "dep:hyper-util", "dep:tower", "dep:tracing-subscriber",
+    "http", "jwt", "worker", "dep:hyper", "dep:hyper-util", "dep:tower", "dep:tracing-subscriber",
     "tokio/rt-multi-thread", "tokio/net", "tokio/signal", "tokio/macros",
 ]
 # HTTP/2 beside HTTP/1 on the server.
@@ -167,17 +169,21 @@ worker = ["dep:metrics", "dep:tokio", "dep:tracing", "tokio/macros", "tokio/time
 resilience = ["dep:thiserror", "dep:tokio", "dep:tracing", "tokio/time"]
 # `seiva::client`: calls to another service, through `resilience`.
 client = ["resilience", "dep:async-trait"]
-# `seiva::identity`: who the caller is. Bearer tokens, JWT over JWKS, refresh sessions.
-identity = ["dep:getrandom", "dep:jsonwebtoken", "dep:sha2"]
+# `seiva::identity`: who the caller is. Bearer tokens, API keys, refresh sessions.
+identity = ["dep:getrandom", "dep:sha2"]
+# The JWT part of `seiva::identity`: verify over JWKS, and sign. It compiles AWS-LC, which is C.
+jwt = ["identity", "dep:jsonwebtoken"]
 # `seiva::auth`: passwords (Argon2id), permissions and the login throttle.
-auth = ["identity", "dep:argon2", "dep:password-hash", "dep:rpassword"]
+auth = ["identity", "dep:argon2", "dep:password-hash", "dep:rpassword", "dep:tokio", "tokio/rt", "tokio/sync"]
 # `seiva::mfa`: TOTP, recovery codes and step-up (ADR 0036). With `kms`, secrets are sealed.
 mfa = [
     "dep:async-trait", "dep:data-encoding", "dep:getrandom", "dep:hmac", "dep:sha1",
     "dep:sha2", "dep:subtle",
 ]
 # `seiva::oauth`: the OAuth 2.1 authorization server (ADR 0038).
-oauth = ["dep:async-trait", "dep:base64", "dep:getrandom", "dep:sha2"]
+oauth = ["identity", "dep:async-trait", "dep:base64"]
+# Its endpoints, which sign the tokens.
+oauth-server = ["oauth", "http", "jwt"]
 # `seiva::scim`: provisioning (ADR 0039). Its endpoints come with `http`.
 scim = ["dep:async-trait"]
 # `seiva::kms`: envelope encryption (ADR 0049), with the key in a file. Each remote
@@ -236,7 +242,13 @@ notifications = ["jobs"]
 # idempotency, audit, sessions and row-level security. With `jobs` it has the queue, with
 # `notifications` the inbox, with `webhook-delivery` the ledger of what is owed, and with
 # `rag` the pgvector index. It needs Rust 1.94.
-sqlx = ["ambient-tx", "events", "dep:chrono", "dep:getrandom", "dep:sqlx", "dep:thiserror"]
+sqlx = [
+    "ambient-tx", "events", "dep:chrono", "dep:getrandom", "dep:socket2", "dep:sqlx", "dep:thiserror",
+    "dep:tokio", "dep:tracing", "tokio/io-util", "tokio/macros", "tokio/net", "tokio/rt", "tokio/time",
+]
+# TLS to PostgreSQL, with `ring` as everywhere else and the public roots of webpki. A private
+# CA goes in the DSN, as `sslrootcert`.
+sqlx-tls = ["sqlx", "sqlx/tls-rustls-ring"]
 # `seiva::orm`: DORM, the native ORM (ADR 0063), over `sqlx` and in its transactions.
 orm = [
     "sqlx", "dep:base64", "dep:futures-util", "dep:hmac", "dep:sha2", "dep:thiserror",

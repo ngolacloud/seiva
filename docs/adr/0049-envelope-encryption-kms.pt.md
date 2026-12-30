@@ -107,6 +107,7 @@ chave, para o dxstorage poder adoptar o crate e re-selar aos poucos. O `open`
 recusa o `kms1:`, para que quem chama nunca aceite um blob solto onde espera um
 preso. O `with_open_only` acrescenta chaves fora do anel que só abrem (as chaves
 estáticas do dxstorage).
+Desde 2026-12-28, o `open_kms1_with_aad` abre um blob `kms1:` selado com dados associados.
 
 **Os portos de quem usa.** O `RingStore` guarda um anel embrulhado por *âmbito*
 (uma organização, uma instalação) com escritas **compare-and-swap** (o `load`

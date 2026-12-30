@@ -144,6 +144,14 @@ arranque. Um ficheiro que não se consegue ler é o erro de arranque
   reiniciar. Um `MtlsConfig` recarregável pode vir depois sem mudar o contrato do
   `CertificateAuthenticator`.
 
+### Acrescentado em 2026-12-28
+
+- **O certificado, a chave, a CA dos clientes e a CRL podem ser substituídos num servidor em execução**, todos
+  juntos ou nenhum: `MtlsConfig::replace`, e `MtlsFiles::reload` e `keep_fresh` sobre ficheiros. Substitui a
+  consequência acima. Um handshake novo usa o conjunto novo, e nenhuma sessão do antigo é retomada. Uma
+  ligação já aberta continua aberta, também a de um cliente revogado depois; o `CertificateAuthenticator` corre
+  em cada pedido e é onde se recusa logo esse cliente.
+
 ## Relacionadas
 
 - ADR 0006: identidade e autenticação (o `Principal`, a ordem do `authn`).

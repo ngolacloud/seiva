@@ -181,6 +181,15 @@ pub async fn permission_guard(
     request: Request,
     next: Next,
 ) -> Response {
+    enforce(required, request, next).await
+}
+
+/// The rule of [`permission_guard`], shared with the guard of a generated route.
+pub(crate) async fn enforce(
+    required: RequiredPermission,
+    request: Request,
+    next: Next,
+) -> Response {
     // Read the principal by reference — the guard only needs `&Principal`, never
     // an owned one, so a guarded route (and every PUBLIC route, where `required`
     // is empty) pays no `Principal` deep-clone (panel finding E2). The decision is

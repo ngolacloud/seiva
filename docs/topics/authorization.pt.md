@@ -19,6 +19,27 @@ tem `notes.create` recebe `403`, e quem não apresentou credencial recebe `401`.
 é OWASP API5 (autorização quebrada ao nível da função), fechada por construção — a
 permissão viaja com o contrato, não uma lista de middleware escrita à mão.
 
+### Quando a permissão depende da organização
+
+Uma pessoa pode ter um papel diferente em cada organização. Para uma fachada sob um pai, como
+`path = "orgs/{org}/channels"`, diz quem ela é ali:
+
+```rust
+#[async_trait]
+impl ScopedAuthorizer for Memberships {
+    async fn principal_in(&self, who: &Principal, parents: &Parents) -> PortResult<Option<Principal>> {
+        let Some(org) = parents.get("org") else { return Ok(None) };
+        let role = self.permissions_of(&who.subject, org).await?;
+        Ok(role.map(|permissions| Principal::in_tenant(&who.subject, org, permissions)))
+    }
+}
+// in the composition root, after the modules are merged
+let modules = ScopedAccess::new(Arc::new(Memberships { pool })).protect(modules);
+```
+
+`None` responde `404`, e um membro sem a permissão recebe `403`. O serviço recebe um `Ctx` dessa
+organização. Cobre só o HTTP, e não as [ferramentas de agentes](agent-tools.md) (ADR 0066).
+
 ## Ao nível do objecto: `Scoped<T>` (BOLA)
 
 A permissão ao nível da função não chega: quem tem autorização para ler *uma* nota

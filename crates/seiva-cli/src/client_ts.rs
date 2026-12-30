@@ -4,13 +4,15 @@
 //! The output is one dependency-free file over the platform `fetch`: an interface
 //! per named schema (`components.schemas`), a request and a response type per
 //! operation (named from its `operationId`), and a `Client` class with one method
-//! per operation. A non-2xx answer throws an `ApiError` carrying the RFC 9457
-//! `Problem`. Pure: the document in, the source text out.
+//! per operation. An answer that is not what the document says throws an `ApiError`, with
+//! the RFC 9457 `Problem` when the server sent one. Pure: the document in, the source text out.
+
+use std::collections::HashSet;
 
 use serde_json::Value;
 
 /// `catalog_list` → `CatalogList`; `notes.create` → `NotesCreate`.
-fn pascal(id: &str) -> String {
+pub fn pascal(id: &str) -> String {
     id.split(|c: char| !c.is_ascii_alphanumeric())
         .filter(|w| !w.is_empty())
         .map(|w| {
@@ -47,12 +49,13 @@ fn key(name: &str) -> String {
     }
 }
 
-/// The name of a path parameter as an argument. `body` and `query` are the other
+/// The name of a path parameter as an argument. `body`, `query` and `headers` are the other
 /// arguments of a method, and a reserved word cannot name one.
 fn argument(name: &str) -> String {
     const TAKEN: &[&str] = &[
         "body",
         "query",
+        "headers",
         "break",
         "case",
         "catch",
@@ -111,19 +114,26 @@ fn argument(name: &str) -> String {
 }
 
 /// The TypeScript type for a JSON Schema, at `indent` levels for object bodies.
-fn ts_type(schema: &Value, indent: usize) -> String {
+///
+/// `open` is for what the server sends: its enums accept a value that this client does not
+/// know, because an API adds values without a new version.
+fn ts_type(schema: &Value, indent: usize, open: bool) -> String {
     if let Some(r) = schema.get("$ref").and_then(Value::as_str) {
         return r.rsplit('/').next().unwrap_or("unknown").to_owned();
     }
     if let Some(values) = schema.get("enum").and_then(Value::as_array) {
-        let lits: Vec<String> = values.iter().map(Value::to_string).collect();
+        let mut lits: Vec<String> = values.iter().map(Value::to_string).collect();
+        // One value alone is the tag of a variant, and an open tag would tell nothing apart.
+        if open && values.iter().filter(|v| v.is_string()).count() > 1 {
+            lits.push("(string & {})".to_owned());
+        }
         if !lits.is_empty() {
             return lits.join(" | ");
         }
     }
     for union in ["oneOf", "anyOf"] {
         if let Some(variants) = schema.get(union).and_then(Value::as_array) {
-            let types: Vec<String> = variants.iter().map(|v| ts_type(v, indent)).collect();
+            let types: Vec<String> = variants.iter().map(|v| ts_type(v, indent, open)).collect();
             return types.join(" | ");
         }
     }
@@ -135,7 +145,7 @@ fn ts_type(schema: &Value, indent: usize) -> String {
                 .map(|t| {
                     let mut single = schema.clone();
                     single["type"] = Value::String(t.to_owned());
-                    ts_type(&single, indent)
+                    ts_type(&single, indent, open)
                 })
                 .collect();
             return parts.join(" | ");
@@ -151,21 +161,26 @@ fn ts_type(schema: &Value, indent: usize) -> String {
         "array" => {
             let item = schema
                 .get("items")
-                .map_or_else(|| "unknown".to_owned(), |i| ts_type(i, indent));
+                .map_or_else(|| "unknown".to_owned(), |i| ts_type(i, indent, open));
             if item.contains(' ') && !item.starts_with('{') {
                 format!("({item})[]")
             } else {
                 format!("{item}[]")
             }
         }
-        "object" | "" if schema.get("properties").is_some() => object_type(schema, indent),
-        "object" => "Record<string, unknown>".to_owned(),
+        "object" | "" if schema.get("properties").is_some() => object_type(schema, indent, open),
+        "object" => {
+            let value = schema
+                .get("additionalProperties")
+                .map_or_else(|| "unknown".to_owned(), |v| ts_type(v, indent, open));
+            format!("Record<string, {value}>")
+        }
         _ => "unknown".to_owned(),
     }
 }
 
 /// `{ a: T; b?: U }` laid out one property per line.
-fn object_type(schema: &Value, indent: usize) -> String {
+fn object_type(schema: &Value, indent: usize, open: bool) -> String {
     let required: Vec<&str> = schema
         .get("required")
         .and_then(Value::as_array)
@@ -194,7 +209,7 @@ fn object_type(schema: &Value, indent: usize) -> String {
             out.push_str(&format!(
                 "{pad}{}{optional}: {};\n",
                 key(name),
-                ts_type(prop, indent + 1)
+                ts_type(prop, indent + 1, open)
             ));
         }
     }
@@ -211,20 +226,28 @@ fn json_schema(container: &Value) -> Option<&Value> {
         .get("schema")
 }
 
-/// One operation, as the client renders it.
-struct Op {
-    method: String,
-    path: String,
-    name: String,
-    type_base: String,
-    requires: Option<String>,
-    path_params: Vec<String>,
-    query: Vec<(String, bool, String)>,
-    body: Option<Value>,
-    response: Option<Value>,
+/// One operation, as a client renders it.
+pub struct Op {
+    pub method: String,
+    pub path: String,
+    pub id: String,
+    pub requires: Option<String>,
+    pub path_params: Vec<String>,
+    pub query: Vec<Param>,
+    pub headers: Vec<Param>,
+    pub body: Option<Value>,
+    pub response: Option<Value>,
 }
 
-fn operations(doc: &Value) -> Vec<Op> {
+/// A parameter of the query or of the headers.
+pub struct Param {
+    pub name: String,
+    pub required: bool,
+    pub schema: Value,
+}
+
+/// Every operation of `doc`, by path and verb. All the generators read this one.
+pub fn operations(doc: &Value) -> Vec<Op> {
     const METHODS: &[&str] = &["get", "post", "put", "patch", "delete"];
     let mut ops = Vec::new();
     let Some(paths) = doc.get("paths").and_then(Value::as_object) else {
@@ -239,28 +262,42 @@ fn operations(doc: &Value) -> Vec<Op> {
                 .get("operationId")
                 .and_then(Value::as_str)
                 .map_or_else(|| format!("{method}{path}"), ToOwned::to_owned);
-            let params = op
-                .get("parameters")
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_default();
-            let path_params = params
-                .iter()
-                .filter(|p| p.get("in").and_then(Value::as_str) == Some("path"))
-                .filter_map(|p| p.get("name").and_then(Value::as_str).map(ToOwned::to_owned))
-                .collect();
-            let query = params
-                .iter()
-                .filter(|p| p.get("in").and_then(Value::as_str) == Some("query"))
-                .filter_map(|p| {
-                    let name = p.get("name").and_then(Value::as_str)?.to_owned();
-                    let required = p.get("required").and_then(Value::as_bool).unwrap_or(false);
-                    let ty = p
-                        .get("schema")
-                        .map_or_else(|| "string".to_owned(), |s| ts_type(s, 2));
-                    Some((name, required, ty))
-                })
-                .collect();
+            let declared = |of: &Value| {
+                let list = of.get("parameters").and_then(Value::as_array).cloned();
+                list.unwrap_or_default()
+            };
+            let mut params: Vec<Value> = declared(op);
+            params.extend(declared(item));
+            // Seiva writes them in place; a document completed by hand may point to them.
+            for param in &mut params {
+                if let Some(at) = param.get("$ref").and_then(Value::as_str) {
+                    let at = at.trim_start_matches('#').to_owned();
+                    *param = doc.pointer(&at).cloned().unwrap_or_default();
+                }
+            }
+            let of = |location: &str| -> Vec<Param> {
+                let mut found: Vec<Param> = Vec::new();
+                for param in params.iter().filter(|p| p["in"] == location) {
+                    let Some(name) = param["name"].as_str() else {
+                        continue;
+                    };
+                    // The operation's own comes first, and replaces the one of its path.
+                    if found.iter().all(|p| p.name != name) {
+                        found.push(Param {
+                            name: name.to_owned(),
+                            required: param["required"].as_bool().unwrap_or(false),
+                            schema: param.get("schema").cloned().unwrap_or_default(),
+                        });
+                    }
+                }
+                found
+            };
+            // OpenAPI gives these three to the media types and the security scheme.
+            let mut headers = of("header");
+            headers.retain(|h| {
+                !["accept", "content-type", "authorization"]
+                    .contains(&h.name.to_ascii_lowercase().as_str())
+            });
             let response = op
                 .get("responses")
                 .and_then(Value::as_object)
@@ -275,14 +312,14 @@ fn operations(doc: &Value) -> Vec<Op> {
             ops.push(Op {
                 method: method.to_uppercase(),
                 path: path.clone(),
-                name: camel(&id),
-                type_base: pascal(&id),
+                id,
                 requires: op
                     .get("x-seiva-requires")
                     .and_then(Value::as_str)
                     .map(ToOwned::to_owned),
-                path_params,
-                query,
+                path_params: of("path").into_iter().map(|p| p.name).collect(),
+                query: of("query"),
+                headers,
                 body: op.get("requestBody").and_then(json_schema).cloned(),
                 response,
             });
@@ -290,6 +327,57 @@ fn operations(doc: &Value) -> Vec<Op> {
     }
     ops.sort_by(|a, b| (&a.path, &a.method).cmp(&(&b.path, &b.method)));
     ops
+}
+
+/// The named schemas that a response can hold, at any depth.
+fn answered(doc: &Value) -> HashSet<String> {
+    fn refs(value: &Value, out: &mut Vec<String>) {
+        match value {
+            Value::Object(map) => {
+                if let Some(at) = map.get("$ref").and_then(Value::as_str) {
+                    out.extend(at.rsplit('/').next().map(ToOwned::to_owned));
+                }
+                map.values().for_each(|v| refs(v, out));
+            }
+            Value::Array(items) => items.iter().for_each(|v| refs(v, out)),
+            _ => {}
+        }
+    }
+    let mut queue = Vec::new();
+    for item in doc["paths"]
+        .as_object()
+        .into_iter()
+        .flat_map(|p| p.values())
+    {
+        for op in item.as_object().into_iter().flat_map(|i| i.values()) {
+            refs(&op["responses"], &mut queue);
+        }
+    }
+    let mut seen = HashSet::new();
+    while let Some(name) = queue.pop() {
+        if seen.insert(name.clone()) {
+            refs(&doc["components"]["schemas"][&name], &mut queue);
+            refs(&doc["components"]["responses"][&name], &mut queue);
+        }
+    }
+    seen
+}
+
+/// `{ a: T; b?: U }`, on one line: the query or the headers of a method.
+fn argument_object(params: &[Param]) -> String {
+    let fields: Vec<String> = params
+        .iter()
+        .map(|p| {
+            let optional = if p.required { "" } else { "?" };
+            let ty = if p.schema.is_null() {
+                "string".to_owned()
+            } else {
+                ts_type(&p.schema, 2, false)
+            };
+            format!("{}{optional}: {ty}", key(&p.name))
+        })
+        .collect();
+    format!("{{ {} }}", fields.join("; "))
 }
 
 /// The whole TypeScript client for `doc`.
@@ -308,6 +396,7 @@ pub fn typescript_client(doc: &Value) -> String {
     );
 
     // Named schemas.
+    let answered = answered(doc);
     let mut has_problem = false;
     if let Some(schemas) = doc
         .pointer("/components/schemas")
@@ -318,7 +407,10 @@ pub fn typescript_client(doc: &Value) -> String {
             if let Some(desc) = schema.get("description").and_then(Value::as_str) {
                 out.push_str(&format!("/** {desc} */\n"));
             }
-            out.push_str(&format!("export type {name} = {};\n\n", ts_type(schema, 0)));
+            out.push_str(&format!(
+                "export type {name} = {};\n\n",
+                ts_type(schema, 0, answered.contains(name))
+            ));
         }
     }
     if !has_problem {
@@ -332,15 +424,15 @@ pub fn typescript_client(doc: &Value) -> String {
         if let Some(body) = &op.body {
             out.push_str(&format!(
                 "export type {}Request = {};\n",
-                op.type_base,
-                ts_type(body, 0)
+                pascal(&op.id),
+                ts_type(body, 0, false)
             ));
         }
         if let Some(resp) = &op.response {
             out.push_str(&format!(
                 "export type {}Response = {};\n",
-                op.type_base,
-                ts_type(resp, 0)
+                pascal(&op.id),
+                ts_type(resp, 0, true)
             ));
         }
         if op.body.is_some() || op.response.is_some() {
@@ -349,15 +441,21 @@ pub fn typescript_client(doc: &Value) -> String {
     }
 
     out.push_str(
-        r#"/** A non-2xx answer; `problem` is the server's RFC 9457 body when it sent one. */
+        r#"/**
+ * An answer that is not what the document says. `problem` is the RFC 9457 body, when the
+ * server sent one; a proxy in front of it does not.
+ */
 export class ApiError extends Error {
   readonly status: number;
   readonly problem?: Problem;
-  constructor(status: number, problem?: Problem) {
-    super(problem?.title ?? `HTTP ${status}`);
+  /** The headers of the answer, such as `Retry-After`. */
+  readonly headers: Headers;
+  constructor(status: number, problem?: Problem, headers?: Headers, message?: string) {
+    super(message ?? problem?.title ?? `HTTP ${status}`);
     this.name = "ApiError";
     this.status = status;
     this.problem = problem;
+    this.headers = headers ?? new Headers();
   }
 }
 
@@ -370,6 +468,14 @@ export interface ClientOptions {
   fetch?: typeof fetch;
 }
 
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
 export class Client {
   readonly #options: ClientOptions;
 
@@ -377,16 +483,46 @@ export class Client {
     this.#options = options;
   }
 
-  async #request<T>(method: string, path: string, query?: Record<string, unknown>, body?: unknown): Promise<T> {
+  /**
+   * One call, with the status and the headers of its answer beside the data:
+   * `const { data, headers } = await api.withResponse((api) => api.notesCreate(note))`.
+   */
+  async withResponse<T>(call: (client: Client) => Promise<T>): Promise<{ data: T; status: number; headers: Headers }> {
+    let status = 0;
+    let headers = new Headers();
+    const send = this.#options.fetch ?? fetch;
+    const client = new Client({
+      ...this.#options,
+      fetch: async (input, init) => {
+        const response = await send(input, init);
+        ({ status, headers } = response);
+        return response;
+      },
+    });
+    const data = await call(client);
+    return { data, status, headers };
+  }
+
+  async #request<T>(
+    method: string,
+    path: string,
+    query?: Record<string, unknown>,
+    body?: unknown,
+    declared?: Record<string, unknown>,
+  ): Promise<T> {
     const url = new URL(path, this.#options.baseUrl);
     for (const [name, value] of Object.entries(query ?? {})) {
       // An object in the query is sent as its fields, as the document says.
-      const fields = typeof value === "object" && value !== null ? Object.entries(value) : [[name, value]];
+      const fields: [string, unknown][] =
+        typeof value === "object" && value !== null ? Object.entries(value) : [[name, value]];
       for (const [field, item] of fields) {
         if (item !== undefined && item !== null) url.searchParams.set(field, String(item));
       }
     }
     const headers: Record<string, string> = { accept: "application/json" };
+    for (const [name, value] of Object.entries(declared ?? {})) {
+      if (value !== undefined && value !== null) headers[name] = String(value);
+    }
     const token = typeof this.#options.token === "function" ? await this.#options.token() : this.#options.token;
     if (token) headers.authorization = `Bearer ${token}`;
     if (body !== undefined) headers["content-type"] = "application/json";
@@ -396,8 +532,16 @@ export class Client {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await response.text();
-    const parsed: unknown = text ? JSON.parse(text) : undefined;
-    if (!response.ok) throw new ApiError(response.status, parsed as Problem | undefined);
+    const parsed = parseJson(text);
+    if (!response.ok) {
+      const json = /^application\/([^;]+\+)?json\b/i.test(response.headers.get("content-type") ?? "");
+      const problem = json && typeof parsed === "object" && parsed !== null ? (parsed as Problem) : undefined;
+      throw new ApiError(response.status, problem, response.headers);
+    }
+    if (text && parsed === undefined) {
+      const message = `HTTP ${response.status} with a body that is not JSON`;
+      throw new ApiError(response.status, undefined, response.headers, message);
+    }
     return parsed as T;
   }
 "#,
@@ -409,20 +553,17 @@ export class Client {
             .map(|p| format!("{}: string | number", argument(p)))
             .collect();
         if op.body.is_some() {
-            args.push(format!("body: {}Request", op.type_base));
+            args.push(format!("body: {}Request", pascal(&op.id)));
         }
-        if !op.query.is_empty() {
-            let fields: Vec<String> = op
-                .query
-                .iter()
-                .map(|(n, req, ty)| format!("{}{}: {ty}", key(n), if *req { "" } else { "?" }))
-                .collect();
-            let all_optional = op.query.iter().all(|(_, req, _)| !req);
-            args.push(format!(
-                "query{}: {{ {} }}",
-                if all_optional { "?" } else { "" },
-                fields.join("; ")
-            ));
+        // A required argument cannot come after an optional one.
+        let mut objects = [("query", &op.query), ("headers", &op.headers)];
+        let optional = |params: &[Param]| params.iter().all(|p| !p.required);
+        objects.sort_by_key(|(_, params)| optional(params));
+        for (name, params) in objects {
+            if !params.is_empty() {
+                let mark = if optional(params) { "?" } else { "" };
+                args.push(format!("{name}{mark}: {}", argument_object(params)));
+            }
         }
         let mut url = op.path.clone();
         for p in &op.path_params {
@@ -432,7 +573,7 @@ export class Client {
             );
         }
         let ret = if op.response.is_some() {
-            format!("{}Response", op.type_base)
+            format!("{}Response", pascal(&op.id))
         } else {
             "void".to_owned()
         };
@@ -441,14 +582,15 @@ export class Client {
             .as_deref()
             .map_or_else(|| "public".to_owned(), |r| format!("requires `{r}`"));
         out.push_str(&format!(
-            "\n  /** `{} {}` — {access}. */\n  {}({}): Promise<{ret}> {{\n    return this.#request<{ret}>(\"{}\", `{url}`, {}, {});\n  }}\n",
+            "\n  /** `{} {}` — {access}. */\n  {}({}): Promise<{ret}> {{\n    return this.#request<{ret}>(\"{}\", `{url}`, {}, {}{});\n  }}\n",
             op.method,
             op.path,
-            op.name,
+            camel(&op.id),
             args.join(", "),
             op.method,
             if op.query.is_empty() { "undefined" } else { "query" },
             if op.body.is_some() { "body" } else { "undefined" },
+            if op.headers.is_empty() { "" } else { ", headers" },
         ));
     }
     out.push_str("}\n");
@@ -524,7 +666,7 @@ mod tests {
             owner: Change<u128>,
         }
         assert_eq!(
-            ts_type(&Update::schema(), 0),
+            ts_type(&Update::schema(), 0, false),
             "{\n  due?: string | null;\n  \
              /** `u128`: exact only up to 2^53 once `JSON.parse` reads it. */\n  \
              owner?: number | null;\n  \
@@ -642,5 +784,176 @@ mod tests {
             ),
             "{ts}"
         );
+    }
+
+    /// What a document completed by hand may hold: headers, a map and enums.
+    fn completed() -> Value {
+        serde_json::json!({
+            "info": { "title": "jobs", "version": "1" },
+            "paths": { "/v1/jobs": {
+                "parameters": [{ "$ref": "#/components/parameters/Trace" }],
+                "post": {
+                    "operationId": "jobs_create",
+                    "parameters": [
+                        { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string" } },
+                        { "name": "Authorization", "in": "header", "required": true },
+                        { "name": "dry", "in": "query", "schema": { "type": "boolean" } }
+                    ],
+                    "requestBody": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NewJob" } } } },
+                    "responses": { "202": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Job" } } } } }
+                }
+            } },
+            "components": {
+                "parameters": { "Trace": { "name": "X-Trace", "in": "header", "schema": { "type": "integer" } } },
+                "schemas": {
+                    "Job": { "type": "object", "required": ["labels", "state", "after"], "properties": {
+                        "labels": { "type": "object", "additionalProperties": { "type": "string" } },
+                        "state": { "$ref": "#/components/schemas/State" },
+                        "after": { "type": "array", "items": { "$ref": "#/components/schemas/Job" } },
+                        "tag": { "type": "string", "enum": ["job"] }
+                    } },
+                    "NewJob": { "type": "object", "required": ["kind"], "properties": {
+                        "kind": { "type": "string", "enum": ["import", "export"] },
+                        "extra": { "type": "object" }
+                    } },
+                    "State": { "type": "string", "enum": ["queued", "running"] }
+                }
+            }
+        })
+    }
+
+    #[test]
+    fn declared_headers_are_an_argument_before_the_optional_ones() {
+        let ts = typescript_client(&completed());
+        assert!(
+            ts.contains(
+                "jobsCreate(body: JobsCreateRequest, headers: { \"Idempotency-Key\": string; \
+                 \"X-Trace\"?: number }, query?: { dry?: boolean }): Promise<JobsCreateResponse>"
+            ),
+            "{ts}"
+        );
+        assert!(
+            ts.contains("(\"POST\", `/v1/jobs`, query, body, headers);"),
+            "{ts}"
+        );
+    }
+
+    #[test]
+    fn a_map_keeps_its_value_type_and_only_an_answer_has_open_enums() {
+        let ts = typescript_client(&completed());
+        for line in [
+            "labels: Record<string, string>;",
+            "extra?: Record<string, unknown>;",
+            "export type State = \"queued\" | \"running\" | (string & {});",
+            "kind: \"import\" | \"export\";",
+            "tag?: \"job\";",
+        ] {
+            assert!(ts.contains(line), "no `{line}` in:\n{ts}");
+        }
+    }
+
+    /// Runs the client in Node, which reads TypeScript since 22.18, and checks its types with
+    /// the `tsc` that `SEIVA_TSC` names, because Node ignores them. With `SEIVA_TSC` set, the
+    /// absence of Node is a failure.
+    #[test]
+    fn the_client_sends_and_reads_what_the_server_does() {
+        let has = |node: &std::process::Output| node.stdout.starts_with(b"strip");
+        let node = std::process::Command::new("node")
+            .args(["-p", "process.features.typescript"])
+            .output();
+        if !node.as_ref().is_ok_and(has) {
+            assert!(
+                std::env::var_os("SEIVA_TSC").is_none(),
+                "no Node that reads TypeScript: {node:?}"
+            );
+            eprintln!("skipping: no Node that reads TypeScript");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("seiva-client-ts-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("api.ts"), typescript_client(&completed())).unwrap();
+        std::fs::write(
+            dir.join("run.mts"),
+            r#"
+import assert from "node:assert/strict";
+import { ApiError, Client } from "./api.ts";
+
+let answer: () => Response;
+let sent: Headers;
+const api = new Client({
+  baseUrl: "http://service.test",
+  fetch: async (_url, init) => {
+    sent = new Headers(init?.headers);
+    return answer();
+  },
+});
+const call = (client: Client) => client.jobsCreate({ kind: "import" }, { "Idempotency-Key": "k1" });
+const refused = async (body: string | null, status: number, headers: Record<string, string>) => {
+  answer = () => new Response(body, { status, headers });
+  const error = await call(api).then(() => assert.fail("it was accepted"), (e) => e);
+  assert(error instanceof ApiError, String(error));
+  assert.equal(error.status, status);
+  return error;
+};
+const html = { "content-type": "text/html" };
+const problem = { "content-type": "application/problem+json", "retry-after": "7" };
+
+assert.equal((await refused("<html>Bad gateway</html>", 502, html)).problem, undefined);
+assert.equal((await refused(null, 503, {})).problem, undefined);
+assert.equal((await refused('{"title":"cut', 500, problem)).problem, undefined);
+const limited = await refused('{"title":"Slow down","status":429}', 429, problem);
+assert.equal(limited.problem?.title, "Slow down");
+assert.equal(limited.headers.get("retry-after"), "7");
+assert.match((await refused("<html>Sign in</html>", 200, html)).message, /not JSON/);
+
+assert.equal(sent!.get("idempotency-key"), "k1");
+assert.equal(sent!.has("x-trace"), false);
+answer = () => Response.json({ state: "paused" }, { status: 202, headers: { location: "/v1/jobs/1" } });
+assert.equal((await call(api)).state, "paused");
+const full = await api.withResponse(call);
+assert.deepEqual([full.data.state, full.status, full.headers.get("location")], ["paused", 202, "/v1/jobs/1"]);
+"#,
+        )
+        .unwrap();
+        let ran = std::process::Command::new("node")
+            .arg(dir.join("run.mts"))
+            .output()
+            .unwrap();
+        std::fs::write(
+            dir.join("types.mts"),
+            r#"
+import type { Job, State } from "./api.ts";
+declare const job: Job;
+const team: string = job.labels["team"];
+const next: State = "paused";
+const name = (s: State): string => {
+  switch (s) {
+    case "queued": return "q";
+    default: return s;
+  }
+};
+void [team, next, name];
+"#,
+        )
+        .unwrap();
+        let typed = std::env::var_os("SEIVA_TSC").map(|tsc| {
+            std::process::Command::new(tsc)
+                .args(["--strict", "--noEmit", "--target", "es2022"])
+                .args(["--module", "nodenext", "--lib", "es2022,dom,dom.iterable"])
+                .args(["--allowImportingTsExtensions", "--typeRoots", "."])
+                .args(["api.ts", "types.mts"])
+                .current_dir(&dir)
+                .output()
+                .unwrap()
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+        for output in std::iter::once(ran).chain(typed) {
+            let text = [output.stdout, output.stderr].concat();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&text)
+            );
+        }
     }
 }

@@ -40,6 +40,10 @@ DTO não declara é recusado com `422`. Para ficheiros grandes, ver
   validação tornam-se `422 Unprocessable Entity`; um `#[requires]` não satisfeito é
   `403` (ou `401` quando não foi fornecida credencial, ou foi uma inválida).
 
+  Uma aplicação cujos clientes já lêem outra forma pode mantê-la, com
+  `ErrorFormat::json(…).apply(router)`: escreve o corpo de cada `Problem` a partir de um tipo
+  teu, e descreve esse tipo no documento OpenAPI (ADR 0067).
+
   Uma fachada que precise de dizer ao cliente mais do que o texto pode acrescentar
   membros de extensão RFC 9457 (§3.2) com `Problem::with_extension(name, value)`;
   aparecem ao lado dos membros padrão. Um nome padrão (`type`, `title`, `status`,

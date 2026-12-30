@@ -51,11 +51,12 @@ impl DocumentSource for Articles {
     }
 }
 
-/// Fails its first `failures` calls, and takes a while over the text `old`.
+/// Fails its first `failures` calls, and answers for the text `old` when `finish_old` says so.
 #[derive(Default)]
 struct Model {
     failures: AtomicIsize,
     busy_with_old: Notify,
+    finish_old: Notify,
 }
 
 #[async_trait]
@@ -66,7 +67,7 @@ impl Embedder for Model {
         }
         if inputs == ["old"] {
             self.busy_with_old.notify_one();
-            tokio::time::sleep(Duration::from_millis(500)).await;
+            self.finish_old.notified().await;
         }
         HashEmbedder::new(8).embed(model, inputs).await
     }
@@ -262,6 +263,7 @@ async fn a_replica_slow_on_the_old_text_does_not_have_the_last_word() {
     let indexed = "SELECT document, body FROM seiva_rag_chunks";
     assert_eq!(table(&pool, indexed).await["a"], "new");
 
+    model.finish_old.notify_one();
     assert!(slow.await.expect("the slow replica") >= 1);
     assert_eq!(table(&pool, indexed).await["a"], "new");
 }

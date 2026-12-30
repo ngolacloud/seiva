@@ -64,6 +64,18 @@ pub trait Vms {
 
 A method has one route, so adding `#[route]` to a published method breaks its clients.
 
+To read a request header, declare it on a method that takes `ctx: &Ctx`:
+
+```rust
+#[route(PATCH, "{id}")]
+#[header("If-Match", required)]            // without it, 400
+#[header("Idempotency-Key")]
+async fn update(&self, ctx: &Ctx, id: String, cmd: UpdateVm) -> Result<VmDto, VmError>;
+// in the service: ctx.header("If-Match")
+```
+
+The OpenAPI document lists it. `ctx.header` answers `None` for a header that the method does not declare.
+
 ### A facade under a parent
 
 `path` in `#[facade]` says where the whole facade lives, after the version and in place of the plural of

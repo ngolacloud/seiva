@@ -33,6 +33,7 @@
 //!             params: &[Param { name: "cmd", ty: "CreateNote" }],
 //!             output: "Result<NoteDto, String>",
 //!             route: None,
+//!             headers: &[],
 //!         }],
 //!     };
 //! }
@@ -93,6 +94,46 @@ pub struct MethodDescriptor {
     /// The route the method's `#[route(..)]` declares, or `None` when it has the route
     /// of its name (see [`resolve_route`]).
     pub route: Option<DeclaredRoute>,
+    /// The request headers the method declares with `#[header(..)]`.
+    pub headers: &'static [DeclaredHeader],
+}
+
+/// A request header that a facade method declares with `#[header("If-Match")]`, or
+/// `#[header("If-Match", required)]` (ADR 0065). The method reads it with
+/// [`Ctx::header`](crate::wire::Ctx::header).
+///
+/// ```
+/// use seiva_core::{contract::Facade, wire::Ctx};
+///
+/// #[seiva_core::facade(version = "v1")]
+/// pub trait Vms {
+///     #[requires("vms.update")]
+///     #[route(PATCH, "{id}")]
+///     #[header("If-Match", required)]
+///     async fn update(&self, ctx: &Ctx, id: String) -> Result<(), String>;
+/// }
+///
+/// let update = VmsFacade::DESCRIPTOR.method("update").unwrap();
+/// assert_eq!(update.headers[0].name, "If-Match");
+/// assert!(update.headers[0].required);
+/// ```
+///
+/// A method that could not read it does not compile:
+///
+/// ```compile_fail
+/// #[seiva_core::facade(version = "v1")]
+/// pub trait Vms {
+///     #[requires("vms.update")]
+///     #[header("If-Match")]
+///     async fn update(&self, id: String) -> Result<(), String>;
+/// }
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeclaredHeader {
+    /// The name, as the contract writes it. Names are compared without regard to case.
+    pub name: &'static str,
+    /// Whether a request without it is refused with a `400`.
+    pub required: bool,
 }
 
 /// The verb and the path a facade method declares with `#[route(VERB, "path")]`
@@ -862,6 +903,7 @@ mod tests {
         params: &[],
         output: "()",
         route: None,
+        headers: &[],
     };
 
     fn facade(name: &'static str, version: &'static str) -> FacadeDescriptor {
@@ -951,6 +993,7 @@ mod tests {
     ) -> MethodDescriptor {
         MethodDescriptor {
             route: Some(DeclaredRoute { verb, path }),
+            headers: &[],
             name,
             params,
             ..LIST
