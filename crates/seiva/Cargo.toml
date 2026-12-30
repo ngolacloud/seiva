@@ -245,7 +245,7 @@ orm = [
 ]
 # `seiva::ambient_tx`: the transaction a repository joins without being handed it. For
 # writing an adapter over another SQL library.
-ambient-tx = ["dep:tokio", "tokio/rt", "tokio/sync"]
+ambient-tx = ["dep:thiserror", "dep:tokio", "tokio/rt", "tokio/sync"]
 # `seiva::llm`: the model port, the routes and the provider codecs (ADR 0048). It links no
 # HTTP client; `llm-client` brings one.
 llm = ["resilience", "dep:async-trait", "dep:futures-core", "dep:futures-util", "dep:thiserror", "dep:tokio", "dep:tracing"]
