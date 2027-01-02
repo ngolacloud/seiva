@@ -72,6 +72,9 @@ pub async fn connect(config: &SeaOrmConfig) -> Result<DatabaseConnection, sea_or
 /// A statement that fails aborts the whole transaction, even if its error is ignored. To go
 /// on after a failure that is expected, run the statement in a savepoint: `txn.begin()`.
 ///
+/// The closure has the transaction to itself. Anything in it that needs the transaction again,
+/// such as the outbox publisher or another `with_current_tx`, gets an error.
+///
 /// ```ignore
 /// seiva_persistence::seaorm::with_current_tx(|txn| Box::pin(async move {
 ///     use sea_orm::{ConnectionTrait, Statement, DatabaseBackend, Value};

@@ -28,8 +28,23 @@ use seiva_core::ports::{BoxError, PortResult, Scope};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, MutexGuard};
 use tokio::task::LocalKey;
+
+tokio::task_local! {
+    /// The transactions lent to the closures this code runs inside of, by address. A list,
+    /// because a closure may open another transaction, or use another adapter's.
+    static LENT: Vec<usize>;
+}
+
+/// The transaction was asked for from inside the closure it is lent to. Waiting for it there
+/// would be waiting for itself.
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "the transaction is lent to the `with_current_tx` closure this call is inside of: use the \
+     handle the closure received, or make the call after it returns"
+)]
+pub(crate) struct AlreadyLent;
 
 /// Boxes any concrete error as the port boundary's opaque [`BoxError`].
 #[must_use]
@@ -83,10 +98,27 @@ impl<T> TxState<T> {
     }
 
     /// The handle itself. Whoever holds the guard keeps every other future of the unit of
-    /// work waiting for it.
-    #[cfg(feature = "orm")]
-    pub(crate) async fn handle(&self) -> tokio::sync::MutexGuard<'_, Option<T>> {
-        self.tx.lock().await
+    /// work waiting for it. Code inside the closure it is lent to is refused instead.
+    pub(crate) async fn handle(&self) -> Result<MutexGuard<'_, Option<T>>, AlreadyLent> {
+        if LENT
+            .try_with(|lent| lent.contains(&self.address()))
+            .unwrap_or(false)
+        {
+            return Err(AlreadyLent);
+        }
+        Ok(self.tx.lock().await)
+    }
+
+    /// Runs `work`, the future of a closure that holds the handle.
+    async fn lend<F: Future>(&self, work: F) -> F::Output {
+        let mut lent = LENT.try_with(Clone::clone).unwrap_or_default();
+        lent.push(self.address());
+        LENT.scope(lent, work).await
+    }
+
+    /// What tells this transaction from the others that are open.
+    fn address(&self) -> usize {
+        std::ptr::from_ref(self).addr()
     }
 
     #[cfg(feature = "orm")]
@@ -108,7 +140,7 @@ impl<T> TxState<T> {
 /// The closure returns a **boxed** future whose lifetime is tied to the borrowed
 /// `&mut T` (the `for<'c>` bound), which is what lets the body `.await` while holding
 /// the reference. Returns [`no_ambient_tx`] if `key` is unbound (called outside a
-/// `UnitOfWork::transaction`).
+/// `UnitOfWork::transaction`), and an error if `f` asks for the same handle again.
 pub async fn with_current_tx_mut<T, F, R>(
     key: &'static LocalKey<Arc<TxState<T>>>,
     backend: &'static str,
@@ -121,9 +153,9 @@ where
     let state = key
         .try_with(Arc::clone)
         .map_err(|_| no_ambient_tx(backend))?;
-    let mut guard = state.tx.lock().await;
+    let mut guard = state.handle().await?;
     let tx = guard.as_mut().ok_or_else(|| no_ambient_tx(backend))?;
-    f(tx).await
+    state.lend(f(tx)).await
 }
 
 /// Runs `f` with a **shared** borrow of the current unit of work's handle, read from
@@ -141,9 +173,9 @@ where
     let state = key
         .try_with(Arc::clone)
         .map_err(|_| no_ambient_tx(backend))?;
-    let guard = state.tx.lock().await;
+    let guard = state.handle().await?;
     let tx = guard.as_ref().ok_or_else(|| no_ambient_tx(backend))?;
-    f(tx).await
+    state.lend(f(tx)).await
 }
 
 /// The [`Scope`] the current unit of work was opened for, or `None` outside a
@@ -203,5 +235,47 @@ mod tests {
         assert_eq!(state.take().await.as_deref(), Some("handle-used"));
         // A second take is empty (what maps to "already consumed" in an adapter).
         assert!(state.take().await.is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn only_the_closure_that_has_the_handle_is_refused_it() {
+        fn touch(h: &mut String) -> Pin<Box<dyn Future<Output = PortResult<()>> + Send + '_>> {
+            Box::pin(async move {
+                h.push('x');
+                Ok(())
+            })
+        }
+        let state = || TxState::new(String::new(), Scope::Global);
+        let (first, second) = (state(), state());
+        // The closure's future borrows nothing but the handle, so it takes clones.
+        let (outer, inner) = (Arc::clone(&first), second);
+        let work = CURRENT.scope(Arc::clone(&first), async {
+            let holder = with_current_tx_mut(&CURRENT, "test", move |_h| {
+                Box::pin(async move {
+                    // Another transaction, opened in here, is free. The first is still lent.
+                    let both = Arc::clone(&inner);
+                    let nested = with_current_tx_mut(&CURRENT, "test", move |_h| {
+                        Box::pin(async move {
+                            assert!(outer.handle().await.is_err());
+                            assert!(both.handle().await.is_err());
+                            Ok(())
+                        })
+                    });
+                    CURRENT.scope(inner, nested).await?;
+                    let again = with_current_tx_mut(&CURRENT, "test", touch).await;
+                    assert!(again.is_err(), "the closure already has it");
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                    Ok(())
+                })
+            });
+            // A sibling is not inside the closure, so it waits for its turn.
+            let (held, waited) = tokio::join!(holder, with_current_tx_mut(&CURRENT, "test", touch));
+            held.expect("the holder ends");
+            waited.expect("the sibling gets the handle after it");
+        });
+        tokio::time::timeout(std::time::Duration::from_secs(5), work)
+            .await
+            .expect("nobody waits for itself");
+        assert_eq!(first.take().await.as_deref(), Some("x"));
     }
 }
