@@ -1,6 +1,6 @@
 # ADR 0065 — A facade method may declare its HTTP verb and path with `#[route]`, and a facade may live under a parent resource
 
-- Status: Accepted (2026-12-27; built, except in the console at `/admin/dx` — see "Implementation status")
+- Status: Accepted (2026-12-27; built — see "Implementation status")
 - Date: 2026-12-27
 - Deciders: NgolaCloud
 - Follows: ADR 0003 (layering and the facade), ADR 0007 (contract fidelity), ADR 0019 (fail-closed authorization), ADR 0048 (facade methods as agent tools)
@@ -213,9 +213,9 @@ uploads, and media types other than JSON.
 
 ## Implementation status (2026-12-27)
 
-**Built, except in one console.** The six steps of the order of work are built. A method can declare its verb
-and path, and a facade the path it lives under. No existing URL changed. The console at `/admin/dx` still
-knows only the old names; see "the tools that read a route" below.
+**Built.** The six steps of the order of work are built. A method can declare its verb and path, and a facade
+the path it lives under. No existing URL changed. The console at `/admin/dx` came last, on 2027-01-02; see
+"the tools that read a route" below.
 
 ### Built: one function resolves a route (point 6)
 
@@ -305,6 +305,10 @@ argument. The generated controller, the OpenAPI document and the text the CLI wr
 - **Each test was seen to fail** with the code broken on purpose.
 - **Not done.** The second console, `/admin/dx`, still knows only the names `/update` and `/delete`. Its
   script is built in another repository and copied here (ADR 0016).
+- **Correction and end of that debt, 2027-01-02.** The item above was wrong: `/admin/dx` knew neither name. It
+  never offered to edit or delete, it found no operation of a nested facade, and its forms had no fields, so
+  they always sent `{}`. The new script does what `/admin` does. It comes from `ngolacloud/dxjs` at commit
+  `b0a3bf8`, and `e2e/admin/dx-disks.mjs` tests it in Chromium under the page's own CSP, also on demand.
 
 ### Built: a method declares the headers it reads (added on 2026-12-28)
 

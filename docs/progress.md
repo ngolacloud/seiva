@@ -14,7 +14,7 @@ mudar nenhum URL, o `seiva_core::wire::Change<T>` permite limpar um campo, o `#[
 verbo e caminho, e o `path` põe a facade sob um pai, com o arranque a comparar as rotas uma a uma. A
 consola, as ferramentas de agentes, o cliente TypeScript e o `seiva generate operation` lêem essas rotas.
 O `examples/vms` é a referência: uma facade sob um projecto, com os cinco verbos, onde quem é de outro tenant
-recebe `404`. Falta a consola `/admin/dx`, cujo script é construído noutro repositório.
+recebe `404`. A consola `/admin/dx` lê-as desde 2027-01-02.
 
 ## Estado (2026-12-26) — ORM nativo sobre sqlx (ADR 0063)
 

@@ -15,6 +15,9 @@ Then `disks.mjs` drives a facade that lives under a parent and has the five verb
 (ADR 0065): the console asks for the project, creates, edits with `PATCH`, clears a field
 with `null` and deletes with `DELETE`.
 
+`dx-disks.mjs` does the same in the second console, `/admin/dx` (ADR 0016), and checks that
+nothing breaks that page's CSP. Run it after each copy of the bundle from the dxjs repository.
+
 It also guards the fix that the registry fetch must carry the bearer (otherwise
 the server sees an anonymous caller and returns nothing).
 
@@ -28,7 +31,7 @@ $ ./run.sh
 ```
 
 `run.sh` builds and starts `admin-e2e`, installs Playwright (browser download
-skipped), runs `admin.mjs` and `disks.mjs`, and stops the server. Override the address with
+skipped), runs `admin.mjs`, `disks.mjs` and `dx-disks.mjs`, and stops the server. Override the address with
 `ADMIN_E2E_ADDR=127.0.0.1:PORT`.
 
 ## CI
