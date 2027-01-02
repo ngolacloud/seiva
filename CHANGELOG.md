@@ -103,7 +103,7 @@ While the project is pre-1.0, the public API may change in a minor release.
   document already did. Dashboards that filter by that label need the new one.
 - **The admin console reads the verb and the path of each operation.** It edits with `PATCH` or `PUT`, deletes
   with `DELETE`, asks for the parent of a nested facade, and can clear a `Change<T>`. It finds the operations by
-  the `facade` and `version` of the registration. The console at `/admin/dx` does not do this yet.
+  the `facade` and `version` of the registration. The console at `/admin/dx` does the same.
 - **The admin console leaves an empty optional field out of an edit.** It sent an empty text, which a number
   refused.
 
