@@ -35,7 +35,8 @@
 //! the transaction [`SqlxUnitOfWork`](crate::persistence::sqlx::SqlxUnitOfWork) opens, and the rest of
 //! [`seiva::persistence::sqlx`](crate::persistence::sqlx) serves it unchanged: the outbox and its relay, the job
 //! queue, row-level security. A repository may mix it with raw sqlx over
-//! [`with_current_tx`](crate::persistence::sqlx::with_current_tx), in one transaction.
+//! [`with_current_tx`](crate::persistence::sqlx::with_current_tx), in one transaction: one after
+//! the other, because a query inside that closure is refused.
 //!
 //! The [`Scope`](seiva_core::ports::Scope) of the unit of work filters every
 //! `#[model(tenant_scoped)]`, and a query on one with no scope is refused. The filter covers

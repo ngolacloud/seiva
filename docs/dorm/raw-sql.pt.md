@@ -37,6 +37,9 @@ O `seiva::persistence::sqlx::with_current_tx` dá a um repositório a transacç�
 `query_as!`, o `COPY` e o resto do sqlx estão à mão. Vê [SQL cru](../topics/data-layer/raw-sql.md) em
 sqlx.
 
+Não chames o ORM dentro desse fecho: ele tem a única ligação da transacção, e a consulta falha com
+`Error::Config`. Usa o `tx` que ele te dá, ou corre a consulta antes ou depois dele.
+
 ## A que estar atento
 
 - **Liga os valores**: `$1` no texto e o valor na lista. Nunca `format!`.

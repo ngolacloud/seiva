@@ -31,7 +31,7 @@ tokio::task_local! {
 /// The transaction of the task, beside its handle.
 struct Open {
     /// The pool it was opened from.
-    #[cfg(feature = "orm")]
+    #[cfg(any(feature = "orm", feature = "jobs"))]
     pool: PgPool,
     /// Whether a statement of `seiva::orm` failed in it. PostgreSQL then refuses every other
     /// statement, and answers a `COMMIT` by rolling back without an error.
@@ -80,7 +80,7 @@ fn commit_fault(error: sqlx::Error) -> Fault {
 /// Runs `work` with `tx` as the ambient transaction, then commits on `Ok` and rolls back on
 /// `Err`. The error of `work` comes back unchanged: a rollback that fails does not mask it.
 async fn run<T, E, Fut>(
-    #[cfg_attr(not(feature = "orm"), allow(unused_variables))] pool: &PgPool,
+    #[cfg_attr(not(any(feature = "orm", feature = "jobs")), allow(unused_variables))] pool: &PgPool,
     tx: Transaction<'static, Postgres>,
     scope: Option<Scope>,
     work: impl FnOnce() -> Fut,
@@ -91,7 +91,7 @@ where
 {
     let state = TxState::with_scope(tx, scope);
     let open = Arc::new(Open {
-        #[cfg(feature = "orm")]
+        #[cfg(any(feature = "orm", feature = "jobs"))]
         pool: pool.clone(),
         aborted: AtomicBool::new(false),
         lent: AtomicBool::new(false),
@@ -128,15 +128,31 @@ async fn refuse_aborted(tx: &mut Transaction<'static, Postgres>) -> Result<(), F
     }
 }
 
+/// Whether the task is in a transaction of `pool`.
+#[cfg(any(feature = "orm", feature = "jobs"))]
+pub(crate) fn in_transaction_of(pool: &PgPool) -> bool {
+    // Two clones of one pool share the options they were built with.
+    OPEN.try_with(|open| std::ptr::eq(open.pool.options(), pool.options()))
+        .unwrap_or(false)
+}
+
 /// The ambient transaction, as `seiva::orm` uses it.
 #[cfg(feature = "orm")]
 pub(crate) mod ambient {
+    pub(crate) use super::in_transaction_of as is_of;
     use super::{run, Arc, AtomicBool, Fault, Future, Open, Ordering, Pin, TxState};
     use super::{PgPool, Postgres, Scope, Transaction, CURRENT, OPEN};
+    use crate::ambient_tx::AlreadyLent;
     use crate::orm::{Error, Result};
     use sqlx::Executor as _;
 
     type Tx = Transaction<'static, Postgres>;
+
+    impl From<AlreadyLent> for Error {
+        fn from(refused: AlreadyLent) -> Self {
+            Error::Config(refused.to_string())
+        }
+    }
 
     impl From<Fault> for Error {
         fn from(fault: Fault) -> Self {
@@ -153,13 +169,6 @@ pub(crate) mod ambient {
         CURRENT.try_with(|_| ()).is_ok()
     }
 
-    /// Whether the open transaction belongs to `pool`.
-    pub(crate) fn is_of(pool: &PgPool) -> bool {
-        // Two clones of one pool share the options they were built with.
-        OPEN.try_with(|open| std::ptr::eq(open.pool.options(), pool.options()))
-            .unwrap_or(false)
-    }
-
     /// Runs one statement in the open transaction.
     pub(crate) async fn with_tx<R>(
         statement: impl for<'c> FnOnce(
@@ -169,7 +178,7 @@ pub(crate) mod ambient {
         >,
     ) -> Result<R> {
         let state = CURRENT.with(Arc::clone);
-        let mut handle = state.handle().await;
+        let mut handle = state.handle().await?;
         let tx = handle.as_mut().ok_or(Error::TransactionLost)?;
         let outcome = statement(tx).await;
         if matches!(outcome, Err(sqlx::Error::Database(_))) {
@@ -200,7 +209,7 @@ pub(crate) mod ambient {
         Fut: Future<Output = Result<T>>,
     {
         let outer = CURRENT.with(Arc::clone);
-        let mut slot = outer.handle().await;
+        let mut slot = outer.handle().await?;
         let mut tx = slot.take().ok_or(Error::TransactionLost)?;
         if let Err(e) = tx.execute("SAVEPOINT seiva_orm").await {
             *slot = Some(tx);
@@ -401,6 +410,10 @@ async fn accepts_writes(connection: &mut PgConnection) -> Result<bool, sqlx::Err
 /// A statement that fails aborts the whole transaction, even if its error is ignored: the
 /// unit of work then ends in an error, because nothing was kept. To go on after a failure
 /// that is expected, run the statement in a savepoint: `sqlx::Acquire::begin(&mut **tx)`.
+///
+/// The closure has the transaction to itself. Anything in it that needs the transaction again
+/// gets an error: `seiva::orm`, the outbox publisher, a job queue of the same pool, another
+/// `with_current_tx`. Use `tx` there, or make the call after the closure returns.
 pub async fn with_current_tx<F, T>(f: F) -> PortResult<T>
 where
     F: for<'c> FnOnce(

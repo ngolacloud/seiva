@@ -36,6 +36,9 @@ The columns have to come in the order of the model.
 `seiva::persistence::sqlx::with_current_tx` gives a repository the transaction the ORM is using, so `query_as!`,
 `COPY` and the rest of sqlx are at hand. See [Raw SQL](../topics/data-layer/raw-sql.md) on sqlx.
 
+Do not call the ORM inside that closure: it holds the only connection of the transaction, and the query
+fails with `Error::Config`. Use the `tx` it gives you, or run the query before or after it.
+
 ## What to watch for
 
 - **Bind the values**: `$1` in the text and the value in the list. Never `format!`.

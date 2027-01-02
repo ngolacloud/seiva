@@ -723,6 +723,51 @@ async fn it_shares_the_transaction_of_the_unit_of_work_with_the_outbox_and_raw_s
     assert_eq!((rows, events), (1, 1));
 }
 
+/// `with_current_tx` lends the one connection to its closure. A call that needs it again from
+/// in there used to wait for itself, for ever.
+#[tokio::test]
+async fn a_call_inside_with_current_tx_is_refused_and_does_not_hang() {
+    let Some(db) = database("lent").await else {
+        return;
+    };
+    let uow = SqlxUnitOfWork::new(db.writer().clone());
+    let work = uow.transaction(acme(), || async {
+        with_current_tx(|_tx| {
+            Box::pin(async {
+                let query = Task::objects().all().count().await;
+                assert!(matches!(query, Err(Error::Config(_))), "{query:?}");
+                let nested = atomic(|| async { Ok(()) }).await;
+                assert!(matches!(nested, Err(Error::Config(_))), "{nested:?}");
+                let raw = with_current_tx(|_tx| Box::pin(async { Ok(()) })).await;
+                let refused = raw.expect_err("the connection is lent").to_string();
+                assert!(refused.contains("with_current_tx"), "{refused}");
+                Ok(())
+            })
+        })
+        .await?;
+        // Nothing reached the server, so the transaction goes on. A sibling is not inside the
+        // closure: it waits for its turn, as before.
+        let (lent, sibling) = tokio::join!(
+            with_current_tx(|_tx| {
+                Box::pin(async {
+                    tokio::time::sleep(Duration::from_millis(30)).await;
+                    Ok(())
+                })
+            }),
+            tasks(1),
+        );
+        lent?;
+        assert_eq!(sibling.len(), 1);
+        Ok::<(), BoxError>(())
+    });
+    tokio::time::timeout(Duration::from_secs(5), work)
+        .await
+        .expect("it must not wait for itself")
+        .expect("commits");
+    let kept = db.scope(Task::objects().all().count()).await.unwrap();
+    assert_eq!(kept, 1);
+}
+
 // ------------------------------------------------------------- where a query goes
 
 #[tokio::test]
