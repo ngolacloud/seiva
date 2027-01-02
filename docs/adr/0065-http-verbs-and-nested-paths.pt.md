@@ -1,6 +1,6 @@
 # ADR 0065 — Um método da facade pode declarar o verbo HTTP e o caminho com `#[route]`, e uma facade pode viver sob um recurso pai
 
-- Estado: Aceite (2026-12-27; construído, excepto na consola `/admin/dx` — ver «Estado da implementação»)
+- Estado: Aceite (2026-12-27; construído — ver «Estado da implementação»)
 - Data: 2026-12-27
 - Decisores: NgolaCloud
 - Segue: ADR 0003 (camadas e a facade), ADR 0007 (fidelidade do contrato), ADR 0019 (autorização que falha fechada), ADR 0048 (métodos da facade como ferramentas de agentes)
@@ -215,9 +215,9 @@ ficheiros, e tipos de conteúdo que não JSON.
 
 ## Estado da implementação (2026-12-27)
 
-**Construído, excepto numa consola.** Os seis passos da ordem do trabalho estão construídos. Um método pode
-declarar o seu verbo e o seu caminho, e uma facade o caminho sob o qual vive. Nenhum URL existente mudou. A
-consola `/admin/dx` continua a conhecer só os nomes antigos; ver «as ferramentas que lêem uma rota», abaixo.
+**Construído.** Os seis passos da ordem do trabalho estão construídos. Um método pode declarar o seu verbo e o
+seu caminho, e uma facade o caminho sob o qual vive. Nenhum URL existente mudou. A consola `/admin/dx` foi a
+última, a 2027-01-02; ver «as ferramentas que lêem uma rota», abaixo.
 
 ### Construído: uma só função resolve uma rota (ponto 6)
 
@@ -308,6 +308,11 @@ O `seiva_core::wire::Change<T>` tem os três estados, e `is_keep`, `value` e `ap
 - **Cada teste foi visto a falhar** com o código partido de propósito.
 - **Por fazer.** A segunda consola, `/admin/dx`, continua a conhecer só os nomes `/update` e `/delete`. O
   script dela é construído noutro repositório e copiado para aqui (ADR 0016).
+- **Correcção e fim dessa dívida, 2027-01-02.** O ponto acima estava errado: a `/admin/dx` não conhecia nenhum
+  dos dois nomes. Nunca permitiu editar nem apagar, não encontrava as operações de uma facade aninhada, e os
+  seus formulários não tinham campos, por isso enviavam sempre `{}`. O script novo faz o que a `/admin` faz. Vem
+  do `ngolacloud/dxjs`, no commit `b0a3bf8`, e o `e2e/admin/dx-disks.mjs` testa-o no Chromium sob a CSP da
+  própria página, também a pedido.
 
 ### Construído: um método declara os cabeçalhos que lê (acrescentado em 2026-12-28)
 

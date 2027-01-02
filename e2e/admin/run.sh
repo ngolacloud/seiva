@@ -25,4 +25,4 @@ for _ in $(seq 1 50); do
 done
 
 echo "==> running the browser E2E"
-( cd "$HERE" && node admin.mjs && node disks.mjs )
+( cd "$HERE" && node admin.mjs && node disks.mjs && node dx-disks.mjs )
