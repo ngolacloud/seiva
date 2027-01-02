@@ -30,8 +30,15 @@ While the project is pre-1.0, the public API may change in a minor release.
   longer, and `terminationGracePeriodSeconds` with it.
 - **Turn on `sqlx-tls` in a service whose database is remote**, and use `sslmode=verify-full`. See Added.
 
+- **A job enqueued inside a `SqlxUnitOfWork` of the queue's pool is now part of its transaction.** It is lost with a
+  rollback, on purpose. To keep a job whatever happens, enqueue it after the unit of work. Inside the closure of a
+  `with_current_tx` it is an error: move it after the closure. Under row-level security, the role of the unit of work
+  needs the grant and the policy of `docs/topics/durable-jobs.md` (#316).
+
 ### Added
 
+- **`PgJobsConfig::fair_by_scope`** shares the job queue between tenants, so that the backlog of one does not make the
+  others wait (#317; see `docs/topics/durable-jobs.md`).
 - **`ToolSet::check` and `agent::Tool::check`** say whether a tool call has valid arguments, without running
   it. An agent of your own can call the first before it asks a person to approve a write.
 - **`seiva_core::contract::resolve_route`** and `FacadeDescriptor::route` give the verb, the path, the

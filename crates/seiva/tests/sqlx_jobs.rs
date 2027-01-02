@@ -26,7 +26,10 @@ use std::time::{Duration, SystemTime};
 use seiva::jobs::{DeadLetterQueue, DEFAULT_DEAD_PAGE};
 use seiva::jobs::{Enqueued, JobError, JobQueue, NewJob, LEASE_LAPSED_WITH_NO_ATTEMPTS_LEFT};
 use seiva::persistence::sqlx::jobs::{PgJobQueue, PgJobsConfig};
-use seiva_core::ports::Scope;
+use seiva::persistence::sqlx::{
+    ensure_role, with_current_tx, RlsConfig, RlsUnitOfWork, SqlxUnitOfWork,
+};
+use seiva_core::ports::{Scope, UnitOfWork};
 use sqlx::PgPool;
 
 /// A lease short enough to let a test watch one lapse, long enough that a loaded
@@ -1237,4 +1240,315 @@ async fn every_instant_the_queue_writes_or_compares_is_the_databases() {
     ahead(dead[0].failed_at, Duration::ZERO);
     assert!(queue.replay(&acme(), dead[0].id).await.expect("replay"));
     ahead(run_at().await, Duration::ZERO);
+}
+
+/// Runs `work` in a unit of work of the queue's pool, and ends it as `keep` says.
+async fn in_a_unit_of_work(queue: &PgJobQueue, new: NewJob, keep: bool) -> Enqueued {
+    let mut enqueued = None;
+    let done: Result<(), seiva_core::ports::BoxError> = SqlxUnitOfWork::new(queue.pool().clone())
+        .transaction(acme(), || async {
+            enqueued = Some(queue.enqueue(new).await?);
+            // Another worker does not see it before the commit.
+            assert!(claim_kinds(queue, 10).await.is_empty());
+            if keep {
+                Ok(())
+            } else {
+                Err("the write was refused".into())
+            }
+        })
+        .await;
+    assert_eq!(done.is_ok(), keep, "{done:?}");
+    enqueued.expect("enqueued")
+}
+
+/// Claims on a connection of its own, as a worker does, and says whose each job is.
+async fn claim_kinds(queue: &PgJobQueue, limit: usize) -> Vec<Scope> {
+    let claimed = queue.claim(&["k"], limit, LONG_LEASE).await.expect("claim");
+    claimed.iter().map(|job| job.scope().clone()).collect()
+}
+
+fn job(scope: Scope) -> NewJob {
+    NewJob::new("k", Vec::new(), scope)
+}
+
+#[tokio::test]
+async fn a_job_is_owed_if_and_only_if_the_change_commits() {
+    let queue = live!("jobs_in_tx");
+    in_a_unit_of_work(&queue, job(acme()), false).await;
+    let keyed = || job(acme()).idempotency_key("once");
+    in_a_unit_of_work(&queue, keyed(), false).await;
+    assert!(claim_kinds(&queue, 10).await.is_empty(), "rolled back");
+
+    // The key of a job that was rolled back is free.
+    let kept = in_a_unit_of_work(&queue, keyed(), true).await;
+    assert!(matches!(kept, Enqueued::Accepted(_)));
+    assert_eq!(claim_kinds(&queue, 10).await, [acme()]);
+    let again = in_a_unit_of_work(&queue, keyed(), true).await;
+    assert_eq!(again, Enqueued::Duplicate(kept.id()));
+}
+
+/// The transaction of another database, or of another pool, is not the queue's.
+#[tokio::test]
+async fn a_unit_of_work_of_another_pool_is_not_joined() {
+    let queue = live!("jobs_other_pool");
+    let dsn = std::env::var("SEIVA_JOBS_TEST_DSN").expect("checked above");
+    let elsewhere = PgPool::connect(&dsn).await.expect("connect");
+    let done: Result<(), seiva_core::ports::BoxError> = SqlxUnitOfWork::new(elsewhere)
+        .transaction(acme(), || async {
+            queue.enqueue(job(acme())).await?;
+            Err("refused".into())
+        })
+        .await;
+    done.expect_err("refused");
+    assert_eq!(claim_kinds(&queue, 10).await, [acme()]);
+}
+
+/// The closure has the transaction, so an enqueue in it could only wait for itself.
+#[tokio::test]
+async fn an_enqueue_while_the_transaction_is_in_use_is_an_error_and_not_a_hang() {
+    let queue = live!("jobs_reentry");
+    let uow = SqlxUnitOfWork::new(queue.pool().clone());
+    let done = uow.transaction(acme(), || async {
+        let inside = queue.clone();
+        let refused = with_current_tx(move |_tx| {
+            Box::pin(async move { Ok(inside.enqueue(job(acme())).await) })
+        });
+        let refused = refused.await?.expect_err("the transaction is in use");
+        assert!(refused.to_string().contains("is lent"), "{refused}");
+        // After the closure it works, and so do two at once.
+        let (a, b) = tokio::join!(queue.enqueue(job(acme())), queue.enqueue(job(acme())));
+        a.and(b)?;
+        Ok::<_, seiva_core::ports::BoxError>(())
+    });
+    let done = tokio::time::timeout(Duration::from_secs(20), done).await;
+    done.expect("it does not hang").expect("commit");
+    assert_eq!(claim_kinds(&queue, 10).await.len(), 2);
+}
+
+/// A replica that starts while a unit of work has enqueued.
+#[tokio::test]
+async fn migrating_again_does_not_wait_for_an_open_enqueue() {
+    // With this name, PostgreSQL cuts the names of the indexes.
+    let queue = live!("Jobs_migrate_open_with_a_name_as_long_as_a_table_can_have");
+    let done: Result<(), seiva_core::ports::BoxError> = SqlxUnitOfWork::new(queue.pool().clone())
+        .transaction(acme(), || async {
+            queue.enqueue(job(acme())).await?;
+            tokio::time::timeout(Duration::from_secs(3), queue.migrate())
+                .await
+                .expect("migrate does not wait")?;
+            Ok(())
+        })
+        .await;
+    done.expect("commit");
+}
+
+/// The grants and the policy of `docs/topics/durable-jobs.md`.
+#[tokio::test]
+async fn a_confined_role_enqueues_for_its_tenant_and_reads_no_payload() {
+    let table = "jobs_confined";
+    let queue = live!(table);
+    let role = "seiva_jobs_test";
+    ensure_role(queue.pool(), role).await.expect("role");
+    let run = |sql: String| {
+        let pool = queue.pool().clone();
+        async move { sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&pool).await }
+    };
+    for sql in [
+        format!("GRANT INSERT, SELECT (id, scope, idempotency_key) ON {table} TO {role}"),
+        format!("ALTER TABLE {table} ENABLE ROW LEVEL SECURITY"),
+        format!(
+            "CREATE POLICY {table}_tenant ON {table} TO {role} \
+             USING (scope = 'tenant:' || current_setting('app.tenant_id', true)) \
+             WITH CHECK (scope = 'tenant:' || current_setting('app.tenant_id', true))"
+        ),
+    ] {
+        run(sql).await.expect("set up");
+    }
+    queue.enqueue(job(other())).await.expect("another tenant");
+
+    let config = RlsConfig::new().role(role);
+    let uow = RlsUnitOfWork::new(queue.pool().clone(), config).expect("a role");
+    let keyed = || job(acme()).idempotency_key("once");
+    let done: Result<(), seiva_core::ports::BoxError> = uow
+        .transaction(acme(), || async {
+            queue.enqueue(job(acme())).await?;
+            let first = queue.enqueue(keyed()).await?;
+            assert_eq!(
+                queue.enqueue(keyed()).await?,
+                Enqueued::Duplicate(first.id())
+            );
+            let seen = with_current_tx(|tx| {
+                Box::pin(async move {
+                    let count = sqlx::query_scalar("SELECT count(id) FROM jobs_confined");
+                    let count: i64 = count.fetch_one(&mut **tx).await?;
+                    Ok(count)
+                })
+            });
+            assert_eq!(seen.await?, 2, "the other tenant's job is not seen");
+            Ok(())
+        })
+        .await;
+    done.expect("commit");
+
+    let done: Result<(), seiva_core::ports::BoxError> = uow
+        .transaction(acme(), || async {
+            queue.enqueue(job(other())).await?;
+            Ok(())
+        })
+        .await;
+    done.expect_err("a job in another tenant's name");
+    let done: Result<(), seiva_core::ports::BoxError> = uow
+        .transaction(acme(), || async {
+            with_current_tx(|tx| {
+                Box::pin(async move {
+                    let read = sqlx::query("SELECT payload FROM jobs_confined");
+                    read.execute(&mut **tx).await?;
+                    Ok(())
+                })
+            })
+            .await
+        })
+        .await;
+    done.expect_err("the payload is not granted");
+    // The worker, which owns the table, claims them all.
+    assert_eq!(claim_kinds(&queue, 10).await.len(), 3);
+}
+
+/// `atomic` in a transaction of `seiva::orm` is a savepoint.
+#[cfg(feature = "orm")]
+#[tokio::test]
+async fn a_job_goes_with_the_savepoint_it_was_enqueued_in() {
+    use seiva::orm::{atomic, Database, Error};
+    let queue = live!("jobs_savepoint");
+    let work = atomic(|| async {
+        queue.enqueue(job(acme())).await.expect("kept");
+        let undone: Result<(), Error> = atomic(|| async {
+            queue.enqueue(job(other())).await.expect("undone");
+            Err(Error::TransactionLost)
+        })
+        .await;
+        undone.expect_err("rolled back");
+        assert!(claim_kinds(&queue, 10).await.is_empty(), "not yet");
+        Ok(())
+    });
+    let done = Database::new(queue.pool().clone()).scope(work).await;
+    done.expect("commit");
+    assert_eq!(claim_kinds(&queue, 10).await, [acme()]);
+}
+
+/// The queue `table`, with `PgJobsConfig::fair_by_scope`.
+async fn fair(table: &str) -> Option<PgJobQueue> {
+    let config = PgJobsConfig::new().with_table(table).expect("a name");
+    let queue = PgJobQueue::new(queue(table).await?.pool().clone(), config.fair_by_scope());
+    queue.migrate().await.expect("migrate");
+    Some(queue)
+}
+
+fn minutes_ago(minutes: u64) -> SystemTime {
+    SystemTime::now() - Duration::from_secs(60 * minutes)
+}
+
+#[tokio::test]
+async fn a_backlog_of_one_tenant_does_not_make_another_wait() {
+    let Some(queue) = fair("jobs_fair").await else {
+        return;
+    };
+    let plain = PgJobsConfig::new().with_table("jobs_fair").unwrap();
+    let plain = PgJobQueue::new(queue.pool().clone(), plain);
+    for _ in 0..100 {
+        let old = job(acme()).run_at(minutes_ago(60));
+        queue.enqueue(old).await.expect("enqueue");
+    }
+    let late = job(other()).run_at(minutes_ago(1));
+    queue.enqueue(late.clone()).await.expect("enqueue");
+    // Work that is not due, or that this worker cannot do, takes no turn.
+    let third = Scope::tenant("third").unwrap();
+    let tomorrow = SystemTime::now() + Duration::from_secs(86_400);
+    queue
+        .enqueue(job(third.clone()).run_at(tomorrow))
+        .await
+        .expect("enqueue");
+    queue
+        .enqueue(NewJob::new("another", Vec::new(), third))
+        .await
+        .expect("enqueue");
+
+    assert_eq!(claim_kinds(&plain, 2).await, [acme(), acme()]);
+    let shared = claim_kinds(&queue, 2).await;
+    assert!(shared.contains(&acme()) && shared.contains(&other()));
+    // With one tenant left the batch is full.
+    assert_eq!(claim_kinds(&queue, 10).await.len(), 10);
+
+    // One place, and more tenants than that: the newer one still gets its turn.
+    queue.enqueue(late).await.expect("enqueue");
+    let mut turns = Vec::new();
+    for _ in 0..40 {
+        turns.extend(claim_kinds(&queue, 1).await);
+    }
+    assert!(turns.contains(&other()), "it waited for 40 older jobs");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_fair_queue_hands_each_job_out_once_and_recovers_orphans() {
+    let Some(queue) = fair("jobs_fair_race").await else {
+        return;
+    };
+    for n in 0..80 {
+        let scope = Scope::tenant(format!("t{}", n % 3)).unwrap();
+        queue.enqueue(job(scope)).await.expect("enqueue");
+    }
+    let workers: Vec<_> = (0..4)
+        .map(|_| {
+            let queue = queue.clone();
+            tokio::spawn(async move {
+                let mut mine = Vec::new();
+                for _ in 0..10 {
+                    let claimed = queue.claim(&["k"], 3, LONG_LEASE).await.expect("claim");
+                    mine.extend(claimed.iter().map(|job| job.id().0));
+                }
+                mine
+            })
+        })
+        .collect();
+    let mut all = Vec::new();
+    for worker in workers {
+        all.extend(worker.await.expect("a worker"));
+    }
+    assert_eq!(all.len(), 80, "every job was claimed, and no batch ran dry");
+    all.sort_unstable();
+    all.dedup();
+    assert_eq!(all.len(), 80, "no job was claimed twice");
+
+    queue.enqueue(job(acme())).await.expect("enqueue");
+    let orphan = queue.claim(&["k"], 1, SHORT_LEASE).await.expect("claim");
+    assert!(claim_kinds(&queue, 5).await.is_empty());
+    tokio::time::sleep(SHORT_LEASE * 2).await;
+    let again = queue.claim(&["k"], 5, LONG_LEASE).await.expect("claim");
+    assert_eq!((again.len(), again[0].id()), (1, orphan[0].id()));
+}
+
+/// Another worker, in the middle of its claim, holds the jobs that are first.
+#[tokio::test]
+async fn a_fair_claim_goes_past_the_jobs_that_others_hold() {
+    let Some(queue) = fair("jobs_fair_held").await else {
+        return;
+    };
+    for n in 0..100 {
+        let due = job(acme()).run_at(minutes_ago(200 - n));
+        queue.enqueue(due).await.expect("enqueue");
+    }
+    let mut held = queue.pool().begin().await.expect("begin");
+    let first = "SELECT id FROM jobs_fair_held ORDER BY run_at LIMIT 10 FOR UPDATE";
+    sqlx::query(first)
+        .execute(&mut *held)
+        .await
+        .expect("hold them");
+    assert_eq!(claim_kinds(&queue, 10).await.len(), 10);
+    held.rollback().await.expect("rollback");
+    // Scopes with one job each do not leave the batch short.
+    for n in 0..27 {
+        let one = job(Scope::tenant(format!("t{n}")).unwrap());
+        queue.enqueue(one).await.expect("enqueue");
+    }
+    assert_eq!(claim_kinds(&queue, 100).await.len(), 100);
 }

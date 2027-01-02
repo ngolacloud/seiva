@@ -295,6 +295,16 @@ pull request, since it scans the whole root and ignores the workspace `exclude`.
   shorter than its handler, which an idempotent handler hides from every other
   signal.
 
+**Added on 2026-12-29, after two issues of a product that is moving to Seiva:**
+
+- **`enqueue` joins the unit of work** of the queue's own pool (#316). A job used to be committed
+  apart from the change that needs it, so a crash between the two lost it. There is no second
+  method that takes a connection: `application` enqueues through the port and names no database.
+- **`PgJobsConfig::fair_by_scope`** shares each claim between scopes (#317). It is off by default,
+  because the cost of a claim then grows with the number of scopes that have work. It is one
+  statement: `FOR UPDATE` cannot be used with a window function, but it can lock rows that a
+  subquery with one has chosen.
+
 ### Not built
 
 - **No Redis backend, and no DORM one.** `RedisJobQueue` does not exist: the

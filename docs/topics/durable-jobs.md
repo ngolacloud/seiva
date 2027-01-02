@@ -28,10 +28,30 @@ queue
 Every job has a [scope](data-layer/transactions.md#the-scope), so one tenant's jobs are
 never listed or replayed by another.
 
-!!! warning "Enqueuing is not part of your transaction"
-    The queue uses its own connection. To enqueue only if the change commits, publish an
-    [event](messaging-and-events.md) in the transaction, and enqueue from its subscriber
-    with an idempotency key.
+!!! note "Enqueuing is part of your transaction"
+    Inside a [unit of work](data-layer/transactions.md), the job is kept only if the change
+    commits, and no worker sees it before. The queue and the unit of work must share one pool:
+    with another pool, the job is committed at once. Outside a unit of work it is too.
+
+Enqueue last in the unit of work, and several jobs with keys always in the same order: until it ends, another
+enqueue with the same key waits for it. Do it after a `with_current_tx` closure and not inside it, where it is an
+error because the closure has the transaction.
+
+### With row-level security
+
+A unit of work with a [confined role](data-layer/transactions.md) needs a grant on the table and a policy. Do not
+grant `SELECT` on the whole table: it has the payloads of all tenants. With `app_role` as the role:
+
+```sql
+GRANT INSERT, SELECT (id, scope, idempotency_key) ON seiva_jobs TO app_role;
+ALTER TABLE seiva_jobs ENABLE ROW LEVEL SECURITY;
+CREATE POLICY seiva_jobs_tenant ON seiva_jobs TO app_role
+    USING (scope = 'tenant:' || current_setting('app.tenant_id', true))
+    WITH CHECK (scope = 'tenant:' || current_setting('app.tenant_id', true));
+```
+
+The workers must connect as the owner of the table, which the policy does not confine. So do not use `FORCE ROW
+LEVEL SECURITY` here. A `Scope::Global` unit of work with this role cannot enqueue: the policy refuses it.
 
 ## Handle
 
@@ -74,6 +94,21 @@ run_worker(config, shutdown_signal(), move || {
 A worker holds a job on a lease, 5 minutes by default, renewed while the handler runs. A
 long job keeps it, and the job of a process that died returns to the queue when the lease
 ends. Several replicas share one queue safely.
+
+### Share the queue between tenants
+
+By default the oldest job goes first, so a tenant with a thousand jobs waiting makes the others
+wait for all of them. `fair_by_scope` gives each scope one place in the batch, then a second:
+
+```rust
+let config = PgJobsConfig::new().fair_by_scope();
+let queue = Arc::new(PgJobQueue::new(pool, config));
+queue.migrate().await?; // adds one index
+```
+
+A claim reads each scope that has work. With thousands of scopes waiting at the same time it
+takes longer than the default: measured on one machine, 0.14 s with 5000 of them. It shares the
+claims and not the workers: long jobs of one tenant can still occupy all of them.
 
 ## Jobs that failed for good
 
