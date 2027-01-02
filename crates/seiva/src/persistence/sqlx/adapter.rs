@@ -26,8 +26,6 @@ tokio::task_local! {
     static CURRENT: Arc<TxState<Transaction<'static, Postgres>>>;
     /// What else is known of that transaction.
     static OPEN: Arc<Open>;
-    /// The address of the [`TxState`] that a [`with_current_tx`] around this code holds.
-    static HELD: usize;
 }
 
 /// The transaction of the task, beside its handle.
@@ -144,10 +142,17 @@ pub(crate) mod ambient {
     pub(crate) use super::in_transaction_of as is_of;
     use super::{run, Arc, AtomicBool, Fault, Future, Open, Ordering, Pin, TxState};
     use super::{PgPool, Postgres, Scope, Transaction, CURRENT, OPEN};
+    use crate::ambient_tx::AlreadyLent;
     use crate::orm::{Error, Result};
     use sqlx::Executor as _;
 
     type Tx = Transaction<'static, Postgres>;
+
+    impl From<AlreadyLent> for Error {
+        fn from(refused: AlreadyLent) -> Self {
+            Error::Config(refused.to_string())
+        }
+    }
 
     impl From<Fault> for Error {
         fn from(fault: Fault) -> Self {
@@ -173,7 +178,7 @@ pub(crate) mod ambient {
         >,
     ) -> Result<R> {
         let state = CURRENT.with(Arc::clone);
-        let mut handle = state.handle().await;
+        let mut handle = state.handle().await?;
         let tx = handle.as_mut().ok_or(Error::TransactionLost)?;
         let outcome = statement(tx).await;
         if matches!(outcome, Err(sqlx::Error::Database(_))) {
@@ -204,7 +209,7 @@ pub(crate) mod ambient {
         Fut: Future<Output = Result<T>>,
     {
         let outer = CURRENT.with(Arc::clone);
-        let mut slot = outer.handle().await;
+        let mut slot = outer.handle().await?;
         let mut tx = slot.take().ok_or(Error::TransactionLost)?;
         if let Err(e) = tx.execute("SAVEPOINT seiva_orm").await {
             *slot = Some(tx);
@@ -406,11 +411,9 @@ async fn accepts_writes(connection: &mut PgConnection) -> Result<bool, sqlx::Err
 /// unit of work then ends in an error, because nothing was kept. To go on after a failure
 /// that is expected, run the statement in a savepoint: `sqlx::Acquire::begin(&mut **tx)`.
 ///
-/// # Errors
-///
-/// The error of `f`; or one of its own when there is no unit of work, or when this is called
-/// inside the closure of another `with_current_tx`, which has the transaction. A job is
-/// enqueued through here too, so enqueue it after the closure and not in it.
+/// The closure has the transaction to itself. Anything in it that needs the transaction again
+/// gets an error: `seiva::orm`, the outbox publisher, a job queue of the same pool, another
+/// `with_current_tx`. Use `tx` there, or make the call after the closure returns.
 pub async fn with_current_tx<F, T>(f: F) -> PortResult<T>
 where
     F: for<'c> FnOnce(
@@ -418,19 +421,7 @@ where
     ) -> Pin<Box<dyn Future<Output = PortResult<T>> + Send + 'c>>,
 {
     let _ = OPEN.try_with(|open| open.lent.store(true, Ordering::Relaxed));
-    let current = CURRENT
-        .try_with(|state| Arc::as_ptr(state) as usize)
-        .unwrap_or_default();
-    // It would wait for ever for the transaction that its own caller has.
-    if HELD.try_with(|held| *held == current).unwrap_or(false) {
-        return Err(
-            "the transaction is in use by the `with_current_tx` around this call; \
-                    call it after that closure"
-                .into(),
-        );
-    }
-    HELD.scope(current, with_current_tx_mut(&CURRENT, "sqlx", f))
-        .await
+    with_current_tx_mut(&CURRENT, "sqlx", f).await
 }
 
 /// The [`Scope`] the current unit of work was opened for, or `None` outside a

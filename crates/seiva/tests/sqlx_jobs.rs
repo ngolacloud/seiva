@@ -1314,7 +1314,7 @@ async fn an_enqueue_while_the_transaction_is_in_use_is_an_error_and_not_a_hang()
             Box::pin(async move { Ok(inside.enqueue(job(acme())).await) })
         });
         let refused = refused.await?.expect_err("the transaction is in use");
-        assert!(refused.to_string().contains("in use"), "{refused}");
+        assert!(refused.to_string().contains("is lent"), "{refused}");
         // After the closure it works, and so do two at once.
         let (a, b) = tokio::join!(queue.enqueue(job(acme())), queue.enqueue(job(acme())));
         a.and(b)?;

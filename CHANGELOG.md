@@ -140,6 +140,9 @@ While the project is pre-1.0, the public API may change in a minor release.
 - **The generated TypeScript client sends an object in the query as its fields.** It sent `[object Object]`, so
   the filters of a `list` never arrived. A path parameter called `body` or `class` no longer breaks the file.
 - **An agent tool no longer requires a parameter that is an `Option`.**
+- **A call to `seiva::orm` inside a `with_current_tx` closure no longer hangs.** It waited for the connection
+  the closure holds, for ever, with the transaction open. It is now an `Error::Config` that says what to do.
+  The same goes for the outbox publisher and for a second `with_current_tx`, on sqlx and on SeaORM.
 - **The generated TypeScript client keeps the status of an error that is not JSON**, such as the HTML page of a
   proxy. It threw a `SyntaxError` (#304).
 - **A map in the generated TypeScript client keeps the type of its values** (#305), and the file passes
