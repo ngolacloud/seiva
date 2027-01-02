@@ -29,10 +29,21 @@ Um corpo de tamanho excessivo (acima do limite por omissão de 1 MiB) é rejeita
 DTO não declara é recusado com `422`. Para ficheiros grandes, ver
 [Armazenamento de objectos](../object-storage.md).
 
+Uma API que foi publicada a ignorar esses campos pode continuar a fazê-lo, uma fachada de cada vez:
+
+```rust
+#[seiva::facade(version = "v1", unknown_fields = "ignore")]
+```
+
+Cada pedido com um fica no log em `info`, com o DTO e o campo, para saberes quando é seguro tirar a opção. Um campo
+opcional mal escrito também passa a ser ignorado, e o cliente não é avisado (ADR 0068).
+
 ## Respostas
 
 - **Sucesso** — o valor `Ok` da fachada é serializado para JSON com o estado da
   convenção: `201 Created` para `create`, `200 OK` caso contrário.
+  Um `create` também envia `Location`, quando a fachada tem um `get` no mesmo caminho com mais um parâmetro, como
+  `{id}`, e a resposta tem um campo com esse nome.
 - **Falha** — o tipo de erro da fachada converte-se, pelo seu `From<…> for Problem`, num
   problema RFC 9457
   [`Problem`](../../reference/crates/index.md) (`application/problem+json`): um erro

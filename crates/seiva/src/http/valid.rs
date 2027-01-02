@@ -16,6 +16,7 @@ use serde::de::{DeserializeOwned, Deserializer};
 
 use crate::http::problem::{problem_type, Problem, ProblemResponse};
 use crate::http::request_id::RequestIdExt;
+use seiva_core::contract::UnknownFields;
 
 // `Validate`/`ValidationError` are transport-neutral contract types: they moved to
 // `seiva-core` so a module's `facade` validates without depending on this HTTP
@@ -56,6 +57,17 @@ where
     type Rejection = ProblemResponse;
 
     async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
+        Self::read(request, state, UnknownFields::Refuse).await
+    }
+}
+
+impl<T: DeserializeOwned + Validate> Valid<T> {
+    /// The extractor, with the facade's rule for the fields `T` does not declare.
+    pub(crate) async fn read<S: Send + Sync>(
+        request: Request,
+        state: &S,
+        unknown_fields: UnknownFields,
+    ) -> Result<Self, ProblemResponse> {
         let request_id = request.extensions().request_id();
         let instance = request.uri().path().to_owned();
         // A browser sends a cross-origin `text/plain` or form body, or one with no
@@ -92,33 +104,45 @@ where
                 .with_request_id_opt(request_id.clone())
         })?;
 
-        read_body(&mut serde_json::Deserializer::from_slice(&bytes))
-            .map(Valid)
-            .map_err(|problem| {
-                problem
-                    .with_instance(instance)
-                    .with_request_id_opt(request_id)
-                    .into()
-            })
+        read_body(
+            &mut serde_json::Deserializer::from_slice(&bytes),
+            unknown_fields,
+        )
+        .map(Valid)
+        .map_err(|problem| {
+            problem
+                .with_instance(instance)
+                .with_request_id_opt(request_id)
+                .into()
+        })
     }
 }
 
 /// Reads a body DTO: it must fit `T`, carry no field `T` does not declare, and pass
 /// [`Validate`]. HTTP and the agent tools both read a body here, so what one refuses the
-/// other refuses too.
+/// other refuses too. The exception is a facade with `unknown_fields = "ignore"`, which is
+/// for clients in the field: only HTTP ignores them (ADR 0068).
 ///
 /// An unknown field is refused and not dropped (OWASP API6, mass assignment), so a client
 /// cannot smuggle a server-controlled one (`role`, `tenant`, `is_admin`) past a DTO that
 /// omits `#[serde(deny_unknown_fields)]`.
-pub(crate) fn read_body<'de, T, D>(deserializer: D) -> Result<T, Problem>
+pub(crate) fn read_body<'de, T, D>(
+    deserializer: D,
+    unknown_fields: UnknownFields,
+) -> Result<T, Problem>
 where
     T: DeserializeOwned + Validate,
     D: Deserializer<'de>,
     D::Error: Display,
 {
     let mut unknown_field: Option<String> = None;
+    // Its own name, for the log: the path may have a key of a map, and that is data.
+    let mut own_name = String::new();
     let value: T = serde_ignored::deserialize(deserializer, |path| {
         if unknown_field.is_none() {
+            if let serde_ignored::Path::Map { key, .. } = &path {
+                own_name.clone_from(key);
+            }
             // The path has a `?` for each `Option` or newtype it goes through, which
             // is not in the JSON the client sent.
             let path = path.to_string();
@@ -132,10 +156,17 @@ where
     })?;
 
     if let Some(field) = unknown_field {
-        return Err(Problem::unprocessable_entity(format!(
-            "unknown field `{field}` is not accepted"
-        ))
-        .with_type(problem_type::UNKNOWN_FIELD));
+        if unknown_fields == UnknownFields::Ignore {
+            // The client wrote the name: it is cut and escaped.
+            let field: String = own_name.chars().take(64).collect();
+            let dto = std::any::type_name::<T>();
+            tracing::info!(dto, ?field, "a field of a request body was ignored");
+        } else {
+            return Err(Problem::unprocessable_entity(format!(
+                "unknown field `{field}` is not accepted"
+            ))
+            .with_type(problem_type::UNKNOWN_FIELD));
+        }
     }
 
     value.validate().map_err(|error| {

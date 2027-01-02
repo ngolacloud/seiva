@@ -17,7 +17,8 @@ serialised out — there is nowhere for it to sit.
 
 A generated id is a `u128`, which JavaScript cannot hold exactly beyond 2^53. Publish
 an id as a string when a browser reads it (ADR 0018). A write body with a field the DTO
-does not declare is refused with `422`, not silently dropped.
+does not declare is refused with `422`, not silently dropped, unless the facade [says
+otherwise](transport/request-and-response.md#reading-the-request).
 
 ## Versioning
 

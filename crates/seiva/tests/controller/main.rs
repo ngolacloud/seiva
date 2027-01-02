@@ -4,6 +4,7 @@
 mod error_format;
 mod headers;
 mod nested;
+mod published;
 mod routed;
 mod scoped;
 mod widgets;

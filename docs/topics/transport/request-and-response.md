@@ -28,10 +28,21 @@ An oversized body (over the 1 MiB default) is rejected with `413` before the han
 runs, one not sent as JSON with `415`, and a field the DTO does not declare is refused
 with `422`. For large files, see [Object storage](../object-storage.md).
 
+An API that was published ignoring such fields can go on doing so, one facade at a time:
+
+```rust
+#[seiva::facade(version = "v1", unknown_fields = "ignore")]
+```
+
+Each request with one is logged at `info`, with the DTO and the field, so you know when it is safe to take the
+option out. A misspelt optional field is then ignored too, and the client is not told (ADR 0068).
+
 ## Responses
 
 - **Success** — the facade's `Ok` value is serialised to JSON with the
   convention's status: `201 Created` for `create`, `200 OK` otherwise.
+  A `create` also sends `Location`, when the facade has a `get` on the same path with one parameter more, such as
+  `{id}`, and the answer has a field of that name.
 - **Failure** — the facade's error type maps, through its `From<…> for Problem`, to an
   RFC 9457
   [`Problem`](../../reference/crates/index.md) (`application/problem+json`): a

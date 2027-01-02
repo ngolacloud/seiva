@@ -169,6 +169,7 @@ pub fn is_context(param: &Param) -> bool {
 ///     name: "Notes",
 ///     version: "v1",
 ///     path: None,
+///     unknown_fields: seiva::contract::UnknownFields::Refuse,
 ///     methods: &[MethodDescriptor {
 ///         name: "create",
 ///         requires: "notes.create",
@@ -539,6 +540,7 @@ mod tests {
         name: "Accounts",
         version: "v2",
         path: None,
+        unknown_fields: crate::contract::UnknownFields::Refuse,
         methods: &[
             MethodDescriptor {
                 name: "open_account",

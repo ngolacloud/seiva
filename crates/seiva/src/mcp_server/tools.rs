@@ -9,7 +9,7 @@ use std::sync::Arc;
 use crate::contract::{FacadeDescriptor, Param, ToolDescriptor, ToolEffect};
 use crate::http::valid::read_body;
 use crate::http::Ctx;
-use seiva_core::contract::{FromBody, FromPath, FromQuery};
+use seiva_core::contract::{FromBody, FromPath, FromQuery, UnknownFields};
 use seiva_core::wire::{Problem, Validate};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -417,7 +417,7 @@ impl<T: DeserializeOwned> ReadArg<T> for FromQuery {
 
 impl<T: DeserializeOwned + Validate> ReadArg<T> for FromBody {
     fn read(value: Value) -> Result<T, ToolFailure> {
-        read_body(value).map_err(failed)
+        read_body(value, UnknownFields::Refuse).map_err(failed)
     }
 }
 

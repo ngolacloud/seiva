@@ -354,7 +354,8 @@ fn render_tokens(tokens: proc_macro2::TokenStream) -> String {
 /// `#[route(PATCH, "{id}")]` declares the HTTP verb and path of a method, which otherwise
 /// come from its name (ADR 0065; see `seiva::contract::DeclaredRoute`). `path =
 /// "projects/{project}/vms"` puts the whole facade under a parent (see
-/// `seiva::contract::FacadeDescriptor`). `#[tool(effect = "read" |
+/// `seiva::contract::FacadeDescriptor`). `unknown_fields = "ignore"` lets HTTP drop a body
+/// field that the DTO does not declare, instead of refusing it (ADR 0068). `#[tool(effect = "read" |
 /// "write")]` opts a method in as an agent tool (ADR 0048 §3): the effect is
 /// required, the doc comment (or `description = ".."`) is its description, and a
 /// write tool cannot be `#[public]` — each a compile error otherwise. Alongside
@@ -374,6 +375,7 @@ fn render_tokens(tokens: proc_macro2::TokenStream) -> String {
 pub fn facade(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut version = String::from("v1");
     let mut path: Option<LitStr> = None;
+    let mut unknown_fields = format_ident!("Refuse");
     let parser = syn::meta::parser(|meta| {
         if meta.path.is_ident("version") {
             version = meta.value()?.parse::<LitStr>()?.value();
@@ -389,9 +391,24 @@ pub fn facade(attr: TokenStream, item: TokenStream) -> TokenStream {
             check_route_path(&written, "facade", "version")?;
             path = Some(written);
             Ok(())
+        } else if meta.path.is_ident("unknown_fields") {
+            let written = meta.value()?.parse::<LitStr>()?;
+            unknown_fields = match written.value().as_str() {
+                "refuse" => format_ident!("Refuse"),
+                "ignore" => format_ident!("Ignore"),
+                _ => {
+                    return Err(syn::Error::new_spanned(
+                        written,
+                        "expected `\"refuse\"`, the default, or `\"ignore\"`",
+                    ))
+                }
+            };
+            Ok(())
         } else {
-            Err(meta
-                .error("unknown `facade` option; expected `version = \"..\"` or `path = \"..\"`"))
+            Err(meta.error(
+                "unknown `facade` option; expected `version = \"..\"`, `path = \"..\"` or \
+                 `unknown_fields = \"ignore\"`",
+            ))
         }
     });
     syn::parse_macro_input!(attr with parser);
@@ -709,6 +726,7 @@ pub fn facade(attr: TokenStream, item: TokenStream) -> TokenStream {
                     name: #name_str,
                     version: #version,
                     path: #facade_path,
+                    unknown_fields: ::seiva_core::contract::UnknownFields::#unknown_fields,
                     methods: &[ #(#method_descs),* ],
                 };
             const TOOLS: &'static [::seiva_core::contract::ToolDescriptor] = &[ #(#tool_descs),* ];
@@ -1281,6 +1299,8 @@ fn is_scalar_type(ty: &Type) -> bool {
 ///
 /// - an argument in the **body** is read with `seiva::http::Valid<T>` (a validated
 ///   JSON body); a write with no such argument takes no body.
+/// - a `create` answers with the `Location` of what it created, when the facade has a `get`
+///   on the same path with one parameter more, and the answer has a field of its name.
 /// - an argument in the **path** or the **query** is read with
 ///   `serde::Deserialize`, and a value that does not fit its type is a `400` problem.
 ///
@@ -1441,6 +1461,8 @@ pub fn controller(attr: TokenStream, item: TokenStream) -> TokenStream {
                 #servable
                 let __route = __descriptor.route(__method);
                 let __headers = __method.headers;
+                let __unknown_fields = __descriptor.unknown_fields;
+                let __location = __descriptor.location_param(__method);
                 let __success = ::axum::http::StatusCode::from_u16(__route.success)
                     .expect("the contract resolves a valid HTTP status");
                 let __leaf: ::axum::Router<#self_ty> = ::axum::Router::new().route(
@@ -1451,7 +1473,9 @@ pub fn controller(attr: TokenStream, item: TokenStream) -> TokenStream {
                             ::axum::extract::State(__service): ::axum::extract::State<#self_ty>,
                             __request: ::axum::extract::Request,
                         | async move {
-                            let mut __incoming = ::seiva::http::args::Incoming::new(__request);
+                            let mut __incoming = ::seiva::http::args::Incoming::new(__request)
+                                .unknown_fields(__unknown_fields);
+                            let __location = __incoming.location(__location);
                             if let ::core::result::Result::Err(__refused) =
                                 __incoming.headers(__headers)
                             {
@@ -1468,7 +1492,7 @@ pub fn controller(attr: TokenStream, item: TokenStream) -> TokenStream {
                                     &__service #(, #ordered_call)*
                                 ).await {
                                     ::core::result::Result::Ok(__value) =>
-                                        ::seiva::http::args::success(__success, __value),
+                                        ::seiva::http::args::success(__success, __value, __location),
                                     ::core::result::Result::Err(__err) =>
                                         ::axum::response::IntoResponse::into_response(
                                             ::seiva::http::ProblemResponse(
